@@ -1654,7 +1654,7 @@ public sealed class VillagerCombatStyleTests : IDisposable
     private readonly Func<Guid, ArsenalSpec, string, Guid> _write = VillagerMoves.Write;
     private readonly Func<EntityId, (bool Known, Guid? Graph)> _graphOf = VillagerMoves.TemplateGraph;
     private readonly Func<Guid, AnimationGraphInfo?> _graphInfo = VillagerMoves.GraphInfo;
-    private readonly Func<AnimationGraphInfo, uint, bool> _entersIn = VillagerMoves.EntersIn;
+    private readonly Func<AnimationGraphInfo, uint, bool?> _entersIn = VillagerMoves.EntersIn;
     private readonly Action<string> _say = VillagerMoves.Say;
     private readonly List<string> _said = [];
     private readonly List<(Guid Id, string Source)> _written = [];
@@ -1747,6 +1747,15 @@ public sealed class VillagerCombatStyleTests : IDisposable
         VillagerMoves.Graph = () => PlayerAnimGraphState.Off;
         Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
         Assert.Contains("cannot tell", Assert.Single(_said));
+        // served, and its bytes do not decode: what it enters cannot be told either
+        _said.Clear();
+        VillagerMoves.TemplateGraph = _ => (true, other);
+        VillagerMoves.GraphInfo = g => new AnimationGraphInfo(g, AnimationGraphSource.Mod, "othermod", "879f3c947c7cb635");
+        VillagerMoves.EntersIn = (_, _) => null;
+        Assert.Null(game.Moves(Him, VillagerFightStyle.Unarmed, out _));
+        Assert.Contains($"{other:D}", Assert.Single(_said));
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        Assert.True(VillagerMoves.EnteredBy(Him)!(0x5e840c07u));  // his downed poses go by the villagers' graph
         // a style whose hits cannot land is refused whatever the graph
         Assert.NotNull(game.Moves(Him, VillagerFightStyle.Hammer, out _));
     }

@@ -111,7 +111,8 @@ internal static class VillagerMoves
     /// <summary>The graph one villager really uses, as this side serves it; null: it has none, or it cannot be told or read
     /// (<see cref="WhyNotOn"/> says which).</summary>
     internal static AnimationGraphInfo? GraphOfVillager(EntityId e) => TemplateGraph(e).Graph is { } g ? GraphInfo(g) : null;
-    internal static Func<AnimationGraphInfo, uint, bool> EntersIn = static (g, id) => g.Enters(id);
+    /// <summary>Whether a graph enters a state; null: it is served and cannot be read (its bytes do not decode here).</summary>
+    internal static Func<AnimationGraphInfo, uint, bool?> EntersIn = static (g, id) => PlayerAnimStates.GraphEntersOrUnknown(g.Graph, id);
     internal static Action<string> Say = static text => RegistryReads.LogOnce(LogLevel.Warn, text);
     // The source names the style: Arsenals.DefineFor replaces what the same owner and source wrote before, so one source for every
     // style would remove the first style's arsenal when the second is written.
@@ -125,7 +126,8 @@ internal static class VillagerMoves
     /// that land (greatsword and hammer have none in this build: their hits need a weapon tag), and the villager graph holds the player's
     /// combat machines and enters the state of each of them. <paramref name="graph"/> is the graph one villager really uses
     /// (<see cref="GraphOfVillager"/>): when it is not the villagers' graph, or a mod serves its own in its place, that graph is
-    /// judged and the states it lacks are named; without one (null) the villagers' graph is judged, so for one villager ask
+    /// judged and the states it lacks are named (one that is served and cannot be read refuses nothing, and kiln.log says so
+    /// once); without one (null) the villagers' graph is judged, so for one villager ask
     /// <see cref="WhyNotOn"/>, which knows why there is none. Any thread.</summary>
     internal static string? WhyNot(string key, AnimationGraphInfo? graph = null)
     {
@@ -136,7 +138,8 @@ internal static class VillagerMoves
                    "(keen::ItemSequence.sequenceEntityTag), which a villager's body does not carry yet";
         if (graph is not null && Own(graph))
         {
-            var missing = s.Landing.Where(m => !EntersIn(graph, m.StateId)).Select(m => $"{m.State} (0x{m.StateId:x8})").Distinct().ToList();
+            if (s.Landing.Any(m => EntersIn(graph, m.StateId) is null)) return Unsure(Unreadable(graph.Graph));
+            var missing = s.Landing.Where(m => EntersIn(graph, m.StateId) == false).Select(m => $"{m.State} (0x{m.StateId:x8})").Distinct().ToList();
             return missing.Count == 0 ? null
                 : $"{graph.DisplayName} does not enter {string.Join(", ", missing)}: the moves of {s.Key} would not play";
         }
@@ -175,9 +178,14 @@ internal static class VillagerMoves
         if (!known) Unsure(Untold);
         else if (graph is not { } g) return null;
         else if ((info = GraphInfo(g)) is null && g != PlayerAnimStates.VillagerGraphId) Unsure(Unreadable(g));
-        if (info is not null && Own(info)) return id => EntersIn(info, id);
         var merged = Graph() == PlayerAnimGraphState.Merged;
-        return id => merged && Enters(id);
+        if (info is null || !Own(info)) return id => merged && Enters(id);
+        return id =>
+        {
+            if (EntersIn(info, id) is { } enters) return enters;
+            Unsure(Unreadable(info.Graph));
+            return merged && Enters(id);
+        };
     }
 
     // A villager's own graph is asked when it is not the villagers' graph, or a mod serves its own in its place.
