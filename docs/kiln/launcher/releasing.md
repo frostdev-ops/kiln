@@ -443,9 +443,15 @@ tools/pipe/pipe accept STEP --reason "what you saw"              # then release.
 **The labs on real servers.** With the word `gate` too (`KILN_PIPE_STAGES="checks files gate"`) the release's own files have to pass the labs
 `labs/gate-*` (`labs/README.md`, "The gate of a release"; the steps are in `pipeline/checks/gate.toml`): servers with this Kiln, one per lab,
 side by side. With `files` they begin when the runtime is finished, beside the rest of the build, and get their processor time before it. Their
-lines follow the checks' lines and stop the release in the same way. A red lab is played on the last released Kiln as well: `FAIL` means that one does it right.
+lines follow the checks' lines and stop the release in the same way. They run the game, mods and the last release's programs, so only on a machine that has no
+key: `release.sh` refuses the word anywhere else. A red lab is played on the last released Kiln as well: `FAIL` means that one does it right.
 `[INFRA]` means that both are red, so it is the machine or the lab: `pipe run release-gate --input release=DIR` on another machine tells. `[UNSURE]` needs
-somebody's word, as above, with the gate's own journals:
+somebody's word, as above, with the gate's own journals (below).
+
+The labs play on the newest build of the game that this Kiln has a record of. A machine without it takes it from `KILN_LAB_GAME`, else from Steam, and Steam has only its
+present one. So around a game update: the first release for the new build is held against a last release that does not know it. What that one says there proves nothing,
+`gate-start` says `UNVERIFIED (policy any)` and is `[UNSURE]`; look at the lab's log and accept it. A release that does not know the new build yet needs a folder with the old one in
+`KILN_LAB_GAME`.
 
 ```
 export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/gate-runs

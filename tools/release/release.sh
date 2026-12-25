@@ -172,6 +172,10 @@ for w in ${KILN_PIPE_STAGES:-}; do
 done
 [[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || {
   echo "release: KILN_PIPE_STAGES: the word gate goes with checks" >&2; exit 2; }
+# the labs run the game, mods and the last release as this user, and Wine shows them the whole disk: not where the keys are
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || -n ${KILN_SIGN_RELAY:-} ]] || {
+  echo "release: KILN_PIPE_STAGES: the word gate is for a machine without the release's keys (remote-build.sh). For a folder that was built here:" \
+    "tools/pipe/pipe run release-gate --input release=DIR, on another machine" >&2; exit 2; }
 # a stamp names the commit a stage was built from; a working tree has none to compare with
 if ((resume && worktree)); then
   echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
