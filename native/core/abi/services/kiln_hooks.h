@@ -617,7 +617,8 @@ typedef struct KilnHooksApi {
     uint32_t(KILN_CALL* group_state)(KilnHandle group);
 
     /* last_refusal (since 1.0): why the last raw_detour_ex, patch_group or group_set on this thread was refused, with
-     * typed_refusal's buffer rules; empty after a call that succeeded. */
+     * typed_refusal's buffer rules; empty after a call that succeeded. A patch refused because a patch group holds the
+     * bytes says so here too. */
     KilnResult(KILN_CALL* last_refusal)(char* buf, size_t cap, size_t* len);
 } KilnHooksApi;
 

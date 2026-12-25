@@ -4016,6 +4016,204 @@ void test_brought_prologue() {
     take_order();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Patch groups: several places switched together.
+extern "C" {
+int game_group_a(int);       // mov eax, 1; ret
+int game_group_b(int);       // nop; mov eax, 10; ret      (a thread can stand between the two)
+int game_group_e(int);       // mov eax, 5; ret
+int game_group_c(int);       // nop; lea eax, [rcx + 1]; ret
+int game_group_hooked(int);  // GAME_ASM: x + 1
+}
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
+        ".globl game_group_a\n.def game_group_a; .scl 2; .type 32; .endef\ngame_group_a:\n  mov eax, 1\n  ret\n.balign 32, 0xCC\n"
+        ".globl game_group_b\n.def game_group_b; .scl 2; .type 32; .endef\ngame_group_b:\n  nop\n  mov eax, 10\n  ret\n.balign 32, 0xCC\n"
+        ".globl game_group_e\n.def game_group_e; .scl 2; .type 32; .endef\ngame_group_e:\n  mov eax, 5\n  ret\n.balign 32, 0xCC\n"
+        ".globl game_group_c\n.def game_group_c; .scl 2; .type 32; .endef\ngame_group_c:\n  nop\n  lea eax, [rcx + 1]\n  ret\n"
+        ".balign 32, 0xCC\n" GAME_ASM(game_group_hooked) ".text\n");
+
+KilnPatchItem place(uintptr_t at, const uint8_t* bytes, size_t n, const uint8_t* expected = nullptr) {
+    return KilnPatchItem{sizeof(KilnPatchItem), 0, at, bytes, n, expected};
+}
+bool wait_state(KilnHandle group, uint32_t want) {
+    for (int i = 0; i < 10000; ++i) {
+        if (A->group_state(group) == want) return true;
+        Sleep(1);
+    }
+    return false;
+}
+json map_groups() {
+    const json map = json::parse(chain::map_text({}, "test"), nullptr, false);
+    return map.is_object() && map.contains("patchGroups") ? map["patchGroups"] : json::array();
+}
+
+void test_patch_groups() {
+    std::puts("-- patch groups: several places switched together, all or none");
+    static const uint8_t a2[] = {0xB8, 2, 0, 0, 0};                // mov eax, 2
+    static const uint8_t b20[] = {0x90, 0xB8, 20, 0, 0, 0};        // nop; mov eax, 20
+    static const uint8_t e6[] = {0xB8, 6, 0, 0, 0};                // mov eax, 6
+    static const uint8_t c100[] = {0x90, 0x8D, 0x41, 100};         // nop; lea eax, [rcx + 100]
+    const auto a = reinterpret_cast<uintptr_t>(&game_group_a), b = reinterpret_cast<uintptr_t>(&game_group_b),
+               e = reinterpret_cast<uintptr_t>(&game_group_e), c = reinterpret_cast<uintptr_t>(&game_group_c),
+               hooked = reinterpret_cast<uintptr_t>(&game_group_hooked);
+    const auto byte_at = [](uintptr_t at) { return *reinterpret_cast<const volatile uint8_t*>(at); };
+    for (const uintptr_t f : {a, b, e, c, hooked}) {  // the exe file's bytes, before any write
+        const auto* at = reinterpret_cast<const uint8_t*>(f);
+        g_file[f] = std::vector<uint8_t>(at, at + 32);
+    }
+    const size_t turned = log_count("stood still for");
+    check(game_group_a(0) == 1 && game_group_b(0) == 10 && game_group_e(0) == 5 && game_group_c(41) == 42,
+          "the functions before any group");
+
+    const KilnPatchItem ab[] = {place(b, b20, sizeof b20), place(a, a2, sizeof a2)};  // any order
+    KilnHandle g = 0;
+    check(A->patch_group(6, ab, 2, &g) == KILN_OK && g && A->group_state(g) == KILN_PATCH_GROUP_OFF &&
+              game_group_a(0) == 1 && game_group_b(0) == 10 && log_count("stood still for") == turned,
+          "a group is made off: nothing is written and no thread is stopped", why_refused());
+    check(A->group_set(g, 1) == KILN_OK && wait_state(g, KILN_PATCH_GROUP_ON) && game_group_a(0) == 2 &&
+              game_group_b(0) == 20, "turned on: every place", why_refused());
+    json groups = map_groups();
+    check(groups.size() == 1 && groups[0]["owner"] == "test" && groups[0]["state"] == "on" && groups[0]["places"].size() == 2,
+          "hooks.json lists the group", groups.dump());
+    uint32_t state = 99;
+    uint64_t generation = 0;
+    check(A->code_state(a, 5, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED,
+          "code_state calls the written places Kiln's", std::to_string(state));
+    check(A->group_set(g, 0) == KILN_OK && wait_state(g, KILN_PATCH_GROUP_OFF) && game_group_a(0) == 1 &&
+              game_group_b(0) == 10, "turned off: the old bytes");
+    check(A->code_state(a, 5, &state, &generation) == KILN_OK && state == KILN_CODE_ORIGINAL, "and original again",
+          std::to_string(state));
+
+    // ---- who has a place ----
+    KilnHandle other = 0, patch = 0;
+    const KilnPatchItem in_b[] = {place(b + 1, b20 + 1, 5)};
+    check(A->patch_group(4, in_b, 1, &other) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("already in a patch group of test") != std::string::npos,
+          "a second group on a place is told who has it", why_refused());
+    check(A->patch(4, a, a2, sizeof a2, &patch) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("a patch group of test") != std::string::npos && game_group_a(0) == 1,
+          "a single patch on a group's place is refused, off or on", why_refused());
+    static int (*cont)(int) = nullptr;
+    static auto pass_on = +[](int x) { return cont(x); };
+    const auto o = ord(0, "t/group-hook");
+    check(A->raw_detour(4, a, &o, reinterpret_cast<void*>(pass_on), reinterpret_cast<void**>(&cont), nullptr) ==
+              KILN_ERR_UNAVAILABLE && log_has("a patch group of test holds"),
+          "a hook over a group's place is refused too");
+
+    check(A->patch(4, e, e6, sizeof e6, &patch) == KILN_OK, "a single patch elsewhere");
+    const KilnPatchItem ce[] = {place(c, c100, sizeof c100), place(e, e6, sizeof e6)};
+    check(A->patch_group(6, ce, 2, &other) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("already patched by native:alpha") != std::string::npos,
+          "a group over a single patch is told who has it", why_refused());
+    A->unpatch(patch);
+    check(A->patch(4, c, c100, sizeof c100, &patch) == KILN_OK && A->unpatch(patch) == KILN_OK,
+          "and the refused group holds none of its other places");
+
+    check(A->raw_detour(4, hooked, &o, reinterpret_cast<void*>(pass_on), reinterpret_cast<void**>(&cont), nullptr) ==
+              KILN_OK, "a hooked function");
+    const KilnPatchItem on_hook[] = {place(e, e6, sizeof e6), place(hooked, a2, 1)};
+    check(A->patch_group(6, on_hook, 2, &other) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("a Kiln hook is on") != std::string::npos &&
+              why_refused().find("native:alpha") != std::string::npos,
+          "a group over a hook is told whose it is", why_refused());
+
+    const uint8_t not_there[] = {0x11, 0x22, 0x33, 0x44};
+    const KilnPatchItem expects[] = {place(c, c100, sizeof c100, not_there)};
+    check(A->patch_group(6, expects, 1, &other) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("not what the place expects") != std::string::npos,
+          "expected bytes that differ refuse the group", why_refused());
+    const KilnPatchItem twice[] = {place(c, c100, 4), place(c + 3, c100, 1)};
+    check(A->patch_group(6, twice, 2, &other) == KILN_ERR_INVALID_ARGUMENT &&
+              why_refused().find("overlap") != std::string::npos, "two places of one group may not overlap", why_refused());
+    check(A->patch_group(6, ce, 0, &other) == KILN_ERR_INVALID_ARGUMENT && !why_refused().empty(), "no places");
+    const KilnPatchItem bad_item[] = {place(e, e6, sizeof e6), place(c, nullptr, 4)};
+    check(A->patch_group(6, bad_item, 2, &other) == KILN_ERR_INVALID_ARGUMENT && game_group_e(0) == 5 &&
+              why_refused().find("place 1") != std::string::npos, "a bad item refuses the whole group and names it",
+          why_refused());
+
+    // ---- the memory changed since the group was made ----
+    const uint8_t eleven = 11;
+    foreign_write(b + 2, &eleven, 1);
+    check(A->group_set(g, 1) == KILN_ERR_UNAVAILABLE && A->group_state(g) == KILN_PATCH_GROUP_OFF && game_group_a(0) == 1 &&
+              game_group_b(0) == 11 && why_refused().find("no longer what it was") != std::string::npos,
+          "changed bytes: the group stays off and no place is written", why_refused());
+    const uint8_t ten = 10;
+    foreign_write(b + 2, &ten, 1);
+
+    // ---- a thread stands in the last place ----
+    g_exit_thread = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitThread"));
+    KilnHandle gce = 0;
+    check(A->patch_group(6, ce, 2, &gce) == KILN_OK, "a group of two places");
+    HANDLE th = park_thread(reinterpret_cast<void*>(c), 1, false, 41, false);
+    check(th != nullptr, "a thread parked inside the second place");
+    if (!th) return;
+    check(A->group_set(gce, 1) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_WAITING_ON && game_group_e(0) == 5 &&
+              byte_at(c + 3) == 1, "it waits, and neither place is written", std::to_string(A->group_state(gce)));
+    ResumeThread(th);
+    DWORD exit_code = 0;
+    check(WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &exit_code) && exit_code == 42,
+          "the thread runs on in the old code", std::to_string(exit_code));
+    CloseHandle(th);
+    check(wait_state(gce, KILN_PATCH_GROUP_ON) && game_group_e(0) == 6 && game_group_c(41) == 141,
+          "then Kiln writes both by itself");
+
+    // ---- the owner goes while the group waits to be turned off ----
+    th = park_thread(reinterpret_cast<void*>(c), 1, false, 41, false);
+    check(th != nullptr, "a thread parked inside the patched place");
+    if (!th) return;
+    check(A->group_set(gce, 0) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_WAITING_OFF, "asked off: it waits");
+    check(A->revoke_owner(6) == KILN_OK && A->group_state(gce) == KILN_PATCH_GROUP_NONE &&
+              A->group_state(g) == KILN_PATCH_GROUP_NONE && game_group_e(0) == 6,
+          "the owner goes: the call does not wait, and nothing is half put back");
+    groups = map_groups();
+    check(groups.size() == 1 && groups[0]["state"] == "restoring", "hooks.json says it is being put back", groups.dump());
+    check(A->patch(4, e, e6, sizeof e6, &patch) == KILN_ERR_UNAVAILABLE, "its places stay held until then");
+    ResumeThread(th);
+    check(WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &exit_code) && exit_code == 141,
+          "the thread runs on in the patched code", std::to_string(exit_code));
+    CloseHandle(th);
+    bool back = false;
+    for (int i = 0; i < 10000 && !back; ++i, Sleep(1)) back = map_groups().empty();
+    check(back && game_group_e(0) == 5 && game_group_c(41) == 42, "then both places are the game's again");
+    check(A->patch(4, e, e6, sizeof e6, &patch) == KILN_OK && A->unpatch(patch) == KILN_OK, "and free");
+
+    // ---- 1000 switches while two threads run through the places ----
+    KilnHandle churn = 0;
+    check(A->patch_group(6, ab, 2, &churn) == KILN_OK, "a group for the churn");
+    std::atomic<bool> stop{false};
+    std::atomic<int> wrong{0};
+    std::atomic<uint64_t> calls{0};
+    const auto run = [&] {
+        while (!stop.load(std::memory_order_relaxed)) {
+            const int x = game_group_a(0), y = game_group_b(0);
+            if ((x != 1 && x != 2) || (y != 10 && y != 20)) ++wrong;
+            ++calls;
+        }
+    };
+    std::thread t1(run), t2(run);
+    int switched = 0, mixed = 0;
+    for (int i = 0; i < 1000; ++i) {
+        const uint32_t on = i % 2 == 0 ? 1 : 0;
+        if (A->group_set(churn, on) != KILN_OK || !wait_state(churn, on ? KILN_PATCH_GROUP_ON : KILN_PATCH_GROUP_OFF)) break;
+        ++switched;
+        // once it says so, both places are in that state
+        if (byte_at(a + 1) != (on ? 2 : 1) || byte_at(b + 2) != (on ? 20 : 10)) ++mixed;
+    }
+    stop = true;
+    t1.join();
+    t2.join();
+    check(switched == 1000 && mixed == 0 && wrong == 0 && calls > 0,
+          "1000 switches under two running threads: every place each time, and no call saw anything else",
+          std::to_string(switched) + " switches, " + std::to_string(mixed) + " half done, " + std::to_string(wrong.load()) +
+              " wrong results in " + std::to_string(calls.load()) + " calls");
+    check(A->unpatch(churn) == KILN_OK && A->group_state(churn) == KILN_PATCH_GROUP_NONE && game_group_a(0) == 1 &&
+              game_group_b(0) == 10, "unpatch ends a group and puts the bytes back");
+    check(A->unpatch(churn) == KILN_ERR_NOT_FOUND && A->group_set(churn, 1) == KILN_ERR_NOT_FOUND &&
+              why_refused() == "there is no such patch group", "and it is gone", why_refused());
+    A->revoke_owner(4);
+    take_order();
+}
+
 int main(int argc, char** argv) {
     // The game's section: the range the hooks service treats as the image.
     auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
@@ -4147,6 +4345,7 @@ int main(int argc, char** argv) {
     test_site_check();
     test_protected_ranges();
     test_brought_prologue();
+    test_patch_groups();
 
     {
         std::lock_guard lock(g_log_mutex);

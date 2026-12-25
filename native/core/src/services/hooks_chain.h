@@ -140,6 +140,27 @@ uintptr_t continuation_of(KilnHandle link);
 // target's trampoline). Lock-free; a link installed or revoked meanwhile may be seen either way.
 bool continuation_has_links(KilnHandle link);
 
+// ---- several places written together (patch groups; the groups themselves are hooks.cpp's) ----
+struct CodeSpan {
+    uintptr_t address = 0;
+    const uint8_t* bytes = nullptr;
+    size_t size = 0;
+};
+struct SpanWrite {
+    bool written = false;         // every span, or none
+    bool protect_failed = false;  // a span's page could not be made writable (nothing written)
+    uint32_t inside = 0;          // threads standing strictly inside a span
+    uint32_t unchecked = 0;       // threads that could not be stopped or read (a list that failed counts as one)
+    double stopped_ms = 0;
+};
+// Writes every span with all other threads stopped, or none: not while a thread stands strictly inside one (a span's
+// first byte is fine), nor while a thread cannot be checked (`even_unchecked`: written then). The caller holds its own
+// writer lock and code::registry()'s, merges spans that touch, and logs; nothing is logged here.
+SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unchecked);
+// The target whose detour bytes overlap [address, address + size), as "rva 0x... (<owners of its links>)"; "" when none.
+// Takes the chain mutex: call it before the patch mutex, never under code::registry()'s lock.
+std::string detour_over(uintptr_t address, size_t size);
+
 // True when `h` is a link handle (revoke() of a patch handle is the caller's business).
 bool is_link_handle(KilnHandle h);
 KilnResult revoke(KilnHandle h);

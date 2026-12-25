@@ -925,13 +925,9 @@ void read_stopped_positions(std::vector<Stopped>& th, FreezeReport& rep, QueryTh
     }
 }
 
-// Nothing in here may allocate, log, lock or throw: other threads are stopped.
-void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const PatchBytes& pb, const IpMap* map,
-                                uintptr_t tramp, FreezeReport& rep, uint32_t* unchecked = nullptr,
-                                QueryThreadFn query = nullptr) {
-    LARGE_INTEGER t0, t1, freq;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&t0);
+// Stops every listed thread but the calling one. `strict`: a thread whose id cannot be read counts as unchecked.
+// Nothing in here may allocate, log, lock or throw: threads are being stopped.
+void suspend_listed(std::vector<Stopped>& th, FreezeReport& rep, bool strict) {
     for (Stopped& s : th) {
         // Only a signalled thread object proves termination. An exit status alone is not a wait:
         // termination may be asynchronous, and 259 is also a legitimate final exit code.
@@ -941,7 +937,7 @@ void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const 
             const DWORD error = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
             if (wait == WAIT_OBJECT_0) { ++rep.exited; continue; }
             GetExitCodeThread(s.h, &code);  // diagnostic only
-            if (unchecked) { ++rep.no_context; rep.note(0, error, code, true); }
+            if (strict) { ++rep.no_context; rep.note(0, error, code, true); }
             continue;
         }
         if (s.skip) continue;  // the calling thread
@@ -953,6 +949,16 @@ void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const 
         ++rep.unstopped;
         rep.note(GetThreadId(s.h), error, code, false);
     }
+}
+
+// Nothing in here may allocate, log, lock or throw: other threads are stopped.
+void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const PatchBytes& pb, const IpMap* map,
+                                uintptr_t tramp, FreezeReport& rep, uint32_t* unchecked = nullptr,
+                                QueryThreadFn query = nullptr) {
+    LARGE_INTEGER t0, t1, freq;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+    suspend_listed(th, rep, unchecked != nullptr);
     read_stopped_positions(th, rep, query);
     alignas(16) CONTEXT ctx;
     if (unchecked) {
@@ -1017,6 +1023,45 @@ bool enable_detour(Target& t, FreezeReport& rep, uint32_t* unchecked = nullptr) 
     write_with_threads_stopped(th, t.addr, pb, have_map ? &map : nullptr, t.trampoline, rep, unchecked, query);
     for (Stopped& s : th) CloseHandle(s.h);
     return rep.written;
+}
+
+// A patch group's write (write_spans_stopped). `old` has room for one protection per span. Nothing in here may
+// allocate, log, lock or throw: other threads are stopped.
+void write_spans_frozen(std::vector<Stopped>& th, const CodeSpan* spans, size_t count, DWORD* old, bool even_unchecked,
+                        FreezeReport& rep, SpanWrite& out, QueryThreadFn query) {
+    suspend_listed(th, rep, true);
+    read_stopped_positions(th, rep, query);
+    for (const Stopped& s : th) {
+        if (!s.has_rip) continue;
+        for (size_t i = 0; i < count; ++i)
+            if (s.rip > spans[i].address && s.rip < spans[i].address + spans[i].size) {
+                ++out.inside;
+                break;
+            }
+    }
+    out.unchecked = static_cast<uint32_t>(rep.unopened + rep.unstopped + rep.no_context);
+    if (!out.inside && (!out.unchecked || even_unchecked)) {
+        size_t open = 0;
+        while (open < count && VirtualProtect(reinterpret_cast<void*>(spans[open].address), spans[open].size,
+                                              PAGE_EXECUTE_READWRITE, &old[open]))
+            ++open;
+        if (open == count) {
+            for (size_t i = 0; i < count; ++i) {
+                std::memcpy(reinterpret_cast<void*>(spans[i].address), spans[i].bytes, spans[i].size);
+                FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(spans[i].address), spans[i].size);
+            }
+            out.written = true;
+        } else {
+            out.protect_failed = true;
+        }
+        // Newest first: two spans on one page get back the protection the page had before the first of them.
+        while (open--) {
+            DWORD tmp = 0;
+            VirtualProtect(reinterpret_cast<void*>(spans[open].address), spans[open].size, old[open], &tmp);
+        }
+    }
+    for (Stopped& s : th)
+        if (s.suspended) ResumeThread(s.h);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1236,6 +1281,18 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     if (protected_refusal(addr, saved.empty() ? kFootprint : saved.size(), where, kind, owner, who)) {
         t->hook = {};  // frees the trampoline; nothing was written
         because("the replaced bytes reach code a Kiln service protects for an engine call");
+        return fail(false);
+    }
+    // A patch group holds its places while it exists, on or off: no detour goes over them. Not remembered either: the
+    // group may be removed.
+    if (const auto* held = code::registry().reserved_overlap_locked(addr, saved.empty() ? kFootprint : saved.size())) {
+        t->hook = {};
+        const std::string text = "a patch group of " + held->holder + " holds some of the bytes it would replace";
+        because(text);
+        static std::set<uintptr_t> logged;
+        if (logged.size() < kMaxTargets && logged.insert(addr).second)
+            KLOG_W("hooks: %s hook on %s by %s refused, nothing written: %s", kind_name(kind), where.text.c_str(),
+                   who.c_str(), text.c_str());
         return fail(false);
     }
     const std::vector<uint8_t> expected = physical_known
@@ -2201,6 +2258,46 @@ bool continuation_has_links(KilnHandle link) {
     Link* l = lookup(link);
     if (!l || !l->live.load(std::memory_order_acquire) || !l->next || !l->target) return false;
     return l->next->load(std::memory_order_acquire) != l->target->trampoline;  // trampoline: fixed once the target exists
+}
+
+SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unchecked) {
+    SpanWrite out;
+    const QueryThreadFn query = query_thread_fn();  // before the freeze
+    std::vector<Stopped> th;
+    th.reserve(512);  // the freeze must not allocate
+    std::vector<DWORD> old(count);
+    FreezeReport rep;
+    if (!open_threads_nt(th) && !open_threads_toolhelp(th, rep.unopened, true)) {
+        out.unchecked = 1;
+        return out;
+    }
+    LARGE_INTEGER t0, t1, freq;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+    write_spans_frozen(th, spans, count, old.data(), even_unchecked, rep, out, query);
+    QueryPerformanceCounter(&t1);
+    out.stopped_ms = 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(freq.QuadPart);
+    for (Stopped& s : th) CloseHandle(s.h);
+    return out;
+}
+
+std::string detour_over(uintptr_t address, size_t size) {
+    State& s = S();
+    std::lock_guard lock(s.mutex);
+    for (Target* t : s.targets) {
+        PatchBytes pb;
+        const size_t len = make_patch(*t, pb) ? pb.len : kFootprint;
+        if (address >= t->addr + len || t->addr >= address + size) continue;
+        std::vector<std::string> seen;
+        std::string owners;
+        for (const Link* l : t->order) {
+            if (std::find(seen.begin(), seen.end(), l->owner_name) != seen.end()) continue;
+            seen.push_back(l->owner_name);
+            owners += (owners.empty() ? "" : ", ") + l->owner_name;
+        }
+        return t->where.text + (owners.empty() ? std::string() : " (" + owners + ")");
+    }
+    return {};
 }
 
 bool is_link_handle(KilnHandle h) { return lookup(h) != nullptr; }
