@@ -247,9 +247,18 @@ public sealed class RidersLabTestMod : Mod
         return Surface(top);
     }
 
-    /// <summary>A place on the ground beside <paramref name="home"/>.</summary>
-    private static async Task<WorldPosition> On(WorldPosition home, double dx, double dz, double lift = 0) =>
-        new(home.X + dx, await Floor(home.X + dx, home.Z + dz, home.Y, true) + lift, home.Z + dz);
+    /// <summary>A place on the ground beside <paramref name="home"/>: there, or a step or two from it where that
+    /// column has no surface at this level (a ledge, a drop).</summary>
+    private static async Task<WorldPosition> On(WorldPosition home, double dx, double dz, double lift = 0)
+    {
+        InvalidOperationException? none = null;
+        foreach (var (ox, oz) in new[] { (0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (2.0, 2.0), (-2.0, -2.0) })
+        {
+            try { return new(home.X + dx + ox, await Floor(home.X + dx + ox, home.Z + dz + oz, home.Y, true) + lift, home.Z + dz + oz); }
+            catch (InvalidOperationException e) { none ??= e; }
+        }
+        throw none!;
+    }
 
     /// <summary>A place on the ground <paramref name="away"/> metres from <paramref name="home"/>: the first side that
     /// has open ground at that level.</summary>
