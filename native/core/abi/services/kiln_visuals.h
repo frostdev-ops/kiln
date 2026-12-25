@@ -16,6 +16,9 @@
  * At 136 bytes v2 adds body_shapes (char-1b-body, since 0.2.0-dev.33.18): a client's drawn body size per entity
  * (KilnVisualsBodyShape). Check the capability rows visuals.body_scale (drawn size) and visuals.body_labels (nameplate and
  * prompt offsets).
+ * At 184 bytes v2 adds parts in mods' places (since 0.2.0-dev.33.34, experimental, not yet seen in a real game):
+ * placed_part_defs, placed_parts and placed_part_state. A client draws up to one model per place on a character beside the
+ * game's own 24 slots. Check the capability row visuals.body_places.
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -250,6 +253,67 @@ typedef struct KilnVisualsCreatureModelState {
     uint8_t drawn_model[16]; /* what this game last drew; own_model while revision is 0 */
 } KilnVisualsCreatureModelState;
 
+/* Parts in mods' places (since 0.2.0-dev.33.34). A *place* is a number of a mod's (the FNV-1a 32 of "mod:place"); one
+ * character draws at most one part in one place, beside what the game's 24 slots draw. A *def* says what the part of one
+ * item looks like; a character's *list* says which parts it has. Masks are RenderEquipment's: slot bits are
+ * keen::VisualEquippedItems (the BodyPart values), fits are keen::BlendShapeFlags. */
+enum {
+    KILN_VISUALS_PLACED_NOT_IN_FIRST_PERSON = 1u, /* the own character's part is not drawn in first person */
+    KILN_VISUALS_PLACED_HAIR_GRADIENT = 2u,       /* shaded with the character's hair colour */
+    KILN_VISUALS_PLACED_BEARD_GRADIENT = 4u,      /* shaded with the character's beard colour */
+};
+enum { /* KilnVisualsPlacedPartState.state */
+    KILN_VISUALS_PLACED_DRAWN = 0,
+    KILN_VISUALS_PLACED_HIDDEN = 1,      /* there, and not drawn now (gear over it, first person, ...) */
+    KILN_VISUALS_PLACED_NOT_LOADED = 2,  /* no def yet, the model is still loading or did not load, or not met yet */
+    KILN_VISUALS_PLACED_NO_POSE = 3,     /* the pose its bones follow is not there (yet) */
+    KILN_VISUALS_PLACED_SCENE_FULL = 4,  /* the renderer made no instance; tried again */
+    KILN_VISUALS_PLACED_UNAVAILABLE = 5, /* no model fits this character, or the item names none */
+};
+
+/* One model of a def: for characters that have all of `fits`; of several, the one with the most fits, then the one with
+ * Female, then the lowest number. model all zero: the model the item itself names for the character. bone_set 0: bound to
+ * the player's own pose; else the FNV-1a 32 of the mod's bone set "mod:set", and bound to that set's pose. */
+typedef struct KilnVisualsPlacedModel {
+    uint32_t fits;
+    uint8_t model[16];
+    uint32_t bone_set;
+} KilnVisualsPlacedModel;
+
+typedef struct KilnVisualsPlacedPartDef {
+    uint32_t item_id;
+    uint32_t place_id;
+    uint32_t hidden_with; /* slots: not drawn while the equipment hides one of them */
+    uint32_t hidden_by;   /* slots: not drawn while one of them draws something */
+    uint32_t hidden_for;  /* fits: not drawn while the character has one of them */
+    uint32_t flags;       /* KILN_VISUALS_PLACED_* */
+    uint32_t hides;       /* slots this part hides */
+    uint32_t adds_fits;   /* fits this part raises */
+    const KilnVisualsPlacedModel* models;
+    uint32_t model_count;  /* at most 256 */
+    uint32_t region_count; /* at most 255 */
+    const uint8_t* regions; /* region_count x 16 bytes, one shape GUID each */
+} KilnVisualsPlacedPartDef;
+
+/* One part of one character. flags bit i: colour i is color<i> here (the game's 0xAABBGGRR), else the character's own
+ * skin, eyebrow or eye colour. */
+typedef struct KilnVisualsPlacedPart {
+    uint32_t place_id;
+    uint32_t item_id;
+    uint32_t flags;
+    uint32_t color0;
+    uint32_t color1;
+    uint32_t color2;
+} KilnVisualsPlacedPart;
+
+typedef struct KilnVisualsPlacedPartState {
+    uint32_t place_id;
+    uint32_t item_id;
+    uint32_t state; /* KILN_VISUALS_PLACED_* states */
+    uint32_t bone_set;
+    uint8_t model[16]; /* the model asked for, all zero while none is */
+} KilnVisualsPlacedPartState;
+
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
     KilnResult (KILN_CALL* set)(KilnOwner owner, const KilnVisualOverride* entry);
@@ -323,6 +387,21 @@ typedef struct KilnVisualsApi {
     /* Appended at 152. The model an item (item_id != 0) or a template (by name) is drawn with. Tick thread.
      * KILN_ERR_NOT_FOUND: no such item or template, or it names no model. */
     KilnResult (KILN_CALL* model_guid)(uint32_t item_id, KilnStr template_name, uint8_t out_guid[16]);
+    /* Appended at 160 (since 0.2.0-dev.33.34, experimental). Replaces the owner's defs; count 0 takes them away. Rows are
+     * row_size apart (>= sizeof). The newest set of any owner with a def for an item counts. A dedicated server accepts
+     * and draws nothing. Any thread. */
+    KilnResult (KILN_CALL* placed_part_defs)(KilnOwner owner, const KilnVisualsPlacedPartDef* defs, uint32_t count,
+                                             uint32_t row_size);
+    /* The whole list of one character for this owner (entity_id as this game numbers it); 0 parts and 0 regions take the
+     * owner's row away. The newest list of any owner counts. Kiln keeps it until it is replaced, the owner goes, or the
+     * service does: the caller clears its lists when the world changes. A dedicated server accepts and draws nothing. */
+    KilnResult (KILN_CALL* placed_parts)(KilnOwner owner, uint32_t entity_id, const KilnVisualsPlacedPart* parts,
+                                         uint32_t count, uint32_t row_size, const uint8_t* regions,
+                                         uint32_t region_count);
+    /* What the last drawn step found for each part of one character. *count: how many there are; fewer places in `out`
+     * than that: KILN_ERR_BUFFER_TOO_SMALL and nothing copied. Any thread. */
+    KilnResult (KILN_CALL* placed_part_state)(uint32_t entity_id, KilnVisualsPlacedPartState* out, uint32_t capacity,
+                                              uint32_t* count);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -336,8 +415,15 @@ static_assert(offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(Kil
               offsetof(KilnVisualsApi, hide_attachments) == 112 && offsetof(KilnVisualsApi, model_bounds) == 120 &&
               offsetof(KilnVisualsApi, body_shapes) == 128 && offsetof(KilnVisualsApi, creature_models) == 136 &&
               offsetof(KilnVisualsApi, creature_model_state) == 144 && offsetof(KilnVisualsApi, model_guid) == 152 &&
-              sizeof(KilnVisualsApi) == 160,
+              offsetof(KilnVisualsApi, placed_part_defs) == 160 && offsetof(KilnVisualsApi, placed_parts) == 168 &&
+              offsetof(KilnVisualsApi, placed_part_state) == 176 && sizeof(KilnVisualsApi) == 184,
               "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsPlacedModel) == 24 && offsetof(KilnVisualsPlacedModel, bone_set) == 20,
+              "placed model layout");
+static_assert(sizeof(KilnVisualsPlacedPartDef) == 56 && offsetof(KilnVisualsPlacedPartDef, models) == 32 &&
+                  offsetof(KilnVisualsPlacedPartDef, regions) == 48,
+              "placed part def layout (x64)");
+static_assert(sizeof(KilnVisualsPlacedPart) == 24 && sizeof(KilnVisualsPlacedPartState) == 32, "placed part layouts");
 static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, model_guid) == 20,
               "creature model row layout");
 static_assert(sizeof(KilnVisualsCreatureModelState) == 48 && offsetof(KilnVisualsCreatureModelState, drawn_model) == 32,

@@ -300,7 +300,8 @@ public:
     //     a model, which starts its load, and whether it is loaded;
     //   uint32_t create(const Guid&, const void* transform) (0: the scene is full); void remove(uint32_t handle);
     //   void bind(handle, pose); void place(handle, transform, teleport); void color(handle, index, value);
-    //   void gradient(handle, texture); void visible(handle, bool);
+    //   void gradient(handle, texture); void visible(handle, bool); bool may_make() (false: no more new instances in
+    //   this step);
     //   uint32_t pose_for(entity, set) (0: there is none yet); bool item_model(item, blend, Guid*).
     struct Drawn {
         uint32_t place = 0;
@@ -394,6 +395,9 @@ public:
         std::lock_guard lock(seen_mu_);
         seen_.clear();
     }
+
+    // Whether begin() already ran for this step.
+    bool begun(uint64_t step) const { return step == step_; }
 
     size_t instances() const {
         size_t n = 0;
@@ -546,6 +550,7 @@ private:
             }
             return kNotLoaded;
         }
+        if (!game.may_make()) return kNotLoaded;  // next step
         const uint32_t handle = game.create(model, c.transform);
         if (!handle) {
             d.again = count_ + kRetrySteps;

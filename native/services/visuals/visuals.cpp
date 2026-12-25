@@ -28,6 +28,7 @@
 #include "body_attach.h"
 #include "body_masks.h"
 #include "body_physics.h"
+#include "body_places.h"
 #include "body_scale.h"
 #include "creature_attachments.h"
 #include "creature_model.h"
@@ -749,7 +750,8 @@ void sync_visual_hooks(bool force_disarm = false) {
     std::lock_guard lk(g_subs.mu);
     sync_body_hooks_locked(force_disarm);
     kbm::body_masks_sync(!force_disarm && g_subs.ready && g_store.body_mask_entities() > 0);
-    const bool want = !force_disarm && g_subs.ready && g_store.active_count() > 0;
+    const bool want =
+        !force_disarm && g_subs.ready && (g_store.active_count() > 0 || kpl::places_masks_wanted());
     if (want == g_subs.armed) return;
     if (!want) {
         // Disarm before before after so an in-flight call can finish matching its after, then preview and glider.
@@ -919,6 +921,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kpl::places_retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -954,6 +957,7 @@ KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kpl::places_retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -985,6 +989,21 @@ KilnResult KILN_CALL api_get_effective_ex(uint32_t entity_id, uint32_t slot, Kil
     return g_store.get_effective_ex(entity_id, slot, out, out_colors);
 }
 
+// Parts in mods' places: body_places.cpp keeps them. A part that hides body parts or raises fits needs the equipment hook.
+KilnResult KILN_CALL api_placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPartDef* defs, uint32_t count,
+                                          uint32_t row_size) {
+    const KilnResult rc = kpl::placed_part_defs(owner, defs, count, row_size);
+    if (rc == KILN_OK) sync_visual_hooks();
+    return rc;
+}
+
+KilnResult KILN_CALL api_placed_parts(KilnOwner owner, uint32_t entity_id, const KilnVisualsPlacedPart* parts, uint32_t count,
+                                      uint32_t row_size, const uint8_t* regions, uint32_t region_count) {
+    const KilnResult rc = kpl::placed_parts(owner, entity_id, parts, count, row_size, regions, region_count);
+    if (rc == KILN_OK) sync_visual_hooks();
+    return rc;
+}
+
 const KilnVisualsApi kVisualsTable = {
     {sizeof(KilnVisualsApi), KILN_VISUALS_VERSION},
     &api_set,
@@ -1006,6 +1025,9 @@ const KilnVisualsApi kVisualsTable = {
     &kcm::creature_models,  // creature_model.cpp
     &kcm::creature_model_state,
     &kcm::model_guid,
+    &api_placed_part_defs,  // parts in mods' places: body_places.cpp
+    &api_placed_parts,
+    &kpl::placed_part_state,
 };
 
 void KILN_CALL on_unload(void*) {
@@ -1039,6 +1061,7 @@ void KILN_CALL on_unload(void*) {
     kba::attach_unload();
     kbm::body_masks_unload();
     kbp::physics_unload();
+    kpl::places_unload();
     kiln::retire::shut_down();
 }
 
@@ -1066,6 +1089,7 @@ void KILN_CALL on_ready(void*) {
     kba::attach_ready(g_caps, g_world);  // body-width-attach: held items on unevenly scaled bodies (client only)
     kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     kcm::creatures_ready(g_caps);
+    kpl::places_ready(g_caps, g_world);  // parts in mods' places (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1529,6 +1553,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kba::attach_init(api, owner);
     kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
+    kpl::places_init(api, owner);
+    g_store.set_placed_masks(&kpl::places_masks, nullptr);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");

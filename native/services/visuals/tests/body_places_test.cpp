@@ -38,6 +38,7 @@ struct Fake {
     std::map<uint32_t, uint64_t> items;  // item -> model, for defs that name none
     uint32_t next = 1;
     bool full = false;
+    int makes = 1000;  // new instances still allowed
 
     void say(const std::string& s) { calls += calls.empty() ? s : " " + s; }
     std::string take() {
@@ -62,7 +63,9 @@ struct Fake {
         if (broken.count(id)) *failed = true;
         return !broken.count(id) && !loading.count(id);
     }
+    bool may_make() { return makes > 0; }
     uint32_t create(const Guid& g, const void*) {
+        --makes;
         if (full) {
             say("full");
             return 0;
@@ -382,6 +385,20 @@ static void full_scene() {
     CHECK(w.state(1) == kDrawn && w.game.held() == 0);
 }
 
+// A step makes only so many instances (the stage has a time budget): the rest wait for the next one, holding their model.
+static void few_at_a_time() {
+    World w;
+    w.table.set_defs(kA, {def(100, 5, 1), def(101, 6, 2)});
+    w.table.set_entity(kA, 1, {part(5, 100), part(6, 101)}, {});
+    w.game.makes = 1;
+    w.run({character(1)});
+    CHECK(w.game.live.size() == 1 && w.state(1, 0) == kDrawn && w.state(1, 1) == kNotLoaded && w.game.held() == 1);
+    w.game.take();
+    w.game.makes = 1;
+    w.run({character(1)});
+    CHECK(w.game.live.size() == 2 && w.game.held() == 0 && w.state(1, 1) == kDrawn);
+}
+
 static void poses() {
     World w;
     w.table.set_defs(kA, {def(100, 5, 1), def(101, 6, 2, 0xabcd)});
@@ -547,6 +564,7 @@ int main(int argc, char** argv) {
         places_and_changes();
         loading();
         full_scene();
+        few_at_a_time();
         poses();
         items_and_defs();
         table();

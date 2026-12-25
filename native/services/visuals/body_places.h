@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+// Parts in mods' places (KilnVisualsApi.placed_part_defs / placed_parts / placed_part_state): body_places.cpp; the rules
+// are in body_places_core.h.
+#pragma once
+#include "kiln_api.h"
+#include "services/kiln_visuals.h"
+
+struct KilnCapsApi;
+struct KilnWorldApi;
+
+namespace kpl {
+
+void places_init(const KilnApi* api, KilnOwner owner);
+// Reports visuals.body_places; on a player's game with everything there, follows the client world.
+void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world);
+void places_retire(KilnOwner owner);
+void places_unload();
+
+// For the equipment hook (any thread): whether some character's parts hide body parts or raise fits, and the masks of one.
+bool places_masks_wanted();
+bool places_masks(uint32_t entity, uint32_t* hides, uint32_t* fits, void* unused);
+
+KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPartDef* defs, uint32_t count,
+                                      uint32_t row_size);
+KilnResult KILN_CALL placed_parts(KilnOwner owner, uint32_t entity, const KilnVisualsPlacedPart* parts, uint32_t count,
+                                  uint32_t row_size, const uint8_t* regions, uint32_t region_count);
+KilnResult KILN_CALL placed_part_state(uint32_t entity, KilnVisualsPlacedPartState* out, uint32_t capacity, uint32_t* count);
+
+}  // namespace kpl
