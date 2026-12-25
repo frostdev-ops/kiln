@@ -537,6 +537,8 @@ class Engine:
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
         env.update({n: os.environ[n] for n in s.env if n in os.environ})
+        if s.out:
+            env["PIPE_OUT_PATTERNS"] = "\n".join(s.out)
         if s.stamp:
             env.update(PIPE_VERSION=self.tree.version(), PIPE_COMMIT=self.tree.commit, PIPE_DATE=str(self.tree.commit_time()))
         return env

@@ -8,14 +8,24 @@ catalogue file and later part of the pipeline builds on. Tests hold it: `pipe ru
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
 pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
+pipe check  [ID…] [--full|--release|--tier T] [--base COMMIT] [--plan]     without an ID: what your changes touch
+pipe fix    ID… [--patch FILE]  makes the generated files a check compares, in the working tree
 pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
 ```
-A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
-the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`, `lab`,
-`get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For all that start steps: `--input NAME=DIR` gives a folder outside
+the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `lab`, `get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+
+`pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
+`--base`). A check is touched when a file of its `src` differs or went, when its entry differs, or when something it depends on
+is touched. The tiers hold each other: `edit` < `merge` < `full` < `nightly`; `release` stands alone and needs `--input release=DIR`.
+Touched checks of the nightly tier are named, not run. `--plan` lists every check there is, by what happens to it.
+
+`pipe fix ID` runs the check's `fix` command as a build step, so it sees what the check sees and never the working tree, and then copies
+the files it made to their places; files that match `fixes` and are no longer made are removed. `--patch FILE` writes a patch
+for `git apply` instead, for a run on another machine.
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
@@ -51,7 +61,9 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
+| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four | |
+| `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
+| `covers` | files that look like a test, or tools with `--check`, that this entry runs besides what it discovers and names | `[]` |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail) and `stamped = [patterns of step names]`; `[unused]` with `"pattern" = "why no step needs it"`;
@@ -67,7 +79,7 @@ It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=U
 | `PIPE_SRC` | exactly its declared files (sealed: `/k/src`), read only |
 | `PIPE_DEP` | `$PIPE_DEP/<step>/…`, the outputs of each dependency (`/k/dep`), read only |
 | `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
-| `PIPE_OUT` | empty, for its outputs (`/k/out`) |
+| `PIPE_OUT` | empty, for its outputs (`/k/out`). `PIPE_OUT_PATTERNS`: the patterns of its `out`, one on a line |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
@@ -140,6 +152,13 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
 | `done` | `verdict exit wall_s` |
+
+### No check is forgotten
+
+`complete.py` (the entry `catalogue`) fails when a file that looks like a test, or a tool that takes `--check`, belongs to no entry
+of `pipeline/checks`. It belongs to one that discovers it, names it in `run` or `covers`, or whose scripts name it. The rest stands in
+`pipeline/checks/not-a-check.toml`: `schema = 1`, `[files]`, `"pattern" = "the reason, a sentence"`. A line there that matches nothing,
+or a file that an entry runs, is a finding too.
 
 ## The functions others call
 ```python

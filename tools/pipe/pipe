@@ -16,6 +16,7 @@ if sys.version_info < (3, 12):
     sys.exit(3)
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import catalogue  # noqa: E402
 import execute  # noqa: E402
 import formats  # noqa: E402
 import graph as graphs  # noqa: E402
@@ -26,7 +27,7 @@ import runs as runs_  # noqa: E402
 from formats import EXIT, PipeError  # noqa: E402
 from store import Store, disk_full  # noqa: E402
 
-LATER = ("check", "lab", "get", "go", "undo", "prove")
+LATER = ("lab", "get", "go", "undo", "prove")
 
 
 class Parser(argparse.ArgumentParser):
@@ -36,7 +37,7 @@ class Parser(argparse.ArgumentParser):
 
 def arguments(argv):
     p = Parser(prog="pipe", description=__doc__, allow_abbrev=False)
-    sub = p.add_subparsers(dest="command", required=True, metavar="plan | run | status | why | log | accept", parser_class=Parser)
+    sub = p.add_subparsers(dest="command", required=True, metavar="plan | run | check | fix | status | why | log | accept", parser_class=Parser)
 
     def command(name, text):
         return sub.add_parser(name, help=text, description=text, allow_abbrev=False)
@@ -47,15 +48,36 @@ def arguments(argv):
         c.add_argument("--ram-gb", type=float, help="promise steps this much memory (default: 90 %% of what is free)")
         c.add_argument("--has", action="append", default=[], metavar="TAG", help="something this machine offers that no program on PATH shows")
         c.add_argument("--fresh", action="store_true", help="take nothing from the store")
+
+    def running(c):
+        c.add_argument("--here", action="store_true", help="on this machine (today the only way)")
+        c.add_argument("--keep-going", action="store_true", help="go on after a red gate")
+
+    def only(c):
         c.add_argument("--only", action="append", default=[], metavar="STEP", help="only this step of the target, and what it needs")
 
     for name, text in (("plan", "what would run and why; builds and changes nothing"), ("run", "run it here; the same command again resumes")):
         c = command(name, text)
         c.add_argument("target")
         common(c)
+        only(c)
         if name == "run":
-            c.add_argument("--here", action="store_true", help="on this machine (today the only way)")
-            c.add_argument("--keep-going", action="store_true", help="go on after a red gate")
+            running(c)
+    c = command("check", "the checks: without an ID those that your changes touch")
+    c.add_argument("id", nargs="*", help="an entry, a step, or a pattern of them: 'api-*'")
+    which = c.add_mutually_exclusive_group()
+    which.add_argument("--full", dest="tier", action="store_const", const="full", help="everything that must hold before a release is built")
+    which.add_argument("--release", dest="tier", action="store_const", const="release", help="the checks on a finished folder: --input release=DIR")
+    which.add_argument("--tier", dest="tier", choices=list(catalogue.TIERS), help="edit < merge < full < nightly; release stands alone")
+    c.add_argument("--base", metavar="COMMIT", help="what your changes are compared with (default: where the branch left origin/main)")
+    c.add_argument("--plan", action="store_true", help="every check there is, and what would run; runs nothing")
+    common(c)
+    running(c)
+    c = command("fix", "make the generated files that a check compares, in the working tree")
+    c.add_argument("id", nargs="+")
+    c.add_argument("--patch", metavar="FILE", help="leave the working tree alone and write a patch for git apply")
+    common(c)
+    running(c)
     c = command("status", "the state of a run on one screen")
     c.add_argument("run", nargs="?")
     c.add_argument("--json", action="store_true")
@@ -63,6 +85,7 @@ def arguments(argv):
     c.add_argument("step")
     c.add_argument("run", nargs="?")
     common(c)
+    only(c)
     c = command("log", "what a step printed")
     c.add_argument("step")
     c.add_argument("run", nargs="?")
@@ -76,6 +99,10 @@ def arguments(argv):
         p.error("--cores and --ram-gb must be above 0")
     if a.command == "accept" and not a.reason.strip():
         p.error("--reason must say why")
+    if a.command == "check" and a.id and (a.tier or a.base):
+        p.error("an ID says what runs: leave out --full, --release, --tier and --base")
+    if a.command == "check" and a.base and a.tier:
+        p.error("--base goes with the checks your changes touch, not with a tier")
     return a
 
 
@@ -123,43 +150,90 @@ def cmd_plan(a):
 
 
 def cmd_run(a):
+    with Loaded(a.input) as l:
+        return start(l, a)[0]
+
+
+def cmd_check(a):
+    with Loaded(a.input) as l:
+        asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base)
+        l.graph.targets[asked.target] = (asked.why, asked.names)
+        a.target, a.only = asked.target, []
+        if a.plan:
+            machine, store = runs_.Machine(a.cores, a.ram_gb, a.has), Store(places()[0], create=False)
+            steps = plans.choose(l.graph, a.target) if asked.names else []
+            plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+            p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
+            print(report.checks(p, asked, l.graph, machine, l.tree))
+            damage(store)
+            return max((code for code, _ in p.missing), default=0)
+        nightly = sorted({l.graph.steps[s].entry for s in asked.later})
+        if not asked.names:
+            say(f"no check of the full check is touched by {asked.why.removeprefix('what ').removesuffix(' touch')}")
+        code = start(l, a)[0] if asked.names else 0
+        if nightly:
+            print(f"touched too, but only in the nightly tier: {', '.join(nightly)} (pipe check NAME runs one)")
+        return code
+
+
+def cmd_fix(a):
+    with Loaded(a.input) as l:
+        fixers = catalogue.fixers(l.graph, a.id)
+        l.graph.steps.update(fixers)
+        a.target, a.only = "fix:" + "+".join(a.id), []
+        l.graph.targets[a.target] = ("generated files", list(fixers))
+        code, run, store = start(l, a)
+        if code:
+            return code
+        for name, step in fixers.items():
+            did = catalogue.put_back(l.tree, store, step, run.result(name)["outputs"], a.patch)
+            for what, path in did:
+                print(f"{what:<7}  {path}")
+            print(f"{name.removesuffix('.fix')}: " + (f"{len(did)} files " + (f"in {a.patch}" if a.patch else "written; look at them, then commit them")
+                                                     if did else "its files were as they should be"))
+        return 0
+
+
+def start(l, a):
+    """Runs a.target. -> (exit code, Run, Store)"""
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     where, folder = places()
-    with Loaded(a.input) as l:
-        steps = plans.choose(l.graph, a.target, a.only)
-        if l.graph.unnamed and l.graph.unnamed_rule == "fail":
-            raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
-        store = Store(where)
-        store_runs = runs_.Runs(folder)
-        inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
-        looks = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
-        plan = {"schema": formats.PLAN_SCHEMA, "target": a.target, "only": a.only, "fresh": a.fresh, "keep_going": a.keep_going, "repo": l.tree.repo,
-                "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()},
-                "began": formats.now(), "forecast_s": round(looks.seconds, 1),
-                "steps": [{"step": r.step.name, "entry": r.step.entry, "kind": r.step.kind, "why": r.step.why, "deps": list(r.step.deps),
-                           "est_s": round(r.est_s, 1)} for r in looks.rows]}
-        identity = [a.target, sorted(a.only), a.fresh, l.tree.commit, l.tree.tree, inputs]
-        while True:
-            run, state = store_runs.open(a.target, identity, plan)
-            if state != "busy":
-                break
-            say(f"run {run.name} does this already: following it (Ctrl-C ends only this view)")
-            code = follow(run)
-            if code is not None:
-                return code
-            say("its engine ended without an answer: going on with it here")
-        say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
-        engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=a.fresh,
-                                keep_going=a.keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get)
-        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(s, lambda *_: engine.halt_now())
-        run.journal.write("begin", run=run.name, target=a.target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
-                          pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
-        verdict = engine.go(steps)
-        finish(run)
-        damage(store)
-        store_runs.tidy()
-        return EXIT[verdict]
+    steps = plans.choose(l.graph, a.target, a.only)
+    if l.graph.unnamed and l.graph.unnamed_rule == "fail":
+        raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
+    store = Store(where)
+    store_runs = runs_.Runs(folder)
+    inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+    looks = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
+    plan = {"schema": formats.PLAN_SCHEMA, "target": a.target, "only": a.only, "fresh": a.fresh, "keep_going": a.keep_going, "repo": l.tree.repo,
+            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()},
+            "began": formats.now(), "forecast_s": round(looks.seconds, 1),
+            "steps": [{"step": r.step.name, "entry": r.step.entry, "kind": r.step.kind, "why": r.step.why, "deps": list(r.step.deps),
+                       "est_s": round(r.est_s, 1), "fix": bool(r.step.fix)} for r in looks.rows]}
+    identity = [a.target, sorted(a.only), a.fresh, l.tree.commit, l.tree.tree, inputs]
+    if a.target == "check:changed":  # the same files against another commit are another question
+        identity.append(sorted(s.name for s in steps))
+    while True:
+        run, state = store_runs.open(a.target, identity, plan)
+        if state != "busy":
+            break
+        say(f"run {run.name} does this already: following it (Ctrl-C ends only this view)")
+        code = follow(run)
+        if code is not None:
+            return code, run, store
+        say("its engine ended without an answer: going on with it here")
+    say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
+    engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=a.fresh,
+                            keep_going=a.keep_going, say=say, estimate={r.step.name: r.est_s for r in looks.rows}.get)
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda *_: engine.halt_now())
+    run.journal.write("begin", run=run.name, target=a.target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
+                      pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
+    verdict = engine.go(steps)
+    finish(run)
+    damage(store)
+    store_runs.tidy()
+    return EXIT[verdict], run, store
 
 
 def finish(run):
@@ -257,11 +331,11 @@ def say(text):
 
 def main():
     if sys.argv[1:2] and sys.argv[1] in LATER:
-        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, status, why, log, accept", file=sys.stderr)
+        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, check, fix, status, why, log, accept", file=sys.stderr)
         return EXIT["BROKEN"]
     a = arguments(sys.argv[1:])
     try:
-        return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "why": cmd_why, "log": cmd_log, "accept": cmd_accept}[a.command](a)
+        return {"plan": cmd_plan, "run": cmd_run, "check": cmd_check, "fix": cmd_fix, "status": cmd_status, "why": cmd_why, "log": cmd_log, "accept": cmd_accept}[a.command](a)
     except PipeError as e:
         print(f"pipe: {e}", file=sys.stderr)
         return EXIT[e.verdict]

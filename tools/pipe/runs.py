@@ -131,8 +131,11 @@ class Run:
         return a
 
     def again(self, step):
-        inputs = "".join(f" --input {k}={v}" for k, v in sorted(self.plan()["inputs"].items()))
-        return f"pipe run {step}{inputs}"
+        p = self.plan()
+        inputs = "".join(f" --input {k}={v}" for k, v in sorted(p["inputs"].items()))
+        if p["target"].startswith("fix:"):
+            return f"pipe fix {step.removesuffix('.fix')}{inputs}"
+        return f"pipe {'check' if p['target'].startswith('check:') else 'run'} {step}{inputs}"
 
     def disk_low(self):
         s = os.statvfs(self.path)

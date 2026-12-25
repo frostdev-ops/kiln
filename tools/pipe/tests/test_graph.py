@@ -65,6 +65,15 @@ class Rules(unittest.TestCase):
         self.refused("[settings] stamped does not name it", OK + "stamp = true")
         self.assertTrue(load(OK + "stamp = true", settings='unnamed_paths = "off"\nstamped = ["a*"]').steps["a"].stamp)
 
+    def test_generated_files(self):
+        check = OK.replace("build", "check")
+        self.refused("fix (the command that makes the files) and fixes", check + 'fix = "run/a.sh"')
+        self.refused("fix (the command that makes the files) and fixes", check + 'fixes = ["src/*.cpp"]')
+        self.refused("go together, on a check", OK + 'fix = "run/a.sh"\nfixes = ["src/*.cpp"]')
+        self.refused("run/b.sh is not in the repository", check + 'fix = "run/b.sh"\nfixes = ["src/*.cpp"]')
+        s = load(check + 'fix = "run/a.sh --write"\nfixes = ["src/*.cpp"]').steps["a"]
+        self.assertEqual((("run/a.sh", "--write"), ("src/*.cpp",)), (s.fix, s.fixes))
+
     def test_files_that_are_not_there(self):
         self.refused("no file matches 'src/*.rs'", OK + 'src = ["src/*.rs"]')
         self.refused("run/b.sh is not in the repository", OK.replace("a.sh", "b.sh"))

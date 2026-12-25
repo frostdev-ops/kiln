@@ -23,7 +23,7 @@ FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
     "reads": TEXTS, "split": TEXT, "needs": TEXTS, "env": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
-    "owner": TEXT, "protects": TEXT,
+    "owner": TEXT, "protects": TEXT, "covers": TEXTS, "fix": TEXT, "fixes": TEXTS,
 }
 CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
@@ -62,6 +62,8 @@ class Step:
     owner: str = ""
     protects: str = ""
     split: str = "none"
+    fix: tuple = ()       # script and arguments that make the generated files this check compares
+    fixes: tuple = ()     # patterns of those files: repository paths
     problem: str = ""     # it can't run: BROKEN with this text
 
     @property
@@ -96,10 +98,14 @@ class Graph:
     unnamed: list         # repository paths no step names
     unnamed_rule: str     # fail | off
     absent: dict = dataclasses.field(default_factory=dict)  # entry -> input folder that was not given
+    tables: dict = dataclasses.field(default_factory=dict)  # entry -> (file, its table), the absent ones too
 
     def wanted(self, target):
         """The steps of a target and everything they need, dependencies first."""
-        names = self._names(target)
+        return self.ordered(self._names(target))
+
+    def ordered(self, names):
+        """These steps and everything they need, dependencies first."""
         order, state = [], {}
 
         def visit(name):
@@ -284,21 +290,23 @@ def _rules(d, bad):
             bad.append(f"{at}: env lists plain names of environment values, none that begins with PIPE_")
         if any(not PLAIN_NAME.fullmatch(x) for x in e.get("cache", [])):
             bad.append(f"{at}: a cache has a plain name")
+        if ("fix" in e) != ("fixes" in e) or ("fix" in e and kind != "check"):
+            bad.append(f"{at}: fix (the command that makes the files) and fixes (which files) go together, on a check")
         for k in ("name", "reads", "split"):
             if k in e and "discover" not in e:
                 bad.append(f"{at}: {k} goes with discover")
         if "cores" in e and type(e["cores"]) is not int:
             bad.append(f"{at}: cores is a whole number")
-        for k in ("run", "verify"):
+        for k in ("run", "verify", "fix"):
             try:
                 if k in e and not shlex.split(e[k]):
                     bad.append(f"{at}: {k} is empty")
             except ValueError as err:
                 bad.append(f"{at}: {k}: {err}")
-        for k in ("src", "discover", "out") + (("reads",) if isinstance(e.get("reads"), list) else ()):
+        for k in ("src", "discover", "out", "covers", "fixes") + (("reads",) if isinstance(e.get("reads"), list) else ()):
             for p in e.get(k, []):
                 folder, _, rest = p.removeprefix("!").rpartition(":")
-                if folder and (folder not in d.inputs or k == "out"):
+                if folder and (folder not in d.inputs or k in ("out", "covers", "fixes")):
                     bad.append(f"{at}: {k} names the input folder {folder!r}, which {STEPS_FILE} does not have")
                 if not rest or rest.startswith("/") or ".." in rest.split("/") or "" in rest.split("/"):
                     bad.append(f"{at}: {k}: {p!r} is not a path inside the folder")
@@ -397,7 +405,7 @@ def expand(d, tree, inputs, read=None):
     for name, (path, e) in d.entries.items():
         at = f"{path}: [{name}]"
         script = shlex.split(e["run"])[0]
-        for s in {script, *(shlex.split(e["verify"])[:1] if "verify" in e else [])}:
+        for s in {script, *(shlex.split(e[k])[0] for k in ("verify", "fix") if k in e)}:
             if s not in tree:
                 bad.append(f"{at}: {s} is not in the repository")
             elif not str(tree[s]).endswith("755"):
@@ -455,7 +463,7 @@ def expand(d, tree, inputs, read=None):
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
     unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p)]
-    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent)
+    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries))
 
 
 def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
@@ -502,6 +510,7 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
         limit_s=e.get("limit_s", 3600 if kind in REUSED else 600), est_s=e.get("est_s", 10), tier=e.get("tier", ""),
         cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), split=e.get("split", "none"),
+        fix=tuple(fill(w) for w in shlex.split(e.get("fix", ""))), fixes=tuple(fill(p, quoted) for p in e.get("fixes", ())),
         problem=problem or lacks)
 
 
