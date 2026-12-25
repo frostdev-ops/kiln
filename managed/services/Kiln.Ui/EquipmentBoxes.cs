@@ -15,7 +15,7 @@ internal static class EquipmentBoxes
     // (docs/re/game-ui.md "The Character page's layout"). The boxes stand on that grid, left of the tool and ring slots:
     // column 1 is the first one left of them, rows 3 and 4 are theirs, and above those the stat labels reach 616 units out.
     // kiln-game-value: kept: measured on a picture of the page, not in the game's data; only places Kiln's boxes beside the game's (kiln#408, for the lane's review)
-    private const float Side = 127, ColumnStep = 138, ToolColumn = -566, FirstRow = -401, RowStep = 173,
+    private const float Side = 127, ColumnStep = 138, ToolColumn = -566, FirstRow = -401, RowStep = 172,
         ClearOfLabels = 640, UnderTabs = 80, EdgeMargin = 8, ClearOfMiddle = 160;
 
     private static readonly int[] RowOrder = [3, 4, 2, 1, 0];

@@ -25,11 +25,11 @@ public sealed class EquipmentBoxLayoutTests
     public void TheBoxesStandOnThePagesOwnGridBesideTheToolAndRingSlots()
     {
         var only = Assert.Single(EquipmentBoxes.Place(1920, 1080, Unread, 1));
-        Assert.Equal(new EquipmentPanel.Box(256, 658, 127, 127), only.Box);
+        Assert.Equal(new EquipmentPanel.Box(256, 655, 127, 127), only.Box);
         Assert.Equal(0, only.Slot);
 
         var three = EquipmentBoxes.Place(1920, 1080, Unread, 3);
-        Assert.Equal(new EquipmentPanel.Box[] { new(118, 658, 127, 127), new(256, 658, 127, 127), new(256, 831, 127, 127) },
+        Assert.Equal(new EquipmentPanel.Box[] { new(118, 655, 127, 127), new(256, 655, 127, 127), new(256, 827, 127, 127) },
             three.Select(s => s.Box).ToArray());
         Assert.Equal(new[] { 0, 1, 2 }, three.Select(s => s.Slot).ToArray());
 
@@ -41,7 +41,7 @@ public sealed class EquipmentBoxLayoutTests
         var many = EquipmentBoxes.Place(1920, 1080, Unread, 10);
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, EquipmentBoxes.More }, many.Select(s => s.Slot).ToArray());
         Assert.Equal(new[] { 118f, 118, 118, 118, 256, 118, 256 }, many.Select(s => s.Box.X).ToArray());
-        Assert.Equal(new[] { 139f, 312, 485, 658, 658, 831, 831 }, many.Select(s => s.Box.Y).ToArray());
+        Assert.Equal(new[] { 139f, 311, 483, 655, 655, 827, 827 }, many.Select(s => s.Box.Y).ToArray());
 
         // beside a panel on that side: only the two rows of the tool and ring slots
         var beside = EquipmentBoxes.Place(1920, 1080, Unread, 10, besidePanel: true);

@@ -1812,9 +1812,10 @@ For where Kiln's equipment panel can stand (kiln#408). RVAs are 27410447's. Read
   info column runs past rightSide **[seen]**. From the canvas' middle, in units: stat labels from -616 (English), outer
   slot tiles from -567, the slot columns end at ±302 to 428, armour values to +589, the info box +434 to +889. The stat
   rows with labels end about 70 units under the canvas' middle; the tool and ring rows under them have no labels.
-- The slot tiles on that picture are 127 units square, in rows 173 apart whose tops are -401, -228, -55, 118 and 291
-  from the canvas' middle, and in columns 138 apart; the outer left column (the tool and ring rows, at 118 and 291) starts at
-  -566 **[seen]**. Kiln's boxes for modded slots (kiln#408, Equipment Manager on) stand on this grid left of that column.
+- The slot tiles on that picture are 127 units square, in rows 172 apart whose tops are -401, -229, -57, 115 and 287
+  from the canvas' middle, and in columns 138 apart; the outer left column (tools at 115, rings at 287) starts at -566.
+  The level bar, "All Attributes" and the buffs are inside the info box on the right **[seen]**. Kiln's boxes for modded
+  slots (kiln#408, Equipment Manager on) stand on this grid left of the outer left column.
 - So the left of the screen is empty from the edge to the labels: 344 units of 1920. A canvas of 16:10, 4:3 or 5:4
   grows only in height (section 5b "Canvas"): the same units. A wider canvas (21:9, 32:9) adds width on both sides of
   the centred columns **[hyp: not seen at those shapes]**.

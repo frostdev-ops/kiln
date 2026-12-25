@@ -53,19 +53,23 @@ internal static unsafe class EquipmentBoxScenes
             Block(left + 4, top + 4, left + 123, top + 123, 0x30363aff);
         }
         ui.DrawRect(UiLayer.Background, 0, 0, ui.Width, ui.Height, Color.FromRgba(0x1c2226ff));
-        for (var i = -3; i < 3; i++)  // the menu's tabs
-            Block(i * 170 + 12, 18 - canvasH / 2, i * 170 + 158, 58 - canvasH / 2, 0x4a5258ff);
-        for (var y = -402; y < 50; y += 44) Block(-616, y, -445, y + 22, 0x5c656bff);  // the stats' names
+        for (var i = -3; i <= 3; i++)  // the menu's tabs
+            Block(i * 164 - 66, 18 - canvasH / 2, i * 164 + 66, 58 - canvasH / 2, 0x4a5258ff);
         for (var row = 0; row < 5; row++)
         {
-            var y = -401 + row * 173;
+            var y = -401 + row * 172;
             Slot(-428, y);
             Slot(302, y);
             if (row >= 3) Slot(-566, y);  // tools and rings
+            if (row >= 3) continue;
+            Block(-616, y + 35, -445, y + 57, 0x5c656bff);  // a stat's name and number
+            Block(-520, y + 66, -445, y + 96, 0x8a9298ff);
         }
-        Block(-120, -380, 120, 330, 0x262d32ff);  // the character
-        Block(434, -242, 889, 418, 0x30383eff);   // level, attributes and status
-        Block(-130, 410, 130, 440, 0x5c656bff);   // under the character
+        Block(456, -401, 590, -345, 0x5c656bff);   // armour
+        Block(456, -321, 560, -265, 0x5c656bff);
+        Block(-140, -400, 140, 400, 0x262d32ff);   // the character
+        Block(434, -242, 889, 418, 0x30383eff);    // level bar, All Attributes, buffs and status
+        Block(-125, 415, 121, 439, 0x5c656bff);    // Customize Appearance
         const string note = "Preview only: the grey blocks stand for the game's own page";
         var font = 22 * uy;
         var size = EquipmentStyle.Measure(ui, note, font);
