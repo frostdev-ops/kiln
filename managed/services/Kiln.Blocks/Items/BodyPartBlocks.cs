@@ -246,7 +246,7 @@ internal static partial class Compiler
         var owner = WornOwner(ctx, bp.Look);
         CheckWorn(ctx, look);
         // in the game's own slot the game binds its own pose: only bones that swing can be on a part there
-        if (look.Bones != null && BoneSetOf(owner, look).SwingsOnly == false)
+        if (look.Bones != null && BoneSetOf(ctx, owner, look).SwingsOnly == false)
             throw new BlockError(ctx.Block, "look.bones", $"\"{look.Bones}\" has bones that don't only swing, and in one of the game's slots the game poses the part itself: put the part in a place (place)");
         var regions = RegionsOf(ctx, look, owner, "look");
 
@@ -355,16 +355,16 @@ internal static partial class Compiler
     /// <summary>The number of the bone set a look's model is weighted to (0: the player's bones only), and whether all its
     /// bones only swing, as far as the model cooked on this PC says. The number is FNV-1a 32 of the set's full name; the
     /// cooked model's own wins (its set may keep an older name).</summary>
-    private static (uint Number, bool? SwingsOnly) BoneSetOf(string owner, WornLook look)
+    private static (uint Number, bool? SwingsOnly) BoneSetOf(BlockContext ctx, string owner, WornLook look)
     {
         if (string.IsNullOrWhiteSpace(look.Bones)) return (0, null);
         var written = look.Bones.Trim();
         var number = BodyPlaceCatalog.NumberOf(written.Contains(':') ? written : $"{owner}:{written}");
-        var dir = BlocksBridge.ModDirectory(owner);
+        var dir = ctx.Mod.DirectoryOf(owner);
         if (dir.Length == 0 || look.Model == null || !IsGltf(look.Model)) return (number, null);
-        var side = Path.Combine(dir, "assets", "cooked", WornStem(look.Model) + ".model.json");
         try
         {
+            var side = Path.Combine(ModFiles.ContentDirectory(dir), "assets", "cooked", WornStem(look.Model) + ".model.json");
             if (!File.Exists(side)) return (number, null);
             using var doc = JsonDocument.Parse(File.ReadAllText(side));
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("boneSet", out var set) || set.ValueKind != JsonValueKind.Object)
@@ -389,7 +389,7 @@ internal static partial class Compiler
         var owner = WornOwner(ctx, bp.Look);
         CheckWorn(ctx, look);
         var regions = RegionsOf(ctx, look, owner, "look");
-        var bones = BoneSetOf(owner, look).Number;
+        var bones = BoneSetOf(ctx, owner, look).Number;
 
         var worn = new JsonObject();
         var plain = Guid.Empty;   // empty: the models of the item the look is like
