@@ -813,13 +813,15 @@ Since 0.2.0-dev.33.36 (docs/re/network.md "The store for received messages"; not
   and reads them on its main thread. When a join keeps that thread busy for a few seconds the server's first messages
   fill it, and the game drops the rest until it reads again (`[session] Drop received message! Out of Memory`).
 - kiln.net makes it **8 MiB** (sigdb feature `net.receive_store`), when it finds exactly the game's 1 MiB. Another size,
-  set by somebody else, stays. It is 7 MiB more of the game's 210 MiB permanent heap, and it stays 1 MiB where less than
-  32 MiB of that heap would be left. kiln.log says once which it was.
+  set by somebody else, stays. It is 7 MiB more of the game's 210 MiB permanent heap. By players' logs 6 to 9 MiB of that
+  heap stay free with it; where less than 4 MiB would, the store stays 1 MiB. kiln.log says once which it was.
+- In a world of your own the same store holds what the players who joined you send. Your own game's messages to that world
+  don't go through it.
 - `"receiveStore": false` in network.json (or `KILN_NET_RECEIVE_STORE=0`) leaves the game's 1 MiB; read when kiln.net
   loads.
-- When the game refuses a message all the same, kiln.log warns once per world, with how long the main thread had not
-  read and the longest Kiln step in that time: `net: the game refused messages: its store for received messages (8 MiB)
-  was full. ...`. Past about 2 s of waiting the game's own limits (4,096 messages per channel, 64 ticks of world
+- When the game refuses a message all the same, kiln.log warns once per world, with how long the game's main thread had
+  stood still and the longest Kiln step in that time (which need not be the cause): `net: the game refused messages: its
+  store for received messages (8 MiB) was full. ...`. Past about 2 s of waiting the game's own limits (4,096 messages per channel, 64 ticks of world
   updates) still drop world updates.
 
 ## The game's session watch and the receive budget

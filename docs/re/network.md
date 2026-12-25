@@ -208,10 +208,25 @@ kiln.net makes a client's session with 8 MiB (sigdb `net.receive_store`, `native
 function hook on the create (`0xa6f5a0` on 27410447, one caller, the config at r8) that writes the config's +0x20 for the
 length of the call and puts it back. Not a patch of the constant: the size is read as the app passes it, so a size another
 mod set stays, and the bytes such a mod patches are untouched. Only when it reads exactly 1 MiB, and only while the parent
-heap keeps at least 32 MiB after the three heaps (its name, used bytes and capacity: sigdb `net.receive_store_room` and
-`build.json`'s TLSF constants; a heap that cannot be read does not stop it). The server's 50 MiB is left alone. Switch:
-`config/network.json` `"receiveStore": false` or `KILN_NET_RECEIVE_STORE=0`. At the game's drop line kiln.net says once per
-world how long the main thread had not read and the longest Kiln step in that time. Tests:
+heap keeps at least 4 MiB after the three heaps (its name, used bytes and capacity: sigdb `net.receive_store_room` and
+`build.json`'s TLSF constants; a heap that cannot be read does not stop it). The server's 50 MiB is left alone.
+
+How full the parent is **[log] [dump]**: the session's thread object lies in the session (+0x5178), so the game's own line
+`Started thread 0x... (Session)` tells where in the heap the session went: 169.15 to 171.87 MiB from its start in 117
+players' logs (95 of them on 27410447), all but 0.1 MiB of it in use (`VoxelDataContentLoader` alone is 150 MiB, made
+before). A crash dump of a running game (27234833) has 194.24 of 210 MiB in use in 328 allocations, the session's 25 MiB
+among them: about 0.1 MiB is taken after the session. So 38 to 41 MiB are free when the hook runs, and 6 to 9 MiB stay free
+with 8 MiB. What does not fit goes to the engine's `Fallback` heap (512 MiB, `GF_Fallback` in the log; its blocks are freed
+there too, `0x8c6280`), and the game says so when it ends (`TlsfAllocator '...' used max ... bytes fallback memory`): in none
+of the 74 logs that end with the session's destruction. The session is made once per game start and destroyed when the
+game ends, never between two worlds (`[app] start creation step Session` once in every log), and its heaps are then given
+back to the parent (`0xa719d0`, `0x8c5d10`). It keeps the pool made with the size, not the size elsewhere; the lists of
+waiting messages are linked through the messages themselves. A hosted world uses the same session: what its joined players
+send is in this store, the host's own messages to its world stay in the send heap (`0xa86fc0`, flag 0x10 at message +0x30).
+
+Switch: `config/network.json` `"receiveStore": false` or `KILN_NET_RECEIVE_STORE=0`. At the game's drop line (or the one for
+a part of a large message, `Failed to allocate target message for oversize messsage`) kiln.net says once per world how long
+the main thread had stood still and the longest Kiln step in that time. Tests:
 `tests/receive_store_test.cpp`, `tests/receive_store_hook_test.cpp`, `tests/receive_store_sigdb_test.py`. Not seen in a
 running game.
 
