@@ -611,7 +611,8 @@ why = "no secret in any file"
     def env(self, **more):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PIPE_", "GIT_", "KILN_"))}
         return {**env, **GIT, "PATH": f"{self.base}/bin:{env['PATH']}", "KILN_RELEASE_PRIVATE": f"{self.base}/private.toml", "PIPE_STORE": f"{self.base}/store",
-                "PIPE_RUNS": f"{self.base}/runs", "PIPE_MACHINE": "box", "PIPE_CLASS": "test", "PIPE_SCOPES": "none", **more}
+                "PIPE_RUNS": f"{self.base}/runs", "PIPE_MACHINE": "box", "PIPE_CLASS": "test", "PIPE_SCOPES": "none",
+                "PIPE_RAM_GB": "16", **more}   # not what the machine has free just now: made-up steps use next to nothing
 
     def git(self, *args):
         return run(shutil.which("git"), "-C", self.kiln, *args)

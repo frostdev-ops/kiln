@@ -1085,7 +1085,7 @@ why     = "Kiln.LibraryCheck, which `kiln library install` runs"
 [step.library-check-pack]
 run     = "pipeline/run/release-sdk.sh library-check-pack"
 src     = ["pipeline/run/runtime-env.sh", "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "tools/package/library-check.sh",
-           "tools/package/library_check.py", "managed/Kiln.LibraryCheck/**", "managed/Kiln.Host/Kiln.Libraries.json"]
+           "tools/package/library_check.py", "managed/Kiln.LibraryCheck/**", "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Api/Mods.cs"]
 deps    = ["library-check:rest/**", "sign-library-check:signed/*"]
 kind    = "pack"
 out     = ["release/sdk/library-check/**", "release/sdk/kiln-library-check-*.zip"]
