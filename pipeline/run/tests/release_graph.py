@@ -107,6 +107,13 @@ class Release(unittest.TestCase):
                         wanted = set(re.findall(r'"\$\{(KILN_[A-Z_]+):\?', f.read()))
                     self.assertLessEqual(wanted, {*entries[n].get("env", []), *entries[n].get("private", [])}, n)
 
+    def test_what_is_stamped_knows_the_version(self):
+        """Without it a build calls itself what tools/release/version.sh makes up, "….local", and is green."""
+        for _, _, entries, there in self.each():
+            stamped = {n for n in there if entries[n].get("stamp") and entries[n]["kind"] in ("build", "pack")}
+            self.assertGreater(len(stamped), 10)
+            self.assertEqual(set(), {n for n in stamped if "KILN_RELEASE_VERSION" not in entries[n].get("env", [])})
+
 
 if __name__ == "__main__":
     unittest.main()

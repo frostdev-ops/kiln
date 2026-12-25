@@ -1065,6 +1065,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
 deps    = ["fetch-pack-nuget", "game-catalog"]
 kind    = "build"
 out     = ["release/samples/*.zip"]
+env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
