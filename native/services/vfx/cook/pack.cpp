@@ -849,10 +849,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         }
         for (DecalBuilt& d : built_decals) {
             for (const MaterialMap& map : d.maps) {
-                add_blob(out, shared, content_hash(map.chain.data.data(), map.chain.data.size()), map.chain.data.data(), map.chain.data.size(), d.what + " " + map.what);
+                add_blob(out, shared, content_hash(map.chain.data.data(), map.chain.data.size()), map.chain.data.data(), map.chain.data.size(), d.what + " " + map.what, mod.id);
                 const size_t tail_size = map.chain.data.size() - map.chain.tail_start;
                 const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
-                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, d.what + " " + map.what + " mip tail");
+                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, d.what + " " + map.what + " mip tail", mod.id);
             }
             add_resource(out, shared, d.built.guid, kTypeDecal, std::move(d.built.resource), d.what, false, mod.id);
         }
