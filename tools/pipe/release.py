@@ -416,6 +416,43 @@ def private():
     return Private(path)
 
 
+def places():
+    """[(text, what stands for it)]: what the private file says about this machine and others, folders, addresses and accounts, longest first. A log
+    or a message that goes to another machine is written without them (work.py)."""
+    path = os.environ.get(PRIVATE_ENV)
+    if not path:
+        return []
+    out = {path: "[the private file]", os.path.realpath(path): "[the private file]"}
+    try:
+        values = Private(path).values
+    except PipeError:   # its fault is told without what it holds
+        values = {}
+    for k, v in values.items():
+        for x in v if isinstance(v, list) else [v]:
+            if k == "host.name" or re.search(r"[/@\\]", x):   # not a branch or a remote's name: "main" stands in every other line
+                out.update(dict.fromkeys((x, os.path.expanduser(x)), f"[{k}]"))
+    home = os.path.expanduser("~")
+    if home.count("/") > 1:
+        out.setdefault(home, "~")
+    return sorted(out.items(), key=lambda x: -len(x[0]))
+
+
+def hide(what):
+    """The same as another machine may have it (places): a text, bytes, or lists and tables that hold texts."""
+    known = places()
+
+    def one(x):
+        if isinstance(x, (str, bytes)):
+            for value, name in known:
+                x = x.replace(value.encode(), name.encode()) if isinstance(x, bytes) else x.replace(value, name)
+        elif isinstance(x, list):
+            x = [one(y) for y in x]
+        elif isinstance(x, dict):
+            x = {k: one(y) for k, y in x.items()}
+        return x
+    return one(what) if known else what
+
+
 # ---------------------------------------------------------------- what happened to a release
 
 LEDGER = {

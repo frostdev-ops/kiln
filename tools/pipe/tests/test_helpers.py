@@ -5,10 +5,15 @@ import signal
 import subprocess
 import textwrap
 import time
+import types
 import unittest
 
-from tests.made_up_door import SLOW, Several
+from tests.made_up_door import EFFECT, SLOW, Several
 from tests import test_shards
+
+import formats
+import graph as graphs
+import work
 
 
 class Helpers(Several):
@@ -102,6 +107,28 @@ ram_gb = 0.25
         self.assertEqual(("FAIL", 1, 2), (r["verdict"], len(r["tries"]), self.ran(2)))
         self.assertEqual("one", r["machine"], "the second try, with the whole repository in view, runs at home")
 
+    def test_what_the_private_file_says_stays_where_it_is(self):
+        """A step that signs or delivers may speak of folders, addresses and accounts; its log goes to a rented machine and into the shared store."""
+        private = f"{self.home}/of-this-machine/release.toml"
+        os.makedirs(os.path.dirname(private))
+        with open(private, "w", encoding="utf-8") as f:
+            f.write(f'schema = 1\nstate = "{self.home}/kept"\n[kiln]\nremote = "origin"\n[site]\nremote = "ssh://somebody@made-up.invalid/site"\n[host]\nname = "web-one"\n')
+        self.slow(0, EFFECT.replace('needs = ["pc"]', 'needs = ["pc"]\nprivate = ["KILN_RELEASE_PRIVATE"]'), '"after"')
+        self.write("run/sign.sh", '#!/bin/sh -e\necho "read $KILN_RELEASE_PRIVATE"; grep -E "state|remote|name" "$KILN_RELEASE_PRIVATE"\n[ "$1" ] || echo x >"$PIPE_OUT/signed"\n'
+                   'echo \'{"findings": [{"message": "asked ssh://somebody@made-up.invalid/site"}]}\' >"$PIPE_REPORT"\n')
+        self.write("run/after.sh", "#!/bin/sh\n")
+        self.commit()
+        self.helper("pc", "all", "--kinds", "effect", "--has", "pc", KILN_RELEASE_PRIVATE=private)
+        self.home_run()
+        r = self.made()["sign"]
+        with open(f"{self.home}/one/store/blob/{r['log'][7:9]}/{r['log'][7:]}", encoding="utf-8") as f:
+            said = f.read()
+        self.assertIn('read [the private file]\nstate = "[state]"\nremote = "origin"\nremote = "[site.remote]"\nname = "[host.name]"\n', said)
+        self.assertEqual("asked [site.remote]", r["findings"][0]["message"])
+        told = [n for n, x in self.bucket.objects.items() if b"made-up.invalid" in x or b"web-one" in x or self.home.encode() + b"/kept" in x]
+        self.assertEqual([], told, "in the shared store")
+        self.assertIn("as it was written: ", self.said("pc"))
+
     def test_a_red_gate_ends_what_runs_on_a_helper(self):
         self.slow(30, SLOW.replace("slow2", "gate-now").replace("slow.sh 2", "gate.sh").replace('why = "slow 1"', 'why = "slow 1"\nneeds = ["big"]'),
                   '"slow1", "gate-now"')
@@ -164,6 +191,35 @@ ram_gb = 0.25
     def test_a_target_that_only_the_run_knows(self):
         self.assertEqual(4, self.helper("two", "check:changed", connect=False).wait(30))
         self.assertIn("name the checks, or a tier", self.said("two"))
+
+
+class Asked(unittest.TestCase):
+    """What a machine that signs makes of an order: everything in it comes from a machine that may lie."""
+    FILE, OTHER = "ab" * 32, "cd" * 32
+
+    def refused(self, kind="fetch", path="tool.tar", sha=FILE):
+        """The answer to an order for a step that needs one file of the step "tool"."""
+        steps = {}
+        for name, how, more in (("tool", kind, {"out": ("*.tar",), "sha256": self.FILE if kind == "fetch" else ""}), ("use", "effect", {"deps": ("tool",)})):
+            steps[name] = graphs.Step(name, name, "steps.toml", how, ("run/x.sh",), "w", **more)
+        outputs = [{"path": path, "sha256": sha, "size": 3, "mode": "644"}]
+        w = work.Worker.__new__(work.Worker)
+        w.steps, w.kinds, w.asked = steps, {"effect"}, []
+        w.engine = types.SimpleNamespace(cores=2, ram_gb=2)
+        w.shared = types.SimpleNamespace(fetch=lambda blobs: w.asked.append(blobs))   # brings nothing
+        why = w._refuse(steps["use"], {"cores": 1, "ram_gb": 1, "key": "0" * 64,
+                                       "deps": {"tool": {"digest": formats.outputs_digest(outputs), "outputs": outputs}}})
+        return why, len(w.asked)
+
+    def test_a_download_is_the_one_that_this_machine_names(self):
+        self.assertEqual(("the outputs of tool did not get here", 1), self.refused())
+        why, asked = self.refused(sha=self.OTHER)
+        self.assertIn(f"not the one file with the SHA-256 it names ({self.FILE})", why)
+        self.assertEqual(0, asked, "it was fetched all the same")
+
+    def test_a_build_has_the_files_that_it_declares(self):
+        self.assertEqual(("the outputs of tool did not get here", 1), self.refused("build", sha=self.OTHER))
+        self.assertIn("left an output that its out does not name: tool.exe", self.refused("build", path="tool.exe")[0])
 
 
 if __name__ == "__main__":

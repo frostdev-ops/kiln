@@ -7,8 +7,9 @@ import time
 
 import formats
 import keys
+import release
 import shards
-from execute import Task
+from execute import Task, unfit
 from post import Away
 
 HOME_SILENT_S = float(os.environ.get("PIPE_HOME_SILENT_S", 300))   # without a word from the run for so long, it ends itself
@@ -70,7 +71,7 @@ class Worker:
                 step = dataclasses.replace(step, times=shards.known_times(do["times"]))
             why = self._refuse(step, do) if step else f"no step {name} here"
             if why:
-                self.line.post.send(refused={"n": n, "why": why})
+                self.line.post.send(refused={"n": n, "why": release.hide(why)})
                 return
             e = self.engine
             t = Task(step)
@@ -83,11 +84,11 @@ class Worker:
                 if step.kind == "effect" and tried["verdict"] == "PASS":
                     self.happened[name, t.key] = tried
             self.say(f"{tried['verdict']:<7} {name}  {tried['wall_s']:.1f} s" + (f"  {tried['message']}" if tried["message"] and tried["verdict"] != "PASS" else ""))
-            tried["machine"], tried["class"] = e.machine.name, e.machine.cls
+            tried = self._told({**tried, "machine": e.machine.name, "class": e.machine.cls})
             if not e.stop.is_set() and self._sent(tried):
                 self.line.post.send(ended={"n": n, "tried": tried})
         except Exception as x:  # noqa: BLE001 - the step runs at home then
-            self.line.post.send(refused={"n": n, "why": f"{type(x).__name__}: {x}"})
+            self.line.post.send(refused={"n": n, "why": release.hide(f"{type(x).__name__}: {x}")})
         finally:
             self.running.pop(n, None)
 
@@ -106,6 +107,9 @@ class Worker:
             wrong = formats.bad_outputs(r["outputs"])
             if wrong or r["digest"] != formats.outputs_digest(r["outputs"]):
                 return f"the outputs of {d} cannot be right: {wrong or 'their digest is another one'}"
+            wrong = unfit(self.steps[d], r["outputs"])   # a download is held by the SHA-256 in this machine's own steps.toml, not by the other's word
+            if wrong:
+                return f"the outputs of {d} cannot be right: {wrong}"
             if not self.shared.fetch({o["sha256"]: o["size"] for o in keys.taken(step, d, r)}):
                 return f"the outputs of {d} did not get here"
             deps[d] = Task(self.steps[d])
@@ -117,6 +121,19 @@ class Worker:
                    f"{', '.join(step.env) or 'the commit'}"
         e.store.put_bytes(material)
         return ""
+
+    def _told(self, tried):
+        """The answer as another machine may have it: what this machine's private file says (release.places) is in no log and no message. The log as
+        it was written stays here, and the journal of this machine names it."""
+        tried = {**tried, "message": release.hide(tried["message"]), "report": release.hide(tried.get("report", {}))}
+        if tried["log"]:
+            sha = tried["log"].removeprefix("sha256:")
+            with open(self.engine.store.get(sha), "rb") as f:
+                told = release.hide(whole := f.read())
+            if told != whole:
+                tried["log"] = f"sha256:{self.engine.store.put_bytes(told)}"
+                self.say(f"the log of this try, as it was written: {self.engine.store.get(sha)}")
+        return tried
 
     def _sent(self, tried):
         """The outputs and the log are in the shared store. Tries as long as the run may still want them."""

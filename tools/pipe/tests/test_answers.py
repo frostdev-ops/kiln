@@ -60,7 +60,7 @@ class Answers(Several):
         sent = []
         machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True)
         engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event(), asks=lambda step: held[0],
-                                 _no_try=lambda t, view, ram, message, verdict: {"verdict": verdict, "wall_s": 0.0, "message": message, "outputs": []})
+                                 _no_try=lambda t, view, ram, message, verdict: {"verdict": verdict, "wall_s": 0.0, "message": message, "log": None, "outputs": []})
         line = SimpleNamespace(post=SimpleNamespace(send=lambda **m: sent.append(m)))
         steps = [SimpleNamespace(name=n, kind=k, needs=[], shard="") for n, k in (("sign", "effect"), ("check", "check"))]
         w = work.Worker(engine, line, None, steps, {"effect", "check"}, say=lambda _: None)

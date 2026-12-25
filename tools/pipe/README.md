@@ -338,7 +338,8 @@ carries over any connection. The connection, the door and every helper may go aw
   copies into place and writes the record. Every read is hashed again here; a wrong blob is a miss, an alarm, and the door is told.
   A result is taken on another machine only if its step ran in the image (or is a `fetch`, whose file must have the SHA-256 the step names).
   What comes from there or from a helper is checked before it is laid out: plain paths inside the folder, no link out of it, the sizes that were said,
-  and never more than the disk has room for.
+  and never more than the disk has room for. A helper checks what it is given to work with in the same way, and holds a download against the SHA-256 in
+  its own `steps.toml`: the machine that signs runs a program out of one.
 - **The build image** (`saved.py`): a machine without it takes it from the shared store (`docker save | zstd`, its SHA-256 checked before
   `docker load`); then `image.py build` compares what Docker has with `built.toml`, and builds it if it is another one or none.
 - **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. For a `pipe check` the target is `check:full`,
@@ -352,6 +353,8 @@ carries over any connection. The connection, the door and every helper may go aw
   command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
   repeated, and first read back what is there.** The same machine does a step only once at a time, and an effect that was green there not again,
   also when a run that was moved asks a second time.
+  Its log and its messages leave that machine without what the private file says, folders, addresses and accounts: `[site.remote]` stands for the value
+  (`release.places`). The log as it was written stays in the store of that machine; its journal says where.
 - **`pipe unit`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
   an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
   A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped. The door may also say `pipe hold --post DIR …`: with
