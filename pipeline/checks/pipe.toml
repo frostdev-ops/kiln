@@ -8,7 +8,8 @@ src      = ["tools/pipe/**", "pipeline/image/**", "pipeline/steps.toml", "pipeli
             "tools/release/lib/*", "tools/release/templates/*", "tools/release/*.example.toml", "tools/release/release.sh", "tools/release/checks.sh", "tools/release/authenticode.sh",
             "tools/release/linux-build/start-test.sh", "tools/release/linux-build/paths.sh", "tools/release/nexus.py", "tools/release/test_nexus.py",
             "tools/release/roadmap.py", "tools/release/github-draft.sh", "tools/status/feed.py", "tools/docs-site/latest.py",
-            "launcher/src-tauri/tauri.conf.json", "docker/server/scripts/*.py", "docker/server/tests/*.py"]
+            "launcher/src-tauri/tauri.conf.json", "docker/server/scripts/*.py", "docker/server/tests/*.py",
+            "native/plugins/enshwick/tools/build-runtime.sh"]
 needs    = ["git", "g++", "objdump", "rsync", "curl", "zip"]
 cores    = 2
 ram_gb   = 2
