@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The hidden regions service (body_regions.cpp) against fake core services: it finds the region files in the mods' folders,
-// reads the model and its blob through kiln.assets, puts and pins the joined copy, and sets a slot instance's blend list.
+// reads the model and its blob through kiln.assets, puts the joined copy over what was served, joins again into the copy a
+// mod puts there later, and sets a slot instance's blend list.
 // The game's side (the instance, its lookup and its setter) is a fake that keeps the list as the instance does.
 // Run: body_regions_service_test <data directory> <scratch directory>.
 #include <unistd.h>
@@ -19,6 +20,8 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
+
+#include "../../assets/kiln_assets_internal.h"
 
 namespace fs = std::filesystem;
 
@@ -122,6 +125,17 @@ static Bytes g_model, g_blob, g_put, g_added;
 static uint8_t g_model_guid[16];
 static uint32_t g_put_flags = 0, g_puts = 0;
 static KilnAssetsApi g_assets{};
+// kiln.internal.assets: whose copy is served, as the store answers it; `g_model` is what a read gives
+static uint64_t g_generation = 1;
+static bool g_ours = false;
+static std::string g_composed;
+static KilnAssetsInternalApi g_inside{};
+// a mod's own copy of the model is served from now on
+static void mod_puts(const Bytes& model) {
+    g_model = model;
+    g_ours = false;
+    ++g_generation;
+}
 
 static KilnResult copy_out(const Bytes& from, void* to, size_t cap, size_t* len) {
     if (len) *len = from.size();
@@ -140,6 +154,8 @@ static void assets_setup() {
         g_put.assign(static_cast<const uint8_t*>(d), static_cast<const uint8_t*>(d) + n);
         g_put_flags = flags;
         ++g_puts;
+        g_ours = true;
+        ++g_generation;
         return KILN_OK;
     };
     g_assets.blob_read = [](const KilnContentHash* h, void* b, size_t c, size_t* n) -> KilnResult {
@@ -155,6 +171,18 @@ static void assets_setup() {
         fn(user);
         return KILN_OK;
     };
+}
+
+static void inside_setup() {
+    g_inside.header = {sizeof g_inside, KILN_ASSETS_INTERNAL_VERSION};
+    g_inside.registry_generation = [] { return g_generation; };
+    g_inside.composed_by = [](const KilnAssetKey*, KilnStr mods, uint32_t) { g_composed.assign(mods.ptr, mods.len); };
+    g_inside.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == 7 && g_ours; };
+}
+static size_t times(const std::string& log, const char* text) {
+    size_t n = 0;
+    for (size_t at = log.find(text); at != std::string::npos; at = log.find(text, at + 1)) ++n;
+    return n;
 }
 
 // ---- the game's instance: count byte behind 4 entries of 20 bytes, as sigdb finds them ----
@@ -214,6 +242,7 @@ static KilnApi api_setup() {
     a.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string_view n(name.ptr, name.len);
         if (n == KILN_ASSETS_SERVICE) return &g_assets;
+        if (n == KILN_ASSETS_INTERNAL_SERVICE) return &g_inside;
         if (n == KILN_TYPES_SERVICE) return &g_types;
         return nullptr;
     };
@@ -258,6 +287,7 @@ int main(int argc, char** argv) {
 
     types_setup();
     assets_setup();
+    inside_setup();
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = [](KilnOwner, KilnStr, uint32_t s, uint32_t r, KilnStr) -> KilnResult {
         g_cap_state = s;
@@ -267,12 +297,25 @@ int main(int argc, char** argv) {
     static const KilnApi api = api_setup();
     kbr::regions_init(&api, 7);
     CHECK(!kbr::regions_active());
+
+    // a mod replaced the model before Kiln looked: its shape is another, so nothing is joined, and the line names whose
+    // regions are missing
+    const Bytes stock = g_model;
+    Bytes reshaped = stock;
+    reshaped[276] ^= 0xff;  // renderData's hash: other vertices
+    g_model = reshaped;
+    kbr::regions_ready(&g_caps, true);
+    CHECK(!kbr::regions_active() && g_puts == 0);
+    CHECK(g_log.find("(mod-one) is left out") != std::string::npos && g_log.find("(mod-two) is left out") != std::string::npos);
+    g_model = stock;
+    g_log.clear();
     kbr::regions_ready(&g_caps, true);
 
-    // one copy of the model with both regions, pinned over the game's, its blob hash in place
+    // one copy of the model with both regions, over the game's, its blob hash in place; the key stays open for mods
     CHECK(g_cap_state == KILN_CAP_AVAILABLE);
     CHECK(kbr::regions_active());
-    CHECK(g_puts == 1 && g_put_flags == (KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN));
+    CHECK(g_puts == 1 && g_put_flags == KILN_ASSET_PUT_OVERRIDE);
+    CHECK(g_composed == "mod-one, mod-two");
     CHECK(g_log.find("region file left out") != std::string::npos && g_log.find("broken.region") != std::string::npos);
     CHECK(g_log.find("2 shape(s) added to 1 model(s) from 2 region file(s)") != std::string::npos);
     CHECK(g_put.size() > g_model.size() && g_added.size() > g_blob.size());
@@ -303,12 +346,57 @@ int main(int argc, char** argv) {
     g_instances[9][kCount] = 9;
     CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
 
+    // four of the game's own are raised already: the region stays visible, and the line names its mod, once
+    for (uint8_t i = 0; i < 4; ++i) {
+        kpl::Guid{100u + i, 1}.put(own.shape);
+        std::memcpy(g_instances[9].data() + kEntries + i * sizeof own, &own, sizeof own);
+    }
+    g_instances[9][kCount] = 4;
+    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
+    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(times(g_log, "a hidden region of mod-two") == 1 && times(g_log, "stays visible") == 1);
+    g_instances[9][kCount] = 0;
+
+    // ---- another mod replaces the model later ----
+    kbr::regions_refresh();  // nothing changed since the join: nothing is read or put
+    CHECK(g_puts == 1);
+    ++g_generation;  // another resource changed
+    kbr::regions_refresh();
+    CHECK(g_puts == 1);
+    // the same vertices (other materials, say): joined into the mod's copy
+    Bytes painted = stock;
+    painted[0] ^= 1;
+    mod_puts(painted);
+    g_composed.clear();
+    kbr::regions_refresh();
+    CHECK(g_puts == 2 && g_ours && g_composed == "mod-one, mod-two" && g_put[0] == painted[0]);
+    CHECK(times(g_log, "another mod replaced model") == 1);
+    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    kbr::regions_refresh();
+    CHECK(g_puts == 2);
+    // a mod that puts its copy back each time wins in the end
+    for (int i = 0; i < 20; ++i) {
+        mod_puts(painted);
+        kbr::regions_refresh();
+    }
+    CHECK(g_puts == 9 && !g_ours && !kbr::regions_active());
+    CHECK(times(g_log, "another mod replaces model") == 1 && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    // other vertices: the mod's copy stays as it is
+    g_model = stock;
+    kbr::regions_ready(&g_caps, true);
+    CHECK(kbr::regions_active() && g_puts == 10);
+    mod_puts(reshaped);
+    kbr::regions_refresh();
+    CHECK(g_puts == 10 && !g_ours && !kbr::regions_active() && times(g_log, "another mod replaces model") == 2);
+    g_model = stock;
+    kbr::regions_ready(&g_caps, true);
+
     kbr::regions_unload();
     CHECK(!kbr::regions_active() && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
 
     // a server, and a side where parts are not drawn, read nothing
     kbr::regions_ready(&g_caps, false);
-    CHECK(g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_SERVICE_MISSING && g_puts == 1);
+    CHECK(g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_SERVICE_MISSING && g_puts == 11);
 
     if (failures) std::printf("body_regions_service_test: %d failure(s)\n%s", failures, g_log.c_str());
     else std::printf("body_regions_service_test: ok\n");
