@@ -465,7 +465,7 @@ void nothing_until_asked() {
     g.calls = g.reads = 0;
     const KilnCreatureClipTime t = ask();
     CHECK(t.status == KILN_CLIP_TIME_KNOWN);
-    // the cost of one call once the build is read: a handful of guarded reads (a clip under the root)
+    // the cost of one call once the build is read: 50 guarded reads for a clip right under the root
     std::printf("one call: %d guarded reads, %d calls into the core and its services\n", g.reads, g.calls);
     CHECK(g.reads > 0 && g.reads <= 60);
     CHECK(g.calls <= 3);

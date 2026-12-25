@@ -76,8 +76,8 @@ public static unsafe partial class ActorAnimations
     /// <summary>Where in its clip a creature is, from 0 to 1, as its graph played it in the last server step: the number
     /// the game's own graphs ask about with their "relevant animation time" nodes. From the graph's root it goes through a
     /// layer's base, containers, kept poses, choices and state machines (the state each one is in) to the first clip or
-    /// number blend, and answers for that one. Asking starts nothing: no hook, nothing followed or kept; a call reads a few
-    /// values of the creature's own animation. For something drawn on a player's screen use <see cref="ScreenTimeOf"/>: the
+    /// number blend, and answers for that one. Asking starts nothing: no hook, nothing followed or kept; a call only reads
+    /// the creature's own animation, from the graph's root down. For something drawn on a player's screen use <see cref="ScreenTimeOf"/>: the
     /// server and each player's game play their graphs on their own clocks.</summary>
     /// <remarks>A graph that is not being played (a creature at rest far from everyone) keeps its number, as its picture
     /// stands still. In a state a creature's graph has just entered the number reads 0 for one step. Inside a program on the

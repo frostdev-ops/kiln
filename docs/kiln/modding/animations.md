@@ -955,7 +955,8 @@ input; in a state machine the state it is in.
 Without a number `Status` says why: `NoCreature`, `NoGraph`, `NotRunYet` (only just spawned), `NoClip` (what plays has
 nothing to be far into), `InsideStep` (asked from a program or a wrap, in the middle of the game's step), `Unreadable`
 (named once in kiln.log), `Unavailable` (this game build, or a screen's call on a server). Nothing is watched or kept
-before or after a call, and a call reads only a few dozen values, so ask every step for as many creatures as you follow.
+before or after a call. A call walks the creature's graph down to the clip, a hundred or so small reads (more for a deep
+graph), and is made to be asked every step.
 
 ## One of the game's graphs with states of your own
 

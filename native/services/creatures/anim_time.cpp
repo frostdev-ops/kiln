@@ -5,7 +5,8 @@
 // threads, the creature, and this build's offsets.
 //
 // Nothing runs until a mod asks: no hook, no stage, no subscription, nothing kept per creature. The first call reads the
-// build's offsets (sigdb's constants and the game's reflection) once; every call after it reads a handful of values.
+// build's offsets (sigdb's constants and the game's reflection) once; every call after it reads its way down the
+// creature's graph, some 15 values a node.
 //
 // Threads: the server's call on the tick thread, the screen's on the client world's thread, both between world steps: the
 // game evaluates graphs as jobs, and a world's step waits for them, so the numbers are whole there. Inside a program they

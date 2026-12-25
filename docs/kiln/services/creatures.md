@@ -941,8 +941,9 @@ lookup per Pre (despawn check) plus one slot lookup per private copy.
 Graph numbers and held states: nothing until a mod holds one; then a look through the entity ids of each slice of
 `locomotion_animation`, and the game's iterator only over slices with such a creature. The same goes on a game client for
 the creatures a mod shows a number on or asks about with `graph_screen_get`.
-Where in its clip (`graph_time_get`, `graph_screen_time_get`): nothing until asked, and nothing kept; a call is a few
-dozen guarded reads, one resource lookup and one singleton lookup.
+Where in its clip (`graph_time_get`, `graph_screen_time_get`): nothing until asked, and nothing kept. A call is about 15
+guarded reads for each node on the way down (17 more for each state machine): 50 for a clip right under the root, a
+hundred or two for a usual creature, plus one resource lookup and one singleton lookup. Counted, not timed.
 
 ## Test
 

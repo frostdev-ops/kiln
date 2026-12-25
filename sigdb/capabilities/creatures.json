@@ -176,8 +176,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/anim-time.json:199-259",
-        "native/services/creatures/anim_time.cpp:64-142",
-        "native/services/creatures/anim_time.cpp:198-240",
+        "native/services/creatures/anim_time.cpp:65-143",
+        "native/services/creatures/anim_time.cpp:199-241",
         "native/services/creatures/anim_time.h:178-246"
       ],
       "confidence": "checked",
