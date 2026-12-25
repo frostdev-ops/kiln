@@ -60,7 +60,8 @@ public sealed record BoneClipBlock : IBlock
     [JsonConverter(typeof(BoneWeightsConverter))]
     public IReadOnlyDictionary<string, float>? Bones { get; init; }
 
-    /// <summary>Bones that keep the direction the game gave them: what turns above them does not turn them.</summary>
+    /// <summary>Bones of the player's (or groups) that keep the direction the game gave them: what turns above them does not
+    /// turn them.</summary>
     public IReadOnlyList<string> KeepsDirection { get; init; } = [];
 
     /// <summary>True: it starts over at its end. False: it plays once and ends.</summary>
@@ -91,8 +92,10 @@ internal sealed class BoneWeightsConverter : JsonConverter<IReadOnlyDictionary<s
         if (r.TokenType == JsonTokenType.StartArray)
         {
             while (r.Read() && r.TokenType != JsonTokenType.EndArray)
-                if (r.TokenType != JsonTokenType.String || !bones.TryAdd(r.GetString()!, 1))
-                    throw new JsonException("bones: a list names each bone once");
+            {
+                if (r.TokenType != JsonTokenType.String) throw new JsonException("bones: a list of names, or names with weights");
+                bones[r.GetString()!] = 1;
+            }
             return bones;
         }
         if (r.TokenType != JsonTokenType.StartObject) throw new JsonException("bones: a list of names, or names with weights");
@@ -149,7 +152,8 @@ internal static partial class Compiler
             {
                 if (!gltf.IsOwn(i)) continue;
                 var bone = gltf.Names[i];
-                if (bone.Contains('/')) throw new BlockError(ctx.Block, "model", $"{s.Model}: bone \"{bone}\": a bone's name takes no '/' (code names it {full}/bone)");
+                if (!bone.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') || bone.Length > 1 && bone[0] == 'j' && char.IsAsciiDigit(bone[1]))
+                    throw new BlockError(ctx.Block, "model", $"{s.Model}: bone \"{bone}\": name a bone of yours with letters, digits and _ only, and not \"j\" with a digit after it (those are the player's). A name ending in .001 is an editor's copy of a bone: rename it");
                 if (bones.Contains(bone)) throw new BlockError(ctx.Block, "model", $"{s.Model}: two bones are named \"{bone}\"");
                 bones.Add(bone);
             }
@@ -256,7 +260,8 @@ internal static partial class Compiler
 
         var weights = new Dictionary<int, float>();                  // the player's joints named by bones
         var own = new Dictionary<string, float>(StringComparer.Ordinal);
-        foreach (var (bone, weight) in c.Bones ?? new Dictionary<string, float>())
+        // a single bone's weight wins over a group's, whichever is written first (as the cook reads them)
+        foreach (var (bone, weight) in (c.Bones ?? new Dictionary<string, float>()).OrderByDescending(b => BodyBoneNames.Of(b.Key)?.Count ?? 1))
         {
             var at = $"bones.{bone}";
             if (!(weight >= 0 && weight <= 1)) throw new BlockError(ctx.Block, at, $"{weight} is outside [0, 1]");
@@ -264,7 +269,9 @@ internal static partial class Compiler
             foreach (var j in joints) weights[j] = weight;
             if (mine != null) own[mine] = weight;
         }
-        for (var i = 0; i < c.KeepsDirection.Count; i++) ClipBone(ctx, set, c.KeepsDirection[i], $"keepsDirection[{i}]");
+        for (var i = 0; i < c.KeepsDirection.Count; i++)
+            if (BodyBoneNames.Of(c.KeepsDirection[i]) == null)
+                throw new BlockError(ctx.Block, $"keepsDirection[{i}]", $"\"{c.KeepsDirection[i]}\" is no bone or group of the player's: only those keep the direction the game gave them");
 
         var file = BoneSource(ctx, mod, c.Gltf, "gltf");
         var moved = new List<string>();
@@ -296,15 +303,16 @@ internal static partial class Compiler
                 }
                 else if (gltf.IsOwn(node))
                 {
-                    if (set == null) throw new BlockError(ctx.Block, "set", $"{c.Gltf} moves the bone \"{bone}\", which isn't the player's: name its bone set");
-                    if (!set.Bones.Contains(bone)) throw new BlockError(ctx.Block, "set", $"{c.Gltf} moves the bone \"{bone}\", which {set.Full} doesn't have");
-                    // Blender keys every bone: a swinging one among them is the game's, and left alone
-                    if (set.Swinging.Contains(bone) || (c.Bones != null && !(own.GetValueOrDefault(bone) > 0))) continue;
+                    // An editor keys every bone, so a key alone says little: the cook reads the values, and says what moves without
+                    // being the set's. A swinging bone is the game's, and left alone.
+                    if (set == null || !set.Bones.Contains(bone) || set.Swinging.Contains(bone) ||
+                        (c.Bones != null && !(own.GetValueOrDefault(bone) > 0))) continue;
                     moved.Add(bone);
                     movesOwn = true;
                 }
             }
-            if (moved.Count == 0) throw new BlockError(ctx.Block, c.Bones == null ? "gltf" : "bones", $"{c.Gltf} moves none of the bones the clip may move");
+            movesPlayer |= c.KeepsDirection.Count > 0;
+            if (moved.Count == 0 && c.KeepsDirection.Count == 0) throw new BlockError(ctx.Block, c.Bones == null ? "gltf" : "bones", $"{c.Gltf} moves none of the bones the clip may move");
         }
         if (file != null && BonesDrawnHere())
         {

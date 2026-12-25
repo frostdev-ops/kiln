@@ -72,11 +72,11 @@ public sealed class BoneBlocksTests : IDisposable
 
     // ---- files ----
 
-    /// <summary>A glTF with a small armature: root j0, j1_Pelvis, j15_Chest, and under the chest frill.1 - frill.2 - frill.3
+    /// <summary>A glTF with a small armature: root j0, j1_Pelvis, j15_Chest, and under the chest frill_1 - frill_2 - frill_3
     /// and a lone "clasp"; a mesh beside them. Each animation moves the named nodes for one second.</summary>
     private void Gltf(string file, params (string Animation, string[] Moves)[] animations)
     {
-        var names = new[] { "rig", "j0", "j1_Pelvis", "j15_Chest", "frill.1", "frill.2", "frill.3", "clasp", "body" };
+        var names = new[] { "rig", "j0", "j1_Pelvis", "j15_Chest", "frill_1", "frill_2", "frill_3", "clasp", "body" };
         var children = new Dictionary<int, int[]> { [0] = [1, 8], [1] = [2], [2] = [3], [3] = [4, 7], [4] = [5], [5] = [6] };
         var nodes = new JsonArray(names.Select((n, i) =>
         {
@@ -104,7 +104,7 @@ public sealed class BoneBlocksTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, file), root.ToJsonString());
     }
 
-    private void Kbones(string set, string full, bool absolute, params (string Name, bool Swings)[] bones)
+    private void Kbones(string set, string full, params (string Name, bool Swings)[] bones)
     {
         var names = bones.Select(b => Encoding.UTF8.GetBytes(b.Name + "\0")).ToArray();
         var start = 48 + 48 * bones.Length;
@@ -118,7 +118,7 @@ public sealed class BoneBlocksTests : IDisposable
         for (var i = 0; i < bones.Length; i++)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(48 + i * 48 + 2), (ushort)(bones[i].Swings ? 1 : 0));
-            BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(48 + i * 48 + 44), (uint)(at + (absolute ? start : 0)));
+            BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(48 + i * 48 + 44), (uint)(start + at));
             names[i].CopyTo(file, start + at);
             at += names[i].Length;
         }
@@ -157,7 +157,7 @@ public sealed class BoneBlocksTests : IDisposable
     private BoneSetBlock Frill(bool swing = true)
     {
         Gltf("frill.gltf");
-        return new BoneSetBlock { Model = "frill.gltf", Swing = swing ? [Line("frill.2", "frill.3")] : [] };
+        return new BoneSetBlock { Model = "frill.gltf", Swing = swing ? [Line("frill_2", "frill_3")] : [] };
     }
 
     // ---- sets ----
@@ -168,9 +168,9 @@ public sealed class BoneBlocksTests : IDisposable
         Add("frill", Frill() with { Name = "Back Frill" });
         var set = Assert.Single(CharacterBones.Sets);
         Assert.Equal(("bone-tests:frill", "Back Frill"), (set.Name, set.DisplayName));
-        Assert.Equal(["frill.1", "frill.2", "frill.3", "clasp"], set.Bones);
+        Assert.Equal(["frill_1", "frill_2", "frill_3", "clasp"], set.Bones);
         var entry = BoneCatalog.FindSet("bone-tests:frill")!;
-        Assert.Equal(["frill.2", "frill.3"], entry.Swinging.Order());
+        Assert.Equal(["frill_2", "frill_3"], entry.Swinging.Order());
         Assert.Equal(BoneCatalog.Number("bone-tests:frill"), entry.Number);
         Assert.Equal("", entry.Cooked);                                 // no client here: nothing is cooked
     }
@@ -186,10 +186,13 @@ public sealed class BoneBlocksTests : IDisposable
         Assert.Contains("can read", Refused(new BoneSetBlock { Model = "junk.gltf" }, "model"));
 
         BoneSetBlock With(ModelChainBlock line) => new() { Model = "frill.gltf", Swing = [line] };
-        Assert.Contains("player's bones", Refused(With(Line("j15_Chest", "frill.2")), "swing[0].rootJoint"));
-        Assert.Contains("no bone of the set's own", Refused(With(Line("frill.1", "frill.9")), "swing[0].tipJoint"));
-        Assert.Contains("does not hang below", Refused(With(Line("clasp", "frill.2")), "swing[0].tipJoint"));
-        Assert.Contains("2 to 8", Refused(With(Line("frill.1", "frill.1")), "swing[0].tipJoint"));     // the chains' own check
+        Assert.Contains("player's bones", Refused(With(Line("j15_Chest", "frill_2")), "swing[0].rootJoint"));
+        Assert.Contains("no bone of the set's own", Refused(With(Line("frill_1", "frill_9")), "swing[0].tipJoint"));
+        Assert.Contains("does not hang below", Refused(With(Line("clasp", "frill_2")), "swing[0].tipJoint"));
+        Assert.Contains("2 to 8", Refused(With(Line("frill_1", "frill_1")), "swing[0].tipJoint"));     // the chains' own check
+
+        File.WriteAllText(Path.Combine(_dir, "copy.gltf"), """{"asset":{"version":"2.0"},"nodes":[{"name":"j0","children":[1]},{"name":"frill.001"}]}""");
+        Assert.Contains("letters, digits and _", Refused(new BoneSetBlock { Model = "copy.gltf" }, "model"));
 
         var other = new ModBlocks(ModId, 8) { ManifestClients = "kiln" };
         Assert.Contains("clients", Assert.Throws<BlockError>(() => Compiler.Lower(other, "frill", new BoneSetBlock { Model = "frill.gltf" })).Problem);
@@ -202,18 +205,16 @@ public sealed class BoneBlocksTests : IDisposable
         return "plain.gltf";
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_cooked_set_says_the_joint_numbers(bool absoluteNames)
+    [Fact]
+    public void A_cooked_set_says_the_joint_numbers()
     {
         Compiler.BonesDrawnHere = () => true;
         var block = Frill();
-        Kbones("frill", "bone-tests:frill", absoluteNames, ("clasp", false), ("frill.1", false), ("frill.2", true), ("frill.3", true));
+        Kbones("frill", "bone-tests:frill", ("clasp", false), ("frill_1", false), ("frill_2", true), ("frill_3", true));
         Add("frill", block);
         var entry = BoneCatalog.FindSet("bone-tests:frill")!;
-        Assert.Equal([("clasp", 102), ("frill.1", 103), ("frill.2", 104), ("frill.3", 105)], entry.Joints.OrderBy(j => j.Value).Select(j => (j.Key, j.Value)));
-        Assert.Equal(["frill.2", "frill.3"], entry.Swinging.Order());
+        Assert.Equal([("clasp", 102), ("frill_1", 103), ("frill_2", 104), ("frill_3", 105)], entry.Joints.OrderBy(j => j.Value).Select(j => (j.Key, j.Value)));
+        Assert.Equal(["frill_2", "frill_3"], entry.Swinging.Order());
         Assert.EndsWith("frill.kbones", entry.Cooked);
         Assert.Empty(_mod.Warnings);
     }
@@ -226,7 +227,7 @@ public sealed class BoneBlocksTests : IDisposable
         uncooked.RunAfterCommitForTests();
         Assert.Contains("not cooked", Assert.Single(_mod.Warnings));
         _mod.Warnings.Clear();
-        Kbones("frill", "bone-tests:other", false, ("clasp", false));
+        Kbones("frill", "bone-tests:other", ("clasp", false));
         var (_, other, _) = Compiler.Lower(_mod, "frill", Frill());
         other.RunAfterCommitForTests();
         Assert.Contains("another name", Assert.Single(_mod.Warnings));
@@ -239,17 +240,17 @@ public sealed class BoneBlocksTests : IDisposable
     public void A_clip_reads_which_bones_the_file_moves()
     {
         Add("frill", Frill());
-        Gltf("open.gltf", ("open", ["j1_Pelvis", "j15_Chest", "frill.1", "frill.2", "clasp", "rig"]));
+        Gltf("open.gltf", ("open", ["j1_Pelvis", "j15_Chest", "frill_1", "frill_2", "clasp", "rig"]));
         Add("open", new BoneClipBlock { Gltf = "open.gltf", Set = "frill", Loop = false, Order = 3 });
         var entry = BoneCatalog.FindClip("bone-tests:open")!;
-        Assert.Equal(["j1_Pelvis", "j15_Chest", "frill.1", "clasp"], entry.Bones);     // frill.2 swings, the rig is no bone
+        Assert.Equal(["j1_Pelvis", "j15_Chest", "frill_1", "clasp"], entry.Bones);     // frill_2 swings, the rig is no bone
         Assert.Equal((1f, false, 3, true, true), (entry.Seconds, entry.Loop, entry.Order, entry.MovesPlayer, entry.MovesOwn));
         Assert.Equal(BoneCatalog.Number("bone-tests:frill"), entry.Set);
 
-        Add("part", new BoneClipBlock { Gltf = "open.gltf", Set = "frill", Bones = new Dictionary<string, float> { ["frill.1"] = 0.5f, ["Neck"] = 1 } }
-            with { Bones = new Dictionary<string, float> { ["bone-tests:frill/frill.1"] = 0.5f, ["Hips"] = 1 } });
+        Add("part", new BoneClipBlock { Gltf = "open.gltf", Set = "frill", Bones = new Dictionary<string, float> { ["frill_1"] = 0.5f, ["Neck"] = 1 } }
+            with { Bones = new Dictionary<string, float> { ["bone-tests:frill/frill_1"] = 0.5f, ["Hips"] = 1 } });
         var part = BoneCatalog.FindClip("bone-tests:part")!;
-        Assert.Equal(["j1_Pelvis", "frill.1"], part.Bones);
+        Assert.Equal(["j1_Pelvis", "frill_1"], part.Bones);
     }
 
     [Fact]
@@ -257,14 +258,14 @@ public sealed class BoneBlocksTests : IDisposable
     {
         Compiler.BonesDrawnHere = () => true;
         var block = Frill();
-        Kbones("frill", "bone-tests:frill", false, ("clasp", false), ("frill.1", false), ("frill.2", true), ("frill.3", true));
+        Kbones("frill", "bone-tests:frill", ("clasp", false), ("frill_1", false), ("frill_2", true), ("frill_3", true));
         Add("frill", block);
-        Gltf("open.gltf", ("open", ["j1_Pelvis", "frill.1"]));
+        Gltf("open.gltf", ("open", ["j1_Pelvis", "frill_1"]));
         Kbclip("open", 2.5f, 4, 103);
         Add("open", new BoneClipBlock { Gltf = "open.gltf", Set = "frill" });
         var entry = BoneCatalog.FindClip("bone-tests:open")!;
         Assert.Equal((2.5f, false, true), (entry.Seconds, entry.MovesPlayer, entry.MovesOwn));
-        Assert.Equal(["frill.1"], entry.Bones);
+        Assert.Equal(["frill_1"], entry.Bones);
         Assert.EndsWith("open.kbclip", entry.Cooked);
         Assert.Empty(_mod.Warnings);
         Add("again", new BoneClipBlock { Gltf = "open.gltf", Set = "frill" });
@@ -275,20 +276,21 @@ public sealed class BoneBlocksTests : IDisposable
     public void A_clip_refuses_what_it_cannot_play()
     {
         Add("frill", Frill());
-        Gltf("two.gltf", ("open", ["frill.1"]), ("shut", ["frill.1"]));
+        Gltf("two.gltf", ("open", ["frill_1"]), ("shut", ["frill_1"]));
         var clip = new BoneClipBlock { Gltf = "two.gltf", Set = "frill", Animation = "open" };
         Compiler.Lower(_mod, "fine", clip);
 
         Assert.Contains("say which", Refused(clip with { Animation = null }, "animation"));
         Assert.Contains("no animation \"wave\" (has open, shut)", Refused(clip with { Animation = "wave" }, "animation"));
-        Assert.Contains("name its bone set", Refused(clip with { Set = null }, "set"));
+        Assert.Contains("moves none", Refused(clip with { Set = null }, "gltf"));      // only a set's own bones, and no set
         Assert.Contains("no block \"wings\"", Refused(clip with { Set = "wings" }, "set"));
-        Assert.Contains("has no bone \"frill.9\"", Refused(clip with { Bones = new Dictionary<string, float> { ["frill.9"] = 1 } }, "bones.frill.9"));
-        Assert.Contains("swings by itself", Refused(clip with { Bones = new Dictionary<string, float> { ["frill.2"] = 1 } }, "bones.frill.2"));
+        Assert.Contains("has no bone \"frill_9\"", Refused(clip with { Bones = new Dictionary<string, float> { ["frill_9"] = 1 } }, "bones.frill_9"));
+        Assert.Contains("swings by itself", Refused(clip with { Bones = new Dictionary<string, float> { ["frill_2"] = 1 } }, "bones.frill_2"));
         Assert.Contains("moves none", Refused(clip with { Bones = new Dictionary<string, float> { ["Head"] = 1 } }, "bones"));
-        Assert.Contains("outside [0, 1]", Refused(clip with { Bones = new Dictionary<string, float> { ["frill.1"] = 2 } }, "bones.frill.1"));
-        Assert.Contains("another set", Refused(clip with { KeepsDirection = ["m:wings/frill.1"] }, "keepsDirection[0]"));
-        Assert.Contains("player's", Refused(clip with { Set = null, KeepsDirection = ["frill.1"] }, "keepsDirection[0]"));
+        Assert.Contains("outside [0, 1]", Refused(clip with { Bones = new Dictionary<string, float> { ["frill_1"] = 2 } }, "bones.frill_1"));
+        Assert.Contains("another set", Refused(clip with { Bones = new Dictionary<string, float> { ["m:wings/frill_1"] = 1 } }, "bones.m:wings/frill_1"));
+        Assert.Contains("player's", Refused(clip with { Set = null, Bones = new Dictionary<string, float> { ["frill_1"] = 1 } }, "bones.frill_1"));
+        Assert.Contains("only those keep", Refused(clip with { KeepsDirection = ["frill_1"] }, "keepsDirection[0]"));
         Refused(clip with { Speed = -1 }, "speed");
         Refused(clip with { Weight = 1.5f }, "weight");
         Refused(clip with { Fade = float.NaN }, "fade");
@@ -305,7 +307,8 @@ public sealed class BoneBlocksTests : IDisposable
         Assert.Equal(0.5f, weighted.Bones!["Legs"]);
         Assert.Equal((true, 2f, 1f, 0.2f, -1), (weighted.Loop, weighted.Speed, weighted.Weight, weighted.Fade, weighted.Order));
         Assert.Null(BlockJson.Parse<BoneClipBlock>("""{"gltf": "a.glb"}""").Bones);
-        foreach (var bad in new[] { """{"gltf": "a.glb", "bones": ["Head", "Head"]}""", """{"gltf": "a.glb", "bones": "Head"}""", """{"gltf": "a.glb", "bones": {"Head": "all"}}""" })
+        Assert.Single(BlockJson.Parse<BoneClipBlock>("""{"gltf": "a.glb", "bones": ["Head", "Head"]}""").Bones!);
+        foreach (var bad in new[] { """{"gltf": "a.glb", "bones": "Head"}""", """{"gltf": "a.glb", "bones": {"Head": "all"}}""" })
             Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneClipBlock>(bad));
         var set = BlockJson.Parse<BoneSetBlock>("""{"model": "a.glb", "swing": [{"rootJoint": "a", "tipJoint": "b"}]}""");
         Assert.Equal("b", Assert.Single(set.Swing).TipJoint);

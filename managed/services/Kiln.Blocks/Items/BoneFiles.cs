@@ -16,7 +16,7 @@ internal sealed class BoneGltf
 
     public required string[] Names { get; init; }
     public required int[] Parents { get; init; }
-    /// <summary>Nodes that are a mesh or a camera: never a bone.</summary>
+    /// <summary>Nodes that are a mesh, a camera or a light: never a bone.</summary>
     public required bool[] Things { get; init; }
     /// <summary>Each animation: its name, the nodes it has a channel for, and its first and last key time in seconds.</summary>
     public required IReadOnlyList<(string Name, IReadOnlyList<int> Targets, double Start, double End)> Animations { get; init; }
@@ -56,7 +56,7 @@ internal sealed class BoneGltf
         {
             var node = nodes[i] as JsonObject ?? throw new InvalidDataException("a node is not an object");
             names[i] = (string?)node["name"] ?? "";
-            things[i] = node["mesh"] != null || node["camera"] != null;
+            things[i] = node["mesh"] != null || node["camera"] != null || node["extensions"]?["KHR_lights_punctual"] != null;
             if (node["children"] is JsonArray kids)
                 foreach (var k in kids)
                 {
@@ -87,7 +87,8 @@ internal sealed class BoneGltf
                 end = Math.Max(end, (double)hi[0]!);
             }
             if (targets.Count == 0) start = end = 0;
-            animations.Add(((string?)a?["name"] ?? "", targets.ToList(), start, end));
+            // an animation without a name goes by its place, as the cook names it
+            animations.Add(((string?)a?["name"] is { Length: > 0 } called ? called : $"animation{animations.Count}", targets.ToList(), start, end));
         }
         return new BoneGltf { Names = names, Parents = parents, Things = things, Animations = animations };
     }
@@ -109,14 +110,11 @@ internal static class BoneCooked
             throw new InvalidDataException("not a bone set of this version");
         int own = U16(b, 8), names = SetHeader + own * SetBone;
         if (own == 0 || names > b.Length) throw new InvalidDataException("cut off");
-        var offsets = Enumerable.Range(0, own).Select(i => BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(SetHeader + i * SetBone + 44))).ToArray();
-        // counted from the file's start, or from where the names begin (then the first name is at 0)
-        var from = offsets.Min() == 0 ? names : 0;
         var bones = new List<string>(own);
         var swinging = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < own; i++)
         {
-            var at = from + (long)offsets[i];
+            var at = (long)BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(SetHeader + i * SetBone + 44));   // from the file's start
             var end = at >= names && at < b.Length ? Array.IndexOf(b, (byte)0, (int)at) : -1;
             if (end < 0) throw new InvalidDataException("a name outside the file");
             var name = Encoding.UTF8.GetString(b, (int)at, end - (int)at);
