@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Kiln;
 
@@ -450,7 +451,17 @@ public sealed record PlayerRules
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
         WriteIndented = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { LeaveOutPullUpFactorOfOne } },
     };
+
+    // PullUpFactor's default is 1, not the type's own 0: at 1 it is left out too, so the file this version writes for a
+    // preset is byte for byte the one written before the member existed (RulesPresets.IsEarlierDefault compares bytes).
+    private static void LeaveOutPullUpFactorOfOne(JsonTypeInfo type)
+    {
+        if (type.Type != typeof(GlideSteerRule)) return;
+        foreach (var member in type.Properties)
+            if (member.Name == "pullUpFactor") member.ShouldSerialize = static (_, value) => value is not 1.0;
+    }
 
     /// <summary>Reads rules from JSON (camelCase members, comments allowed). Throws <see cref="JsonException"/> naming
     /// the member that is wrong or unknown.</summary>
@@ -659,15 +670,18 @@ public sealed record GlideBoostRule
     /// <summary>The glider's lowest speed over the ground, m/s (default 0: none). A slower glider speeds up to it at
     /// 15 m/s², with or without sprint. It is let go of in a fall faster than 9 to 15 m/s, so a steep dive keeps its shape,
     /// and a glider that has stopped (against a wall) is not pushed. Held at <see cref="SpeedLimit"/>. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double MinSpeed { get; init; }
 
     /// <summary>Acceleration added while the glider dives (its nose 15 degrees or more below level, and falling), m/s²
     /// (default 0: a dive is the game's and the boost's own). It goes up to <see cref="DiveMaxSpeed"/>, with or without
     /// sprint. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double DiveThrust { get; init; }
 
     /// <summary>What <see cref="DiveThrust"/> goes up to, m/s (default 0: twice <see cref="MaxSpeed"/>). It never slows
     /// a faster glider. Held at <see cref="SpeedLimit"/>. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double DiveMaxSpeed { get; init; }
 
     /// <summary>The default boost: every value at its default.</summary>

@@ -40,6 +40,21 @@ public class GlideShapeTests
     }
 
     [Fact]
+    public void JsonLeavesThemOutAtTheirDefaultsAndReadsThemBack()
+    {
+        // a preset file written before these members existed is still byte for byte what this version writes
+        var plain = new PlayerRules { GlideBoost = new GlideBoostRule(), GlideSteer = new GlideSteerRule() }.ToJson();
+        foreach (var name in new[] { "minSpeed", "diveThrust", "diveMaxSpeed", "pullUpFactor" })
+            Assert.DoesNotContain("\"" + name + "\"", plain);
+        var set = new PlayerRules
+        {
+            GlideBoost = new GlideBoostRule { MinSpeed = 8, DiveThrust = 12, DiveMaxSpeed = 60 },
+            GlideSteer = new GlideSteerRule { PullUpFactor = 2 },
+        };
+        Assert.Equal(set, PlayerRules.FromJson(set.ToJson()));
+    }
+
+    [Fact]
     public void OfEachValueTheLargestWins()
     {
         var e = Combine(Shaped(8, 4), Shaped(14, top: 40), Shaped(11, 9, 50), new PlayerRules { GlideBoost = GlideBoostRule.Default });
