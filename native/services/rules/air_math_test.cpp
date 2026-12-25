@@ -4,6 +4,7 @@
 #include "air_math.h"
 
 #include <cstdio>
+#include <initializer_list>
 
 namespace {
 int failures = 0;
