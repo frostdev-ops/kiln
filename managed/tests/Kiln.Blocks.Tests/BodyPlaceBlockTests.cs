@@ -131,6 +131,7 @@ public sealed class BodyPlaceBlockTests : IDisposable
         Compiler.Define(mod, "also", new BodyPartBlock { Name = "Also", Place = $"{ModId}:back", Look = Like });
 
         Assert.Equal($"{ModId}:spine", (string?)mod.Lowered["pack"]["placedPart"]!["place"]);
+        Assert.False(mod.Lowered["pack"]["worn"]!.AsObject().ContainsKey("bones"));
         Assert.Equal(["also", "pack"], BodyPlaceCatalog.PartsOf($"{ModId}:spine").Select(p => p.Block).Order());
         Assert.Equal("far", Assert.Single(BodyPlaceCatalog.PartsOf("other-mod:back")).Block);
         Assert.All(_published.Where(d => d.Item != BodyPlaceCatalog.FindPart("far")!.Item),
@@ -243,6 +244,8 @@ public sealed class BodyPlaceBlockTests : IDisposable
             Look = new WornLook { Model = "models/wing.glb", Bones = "wing-bones", Attach = "wing_root" },
         });
         Assert.Equal(BodyPlaceCatalog.NumberOf($"{ModId}:wing-bones"), Assert.Single(_published).Models[0].BoneSet);
+        // the launcher reads the set's full name from the report; a look without bones has no key at all
+        Assert.Equal($"{ModId}:wing-bones", (string?)mod.Lowered["wing"]["worn"]!["bones"]);
         var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "no-model", new BodyPartBlock
             { Name = "N", Place = "back", Look = new WornLook { Like = "VC_Hair_04_01_pixie", Bones = "wing-bones" } }));
         Assert.Equal("bones", e.Field);
