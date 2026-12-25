@@ -25,6 +25,7 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     idle          Kiln does nothing, for this reason              errors        [text]: error lines of a start
     chokes_on     a file: when it is there, a mod fails
     keeper        what goes wrong with the lab mod gate-keeper: fake_keeper.py
+    loaders       what goes wrong with the mods of other loaders: fake_loaders.py
     replay        [file]: one recorded kiln.log for each start, written instead of its own mods' lines
 A mod's file says.txt holds lines that the mod "logs" once the world runs.
 """
@@ -39,6 +40,7 @@ import time
 REPO = "@REPO@"
 sys.path[:0] = [REPO + "/tools/nettest", "@TESTS@"]
 import fake_keeper  # noqa: E402
+import fake_loaders  # noqa: E402
 import nettest as nt  # noqa: E402
 
 CID = 7
@@ -169,6 +171,9 @@ class Server:
             text = Path(replay[starts - 1]).read_text(errors="replace")
             self.log.write("".join(x + "\n" for x in text.splitlines() if "[mod:" in x or "] saves: " in x or x.startswith("[E ")))
             self.log.flush()
+        self.visits = False
+        if "loaders-probe" in good:
+            fake_loaders.runs(self)
         for m in good:
             f = HERE / "kiln/mods" / m / "says.txt"
             for line in f.read_text().splitlines() if f.exists() else ():
@@ -262,6 +267,8 @@ class Server:
         if b["phase"] == "Connecting":
             b.update(phase="InGame", entity=100 + b["id"])
             self.tell("bot.spawned", bot=b["id"], entity=b["entity"], name=b["name"])
+            if self.visits:
+                fake_loaders.joined(b["id"])
         elif b["phase"] == "Leaving":
             b.update(phase="Left", entity=0, reason="logged out")
             self.tell("bot.left", bot=b["id"], reason="logged out")

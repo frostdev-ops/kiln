@@ -3,6 +3,7 @@
 never red when the lab's own mod did not do its part."""
 import json
 import re
+import shutil
 import unittest
 
 import world
@@ -38,6 +39,18 @@ CASES = {
         "the-chest-is-empty": (dict(keeper="empty"), "FAIL", "the chest and the extra storage are as before"),
         "a-file-of-the-last-one-is-in-the-way": (dict(chokes_on="kiln/services/only-last.dll"), "FAIL", "no mod fails beside the files of the last release"),
     },
+    "gate-loaders": {
+        "healthy": ({}, "PASS", "11 facts hold"),
+        "as-33.31": (dict(loaders="crash"), "FAIL", "the server ended by itself (code 5)"),
+        "both-crash": (dict(both=dict(loaders="crash")), "INFRA", "does not last here either"),
+        "eml-does-nothing": (dict(loaders="eml"), "FAIL", "EML's mod changed the game's data"),
+        "shroudforge-does-nothing": (dict(loaders="shroudforge"), "FAIL", "ShroudForge's mod wrote into the running game"),
+        "a-recipe-is-as-before": (dict(loaders="recipe"), "FAIL", "Food_T3_Flat_Bread: seconds: 150, meant 75"),
+        "no-quest": (dict(loaders="quest"), "FAIL", "Kiln sees the item, the recipe, the quest"),
+        "nobody-counts-the-visit": (dict(loaders="visit"), "FAIL", "Enshwick's script counted the player's visit"),
+        "a-fault-in-its-log": (dict(loaders="fault"), "FAIL", "Enshwick runs its six mods without a fault"),
+        "the-changes-stay": (dict(loaders="stuck"), "FAIL", "without the mods the game has its own numbers again"),
+    },
     "gate-storage": {
         "healthy": ({}, "PASS", "8 facts hold"),
         "as-33.32": (dict(keeper="forgets"), "FAIL", "what only the first server knew of is set aside there and not lost"),
@@ -57,15 +70,23 @@ class Gates(world.Running):
             world.put(self.repo / x.strip(' "').replace("/**", "/x.txt"), "x")
         rows = re.search(r"rows = \[(.*)\]", text)
         world.put(self.repo / "native/names.cpp", " ".join(f'"{x}"' for x in rows[1].replace('"', "").split(", ")) if rows else "")
-        world.put(self.repo / "mods/tests/gate-keeper/kiln.mod.json", json.dumps(dict(id="gate-keeper", version="1.0.0")))
+        for mod in re.search(r"mods = \[(.*)\]", text)[1].replace('"', "").split(", "):
+            if mod and mod != "lab-agent":
+                world.put(self.repo / "mods/tests" / mod / "kiln.mod.json", json.dumps(dict(id=mod, version="1.0.0")))
         world.git(self.repo, "add", "-A")
         script = world.REPO / "labs" / name / "steps.py"
         # the stand-in is quick, so what a real server needs seconds for is over in a tenth of that
-        script = re.sub(r"(QUIET_S = )([\d.]+)", lambda m: f"{m[1]}{float(m[2]) / 10:g}", script.read_text(encoding="utf-8")) if script.is_file() else None
+        def quick(text):
+            for pattern in (r"(QUIET_S = )([\d.]+)()$", r"(lab\.until\(.*, )(\d+)(\))$", r"(within_s = )(\d+)( \})$"):
+                text = re.sub(pattern, lambda m: f"{m[1]}{float(m[2]) / 10:g}{m[3]}", text, flags=re.M)
+            return text
+        script, text = quick(script.read_text(encoding="utf-8")) if script.is_file() else None, quick(text)
         for case, (wrong, *_) in CASES[name].items():
             both, last = wrong.get("both", {}), wrong.get("last", {})
             this = {k: v for k, v in wrong.items() if k not in ("both", "last")}
-            self.scenario(text.replace(f'"{name}"', f'"x.{case}"', 1), script, builds=dict(this=this, last=last), **both)
+            folder = self.scenario(text.replace(f'"{name}"', f'"x.{case}"', 1), script, builds=dict(this=this, last=last), **both)
+            if (files := world.REPO / "labs" / name / "files").is_dir():
+                shutil.copytree(files, folder / "files")
         last = self.kiln("last", "Kiln 0.2.0-fake+20251201.1234567", build="last")
         world.put(last / "kiln/services/only-last.dll", "a service that this Kiln has no more")
         self.run_lab("--once", "--runtime", self.kiln("this", build="this"), "--last", last)
@@ -88,6 +109,9 @@ class Gates(world.Running):
 
     def test_update(self):
         self.gate("gate-update")
+
+    def test_loaders(self):
+        self.gate("gate-loaders")
 
     def test_storage(self):
         self.gate("gate-storage")
