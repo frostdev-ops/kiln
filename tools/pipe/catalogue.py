@@ -239,24 +239,32 @@ def fixers(graph, ids):
     return out
 
 
-def put_back(tree, store, step, outputs, patch=None):
-    """Copies the files a fixer made into the working tree, and removes generated ones it no longer makes. -> [(what, path)]
-    With `patch` the working tree stays as it is and a patch for `git apply` is written there."""
+def put_back(tree, store, step, outputs, keep, patch=None):
+    """Copies the files a fixer made into the working tree, and removes generated ones it no longer makes. -> [(what, path, was it changed
+    and not committed)]. All of it is looked at before the first file is written. A file with changes that nobody committed goes to the folder
+    `keep` first. With `patch` the working tree stays as it is and a patch for `git apply` is written there."""
     rules = [graphs.pattern(p) for p in step.out]
     made = {o["path"]: o for o in outputs}
     stale = [p for p in tree.files if p not in made and any(r.fullmatch(p) for r in rules)]
     todo = []
     for path, o in made.items():
+        if o["mode"] == "link":
+            raise PipeError(f"{step.name} made a link, {path}: a generated file must be a file. Nothing was written")
         data = store.read(o["sha256"])
         if data is None:
             raise PipeError(f"{path} is gone from the store or damaged: start the same command again", "INFRA")
         if path not in tree.files or tree.read(path) != data:
             todo.append((path, o, data))
+    write, own = [p for p, _, _ in todo], set()
+    if tree.dirty and write + stale:
+        own = {*tree.git("diff-tree", "-r", "--name-only", "--no-renames", "-z", tree.commit, tree.tree).split("\0")}.intersection(write + stale)
     if patch is None:
+        _still(tree, write + stale)
+        for path in sorted(own.intersection(tree.files)):
+            os.makedirs(os.path.dirname(f"{keep}/{path}"), exist_ok=True)
+            write_atomic(f"{keep}/{path}", tree.read(path))
         for path, o, data in todo:
             full = f"{tree.repo}/{path}"
-            if os.path.islink(full) or os.path.isdir(full):
-                raise PipeError(f"{full} is a link or a folder, not the generated file it should be: look at it, then remove it")
             os.makedirs(os.path.dirname(full), exist_ok=True)
             write_atomic(full, data, 0o755 if tree.files.get(path, (o["mode"],))[0].endswith("755") else 0o644)
         for path in stale:
@@ -271,4 +279,24 @@ def put_back(tree, store, step, outputs, patch=None):
             tree.git("update-index", "--force-remove", "--", path)
         after = tree.git("write-tree").strip()
         write_atomic(patch, tree.git("diff-tree", "-p", "--binary", "--no-renames", tree.tree, after, raw=True))
-    return [("new" if p not in tree.files else "changed", p) for p, _, _ in todo] + [("removed", p) for p in stale]
+    return [("new" if p not in tree.files else "changed", p, p in own) for p in write] + [("removed", p, p in own) for p in stale]
+
+
+def _still(tree, paths):
+    """Raises if one of these is no longer the file that pipe read when it started, or lies behind a link: nothing is written then."""
+    top, there = os.path.realpath(tree.repo), []
+    for path in paths:
+        full = f"{tree.repo}/{path}"
+        if os.path.islink(full) or os.path.isdir(full):
+            raise PipeError(f"{full} is a link or a folder, not the generated file it should be: look at it, then remove it. Nothing was written")
+        if os.path.realpath(os.path.dirname(full)) != os.path.normpath(f"{top}/{os.path.dirname(path)}"):
+            raise PipeError(f"{os.path.dirname(full)} leads through a link to another folder: look at it, then remove the link. Nothing was written")
+        if os.path.exists(full) != (path in tree.files):
+            raise PipeError(f"{full} " + ("is gone since pipe started" if path in tree.files else "is there, but git ignores it or it is newer than this run")
+                            + ": look at it, then start again. Nothing was written")
+        if path in tree.files:
+            there.append(path)
+    now = tree.git("hash-object", "--stdin-paths", data="".join(f"{p}\n" for p in there).encode("utf-8", "surrogateescape")).split() if there else []
+    for path, blob in zip(there, now, strict=True):
+        if blob != tree.files[path][1]:
+            raise PipeError(f"{tree.repo}/{path} was changed while pipe worked: start again, so that the change is seen. Nothing was written")

@@ -397,6 +397,51 @@ class Fix(Checks):
         self.git("apply", f"{self.home}/table.patch")
         self.assertEqual({"42.txt": "made from 42\n", "43.txt": "made from 43\n"}, self.folder())
 
+    def test_changes_nobody_committed_are_named_and_kept(self):
+        self.commit("all of it")
+        self.write("gen/42.txt", "typed since\n")
+        self.write("gen/mine.txt", "a new file of mine\n")
+        r = self.pipe("fix", "table", "--patch", f"{self.home}/table.patch", want=0).stdout
+        self.assertRegex(r, r"changed +gen/42.txt  \(it held changes that are not committed\)")
+        self.assertNotIn("what those files held", r)
+        r = self.pipe("fix", "table", want=0).stdout
+        self.assertRegex(r, r"changed +gen/42.txt  \(it held changes that are not committed\)")
+        self.assertRegex(r, r"removed +gen/mine.txt  \(it held changes that are not committed\)")
+        self.assertRegex(r, r"(?m)removed +gen/old.txt$")   # that one is in git
+        before = pathlib.Path(r.split("what those files held before is in ")[1].split("\n")[0])
+        self.assertEqual({"42.txt": "typed since\n", "mine.txt": "a new file of mine\n"}, {p.name: p.read_text() for p in (before / "gen").iterdir()})
+
+    def test_nothing_is_written_if_one_file_is_not_what_it_was(self):
+        gen = pathlib.Path(self.repo, "gen")
+        table = pathlib.Path(self.repo, "run/table.sh").read_text()
+
+        def refused(needle, during="", before=None):
+            """`during` runs in the working tree while the fixer works."""
+            self.write("run/table.sh", table + f"cd '{self.repo}'; {during}\n" if during else table)
+            if before:
+                before()
+            r = self.pipe("fix", "table", "--fresh", want=4).stdout
+            self.assertIn(needle, r)
+            self.assertIn("Nothing was written", r)
+
+        refused("gen/42.txt was changed while pipe worked", "echo later >gen/42.txt")
+        self.assertEqual({"42.txt": "later\n", "old.txt": "from a value that is gone\n"}, self.folder())
+        refused("gen/old.txt was changed while pipe worked", "echo later >gen/old.txt")
+        refused("gen/43.txt is there, but git ignores it or it is newer", "echo mine >gen/43.txt")
+        self.assertEqual({"42.txt": "later\n", "43.txt": "mine\n", "old.txt": "later\n"}, self.folder())
+        (gen / "43.txt").unlink()
+        refused("gen/42.txt is gone since pipe started", "rm gen/42.txt")
+        self.write("gen/42.txt", "back\n")
+        away = pathlib.Path(self.home, "away")
+        refused("leads through a link to another folder", f"mv gen '{away}'; ln -s '{away}' gen")
+        self.assertEqual({"42.txt": "back\n", "old.txt": "later\n"}, {p.name: p.read_text() for p in away.iterdir()})
+
+    def test_a_link_is_no_generated_file(self):
+        self.write("run/table.sh", "#!/bin/sh\nmkdir -p $PIPE_OUT/gen; echo x >$PIPE_OUT/gen/a.txt; ln -s a.txt $PIPE_OUT/gen/b.txt\n")
+        before = self.folder()
+        self.assertIn("made a link, gen/b.txt", self.pipe("fix", "table", want=4).stdout)
+        self.assertEqual(before, self.folder())
+
     def test_what_cannot_be_made(self):
         self.assertIn("unit/test_a has no generated files", self.pipe("fix", "unit", want=4).stdout)
         self.write("run/table.sh", "#!/bin/sh\necho no; exit 1\n")
@@ -430,7 +475,7 @@ class Forgotten(MadeUp):
         self.assertEqual((0, "2 files look like a check; 2 belong to an entry, 0 have a reason not to; 0 findings\n"), (r.returncode, r.stdout))
 
     def test_a_new_file_without_an_entry(self):
-        for path, text in (("c/test_new.py", ""), ("c/new_test.py", ""), ("native/x/tests/new_test.sh", ""), ("native/x/test-new.sh", ""),
+        for path, text in (("c/test_new.py", ""), ("c/new_test.py", ""), ("native/x/tests/new_test.sh", ""), ("native/x/test-new.sh", ""), ("native/x/test-new.py", ""), ("c/new-test.mjs", ""),
                            ("launcher/tests/new.spec.ts", ""), ("c/New.Tests.csproj", ""), ("crates/a/tests/new.rs", ""), ("schema/tests/new.mjs", ""),
                            ("c/tool.py", 'p.add_argument("--check", action="store_true")\n'), ("c/tool.sh", "case $1 in\n  --check) c=1 ;;\nesac\n"),
                            ("c/tool.ts", 'if (process.argv.includes("--check")) {}\n')):
@@ -443,6 +488,23 @@ class Forgotten(MadeUp):
         self.write("c/caller.py", 'subprocess.run(["tool.py", "--check"])\n')  # only calls one
         self.write("native/third_party/x/tests/a_test.sh", "")
         self.assertEqual([], self.found())
+
+    def test_a_script_in_a_test_folder_that_nothing_starts(self):
+        self.write("x/tests/prove.sh", "#!/bin/sh\n")
+        self.write("x/tests/deep/lab.py", 'if __name__ == "__main__":\n    main()\n')
+        self.write("x/tests/module.py", "VALUE = 1\n")   # others import it
+        self.assertEqual(["x/tests/deep/lab.py: is a script in a test folder", "x/tests/prove.sh: is a script in a test folder"],
+                         sorted(x.partition(" and no entry")[0] for x in self.found()))
+        self.excuse('"x/tests/prove.sh" = "needs a running game, a person starts it"\n')
+        self.write("x/tests/prove.sh", "#!/bin/sh\npython3 deep/lab.py\n")   # what a file with a reason uses is a part of it
+        self.assertEqual([], self.found())
+        self.write("x/tests/prove.sh", "#!/bin/sh\n# python3 deep/lab.py\n")
+        self.assertEqual(1, len(self.found()))
+        self.write("a/test_one.py", 'run("lab.py")\n')   # and so is what a test uses
+        self.assertEqual([], self.found())
+        self.write("a/test_one.py", "")
+        self.write("crates/a/tests/new.rs", '    Command::new("python3").arg("lab.py");\n')
+        self.assertEqual(["crates/a/tests/new.rs"], [x.split(":")[0] for x in self.found()])   # it needs an entry, its helper does not
 
     def test_a_script_of_an_entry_brings_what_it_calls(self):
         self.write("a/test_one.py", 'run("a/deep/helper_test.py")\nrun("only_once_test.sh")\nrun("test_twice.py")\n')

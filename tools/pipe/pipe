@@ -351,9 +351,12 @@ def cmd_fix(a):
         if code:
             return code
         for name, step in fixers.items():
-            did = catalogue.put_back(l.tree, Store(places()[0]), step, run.result(name)["outputs"], a.patch)
-            for what, path in did:
-                print(f"{what:<7}  {path}")
+            keep = f"{run.path}/before"
+            did = catalogue.put_back(l.tree, Store(places()[0]), step, run.result(name)["outputs"], keep, a.patch)
+            for what, path, own in did:
+                print(f"{what:<7}  {path}" + ("  (it held changes that are not committed)" if own else ""))
+            if any(own for _, _, own in did) and not a.patch:
+                print(f"what those files held before is in {keep}")
             print(f"{name.removesuffix('.fix')}: " + (f"{len(did)} files " + (f"in {a.patch}" if a.patch else "written; look at them, then commit them")
                                                      if did else "its files were as they should be"))
         return 0

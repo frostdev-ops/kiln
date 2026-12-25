@@ -46,7 +46,9 @@ was not given, checks that are gone, changed files that no check reads, and with
 if a change touches no check of the full check, the command says NOTHING CHECKED and ends with 2, with `--plan` too.
 
 `pipe fix ID` runs the check's `fix` command as a build step, so it sees what the check sees and never the working tree, and then copies
-the files it made to their places; files that match `fixes` and are no longer made are removed. `--patch FILE` writes a patch
+the files it made to their places; files that match `fixes` and are no longer made are removed. Every file is looked at before the first is
+written: if one was changed while pipe worked, or lies behind a link, nothing is written. A file with changes that are not committed is
+named, and what it held goes to `before/` in the run's folder. `--patch FILE` writes a patch
 for `git apply` instead, for a run on another machine. It is the one build step that does not run in the build image: so it works in any
 checkout, with the tools that the check itself needs.
 
