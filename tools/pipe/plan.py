@@ -7,8 +7,9 @@ import statistics
 
 import graph as graphs
 import keys
+import shards
 from execute import OVERSELL, PATIENCE_S
-from formats import EXIT, PipeError
+from formats import EXIT, PipeError, outputs_digest
 
 
 @dataclasses.dataclass
@@ -55,6 +56,21 @@ def choose(graph, target, only=()):
     return [s for s in steps if s.name in names]
 
 
+def with_times(steps, store, cls):
+    """The steps, each shard with the last known seconds of its project's units: on this class of machine, else on any."""
+    known, out = {}, []
+    for s in steps:
+        whole = s.name.rpartition("@")[0]
+        if s.shard in ("", "sum"):
+            out.append(s)
+            continue
+        if whole not in known:
+            last = store.last(whole, verdict="PASS", cls=cls) or store.last(whole, verdict="PASS")
+            known[whole] = tuple(sorted(shards.units_of(last[0]).items())) if last else ()
+        out.append(dataclasses.replace(s, times=known[whole]))
+    return out
+
+
 def hash_inputs(steps, folders, threads):
     """Reads the files of the input folders that these steps name."""
     wanted = {}
@@ -69,25 +85,29 @@ def hash_inputs(steps, folders, threads):
 
 def make(graph, target, steps, tree, folders, store, machine, fresh=False, keep_unnamed=True):
     """Call hash_inputs first."""
-    rows, digests, missing = [], {}, []
+    nothing = {"digest": outputs_digest([]), "outputs": []}
+    rows, made, missing = [], {}, []
     for s in steps:
-        key, material = None, None
-        if all(d in digests for d in s.deps):
-            material = keys.material(s, tree, folders, digests, image=keys.image_of(s, machine.name))
-            key = keys.key_of(material)
+        key, material, problem = None, None, s.problem
+        if all(d in made for d in s.deps):
+            try:
+                material = keys.material(s, tree, folders, keys.digests_for(s, made), image=keys.image_of(s, machine.name))
+                key = keys.key_of(material)
+            except PipeError as e:
+                problem = problem or str(e)
         old = store.result(s.name, key) if key else None
         est, measured = estimate(store, s, machine.cls)
-        if s.problem:
-            missing.append((EXIT["BROKEN"], f"{s.name}: {s.problem}"))
+        if problem:
+            missing.append((EXIT["BROKEN"], f"{s.name}: {problem}"))
         lacks = [n for n in s.needs if not machine.offers(n)]
         if s.reused and old and not fresh and store.usable(old):
-            digests[s.name] = old["digest"]
+            made[s.name] = old
             rows.append(Row(s, key, "take", f"stored: made on {old['machine']}, {old['began']}", 0.0, True))
             continue
         if lacks:
             missing.append((EXIT["INFRA"], f"{s.name}: this machine does not offer {', '.join(lacks)}; start it on one that does, or add --has"))
         if key is None:
-            because = "after " + ", ".join(d for d in s.deps if d not in digests)[:60]
+            because = "after " + ", ".join(d for d in s.deps if d not in made)[:60] if not problem else "cannot run"
         elif fresh:
             because = "--fresh"
         elif s.reused:
@@ -98,7 +118,7 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, keep_
             because = "always runs"
         rows.append(Row(s, key, "run", because, est, measured))
         if not s.out and s.kind in ("check", "lab"):  # nothing comes out of it, so what waits for it has a key all the same
-            digests[s.name] = keys.key_of(b"[]")
+            made[s.name] = nothing
     seconds, impossible = forecast(rows, machine)
     missing += [(EXIT["INFRA"], f"{s.name}: needs {s.ram_gb:g} GB of memory, this machine has {machine.ram_gb:g} for the engine") for s in impossible]
     if graph.unnamed and graph.unnamed_rule == "fail":
@@ -134,7 +154,9 @@ def forecast(rows, machine):
     left = {n: d - done for n, d in left.items() if n not in done}
     cores, ram, now, running, held = int(machine.cores * OVERSELL), machine.ram_gb, 0.0, [], {}
     while left or running:
-        for n in sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n]):
+        ready = sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n])
+        timing = [n for n in ready if by_name[n].step.cls == "timing"]  # one at a time, when nothing else can start
+        for n in [n for n in ready if n not in timing] or ([] if running else timing[:1]):
             s = by_name[n].step
             want = min(s.cores, machine.cores)
             grant = min(want, cores)

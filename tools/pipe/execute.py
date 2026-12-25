@@ -22,6 +22,7 @@ import traceback
 import formats
 import graph as graphs
 import keys
+import shards
 import store as stores
 from formats import PipeError, infra
 
@@ -414,8 +415,11 @@ class Engine:
         before = {e["step"]: e for e in formats.Journal.read(self.run.journal_path) if e["ev"] == "end"}
         for t in self.tasks.values():
             e = before.get(t.step.name)
-            if not e or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
-                continue
+            try:
+                if not e or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
+                    continue
+            except PipeError:
+                continue  # it is said when the step's turn comes
             r = self.run.result(t.step.name)
             if r and r["key"] == t.key and r["verdict"] == e["verdict"] and all(self.store.get(o["sha256"]) for o in r["outputs"]):
                 t.state, t.result = "done", r
@@ -433,8 +437,8 @@ class Engine:
             deps = [self.tasks[d] for d in t.step.deps]
             if not all(self._passed(d) for d in deps):
                 return False
-            t.material = keys.material(t.step, self.tree, self.folders, {d.step.name: d.result["digest"] for d in deps},
-                                       image=keys.image_of(t.step, self.machine.name))
+            digests = keys.digests_for(t.step, {d.step.name: d.result for d in deps})
+            t.material = keys.material(t.step, self.tree, self.folders, digests, image=keys.image_of(t.step, self.machine.name))
             t.key = self.store.put_bytes(t.material)
             t.tries = self.run.red_tries(t.step.name, t.key)
             if t.tries:  # it was red before the engine was stopped or killed: that still counts
@@ -449,10 +453,10 @@ class Engine:
             if self.alone or self.halt:
                 return
             again = [t for t in self.tasks.values() if t.state == "again"]
-            alone = [t for t in again if not t.step.gate]
-            waiting = [t for t in self.tasks.values() if t.state == "waiting" and t.ready]
+            waiting = sorted((t for t in self.tasks.values() if t.state == "waiting" and t.ready), key=lambda t: -t.way)
+            alone = [t for t in again if not t.step.gate] + [t for t in waiting if t.step.cls == "timing"]
             running = [t for t in self.tasks.values() if t.state == "running"]
-            for t in [t for t in again if t.step.gate] + sorted(waiting, key=lambda t: -t.way):
+            for t in [t for t in again if t.step.gate] + [t for t in waiting if t.step.cls != "timing"]:
                 if self.halt:
                     return
                 if self._start(t, running):
@@ -474,11 +478,17 @@ class Engine:
             t.state = "skipped"
             self.run.journal.write("skip", step=s.name, because=bad)
             return True
-        if not self._make_key(t):
-            return False
+        try:
+            if not self._make_key(t):
+                return False
+        except PipeError as e:  # a dependency did not make what this step takes of it
+            self._finish(t, e.verdict, str(e))
+            return True
         lacks = [n for n in s.needs if not self.machine.offers(n)]
         if s.problem:
             self._finish(t, "BROKEN", s.problem)
+        elif s.shard == "sum":
+            self._add_up(t)
         elif t.state != "again" and s.reused and not self.fresh and self._take(t):
             pass
         elif lacks:
@@ -527,6 +537,17 @@ class Engine:
         self.run.journal.write("start", step=s.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
         threading.Thread(target=self._work, args=(t, view, cores, ram), daemon=True, name=s.name).start()
         return True
+
+    def _add_up(self, t):
+        faults, tests = shards.add_up([self.tasks[d].result for d in t.step.deps])
+        if faults:
+            verdict, message = "BROKEN", faults[0]
+        elif not tests["run"]:
+            verdict, message = "UNSURE", f"{NO_TEST} in any shard ({tests['skipped']} skipped), so it proves nothing"
+        else:
+            verdict, message = "PASS", ""
+        tried = {**self._no_try(t, "declared", 0.0, message, verdict), "report": {"tests": tests, "findings": [{"message": f} for f in faults[:50]]}}
+        self._finish(t, verdict, message, tried)
 
     def _waits_for_others(self):
         return not self.halt and any(t.state in ("waiting", "again") and t.looked and t.lock is None for t in self.tasks.values())
@@ -640,6 +661,10 @@ class Engine:
         else:
             link_all((f"{self.run.path}/src/{p}", f"{src}/{p}") for p in self.files[s.name])
             must.update({f"{src}/{p}": self.looks[p] for p in self.files[s.name]})
+        if s.shard:
+            os.makedirs(f"{to}/dep", exist_ok=True)
+            with open(f"{to}/dep/{shards.TIMES}", "w", encoding="utf-8") as f:
+                json.dump(dict(s.times), f)
         for name, paths in s.inputs:
             folder = self.folders[name]
             for p in (folder.files if view == "whole" else paths):
@@ -648,9 +673,11 @@ class Engine:
                     _unread(f"{to}/in/{name}/{p}")
         for d in s.deps:
             os.makedirs(f"{to}/dep/{d}", exist_ok=True)
-            if not self.store.lay_out(self.tasks[d].result, f"{to}/dep/{d}"):
+            result = self.tasks[d].result
+            outputs = keys.taken(s, d, result)
+            if not self.store.lay_out({**result, "outputs": outputs}, f"{to}/dep/{d}"):
                 raise infra(f"an output of {d} is gone from the store or damaged: start the same command again and it is made anew")
-            must.update({p: _look(p) for p in (f"{to}/dep/{d}/{o['path']}" for o in self.tasks[d].result["outputs"])})
+            must.update({p: _look(p) for p in (f"{to}/dep/{d}/{o['path']}" for o in outputs)})
         read_only(to)
         return View(src, f"{to}/dep", f"{to}/in"), must
 

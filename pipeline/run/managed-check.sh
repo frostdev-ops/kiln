@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# The one build of all managed projects for the full check: managed-check.sh [PROJECT.csproj …]   (without names: all of them)
+#
+# Every project with a PublicAPI.Shipped.txt (so the PublicApiAnalyzers see it), Kiln.Host and every unit test project, as one
+# solution, so that each project is built once. Leaves bin/<project>/release/…: the whole folder of Kiln.Host, the tests and the
+# mods they need, and DLL, XML and PDB of a library (each test has its own copy of the libraries it uses).
+#
+# The build must not know where it ran, since the tests run elsewhere: the paths in the assemblies lead from a test's own folder
+# (bin/<project>/release) to ../../../src, and lists of assemblies say @bin@ for the folder bin. dotnet-test.sh lays both out.
+set -euo pipefail
+. pipeline/run/dotnet-env.sh
+
+art=$TMPDIR/art
+mkdir -p "$art"
+
+libraries=()
+while IFS= read -r f; do
+  p=("${f%/*}"/*.csproj)
+  [[ ${#p[@]} == 1 && -f ${p[0]} ]] || { echo "managed-check: ${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj" >&2; exit 1; }
+  libraries+=("${p[0]}")
+done < <(find managed -name PublicAPI.Shipped.txt | LC_ALL=C sort)
+if (($#)); then
+  projects=("$@")
+else
+  projects=("${libraries[@]}" managed/Kiln.Host/Kiln.Host.csproj
+    managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj)
+fi
+{
+  echo '<Solution>'
+  printf '  <Project Path="%s" />\n' "${projects[@]/#/$PWD/}"
+  echo '</Solution>'
+} >"$TMPDIR/check.slnx"
+
+# A fixed commit and time in Kiln.Api's stamp: a commit that changes nothing here must not give another build.
+export SOURCE_DATE_EPOCH=946684800 KILN_GIT=0000000
+export PathMap="$PWD/=../../../src/,$art/=../../../art/" KilnTestRepository=../../../src/
+export KILN_OUT=$art          # where mods built in the repository put Kiln's build tasks
+options=("$TMPDIR/check.slnx" --artifacts-path "$art" -v q -nologo -nodeReuse:false "-m:$PIPE_CORES"
+  -p:Configuration=Release -p:ShouldUnsetParentConfigurationAndPlatform=false -p:EnableSourceControlManagerQueries=false)
+
+# One restore at a time in a packages folder. NuGet's own locks lie in TMPDIR, which every step has for itself: two restores that
+# unpack the same package at once end with "Could not find file …/packages/…". -o: what dotnet leaves running must not hold the lock.
+export NUGET_PACKAGES=$PIPE_CACHE/nuget/packages
+mkdir -p "$NUGET_PACKAGES"
+SECONDS=0
+flock -o -w 900 "$PIPE_CACHE/nuget/lock" dotnet restore "${options[@]}" ||
+  { echo "managed-check: dotnet restore failed, or another restore on this machine held $PIPE_CACHE/nuget/lock for 15 minutes" >&2; exit 1; }
+echo "restore: ${SECONDS}s"
+
+SECONDS=0
+dotnet build "${options[@]}" --no-restore
+echo "build: ${SECONDS}s, ${#projects[@]} projects named, $(find "$art/bin" -mindepth 1 -maxdepth 1 | wc -l) built"
+
+mkdir "$PIPE_OUT/bin"
+for f in "${libraries[@]}"; do
+  n=$(basename "$f" .csproj)
+  from=$art/bin/$n/release to=$PIPE_OUT/bin/$n/release
+  [[ -d $from ]] || continue
+  mkdir -p "$to"
+  for x in dll xml pdb; do [[ ! -f $from/$n.$x ]] || mv "$from/$n.$x" "$to/"; done
+  rm -rf "$art/bin/$n"
+done
+# lists of coverage tools: they name the folder of the build, and no test reads them
+find "$art/bin" -name '.msCoverageSourceRootsMapping_*' -delete
+mv "$art"/bin/* "$PIPE_OUT/bin/"
+
+lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || true
+[[ -z $lists ]] || sed -i "s|$art/bin/|@bin@/|g" $lists
+# Whatever still names the build's folder (as UTF-8, or as UTF-16 in an assembly) would send a test to a place that is gone.
+wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
+names="\Q$TMPDIR\E|\Q$PWD/\E|$(wide "$TMPDIR")|$(wide "$PWD/")"
+bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "$names") || true
+[[ -z $bad ]] || { echo "managed-check: these outputs name the folder they were built in:"; head -20 <<<"$bad"; exit 1; } >&2

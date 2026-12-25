@@ -142,7 +142,7 @@ def cmd_plan(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
     with Loaded(a.input) as l:
-        steps = plans.choose(l.graph, a.target, a.only)
+        steps = plans.with_times(plans.choose(l.graph, a.target, a.only), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
         print(report.plan(p, machine, l.tree))
@@ -162,7 +162,7 @@ def cmd_check(a):
         a.target, a.only = asked.target, []
         if a.plan:
             machine, store = runs_.Machine(a.cores, a.ram_gb, a.has), Store(places()[0], create=False)
-            steps = plans.choose(l.graph, a.target) if asked.names else []
+            steps = plans.with_times(plans.choose(l.graph, a.target), store, machine.cls) if asked.names else []
             plans.hash_inputs(steps, l.folders, min(8, machine.cores))
             p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
             print(report.checks(p, asked, l.graph, machine, l.tree))
@@ -199,10 +199,11 @@ def start(l, a):
     """Runs a.target. -> (exit code, Run, Store)"""
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     where, folder = places()
-    steps = plans.choose(l.graph, a.target, a.only)
+    chosen = plans.choose(l.graph, a.target, a.only)
     if l.graph.unnamed and l.graph.unnamed_rule == "fail":
         raise PipeError("some repository paths belong to no step, so a change of them would go unseen: pipe plan names them")
     store = Store(where)
+    steps = plans.with_times(chosen, store, machine.cls)
     store_runs = runs_.Runs(folder)
     inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
     looks = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
@@ -295,20 +296,20 @@ def cmd_why(a):
     if not given and all_.all():
         given = [f"{k}={v}" for k, v in all_.all()[0].plan()["inputs"].items() if os.path.isdir(v)]
     with Loaded(given) as l:
-        steps = l.graph.wanted(a.step)
+        steps = plans.with_times(l.graph.wanted(a.step), store, machine.cls)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         named = set(l.graph.entries.get(a.step, [a.step]))
-        digests = {}
+        made = {}
         for s in steps:
-            lacks = [d for d in s.deps if d not in digests]
+            lacks = [d for d in s.deps if d not in made]
             if s.problem or lacks:
                 if s.name in named:
                     print(f"{s.name}: " + (s.problem or f"its key is known once {', '.join(lacks)} is made: pipe run {s.name}"))
                 continue
-            material = keys.material(s, l.tree, l.folders, digests, image=keys.image_of(s, machine.name))
+            material = keys.material(s, l.tree, l.folders, keys.digests_for(s, made), image=keys.image_of(s, machine.name))
             old = store.result(s.name, keys.key_of(material))
             if old and old["verdict"] == "PASS":
-                digests[s.name] = old["digest"]
+                made[s.name] = old
             if s.name in named:
                 print(report.why(s, material, store))
     return 0

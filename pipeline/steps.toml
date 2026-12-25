@@ -11,6 +11,10 @@ why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
 [input.relay]
 why = "a checkout of the report relay (it holds relay/zipcheck.mjs)"
 
+[target.managed]
+why   = "the managed code: one build, then every unit test (pipeline/checks/managed.toml)"
+steps = ["managed-tests", "managed-long", "managed-timing"]
+
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
 [target.release-checks]
