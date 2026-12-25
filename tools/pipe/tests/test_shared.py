@@ -285,6 +285,20 @@ class NotSealed(WithCache):
         self.home_run(machine="two")
         self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"))
 
+    def test_but_never_for_a_release(self):
+        """What a release's checks run is made on its own machine: no object comes there from another one, and none goes away from it."""
+        self.cached(2, 'unsealed_caches = ["cc"]')
+        self.home_run()
+        self.assertEqual(1, len(self.door.packs))
+        self.door.cut("")
+        self.home_run(machine="two", PIPE_TRUST="release")
+        self.assertEqual(["made 1", "made 2"], self.log("two"))
+        self.door.cut("")
+        self.cached(3)
+        self.home_run(machine="two", PIPE_TRUST="release")
+        self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"), "its own lane on its own machine")
+        self.assertEqual(1, len(self.door.packs))
+
 
 if __name__ == "__main__":
     unittest.main()

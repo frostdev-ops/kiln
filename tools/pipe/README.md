@@ -134,7 +134,8 @@ Both tables take the same fields. An unknown field, table or option ends the com
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache). `unsealed_caches = [names]` travel from steps outside the build image too,
-where every machine has other programs: only for a cache whose names hold the compiler and all it read, as those of `cc.py` do; `[unused]` with `"pattern" = "why no step needs it"`;
+where every machine has other programs: only for a cache whose names hold the compiler and all it read, as those of `cc.py` do, and never to or from a
+release's lane (`PIPE_TRUST`); `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
 (a target may also stand in `pipeline/checks/*.toml`, beside its steps).
 
@@ -154,7 +155,7 @@ the same files work in one folder (`views/N`; one that none shares has its own):
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `PIPE_REPORT` | a file it may write, see below |
-| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it. `PIPE_ALL_CORES`: what all steps of this machine have together |
+| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it. `PIPE_ALL_CORES`: what all steps of the run have together on this machine, not in a sealed step |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
 | `PIPE_SUBMODULES` | only with a submodule in `src`: `{"third/x": {"commit": "…", "date": 1766600000, "inside": {"path/below": "<commit>"}}}` |
 | `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
@@ -380,7 +381,8 @@ or a file that an entry discovers or names, is a finding too; a script that only
 `pipeline/checks/quarantine.toml` holds `[[quarantine]]` rows: `step` (one step, no pattern), `test` (as the step's report names it; without it the
 whole step is meant), `owner`, `reason`, `since`, `until` (at most 14 days later). `pipe check` runs such a step like any other and shows its red,
 but it counts as accepted, with the row's reason and owner. Another red test beside the one in the row, a crash, or a step that is `BROKEN` or `INFRA`
-is not covered. After `until` the red counts again, and `catalogue` fails until the row is gone. At most 10 rows; a wrong row stops every `pipe check`.
+is not covered. After `until` the red counts again, and `catalogue` fails until the row is gone. New dates bring no more days: the 14 are counted from the first row
+for that step in the file's git history, and begin anew only when the last quarantine has been over for 14 days. At most 10 rows; a wrong row stops every `pipe check`.
 A check of a finished release takes none: that is an `[[accept]]` line in the release's data file.
 
 ## A release

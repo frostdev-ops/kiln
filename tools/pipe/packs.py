@@ -3,7 +3,9 @@
 
 Only the caches that `[settings] shared_caches` names travel. Their files must be written once, under a name that says what is in them
 (ccache, sccache). Steps outside the build image run with whatever a machine has, so theirs stay there, but for those that `unsealed_caches` names:
-their files' names hold the compiler and every header too, and another machine finds only what it would have made itself. A pack is a tar of the files that no pack had yet. Hidden files, `tmp`, `stats`, `*.lock` and `*.conf` stay here.
+their files' names hold the compiler and every header too, and another machine finds only what it would have made itself. In a release's lane
+(PIPE_TRUST) they stay all the same: there an object of such a step was made on this machine, for a release. A pack is a tar of the files that
+no pack had yet. Hidden files, `tmp`, `stats`, `*.lock` and `*.conf` stay here.
 A cache only saves time: whatever goes wrong here is said and forgotten.
 """
 import hashlib
@@ -30,7 +32,7 @@ class Packs:
     def _from(self, name, image):
         """The image that this cache's packs belong to, or None: it does not travel. Outside the image it is no machine's in particular."""
         if image.startswith("unsealed"):
-            return "unsealed" if name in self.unsealed else None
+            return "unsealed" if name in self.unsealed and not self.store.trust else None
         return image if name in self.names else None
 
     @staticmethod
