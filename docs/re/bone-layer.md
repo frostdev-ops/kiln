@@ -50,6 +50,33 @@ other copy instead of reading the table.
   matrix's first three rows are the joint's X, Y and Z axes times its size, the fourth its place. Thickness therefore
   scales rows after it: a bone's own two other axes, nothing handed to its children's size.
 
+## When the hips stay where the game has them
+
+Longer legs lift the hips, but not off a seat, a bed, a wall, a hook, a glider or a mount. What counts is the state the
+game itself goes by (`0x220ae0`, [player-state.md](player-state.md)): `currentState`, plus what the running action
+sequence sets (`setStateMask`), minus what it takes away (`unsetStateMask`), the last two only while the sequence's
+`IsActive` flag is on. `currentState` alone misses whoever sits, sleeps or glides by a sequence.
+
+- Kiln reads them off `ClientActor` (through `BaseActor`, `ActionSequence` and `ActionSequencePlaybackContext`), and off
+  `NetworkActor` where the client has no actor of its own for the character. All offsets come from the game's own type
+  description.
+- The hips stay in `Sitting`, `Sleeping`, `Dead`, `Climbing`, `ClimbingTransition`, `Attached`, `AttachedToHook` and
+  `HangGliding`, and while `EntityAttachment.attachedToEntityId` names an entity (a rider: neither 0 nor all ones).
+- Between the two the hips take 250 ms. Not read in this step: they stay as they were. Whether another player's
+  `ClientActor` has the sequence masks on this PC is not known; it should, as the client plays the sequence too.
+
+## The clock and the time a step has
+
+- A clip's start and end are stamped by the managed side with the performance counter. The native side reads the same
+  clock (`std::chrono::steady_clock`), never `GetTickCount64`: the two drift apart by seconds and the second moves in
+  steps of 16 ms.
+- `kiln.world` takes a stage out for good when it needs over 1 ms ten times in a row. Both bone stages stop at 400 us a
+  slice; whoever is left keeps the bones it had and comes first in the next step. The log says so once, with the names.
+- Every call into the game and every read of its memory is guarded on the spot: a fault must not unwind past a lock.
+  After one the service takes its stages out, and its capability row says why.
+- The game does not unlink what is bound to a pose it takes back (`0x1096e0`). A pose of a mod's own bones is therefore
+  released two steps after it was last handed out.
+
 ## The player's skeleton
 
 102 joints, X runs along a bone. 1 pelvis, 2 to 5 and 6 to 9 the legs (hip, knee, ankle, toe), 17 head with 18 to 38

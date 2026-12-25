@@ -4,6 +4,7 @@
 // turns, and reads where a bone is. own_pose.cpp makes and fills the poses.
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Kiln;
 
@@ -12,20 +13,22 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     public const string Service = "kiln.internal.own_bones";
     public const uint Version = 1;
     public const int Ok = 0;
-    internal const int MaxFiles = 1024, MaxPlaying = 64, MaxTurns = 1024;
+    private const int InvalidArgument = 1;
     internal const long MaxFileBytes = 32 * 1024 * 1024;
 
     /// <summary>The player character's skeleton (ModelHierarchyResource), 102 joints.</summary>
     private static readonly Guid PlayerSkeleton = new("87b29df6-6518-43ef-9298-e3f85a6204b9");
     private const int PlayerJoints = 102;
 
-    /// <summary>KilnOwnBonesFile (16 B).</summary>
+    /// <summary>KilnOwnBonesFile (32 B).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct FileRow
     {
         public uint Number;
         public uint Size;
         public byte* Bytes;
+        public byte* Name;  // UTF-8, for the log
+        public ulong NameLength;
     }
 
     /// <summary>KilnOwnBonesClip (48 B).</summary>
@@ -153,19 +156,19 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     {
         var t = T;
         if (t == null || entity == 0) return;
-        // more than native takes: the highest orders lie on top, so they are the ones kept
-        var kept = rows.Count <= MaxPlaying ? rows : [.. rows.OrderBy(r => r.Order).Skip(rows.Count - MaxPlaying)];
-        var native = new ClipRow[kept.Count];
+        var native = new ClipRow[rows.Count];
         for (var i = 0; i < native.Length; i++)
         {
-            var r = kept[i];
+            var r = rows[i];
             native[i] = new ClipRow
             {
                 Clip = r.Clip, Order = r.Order, Weight = r.Weight, Speed = r.Speed, Place = r.Place, FadeIn = r.FadeIn,
                 FadeOut = r.FadeOut, StartMs = r.StartMs, EndMs = r.EndMs,
             };
         }
-        fixed (ClipRow* p = native) t->SetPlaying(Owner, entity, p, (uint)native.Length, (uint)sizeof(ClipRow));
+        fixed (ClipRow* p = native)
+            if (t->SetPlaying(Owner, entity, p, (uint)native.Length, (uint)sizeof(ClipRow)) == InvalidArgument)
+                Refused("clips", entity, rows.Select(r => BoneCatalog.FindClip(r.Clip)?.Full ?? $"number {r.Clip}"));
     }
 
     public void Turns(uint entity, IReadOnlyList<BoneTurnRow> rows)
@@ -174,18 +177,19 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         if (t == null || entity == 0) return;
         // set 0: the player's own bones, which the other sink turns
         var kept = rows.Where(r => r.Set != 0).OrderBy(r => r.Order).ToList();
-        var from = Math.Max(0, kept.Count - MaxTurns);
-        var native = new TurnRow[kept.Count - from];
+        var native = new TurnRow[kept.Count];
         for (var i = 0; i < native.Length; i++)
         {
-            var r = kept[from + i];
+            var r = kept[i];
             native[i] = new TurnRow
             {
                 Set = r.Set, Joint = r.Joint, Flags = r.Flags, Order = r.Order, Weight = r.Weight, Turn = r.Turn,
                 Offset = r.Offset, Scale = r.Scale,
             };
         }
-        fixed (TurnRow* p = native) t->SetTurns(Owner, entity, p, (uint)native.Length, (uint)sizeof(TurnRow));
+        fixed (TurnRow* p = native)
+            if (t->SetTurns(Owner, entity, p, (uint)native.Length, (uint)sizeof(TurnRow)) == InvalidArgument)
+                Refused("turned bones", entity, kept.Select(r => $"{BoneCatalog.FindSet(r.Set)?.Full ?? $"number {r.Set}"} bone {r.Joint}"));
     }
 
     public bool Drawn(uint entity, uint set, uint joint, out BoneDrawnRow bone)
@@ -229,21 +233,21 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         fixed (ushort* p = parents) _skeletonSent = t->SetPlayerSkeleton(Owner, p, (uint)parents.Length) == Ok;
     }
 
-    private void SendSets() => Send(_sets.Select(s => (s.Set, s.Path)), T == null ? null : T->SetSets);
+    private void SendSets() => Send(_sets.Select(s => (s.Set, s.Path, BoneCatalog.FindSet(s.Set)?.Full)), T == null ? null : T->SetSets);
 
     // clips of the player's bones only (set 0) are the other sink's
     private void SendClips() =>
-        Send(_clips.Where(c => c.Set != 0).Select(c => (c.Clip, c.Path)), T == null ? null : T->SetClips);
+        Send(_clips.Where(c => c.Set != 0).Select(c => (c.Clip, c.Path, BoneCatalog.FindClip(c.Clip)?.Full)), T == null ? null : T->SetClips);
 
-    private void Send(IEnumerable<(uint Number, string Path)> files,
+    private void Send(IEnumerable<(uint Number, string Path, string? Name)> files,
         delegate* unmanaged[Cdecl]<ulong, FileRow*, uint, uint, int> set)
     {
         if (set == null) return;
-        var read = new List<(uint Number, byte[] Bytes)>();
-        foreach (var (number, path) in files)
+        var read = new List<(uint Number, byte[] Bytes, byte[] Name)>();
+        foreach (var (number, path, name) in files)
         {
-            if (number == 0 || read.Count >= MaxFiles) Warn($"{path} is left out: no number, or more than {MaxFiles} files");
-            else if (ReadFile(path) is { } bytes) read.Add((number, bytes));
+            if (number == 0) Warn($"{path} is left out: it has no number");
+            else if (ReadFile(path) is { } bytes) read.Add((number, bytes, Encoding.UTF8.GetBytes(name ?? Path.GetFileName(path))));
         }
         // native takes a list whole or not at all: when it refuses one, each file is tried alone and the good ones are sent,
         // so one mod's broken file doesn't take every mod's bones with it
@@ -251,18 +255,20 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         Hand(set, read.Where(f => Hand(set, [f]) == Ok).ToList());
     }
 
-    private int Hand(delegate* unmanaged[Cdecl]<ulong, FileRow*, uint, uint, int> set, IReadOnlyList<(uint Number, byte[] Bytes)> files)
+    private int Hand(delegate* unmanaged[Cdecl]<ulong, FileRow*, uint, uint, int> set, IReadOnlyList<(uint Number, byte[] Bytes, byte[] Name)> files)
     {
-        var pins = new GCHandle[files.Count];
+        var pins = new GCHandle[files.Count * 2];
         var rows = new FileRow[files.Count];
         try
         {
             for (var i = 0; i < files.Count; i++)
             {
-                pins[i] = GCHandle.Alloc(files[i].Bytes, GCHandleType.Pinned);
+                pins[i * 2] = GCHandle.Alloc(files[i].Bytes, GCHandleType.Pinned);
+                pins[i * 2 + 1] = GCHandle.Alloc(files[i].Name, GCHandleType.Pinned);
                 rows[i] = new FileRow
                 {
-                    Number = files[i].Number, Size = (uint)files[i].Bytes.Length, Bytes = (byte*)pins[i].AddrOfPinnedObject(),
+                    Number = files[i].Number, Size = (uint)files[i].Bytes.Length, Bytes = (byte*)pins[i * 2].AddrOfPinnedObject(),
+                    Name = (byte*)pins[i * 2 + 1].AddrOfPinnedObject(), NameLength = (ulong)files[i].Name.Length,
                 };
             }
             fixed (FileRow* p = rows) return set(Owner, p, (uint)rows.Length, (uint)sizeof(FileRow));
@@ -288,6 +294,10 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         }
         return null;
     }
+
+    // Native takes a list whole or not at all, and refuses one with a number in it that is none or beyond any body.
+    private static void Refused(string what, uint entity, IEnumerable<string> names) => BoneRuntime.Once($"own:{what}:{entity}", LogLevel.Warn,
+        $"visuals: bones: the {what} of character {entity} are not drawn, a number in them can't be used: {string.Join(", ", names.Distinct().Take(8))}");
 
     private static void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "visuals: bones: " + text);
 }

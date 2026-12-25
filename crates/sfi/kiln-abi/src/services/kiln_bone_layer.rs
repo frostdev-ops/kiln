@@ -21,6 +21,7 @@ pub struct KilnBoneClipFile {
     pub set: u32,
     pub bytes: *const u8,
     pub size: u64,
+    pub name: KilnStr,
 }
 
 #[repr(C)]

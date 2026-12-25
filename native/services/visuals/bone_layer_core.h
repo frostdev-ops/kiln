@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (the bone layer's game-free part: the published tables the pose tap and the matrices hook read, the
-// layer of one character and how it lies over a pose, and the walk from a pose handle to its joints, all over offsets and
-// pointers bone_layer.cpp hands it; tests/bone_layer_test.cpp)
+// layer of one character and how it lies over a pose, what the game says of an actor, and the walk from a pose handle to its
+// joints, all over offsets and pointers bone_layer.cpp hands it; tests/bone_layer_test.cpp)
 //
 // on_pose() and on_matrices() run on the game's workers for every animated thing, every frame. They read one published
 // table and nothing else: no lock, no log, no allocation, and out after one lookup for everything that isn't in it.
@@ -26,15 +26,24 @@
 
 namespace kbl {
 
-// kiln-game-value: not a game value: characters with a layer or a size at once on one client (the table is twice that for
-// open addressing), and how much one character may carry
-constexpr uint32_t kMaxRows = 128, kSlots = 256, kMaxPlaying = 32, kMaxTurns = 1024;
+// kiln-game-value: not a game value: how many slots a published table starts with; it doubles when it is half full
+constexpr uint32_t kFirstSlots = 256;
 
 // A map from a pointer (or an id) to a value that readers on any thread look in without a lock: two tables, the one
 // writer fills the one nobody reads and flips. A key that isn't there costs the reader loads only, nothing is written.
+// It grows with its rows. A table it has outgrown stays until the map goes: a reader may still be looking through it.
 template <class T>
 class Published {
 public:
+    Published() {
+        for (auto& table : tables_) {
+            made_.push_back(std::make_unique<Table>(kFirstSlots));
+            table.store(made_.back().get());
+        }
+    }
+    Published(const Published&) = delete;
+    Published& operator=(const Published&) = delete;
+
     using Row = std::pair<uintptr_t, std::shared_ptr<const T>>;
 
     // Holds the table it was found in until it goes out of scope. Empty: the key has no value.
@@ -60,15 +69,20 @@ public:
 
     Hold find(uintptr_t key) const {
         if (!key || !live_.load(std::memory_order_relaxed)) return {};
-        if (slot_of(tables_[active_.load(std::memory_order_acquire)], key) < 0) return {};
         for (;;) {
-            const uint32_t t = active_.load();
+            const uint32_t flips = flips_.load();
+            const uint32_t t = flips & 1;
+            if (slot_of(*tables_[t].load(std::memory_order_acquire), key) < 0) {
+                // the same table is the published one still: it isn't in there. Else the writer was in it: look again
+                if (flips_.load() == flips) return {};
+                continue;
+            }
             readers_[t].fetch_add(1);
-            if (active_.load() != t) {  // flipped meanwhile: the writer may be rewriting t now
+            if (flips_.load() != flips) {  // flipped meanwhile: the writer may be rewriting t now
                 readers_[t].fetch_sub(1);
                 continue;
             }
-            const Table& table = tables_[t];
+            const Table& table = *tables_[t].load(std::memory_order_acquire);
             const int i = slot_of(table, key);
             if (i < 0) {
                 readers_[t].fetch_sub(1);
@@ -78,27 +92,37 @@ public:
         }
     }
 
-    // One writer at a time. Rows beyond kMaxRows, without a key or without a value are left out.
+    // One writer at a time. Rows without a key or without a value are left out.
     void publish(const std::vector<Row>& rows) {
-        const uint32_t target = 1u - active_.load();
+        if (rows.empty() && !live_.load()) return;  // empty already
+        const uint32_t flips = flips_.load(), target = 1u - (flips & 1);
         while (readers_[target].load() != 0) std::this_thread::yield();
-        Table& table = tables_[target];
-        for (uint32_t i = 0; i < kSlots; ++i) {
-            table.key[i].store(0, std::memory_order_relaxed);
-            table.value[i].reset();
+        Table* table = tables_[target].load();
+        uint32_t slots = table->slots;
+        while (slots / 2 < rows.size()) slots *= 2;
+        if (slots != table->slots) {
+            for (uint32_t i = 0; i < table->slots; ++i) table->value[i].reset();
+            made_.push_back(std::make_unique<Table>(slots));
+            table = made_.back().get();
+            tables_[target].store(table);
+        }
+        for (uint32_t i = 0; i < slots; ++i) {
+            // release: a reader that sees this 0 sees the flip before it too, and looks again
+            table->key[i].store(0, std::memory_order_release);
+            table->value[i].reset();
         }
         uint32_t n = 0;
         for (const Row& r : rows) {
-            if (!r.first || !r.second || n >= kMaxRows) continue;
-            uint32_t i = hash(r.first);
-            while (table.key[i].load(std::memory_order_relaxed) && table.key[i].load(std::memory_order_relaxed) != r.first)
-                i = (i + 1) & (kSlots - 1);
-            if (!table.key[i].load(std::memory_order_relaxed)) ++n;
-            table.value[i] = r.second;
-            table.key[i].store(r.first, std::memory_order_relaxed);
+            if (!r.first || !r.second) continue;
+            uint32_t i = hash(r.first) & (slots - 1);
+            while (table->key[i].load(std::memory_order_relaxed) && table->key[i].load(std::memory_order_relaxed) != r.first)
+                i = (i + 1) & (slots - 1);
+            if (!table->key[i].load(std::memory_order_relaxed)) ++n;
+            table->value[i] = r.second;
+            table->key[i].store(r.first, std::memory_order_release);
         }
         if (n > live_.load()) live_.store(n);
-        active_.store(target);
+        flips_.store(flips + 1);
         live_.store(n);
     }
 
@@ -106,26 +130,30 @@ public:
 
 private:
     struct Table {
-        std::atomic<uintptr_t> key[kSlots] = {};
-        std::shared_ptr<const T> value[kSlots];
+        explicit Table(uint32_t n)
+            : slots(n), key(std::make_unique<std::atomic<uintptr_t>[]>(n)), value(std::make_unique<std::shared_ptr<const T>[]>(n)) {}
+        const uint32_t slots;  // a power of two
+        std::unique_ptr<std::atomic<uintptr_t>[]> key;
+        std::unique_ptr<std::shared_ptr<const T>[]> value;
     };
 
     static uint32_t hash(uintptr_t key) {
         uint64_t h = static_cast<uint64_t>(key) * 0x9e3779b97f4a7c15ull;
-        return static_cast<uint32_t>(h >> 40) & (kSlots - 1);
+        return static_cast<uint32_t>(h >> 32);
     }
     static int slot_of(const Table& table, uintptr_t key) {
-        uint32_t i = hash(key);
-        for (uint32_t n = 0; n < kSlots; ++n, i = (i + 1) & (kSlots - 1)) {
-            const uintptr_t at = table.key[i].load(std::memory_order_relaxed);
+        uint32_t i = hash(key) & (table.slots - 1);
+        for (uint32_t n = 0; n < table.slots; ++n, i = (i + 1) & (table.slots - 1)) {
+            const uintptr_t at = table.key[i].load(std::memory_order_acquire);
             if (at == key) return static_cast<int>(i);
             if (!at) return -1;
         }
         return -1;
     }
 
-    Table tables_[2];
-    std::atomic<uint32_t> active_{0};
+    std::vector<std::unique_ptr<Table>> made_;  // the writer's
+    std::atomic<Table*> tables_[2];
+    std::atomic<uint32_t> flips_{0};  // its last bit: the table that is read
     mutable std::atomic<uint32_t> readers_[2] = {0, 0};
     std::atomic<uint32_t> live_{0};
 };
@@ -145,16 +173,18 @@ struct Layer {
     bool kept[kJoints] = {};
     bool any_kept = false;
     bool sized = false;
-    bool hips_follow = true;
+    float hips_follow = 1;
     Sizes sizes;
     bool empty() const { return ops.empty() && !sized; }
 };
 
 using Clips = std::unordered_map<uint32_t, std::shared_ptr<const kbc::Clip>>;
 
-inline bool finite(const float* v, size_t n) {
+// Metres, factors and parts of a quaternion: nothing on a body is a thousand of any (own_pose_core.h and the files' readers
+// draw the same line).
+inline bool on_a_body(const float* v, size_t n) {
     for (size_t i = 0; i < n; ++i)
-        if (!std::isfinite(v[i])) return false;
+        if (!(std::fabs(v[i]) <= 1000.f)) return false;
     return true;
 }
 inline bool usable(const KilnBoneClipRow& r) {
@@ -163,8 +193,17 @@ inline bool usable(const KilnBoneClipRow& r) {
 }
 inline bool usable(const KilnBoneTurnRow& r) {
     return r.joint < kMaxJoints && !(r.flags & ~(KILN_BONE_TURN | KILN_BONE_PLACE | KILN_BONE_SIZE | KILN_BONE_REPLACES)) &&
-           std::isfinite(r.weight) && finite(r.turn, 4) && finite(r.offset, 3) && finite(r.scale, 3);
+           std::isfinite(r.weight) && on_a_body(r.turn, 4) && on_a_body(r.offset, 3) && on_a_body(r.scale, 3);
 }
+
+// What the game says of an actor: its state flags, and those its running action sequence sets and takes away.
+struct ActorState {
+    uint64_t state = 0, set = 0, unset = 0;
+    bool plays = false;
+};
+// The state the game goes by (client 0x220ae0, docs/re/player-state.md): `state` alone misses whoever sits, sleeps or
+// glides by an action sequence.
+inline uint64_t effective(const ActorState& a) { return a.plays ? (a.state | a.set) & ~a.unset : a.state; }
 
 // The clips a character plays and the bones turned by code, as they stand at `now_ms`, after what `out` has.
 inline void build_layer(const Clips& clips, std::vector<KilnBoneClipRow> playing, std::vector<KilnBoneTurnRow> turns,

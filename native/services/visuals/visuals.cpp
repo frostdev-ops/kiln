@@ -965,6 +965,7 @@ KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
     kpl::places_retire(owner);
+    kbl::layer_retire(owner);
     kop::retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();

@@ -15,6 +15,7 @@ pub struct KilnOwnBonesFile {
     pub number: u32,
     pub size: u32,
     pub bytes: *const u8,
+    pub name: KilnStr,
 }
 
 #[repr(C)]

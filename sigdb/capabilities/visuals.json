@@ -27,9 +27,9 @@
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1587",
+        "native/services/visuals/visuals.cpp:1588",
         "native/core/abi/services/kiln_visuals.h:43",
-        "native/services/visuals/visuals.cpp:1558",
+        "native/services/visuals/visuals.cpp:1559",
         "managed/services/Kiln.Visuals/VisualsNative.cs:11"
       ],
       "confidence": "checked",
@@ -244,7 +244,7 @@
         "native/services/visuals/visuals.cpp:662",
         "native/services/visuals/visuals_core.cpp:196",
         "native/services/visuals/visuals_core.cpp:1050",
-        "native/services/visuals/visuals.cpp:1386"
+        "native/services/visuals/visuals.cpp:1387"
       ],
       "confidence": "checked",
       "note": "AFTER subscription on preview.appearancePrefix (kiln.gate.functions), subscribed and removed together with the visuals.equipment subscriber: after the real function wrote the 24 appearance records, writes the winning override's colours into the records of the slots ResolveEquipmentVisuals' AFTER just coloured on this thread (same array, same item and dye pointers, record draws a model); nothing on unwind or cancel. The geometry is sigdb's (guards @preview/AppearancePrefix.colors and @preview/Update.colors, static proof on five client builds); off, the preview shows the dye as before. Since char-1b-body, with visuals.body_colors on and body/slot.body_last pinned, an entity's skin, eyebrow and eye colours also go to the body records (docs/re/character-editor-body.md 2.2; host tests only)."
@@ -288,8 +288,8 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1238",
-        "native/services/visuals/visuals.cpp:1491",
+        "native/services/visuals/visuals.cpp:1239",
+        "native/services/visuals/visuals.cpp:1492",
         "native/services/visuals/visuals_core.cpp:891"
       ],
       "confidence": "checked",
@@ -357,8 +357,8 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1282",
-        "native/services/visuals/visuals.cpp:1501",
+        "native/services/visuals/visuals.cpp:1283",
+        "native/services/visuals/visuals.cpp:1502",
         "native/services/visuals/visuals_core.cpp:912",
         "managed/services/Kiln.Visuals/Visuals.cs:93"
       ],
@@ -405,7 +405,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1511",
+        "native/services/visuals/visuals.cpp:1512",
         "native/services/visuals/visuals_core.cpp:963"
       ],
       "confidence": "checked",
@@ -454,7 +454,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1518",
+        "native/services/visuals/visuals.cpp:1519",
         "native/services/visuals/visuals_core.cpp:995"
       ],
       "confidence": "checked",
@@ -751,13 +751,13 @@
             "ownpose/Submit",
             "ownpose/Release"
           ],
-          "at": "native/services/visuals/own_pose.cpp:160-165"
+          "at": "native/services/visuals/own_pose.cpp:159-164"
         }
       ],
       "evidence": [
         "sigdb/symbols/client.d/own-pose.json:1",
-        "native/services/visuals/own_pose.cpp:260",
-        "native/services/visuals/own_pose.cpp:513"
+        "native/services/visuals/own_pose.cpp:312",
+        "native/services/visuals/own_pose.cpp:588"
       ],
       "confidence": "checked",
       "note": "Bones of mods' own (0.2.0-dev.33.34). The stage is in the program only while a character wears a part on a mod's bone set. Static proof on six client builds (own_pose_sigdb_test.py) and host tests of the pose table (own_pose_test.cpp); not seen in a real client."
@@ -872,7 +872,7 @@
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
         "native/core/src/api.cpp:438-448",
-        "native/services/visuals/visuals.cpp:1593",
+        "native/services/visuals/visuals.cpp:1594",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
       "confidence": "checked",
@@ -898,11 +898,11 @@
         "KilnOwnBonesApi.drawn"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_own_bones.h:89",
-        "native/services/visuals/own_pose.cpp:510",
+        "native/core/abi/services/kiln_own_bones.h:92",
+        "native/services/visuals/own_pose.cpp:585",
         "native/core/src/api.cpp:456",
-        "native/services/visuals/visuals.cpp:1597",
-        "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs:12"
+        "native/services/visuals/visuals.cpp:1598",
+        "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs:13"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): a client's bone sets, clips, turns and where a bone is; its writes are visuals.own_bones'"
@@ -927,7 +927,7 @@
         "native/core/abi/services/kiln_creature_model.h:18",
         "native/services/visuals/creature_model.cpp:588",
         "native/core/src/api.cpp:456",
-        "native/services/visuals/visuals.cpp:1595",
+        "native/services/visuals/visuals.cpp:1596",
         "managed/services/Kiln.Visuals/CreatureModelNative.cs:10"
       ],
       "confidence": "checked",
@@ -1179,7 +1179,7 @@
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:128",
         "native/services/visuals/model_ref.cpp:415",
-        "native/services/visuals/visuals.cpp:1591"
+        "native/services/visuals/visuals.cpp:1592"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -1238,7 +1238,7 @@
         "native/services/visuals/model_ref.cpp:497",
         "native/services/visuals/model_ref_core.h:70",
         "native/services/visuals/model_ref_core.h:141",
-        "native/services/visuals/visuals.cpp:1095"
+        "native/services/visuals/visuals.cpp:1096"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
@@ -1280,7 +1280,7 @@
         "native/services/visuals/creature_attachments.cpp:251",
         "native/services/visuals/creature_attachments.cpp:511",
         "native/services/visuals/creature_attachments_core.h:43",
-        "native/services/visuals/visuals.cpp:1027",
+        "native/services/visuals/visuals.cpp:1028",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
@@ -1372,7 +1372,7 @@
         "KilnVisualsApi.hide_attachments"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1112",
+        "native/services/visuals/visuals.cpp:1113",
         "native/services/visuals/creature_attachments.cpp:481",
         "native/services/visuals/attachment_visibility.h:97",
         "sigdb/symbols/client.d/visual-attachments.json:14"
@@ -1668,7 +1668,7 @@
         {
           "symbol": "anim/GraphPoseReady",
           "mode": "steer",
-          "at": "native/services/visuals/bone_layer.cpp:496"
+          "at": "native/services/visuals/bone_layer.cpp:617"
         }
       ],
       "writes": [
@@ -1687,7 +1687,7 @@
             "anim/hierarchy.parents",
             "anim/instance.two_pass"
           ],
-          "at": "native/services/visuals/bone_layer_core.h:214"
+          "at": "native/services/visuals/bone_layer_core.h:253"
         },
         {
           "what": "the graph instance's 'evaluate even when nothing changed' byte of such a character",
@@ -1698,7 +1698,7 @@
             "anim/instance.force",
             "anim/instance.two_pass"
           ],
-          "at": "native/services/visuals/bone_layer.cpp:355"
+          "at": "native/services/visuals/bone_layer.cpp:426"
         }
       ],
       "api": [
@@ -1717,8 +1717,8 @@
       "evidence": [
         "sigdb/symbols/client.d/bone-layer.json:1",
         "sigdb/symbols/server.d/bone-layer.json:1",
-        "native/services/visuals/bone_layer_core.h:282",
-        "native/services/visuals/bone_layer.cpp:187"
+        "native/services/visuals/bone_layer_core.h:321",
+        "native/services/visuals/bone_layer.cpp:195"
       ],
       "confidence": "checked",
       "note": "0.2.0-dev.33.34: a tap on the game function combat.graphEval.poseReady and a stage after client_update_animation_graph_2, both in only while somebody has a clip, a turn or a proportion on a character. The game's workers read one published table and nothing else. Client drawing only: character screen previews show the game's body. Statically checked on all measured executables and with host tests (ASan/UBSan, TSan); not seen in a real client."
@@ -1743,7 +1743,7 @@
         {
           "symbol": "anim/PoseMatrices",
           "mode": "steer",
-          "at": "native/services/visuals/bone_layer.cpp:521"
+          "at": "native/services/visuals/bone_layer.cpp:642"
         }
       ],
       "writes": [
@@ -1762,7 +1762,7 @@
             "anim/hierarchy.parents",
             "anim/instance.two_pass"
           ],
-          "at": "native/services/visuals/body_proportions_core.h:137"
+          "at": "native/services/visuals/body_proportions_core.h:144"
         },
         {
           "what": "thickness: the axis rows of the model matrices anim/PoseMatrices has just made from the local joints of a sized character's pose",
@@ -1787,7 +1787,7 @@
             "anim/render_scene.poses",
             "anim/hierarchy.count"
           ],
-          "at": "native/services/visuals/body_proportions_core.h:189"
+          "at": "native/services/visuals/body_proportions_core.h:199"
         }
       ],
       "api": [
@@ -1797,9 +1797,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/bone-layer.json:1",
-        "native/services/visuals/body_proportions_core.h:104",
-        "native/services/visuals/body_proportions_core.h:183",
-        "native/services/visuals/bone_layer.cpp:376"
+        "native/services/visuals/body_proportions_core.h:111",
+        "native/services/visuals/body_proportions_core.h:193",
+        "native/services/visuals/bone_layer.cpp:443"
       ],
       "confidence": "checked",
       "note": "0.2.0-dev.33.34: lengths in the bone layer's tap; thickness in a direct kiln.hooks link after anim/PoseMatrices, in only while somebody has a thickness. Thickness is not handed down to child bones' own size; their places scale across a bone with it. Hips follow the leg length unless the character sits or climbs. Host tests; not seen in a real client."
@@ -1822,7 +1822,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_bone_layer.h:30",
-        "native/services/visuals/bone_layer.cpp:802"
+        "native/services/visuals/bone_layer.cpp:959"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table of the bone layer. Its other members check their own row (visuals.bone_layer or visuals.body_proportions) and refuse while it is off; on a server they always do."

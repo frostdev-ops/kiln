@@ -76,6 +76,32 @@ void sitting_leaves_the_hips() {
     check(near(b.places[3 * 4], 0.42f * 0.75f), "sitting: the legs still have their length");
 }
 
+// On the way down into a chair, or up again, the hips go there without a jump.
+void hips_part_of_the_way() {
+    const float rest = Body{}.places[1 * 4 + 1];
+    float at[3];
+    for (int i = 0; i < 3; ++i) {
+        Body b;
+        kbl::Sizes s;
+        legs(s, 1.3f);
+        kbl::apply_lengths(b.pose(), s, i * 0.5f);
+        at[i] = b.places[1 * 4 + 1];
+    }
+    check(at[0] == rest && at[2] > rest + 0.1f && near(at[1], (at[0] + at[2]) / 2), "half way is half way");
+}
+
+// A roll: the feet are over the hips. Longer legs must not push the body into the ground.
+void upside_down_the_hips_stay() {
+    Body b;
+    b.turn(1, skel::about(1, 0, 0, 180));
+    const float hips = b.places[1 * 4 + 1];
+    check(toe_y(b, 5) > hips && toe_y(b, 9) > hips, "both feet are over the hips");
+    kbl::Sizes s;
+    legs(s, 1.3f);
+    kbl::apply_lengths(b.pose(), s, 1);
+    check(near(b.places[1 * 4 + 1], hips), "the hips stay where the roll has them");
+}
+
 void arm_keeps_its_axes_square() {
     Body b;
     b.turn(41, skel::about(0, 0, 1, 37));  // the elbow, at an angle that leaves no bone on a model axis
@@ -144,6 +170,7 @@ void refused_factors() {
     kbl::Sizes s;
     check(!s.set(0, 2, 2) && !s.set(102, 2, 2), "joint 0 and joints after the player's take no factor");
     check(!s.set(5, 0, 1) && !s.set(5, 1, -1) && !s.set(5, std::numeric_limits<float>::quiet_NaN(), 1), "factors are over 0");
+    check(!s.set(5, 1e30f, 1) && !s.set(5, 1, std::numeric_limits<float>::infinity()), "and no more than any body has");
     check(!s.any(), "a refused factor changes nothing");
 }
 
@@ -153,6 +180,8 @@ int main() {
     all_one_is_the_games_pose();
     feet_stay_on_the_ground();
     sitting_leaves_the_hips();
+    hips_part_of_the_way();
+    upside_down_the_hips_stay();
     arm_keeps_its_axes_square();
     head_is_one_block();
     own_bones_under_the_head();

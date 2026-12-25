@@ -43,7 +43,8 @@ struct Sizes {
     Sizes() {
         for (uint32_t i = 0; i < kJoints; ++i) length[i] = thickness[i] = 1.f;
     }
-    static bool usable(float f) { return std::isfinite(f) && f > 0.f; }
+    // a thousand times a bone's length is no body: the line the files' readers draw too
+    static bool usable(float f) { return f > 0.f && f <= 1000.f; }
     bool set(uint32_t joint, float l, float t) {
         if (!joint || joint >= kJoints || !usable(l) || !usable(t)) return false;
         length[joint] = l, thickness[joint] = t;
@@ -60,6 +61,12 @@ struct Sizes {
         return false;
     }
     bool any() const { return any_length() || any_thickness(); }
+    // Whether the feet end up elsewhere, so that the hips have to follow them: the hips' own factors and the legs'.
+    bool moves_feet() const {
+        for (uint32_t i = kPelvis; i <= kLegs[1][3]; ++i)
+            if (length[i] != 1.f || thickness[i] != 1.f) return true;
+        return false;
+    }
 };
 
 // A parent that comes before its child, else none: the game lays a hierarchy out parents first.
@@ -99,9 +106,9 @@ inline kbc::Vec3 toe_of(const Pose& p, const uint32_t (&leg)[4]) {
 
 inline float length_of(const kbc::Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
 
-// Lengths into the pose. `hips_follow`: the legs' new length moves the hips (standing, walking, swimming); false while
-// the character sits or climbs, where the game has put the hips on something.
-inline void apply_lengths(const Pose& p, const Sizes& s, bool hips_follow) {
+// Lengths into the pose. `hips_follow`, 0 to 1: how far the legs' new length moves the hips. 1 standing, walking and
+// swimming, 0 while the game has put the hips on something (a seat, a mount, a bed, a wall), and between them on the way.
+inline void apply_lengths(const Pose& p, const Sizes& s, float hips_follow) {
     if (!s.any()) return;  // the game's pose, bit for bit
     float toe_y[2] = {}, before[2] = {};
     for (int side = 0; side < 2; ++side) {
@@ -137,15 +144,18 @@ inline void apply_lengths(const Pose& p, const Sizes& s, bool hips_follow) {
         set_place(p, c, {v.x * s.length[up], v.y * s.thickness[up], v.z * s.thickness[up]});
     }
 
-    if (!hips_follow) return;
+    if (!(hips_follow > 0)) return;
     const int low = toe_y[1] < toe_y[0] ? 1 : 0;  // the foot that stands
     float after = 0;
     for (int i = 1; i < 4; ++i) after += length_of(place_of(p, kLegs[low][i]));
     const float ratio = before[low] > 1e-6f ? after / before[low] : 1.f;
-    const float rise = toe_of(p, kLegs[low]).y - toe_y[low];
-    if (ratio == 1.f && rise == 0.f) return;
     const kbc::Vec3 hips = place_of(p, kPelvis);
-    set_place(p, kPelvis, {hips.x * ratio, hips.y - rise, hips.z * ratio});
+    // A foot above its hip stands on nothing (a roll, a somersault): longer legs would push the hips into the ground there.
+    // Where the foot passes the hip's height the legs' length makes no difference, so nothing jumps.
+    const float hip_y = hips.y + rotate(turn_of(p, kPelvis), place_of(p, kLegs[low][0])).y;
+    const float rise = toe_y[low] < hip_y ? toe_of(p, kLegs[low]).y - toe_y[low] : 0.f;
+    if (ratio == 1.f && rise == 0.f) return;
+    set_place(p, kPelvis, kbc::lerp(hips, {hips.x * ratio, hips.y - rise, hips.z * ratio}, kbc::unit_range(hips_follow)));
 }
 
 // The thickness a pose's matrices get: one factor per joint, and whether it takes the bone's own axis too.

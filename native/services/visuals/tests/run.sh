@@ -136,6 +136,13 @@ done
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_proportions_test.cpp" -o "$out/body-proportions-asan"
 "$out/body-proportions-asan"
+# The rows the managed side hands over (data/bone_rows.txt) and those it is handed (bone_drawn_rows.txt), byte for byte: the
+# managed tests BoneSeamTests.cs and BoneRowBytesTests.cs read the same two files
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_rows_test.cpp" -o "$out/bone-rows"
+"$out/bone-rows" "$here/data/bone_rows.txt" "$here/data/bone_drawn_rows.txt"
+# Both bone services as they ship in one made-up client, and the readers of mods' bone files over the cook's (bone_service_test.sh)
+KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"

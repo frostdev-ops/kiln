@@ -11,23 +11,21 @@
 #include "own_pose.h"
 #include "own_pose_service.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
+#include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "bone_run.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose_core.h"
 #include "seh.h"
@@ -39,13 +37,9 @@ namespace {
 constexpr const char* kCap = "visuals.own_bones";
 constexpr const char* kProgram = "update_animation_graph_pose_2";
 constexpr uintptr_t kMinUser = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
-// kiln-game-value: not a game value: kiln.world gives a stage 1 ms and takes one out for good that needs more ten times in
-// a row; a character left over waits for the next step and has twice this then
-constexpr auto kSliceTime = std::chrono::microseconds(400);
-// kiln-game-value: not a game value: steps with nothing wanted before the stage goes out of the program again
-constexpr uint64_t kIdleSteps = 600;
-// kiln-game-value: not a game value: what one call of the service takes (kiln_own_bones.h)
-constexpr uint32_t kMaxFiles = 1024, kMaxPlaying = 64, kMaxTurns = 1024;
+// kiln-game-value: not a game value: steps with nothing wanted before the stage goes out of the program again, and how many
+// lookups of a pose pass between two looks at whether the stage still runs
+constexpr uint64_t kIdleSteps = 600, kLookEvery = 1024;
 
 static_assert(sizeof(ClipRow) == sizeof(KilnOwnBonesClip) && offsetof(ClipRow, fade_out) == offsetof(KilnOwnBonesClip, fade_out) &&
                   offsetof(ClipRow, start_ms) == offsetof(KilnOwnBonesClip, start_ms) &&
@@ -90,6 +84,10 @@ std::atomic<bool> g_supported{false};  // ready(): the calls and kiln.world's st
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_posted{false};  // sync_stage waits for the client world's next step
 std::atomic<bool> g_off_thread{false};  // told once
+std::atomic<bool> g_fault{false};  // a call or read in the game faulted: it isn't called again
+std::atomic<uint64_t> g_asks{0};
+std::atomic<uint64_t> g_crowded{0};  // the last step a character was left over in, plus one
+std::atomic<uint32_t> g_waited{0};
 
 Table& g_table = *new Table();  // never destroyed: the program's threads may outlive the plugin's statics
 
@@ -120,22 +118,21 @@ void report(uint32_t state, uint32_t reason, const char* text) {
     if (g_caps && g_caps->report) g_caps->report(g_owner, ks(kCap), state, reason, ks(text));
 }
 
-// The same clock as the managed side's Environment.TickCount64, which stamps a clip's start and end.
-int64_t now_ms() {
-#ifdef _WIN32
-    return static_cast<int64_t>(GetTickCount64());
-#else
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-#endif
-}
-
 template <class T>
 bool read(uintptr_t at, T* out) {
     return at >= kMinUser && kvis::seh::copy_in(at, out, sizeof *out);
 }
 
-// Table's Game for one character of a slice.
+// Table's Game for one character of a slice. The table's lock is held around every call here, so none may leave by a fault.
 struct Game {
+    template <class F>
+    static bool in_game(F&& f) {
+        if (g_fault.load(std::memory_order_acquire)) return false;
+        if (kbr::guarded(f)) return true;
+        g_fault.store(true, std::memory_order_release);
+        return false;
+    }
+
     void* scene = nullptr;
     void* system = nullptr;
     uintptr_t component = 0;  // the character's AnimationGraphComponent2
@@ -147,28 +144,42 @@ struct Game {
     uint32_t joints(Joint* out, uint32_t capacity) const {
         uint32_t graph = 0;
         if (!component || !system || !read(component + g_graph_at.load(std::memory_order_relaxed), &graph) || !graph) return 0;
-        void* instance = g_calls.instance(system, graph);
-        if (!instance || !g_calls.ready(instance)) return 0;
         Span span{};
-        g_calls.joints(&span, instance);
+        if (!in_game([&] {
+                void* instance = g_calls.instance(system, graph);
+                if (instance && g_calls.ready(instance)) g_calls.joints(&span, instance);
+            }))
+            return 0;
         if (!span.data || !span.count || span.count > UINT32_MAX) return 0;
         if (span.count <= capacity &&
             !kvis::seh::copy_in(reinterpret_cast<uintptr_t>(span.data), out, static_cast<size_t>(span.count) * sizeof *out))
             return 0;
         return static_cast<uint32_t>(span.count);
     }
-    uint32_t create(const Uuid& skeleton, const Uuid& cloth) const { return g_calls.create(scene, &skeleton, &cloth); }
+    uint32_t create(const Uuid& skeleton, const Uuid& cloth) const {
+        uint32_t pose = 0;
+        return in_game([&] { pose = g_calls.create(scene, &skeleton, &cloth); }) ? pose : 0;
+    }
     void submit(uint32_t pose, const Joint* joints, uint32_t count) const {
         const Span span{joints, count};
-        g_calls.submit(scene, pose, &span);
+        (void)in_game([&] { g_calls.submit(scene, pose, &span); });
     }
-    void release(uint32_t pose) const { g_calls.release(scene, pose); }
+    void release(uint32_t pose) const {
+        (void)in_game([&] { g_calls.release(scene, pose); });
+    }
 };
+
+// Who a walk over the slice updates. While the time of a step isn't enough for all, the ones that waited longest come first.
+enum class Walk { All, Longest, Others };
 
 struct Pass {
     KilnGameSlice* slice;
     uint64_t session;
-    std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+    Walk walk = Walk::All;
+    uint64_t oldest = 0;  // the step the longest waiting one was updated in
+    uint32_t left = 0;    // characters there was no time for
+    bool any = false;     // one was updated: the first always is, however long it takes, or it would never get its turn
+    kbr::Clock::time_point began = kbr::Clock::now();
     Game game{};
     std::vector<Joint> scratch{};
 };
@@ -190,15 +201,48 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
     }
     if (!g_table.has(entity)) return 0;
     g_table.seen(entity, p.slice->step);
-    const auto spent = std::chrono::steady_clock::now() - p.began;
-    if (spent > kSliceTime && (spent > 2 * kSliceTime || !g_table.behind(entity))) return 0;
+    if (p.walk != Walk::All) {
+        const uint64_t updated = g_table.updated(entity);
+        if (p.walk == Walk::Longest ? updated != p.oldest : updated == p.slice->step) return 0;
+    }
+    if (p.any && kbr::Clock::now() - p.began > kbr::kSliceTime) {
+        p.left += p.walk != Walk::Longest;  // the second walk comes to it again
+        return 0;
+    }
     p.game.component = reinterpret_cast<uintptr_t>(slot(KILN_GAME_LIST_WRITE, g_component_slot));
-    g_table.update(p.game, entity, now_ms(), p.scratch);
-    return 0;
+    g_table.update(p.game, entity, kbr::clock_ms(), p.scratch);
+    p.any = true;
+    return g_fault.load(std::memory_order_acquire) ? 1 : 0;
+}
+
+uint64_t longest_waiting(const KilnGameSlice* slice) {
+    uint64_t oldest = ~uint64_t{0};
+    const auto* id = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+    for (uint32_t i = 0; id && i < slice->count; ++i, id += slice->entity_stride) {
+        uint32_t entity = 0;
+        std::memcpy(&entity, id, sizeof entity);
+        oldest = std::min(oldest, g_table.updated(entity));
+    }
+    return oldest;
+}
+
+// What a player or a mod's author should know, each once.
+void say_what_is_left_out(const Pass& p) {
+    for (const std::string& set : g_table.refused_sets())
+        logf(KILN_LOG_WARN, "own bones: the game made no pose for the bone set %.200s (no room, or a skeleton it can't open): "
+                            "what a mod puts on it isn't drawn. Kiln keeps trying", set.c_str());
+    if (!p.left) return;
+    g_crowded.store(p.slice->step + 1, std::memory_order_relaxed);
+    const uint32_t waited = g_waited.fetch_add(p.left, std::memory_order_relaxed);
+    if (waited < kbr::kSayWaiting && waited + p.left >= kbr::kSayWaiting)
+        logf(KILN_LOG_WARN, "own bones: more characters with mods' own bones are here than a step has time for (%d us): their "
+                            "bones move less often. Bone sets: %.250s",
+             static_cast<int>(kbr::kSliceTime.count()), g_table.wanted_sets().c_str());
 }
 
 void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
-    if (!g_installed.load(std::memory_order_acquire) || !slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count)
+    if (!g_installed.load(std::memory_order_acquire) || g_fault.load(std::memory_order_acquire) || !slice ||
+        slice->world_kind != KILN_WORLD_CLIENT || !slice->count)
         return;
     // the program is chunked and pinned: its slices run one after another on the client world's thread
     if (!slice->thread_is_world) {
@@ -215,7 +259,15 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
     }
     g_idle_since.store(0, std::memory_order_relaxed);
     Pass pass{slice, g_world->game_world_session(KILN_WORLD_CLIENT)};
+    if (const uint64_t last = g_crowded.load(std::memory_order_relaxed); last == slice->step || last == slice->step + 1) {
+        pass.walk = Walk::Longest;
+        pass.oldest = longest_waiting(slice);
+        (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
+        pass.walk = Walk::Others;
+    }
     (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
+    if (g_fault.load(std::memory_order_acquire)) return post_sync();
+    say_what_is_left_out(pass);
 }
 
 // g_mu held. The stage can't go in on this game: off for the session, and the row says why.
@@ -279,6 +331,20 @@ void KILN_CALL sync_stage(void*) {
     std::lock_guard lock(g_mu);
     g_posted.store(false, std::memory_order_release);
     if (!g_supported.load(std::memory_order_acquire)) return;
+    std::string stopped;
+    KilnGameWrapInfo info{};
+    info.size = sizeof info;
+    if (g_fault.load(std::memory_order_acquire))
+        stopped = "a call or read in the game faulted";
+    else if (g_wrap && g_world->game_wrap_info(g_wrap, &info) == KILN_OK &&
+             (info.state == KILN_WRAP_REFUSED || info.state == KILN_WRAP_REMOVED || info.disabled != KILN_WRAP_OK))
+        stopped = std::string("the stage stopped: ") + (info.detail[0] ? info.detail : "refused or disabled");
+    if (!stopped.empty()) {
+        give_up(KILN_CAP_REASON_FAULTED, stopped.c_str());
+        remove_stage();
+        g_table.forget_all();
+        return;
+    }
     if (g_table.idle()) remove_stage();
     else if (!g_wrap) install();
 }
@@ -299,14 +365,17 @@ T row_of(const void* rows, uint32_t i, uint32_t row_size) {
     std::memcpy(&out, static_cast<const uint8_t*>(rows) + size_t{i} * row_size, sizeof out);
     return out;
 }
-bool bad_list(const void* rows, uint32_t count, uint32_t row_size, size_t need, uint32_t most) {
-    return (count && !rows) || count > most || (count && row_size < need);
+bool bad_list(const void* rows, uint32_t count, uint32_t row_size, size_t need) {
+    return count && (!rows || row_size < need);
+}
+std::string name_of(const KilnOwnBonesFile& f) {
+    return f.name.ptr && f.name.len ? std::string(f.name.ptr, f.name.len) : "number " + std::to_string(f.number);
 }
 bool bad_file(const KilnOwnBonesFile& f) { return !f.number || !f.bytes || f.size > kbc::kMaxBytes; }
 
 KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, uint32_t count, uint32_t row_size) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    if (bad_list(files, count, row_size, sizeof(KilnOwnBonesFile), kMaxFiles)) return KILN_ERR_INVALID_ARGUMENT;
+    if (bad_list(files, count, row_size, sizeof(KilnOwnBonesFile))) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<std::shared_ptr<const Set>> sets;
     for (uint32_t i = 0; i < count; ++i) {
         const auto f = row_of<KilnOwnBonesFile>(files, i, row_size);
@@ -314,12 +383,13 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         const char* why = "it has no number or no bytes";
         if (!bad_file(f) && Set::parse(f.bytes, f.size, *set, &why)) {
             if (set->number == f.number) {
+                set->name = name_of(f);
                 sets.push_back(std::move(set));
                 continue;
             }
             why = "the file's own number is another one";
         }
-        logf(KILN_LOG_WARN, "own bones: set %u is refused: %s", f.number, why);
+        logf(KILN_LOG_WARN, "own bones: the bone set %.200s is refused: %s", name_of(f).c_str(), why);
         return KILN_ERR_INVALID_ARGUMENT;
     }
     g_table.set_sets(owner, std::move(sets));
@@ -328,14 +398,14 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
 
 KilnResult KILN_CALL set_clips(KilnOwner owner, const KilnOwnBonesFile* files, uint32_t count, uint32_t row_size) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    if (bad_list(files, count, row_size, sizeof(KilnOwnBonesFile), kMaxFiles)) return KILN_ERR_INVALID_ARGUMENT;
+    if (bad_list(files, count, row_size, sizeof(KilnOwnBonesFile))) return KILN_ERR_INVALID_ARGUMENT;
     Clips clips;
     for (uint32_t i = 0; i < count; ++i) {
         const auto f = row_of<KilnOwnBonesFile>(files, i, row_size);
         auto clip = std::make_shared<kbc::Clip>();
         const char* why = "it has no number or no bytes";
         if (bad_file(f) || !kbc::Clip::parse(f.bytes, f.size, *clip, &why)) {
-            logf(KILN_LOG_WARN, "own bones: clip %u is refused: %s", f.number, why);
+            logf(KILN_LOG_WARN, "own bones: the clip %.200s is refused: %s", name_of(f).c_str(), why);
             return KILN_ERR_INVALID_ARGUMENT;
         }
         clips[f.number] = std::move(clip);
@@ -352,7 +422,7 @@ KilnResult KILN_CALL set_player_skeleton(KilnOwner, const uint16_t* parents, uin
 KilnResult KILN_CALL set_playing(KilnOwner owner, KilnEntity entity, const KilnOwnBonesClip* rows, uint32_t count,
                                  uint32_t row_size) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    if (!entity || bad_list(rows, count, row_size, sizeof(KilnOwnBonesClip), kMaxPlaying)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!entity || bad_list(rows, count, row_size, sizeof(KilnOwnBonesClip))) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<ClipRow> list;
     for (uint32_t i = 0; i < count; ++i) {
         list.push_back(row_of<ClipRow>(rows, i, row_size));
@@ -365,7 +435,7 @@ KilnResult KILN_CALL set_playing(KilnOwner owner, KilnEntity entity, const KilnO
 KilnResult KILN_CALL set_turns(KilnOwner owner, KilnEntity entity, const KilnOwnBonesTurn* rows, uint32_t count,
                                uint32_t row_size) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    if (!entity || bad_list(rows, count, row_size, sizeof(KilnOwnBonesTurn), kMaxTurns)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!entity || bad_list(rows, count, row_size, sizeof(KilnOwnBonesTurn))) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<TurnRow> list;
     for (uint32_t i = 0; i < count; ++i) {
         list.push_back(row_of<TurnRow>(rows, i, row_size));
@@ -472,7 +542,7 @@ const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION}
 bool world_stages() {
     return g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&
            g_world->game_program_find && g_world->game_program_list && g_world->game_program_wrap &&
-           g_world->game_program_unwrap && g_world->game_slice_iterate && g_world->game_slice_slot &&
+           g_world->game_program_unwrap && g_world->game_wrap_info && g_world->game_slice_iterate && g_world->game_slice_slot &&
            g_world->game_world_session && g_world->entity_open && g_world->ecs_snapshot && g_world->component_hash;
 }
 
@@ -491,9 +561,14 @@ bool calls() {
 }  // namespace
 
 uint32_t pose_for(uint32_t entity, uint32_t set) {
-    if (!g_supported.load(std::memory_order_acquire) || !entity) return 0;
+    if (!g_supported.load(std::memory_order_acquire) || g_fault.load(std::memory_order_acquire) || !entity) return 0;
     const uint32_t pose = g_table.pose_for(entity, set);
-    if (!g_installed.load(std::memory_order_acquire) && !g_table.idle()) post_sync();
+    if (g_installed.load(std::memory_order_acquire)) {
+        // a stage kiln.world has taken out says nothing of it: looked at now and then while somebody asks
+        if (g_asks.fetch_add(1, std::memory_order_relaxed) % kLookEvery == kLookEvery - 1) post_sync();
+    } else if (!g_table.idle()) {
+        post_sync();
+    }
     return pose;
 }
 

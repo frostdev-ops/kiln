@@ -811,12 +811,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsApi, set_shapes) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsApi, clear_owner) == 16);
-    assert!(core::mem::size_of::<crate::services::kiln_bone_layer::KilnBoneClipFile>() == 24);
+    assert!(core::mem::size_of::<crate::services::kiln_bone_layer::KilnBoneClipFile>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_bone_layer::KilnBoneClipFile>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneClipFile, clip) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneClipFile, set) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneClipFile, bytes) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneClipFile, size) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneClipFile, name) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_bone_layer::KilnBoneClipRow>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_bone_layer::KilnBoneClipRow>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneClipRow, clip) == 0);
@@ -6361,11 +6362,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_npcspeech::KilnNpcSpeechApi, dialog_status) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_npcspeech::KilnNpcSpeechApi, menu_say) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_npcspeech::KilnNpcSpeechApi, topics) == 88);
-    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesFile>() == 16);
+    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesFile>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesFile>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesFile, number) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesFile, size) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesFile, bytes) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesFile, name) == 16);
     assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesClip>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesClip>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesClip, clip) == 0);
