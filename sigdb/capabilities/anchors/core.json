@@ -92,7 +92,7 @@
     "native/core/src/services/caps.cpp:510-534": {"text": "void refresh_tasks_pool", "offset": 1},
     "native/core/src/services/caps.cpp:542-566": "\"the input producer is ready",
     "native/core/src/services/caps.cpp:575-599": "set_core_locked(\"client.crosshair",
-    "native/core/src/services/caps.cpp:607-629": "set_core_locked(\"client.game_input",
+    "native/core/src/services/caps.cpp:608-630": "set_core_locked(\"client.game_input",
     "native/core/src/services/caps.cpp:617-639": "const bool hold = game_input",
     "native/core/src/services/caps.cpp:635-659": "// kiln.client.game_input's play",
     "native/core/src/services/caps.cpp:678-707": "const bool producer = skill_input",
