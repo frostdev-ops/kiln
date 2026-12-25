@@ -189,11 +189,13 @@ with open(out + "/inside", "wb") as f:
 
 
 def packed(files):
-    """A zip of these (name, bytes)."""
+    """A zip of these (name, bytes): the same bytes whenever it is packed (an entry without a date would get the clock's)."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in files:
-            z.writestr(name, data)
+            entry = zipfile.ZipInfo(name)
+            entry.external_attr = 0o600 << 16
+            z.writestr(entry, data, zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
 
