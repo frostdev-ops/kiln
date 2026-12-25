@@ -298,7 +298,8 @@ class NewCommit(Scratch):
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),
                             ("crates/kiln-cli/src/main.rs", "cli"), ("tools/soundcook/soundcook.py", "cook-tools"),
                             ("gpl/kiln-eml/Cargo.toml", "eml-inspect"),
-                            ("tools/release/lib/sample-outdirs.proj", "samples"), ("VERSION", "cli")):
+                            ("tools/release/lib/sample-outdirs.proj", "samples"), ("VERSION", "cli"),
+                            ("tools/release/lib/signed-once.sh", "launcher-windows")):
             with self.subTest(path=path):
                 c = self.commit(path)
                 rows = self.plan(c, repo=self.repo)
@@ -504,7 +505,7 @@ class ReleaseShText(unittest.TestCase):
             "# ---------------------------------------------------------------- 1. export"))
         for gate in ('"$here/roadmap.py" check', "the release notes --notes $notes are missing or empty", '"$lib/sf-source.sh" --check',
                      '"VERSION in the export is', '"$here/api-gate.sh" removed', '"$here/api-gate.sh" version-rule',
-                     'api_index.py" --build-dir', 'build.sh" --gate-only', 'note "preflight: passed'):
+                     'api_index.py" --xml', 'docs-site/build.sh" "${site_args[@]}"', 'run_gates bg & gates_pid=$!', 'note "preflight: passed'):
             with self.subTest(gate=gate):
                 self.assertLess(self.at(gate), first_build)
 
@@ -608,6 +609,7 @@ class ReleaseKeys(Scratch):
             "set -euo pipefail",
             "version=9.9.9 name=9.9.9 build_id=9.9.9 channel=stable",
             "launcher_only=0 skip_windows=0 host_build=1 nexus_build=1 tooling=commit overlay_sum='' notes=''",
+            "docs_once=${docs_once:-1}",
             "signing=0; [[ -z $KILN_AUTHENTICODE_ENV ]] || signing=1",
             'resume_py() { python3 -I "$lib/resume.py" "$@"; }',
             "rustc() { echo 'rustc test'; }; dotnet() { echo 'dotnet test'; }",
@@ -633,6 +635,19 @@ class ReleaseKeys(Scratch):
             with self.subTest(name=name):
                 after = self.keys(env_overrides={name: "/another/toolchain"})
                 self.assertNotEqual(before["cook-tools"], after["cook-tools"])
+
+    def test_each_switch_that_decides_how_files_are_made_builds_its_own_stage_again(self):
+        before = self.keys()
+        for name, stage in (
+                ("KILN_LAUNCHER_COMPILE_ONCE", "launcher-linux-final"),
+                ("KILN_SETUP_STORE_RUNTIME", "launcher-windows"),
+                ("KILN_SIGN_ONCE", "launcher-windows"),
+                ("docs_once", "folder"),
+        ):
+            with self.subTest(name=name):
+                after = self.keys(env_overrides={name: "0"})
+                self.assertEqual([stage], [s for s in resume.NAMES if before[s] != after[s]])
+                self.assertEqual(before, self.keys(env_overrides={name: "1"}))   # on is what it is without a word
 
     def test_an_unset_nexus_capability_is_not_an_explicit_empty_value(self):
         before = self.keys()
