@@ -752,7 +752,7 @@ internal sealed record ModDetail
             (primary, primaryLabel, disabled) = (ModPrimaryAction.Enable, KilnText.T("modspage.detail.enable"), true);
             switchNotes.Add((KilnText.T("emf.switch.profile_off"), UiTone.Warn));
         }
-        else if (EmfSwitch.KindOf(m) == EmfSwitchKind.Switch && f.SwitchOn is { } emfOn)
+        else if (!m.CrashSkipped && EmfSwitch.KindOf(m) == EmfSwitchKind.Switch && f.SwitchOn is { } emfOn)
         {
             primary = emfOn ? ModPrimaryAction.Disable : ModPrimaryAction.Enable;
             primaryLabel = emfOn ? KilnText.T("modspage.detail.disable") : KilnText.T("modspage.detail.enable");
@@ -760,8 +760,9 @@ internal sealed record ModDetail
             if (EmfSwitch.Dependants(m, f.Snapshot) is { Count: > 0 } stop)
                 switchNotes.Add((KilnText.T("emf.switch.dependants", ("mods", string.Join(", ", stop))), UiTone.Warn));
         }
-        // the switch has the main action's place: the menu entries of the mod's Kiln settings are all in the list below it
-        if (entry is not null && primary != ModPrimaryAction.MenuEntry) (entry, more) = (null, f.Entries);
+        // a switch or Try again has the main action's place: the menu entries of the mod's Kiln settings are all in the list
+        // below it
+        if (primary != ModPrimaryAction.MenuEntry) (entry, more) = (null, f.Entries);
 
         var raw = new List<(string, string)> { (KilnText.T("modspage.detail.raw_id"), m.Id) };
         var word = m.Parts()[0].Word;  // (a pair's row has the worse part's)

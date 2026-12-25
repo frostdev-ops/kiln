@@ -271,6 +271,48 @@ public sealed class ModPairsTests : IDisposable
     }
 
     [Fact]
+    public void A_part_the_crash_guard_skips_says_so_on_the_row_and_can_be_tried_again()
+    {
+        CatalogMod Row(string kind, string id, bool settingsOn = true, string engine = "greeneye")
+        {
+            var rows = new Dictionary<string, List<CatalogMod>>
+            {
+                [engine] = [new() { Engine = engine, Id = "lamp", Name = "Lamp", State = ModRunState.Loaded, Emf = engine == "emf" ? new EmfFacts("/config", true, false, []) : null }],
+                ["kiln"] = [new() { Engine = "kiln", Id = "lamp-controls", Name = "Lamp", State = ModRunState.Loaded, SettingsFor = (engine, "lamp") }],
+            };
+            ModCatalog.CrashSkipped(rows, [(kind, id, true)]);
+            return Assert.Single(ModPairs.Fold([.. rows["kiln"], .. rows[engine]],
+                m => new ModPairs.Listing(m.Engine != "kiln" || settingsOn, [ModPairs.Key(m.Engine, m.Id)])));
+        }
+        ModDetail Detail(CatalogMod m, params GameMenuRow[] entries)
+        {
+            var snapshot = new CatalogSnapshot { Mods = [m] };
+            return ModDetail.For(Assert.Single(Library(snapshot).Rows), null, new ModDetailFacts("client", snapshot, entries, true, true, false));
+        }
+
+        // the settings part: the row needs attention, says which part, and Try again is for that part
+        var row = Row("kiln", "lamp-controls");
+        Assert.True(row.CrashSkipped && row.NeedsAttention);
+        Assert.StartsWith("Kiln: ", row.Reason);
+        Assert.Equal(["lamp-controls"], row.Parts().Select(p => p.SkippedStartId).OfType<string>());
+        Assert.Equal(ModPrimaryAction.TryAgain, Detail(row).Primary);
+        Assert.Equal(ModPrimaryAction.TryAgain, Detail(Row("kiln", "lamp-controls", engine: "emf")).Primary);  // not the EMF mod's switch
+
+        // the mod itself: the menu entries of its settings stay below Try again
+        row = Row("greeneye", "lamp");
+        Assert.StartsWith("Greeneye: ", row.Reason);
+        var entry = new GameMenuRow(1, MenuLocation.PauseMenu, "First", "Lamp", true, false);
+        var d = Detail(row, entry);
+        Assert.Equal(ModPrimaryAction.TryAgain, d.Primary);
+        Assert.Equal(entry, Assert.Single(d.MoreEntries));
+
+        // settings the player has switched off are off, nothing more
+        row = Row("kiln", "lamp-controls", settingsOn: false);
+        Assert.Equal((false, ModRunState.Loaded), (row.NeedsAttention, row.State));
+        Assert.Equal("Kiln: " + KilnText.T("catalog.profile.off"), row.Reason);
+    }
+
+    [Fact]
     public void A_settings_part_switched_off_leaves_the_mod_on()
     {
         Profile(settingsOn: false);

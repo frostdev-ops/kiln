@@ -717,19 +717,24 @@ internal sealed partial class PageMods
     }
 
     // The crash guard's Try again: off the list. A Kiln mod loads at once in the menu; in a world (where a crash would cost what
-    // is not saved yet), and for every other loader's mod, it starts at the next game start.
+    // is not saved yet), and for every other loader's mod, it starts at the next game start. A pair's: each part it skips.
     private static void TryAgain(ModsRow row)
     {
-        var m = row.Mod;
-        if (!Kiln.Mods.TryAgain(m.Engine, m.SkippedStartId ?? m.Id))
-            Hud.Toast(KilnText.T("modspage.detail.try_again_gone", ("mod", row.Title)), ToastKind.Info);
-        else if (m.Engine == "kiln" && !Client.InGame)
-            Kiln.Mods.Reload(m.Id, r =>
-            {
-                if (!r.Ok) Hud.Toast(r.Message, ToastKind.Warning);
-                ModCatalog.Invalidate();
-            });
-        else Hud.Toast(KilnText.T("modspage.detail.try_again_next_start", ("mod", row.Title)), ToastKind.Info);
+        bool found = false, later = false;
+        foreach (var m in row.Mod.Parts())
+        {
+            if (m.SkippedStartId is not { } id || !Kiln.Mods.TryAgain(m.Engine, id)) continue;
+            found = true;
+            if (m.Engine == "kiln" && !Client.InGame)
+                Kiln.Mods.Reload(m.Id, r =>
+                {
+                    if (!r.Ok) Hud.Toast(r.Message, ToastKind.Warning);
+                    ModCatalog.Invalidate();
+                });
+            else later = true;
+        }
+        if (!found) Hud.Toast(KilnText.T("modspage.detail.try_again_gone", ("mod", row.Title)), ToastKind.Info);
+        else if (later) Hud.Toast(KilnText.T("modspage.detail.try_again_next_start", ("mod", row.Title)), ToastKind.Info);
         ModCatalog.Invalidate();
     }
 

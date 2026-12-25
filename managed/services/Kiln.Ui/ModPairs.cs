@@ -96,6 +96,9 @@ internal static class ModPairs
     // stays, the worse part's words first, each under its part's name.
     private static CatalogMod Join(CatalogMod game, CatalogMod settings, bool gameOn, bool settingsOn)
     {
+        // settings that are off are only off, also while the crash guard has them on its list
+        if (!settingsOn && settings.CrashSkipped)
+            settings = settings with { SkippedStartId = null, State = ModRunState.Disabled, Word = "", Reason = null, Help = null };
         CatalogMod[] pair = [game, settings];
         var settingsWorse = (settingsOn ? Severity(settings) : 0) > (gameOn ? Severity(game) : 0);
         var (worse, other) = settingsWorse ? (settings, game) : (game, settings);
@@ -114,6 +117,7 @@ internal static class ModPairs
         {
             Pair = pair,
             State = worse.State, Missing = worse.Missing, Word = worse.Word, Help = worse.Help ?? other.Help,
+            SkippedStartId = worse.SkippedStartId,  // (Try again goes through the parts)
             Reason = reason.Length > 0 ? reason : null, Warn = game.Warn || settings.Warn,
             SearchText = game.SearchText + " " + settings.SearchText,
         };
