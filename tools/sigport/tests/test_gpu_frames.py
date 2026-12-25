@@ -66,15 +66,14 @@ SHARED_CONSTANTS = ["preview/app.target_renderer", "preview/owner.device", "prev
 SHARED_VALUES = {"preview/app.target_renderer": 0x5A0, "preview/owner.device": 8, "preview/device.backend": 0x278}
 OWN = ["@render/BeginFrame", "@render/EndFrame", "@render/DeviceDrain", "@render/RenderGraphOwner.field"]
 # names of the fragment another feature reads on purpose: kiln.ui.native_image takes the same way to the device
-# (native_images.cpp: renderer -> render-graph owner -> device) and needs the clock anyway
-SHARERS = {"render/renderer.graph_owner": {"ui.native_images"}}
-# built on the clock (1.0's model overlay names render.gpu_frames as an input): it lists the clock's names and falls with it
-DEPENDENTS = {"ui.model_overlay"}
+# (native_images.cpp: renderer -> render-graph owner -> device) and needs the clock anyway, and so does 1.0's model
+# overlay (overlay_store.cpp)
+SHARERS = {"render/renderer.graph_owner": {"ui.native_images", "ui.model_overlay"}}
 
 
 def held_by(names):
     """The features that fall when `names` are lost."""
-    return {FEATURE}.union(DEPENDENTS, *(SHARERS.get(n, set()) for n in names))
+    return {FEATURE}.union(*(SHARERS.get(n, set()) for n in names))
 
 
 def clients():
@@ -139,7 +138,7 @@ class GpuFramesDefinitions(unittest.TestCase):
     def test_no_other_feature_reads_a_name_of_the_fragment(self):
         own_names = set(OWN) | set(CONSTANTS[26430625])
         for name, f in self.client["features"].items():
-            if name == FEATURE or name in DEPENDENTS:
+            if name == FEATURE:
                 continue
             shared = {n for n, sharers in SHARERS.items() if name in sharers}
             self.assertEqual(shared, own_names & (set(f.get("symbols", [])) | set(f.get("constants", []))), name)
