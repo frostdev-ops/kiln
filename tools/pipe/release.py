@@ -324,7 +324,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "sign.command": (list, "for a test: what signs the Windows files it is given, instead of tools/release/authenticode.sh"),
     "sign.check": (list, "for a test: what looks at those signatures"),
     "sign.updater_pub": (str, "for a test: the public half of a sign.updater that is not the launcher's; no launcher takes such a release"),
-    "secrets.files": (list, "files with what no file of a release may hold: keys, passwords, tokens"),
+    "secrets.files": (list, "more files with what no file of a release may hold: passwords, tokens. The updater's key, the certificate's login and nexus.env are looked for anyway"),
     "host.name": (str, "the web server, as ssh knows it"),
     "host.root": (str, "its folder with downloads/, updates/, status/, mcp/ and the api link"),
     "host.web": (str, "the address under which that folder is read"),

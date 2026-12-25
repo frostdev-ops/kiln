@@ -345,13 +345,21 @@ def build(version):
     return 0, [f"{k}={at}/{k}" for k in INPUTS if os.path.isdir(f"{at}/{k}")]
 
 
+def searched(p):
+    """The files with what no file of a release may hold: those of secrets.files, and every key that a release is signed or uploaded with, named there or not."""
+    key, login = p.get("sign.updater"), os.environ.get("KILN_AUTHENTICODE_ENV") or f"{p['home']}/.config/kiln-release/authenticode.env"   # as tools/release/authenticode.sh
+    own = [p.get("nexus.env"), *([key, f"{key}.password"] if key else [])]
+    if not p.get("sign.command") and (key or os.path.exists(login)):
+        own.append(login)
+    return list(dict.fromkeys(os.path.expanduser(f) for f in [*p["secrets.files"], *own] if f))
+
+
 def secrets(state):
     """What pc-scan looks for, for the steps that name it: the files, and a made-up name for what is in them, a new one when that changes."""
-    files = release.private()["secrets.files"]
-    gone = [f for f in files if not os.path.isfile(os.path.expanduser(f)) or not os.path.getsize(os.path.expanduser(f))]
-    if gone or not files:
-        raise PipeError(f"secrets.files in the private file: {gone[0] + ' is not there or empty' if gone else 'the list is empty'}. A search for nothing finds nothing")
-    files = [os.path.expanduser(f) for f in files]
+    files = searched(release.private())
+    gone = [f for f in files if not os.path.isfile(f) or not os.path.getsize(f)]
+    if gone:
+        raise PipeError(f"{gone[0]} holds a secret of a release, as the private file says, and is not there or empty. A search for nothing finds nothing")
     now = keys.key_of("".join(sorted(keys.file_hash(f) for f in files)).encode())
     path, name = f"{os.path.dirname(state.path)}/secret-set.json", ""
     with contextlib.suppress(FileNotFoundError, ValueError, KeyError):

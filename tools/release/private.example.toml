@@ -26,7 +26,7 @@ kept    = "~/kiln-releases/signed-files"
 # A build with keys made for a test names its own signer: command, check and updater_pub (tools/pipe/release.py). Nobody can use such a release.
 
 [secrets]
-files = ["~/keys/updater.key", "~/keys/upload.env"]      # what is in these must be in no file of a release
+files = ["~/keys/upload.env"]          # what is in these must be in no file of a release, nor what is in sign.updater, its password, the certificate's login and nexus.env
 
 [host]
 name      = "web.example.invalid"

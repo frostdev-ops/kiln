@@ -437,7 +437,7 @@ class World:
         path = f"{self.kiln}/pipeline/run/check-updates.sh"   # all of it but the signatures: nobody can sign here
         put(path, "".join(line for line in read(path).splitlines(True) if "release.py verify" not in line), 0o755)
         put(f"{self.kiln}/pipeline/run/pc-signed.sh", "#!/bin/sh\ncat $PIPE_IN/relay/signed.jsonl\n", 0o755)
-        put(f"{self.kiln}/pipeline/run/pc-scan.sh", '#!/bin/sh\n[ -s "$KILN_SECRET_FILES" ] && [ -n "$KILN_SECRET_SET" ] && ! grep -rqFf "$KILN_SECRET_FILES" "$PIPE_IN/release"\n', 0o755)
+        put(f"{self.kiln}/pipeline/run/pc-scan.sh", '#!/bin/sh\n[ -n "$KILN_SECRET_FILES" ] && [ -n "$KILN_SECRET_SET" ] || exit 1\nIFS=:\nfor f in $KILN_SECRET_FILES; do ! sed "s/^[A-Z_]*=//" "$f" | grep -rqFf - "$PIPE_IN/release" || exit 1; done\n', 0o755)
         put(f"{self.kiln}/pipeline/checks/release.toml", """schema = 1
 [target.release-checks]
 why = "what a finished folder must pass"

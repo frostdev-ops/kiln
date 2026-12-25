@@ -6,7 +6,9 @@ import shutil
 import tomllib
 import types
 import unittest
+import unittest.mock
 
+import publish
 from tests import kills
 from tests.prepared import Prepared
 from tests.world import KEY, KILN, KINDS, OLD, V, put, read, run
@@ -216,6 +218,24 @@ class Rules(Prepared):
                 r = w.pipe(command, f"release:{V}", *words)
                 self.assertEqual(4, r.code, r.out)
                 self.assertIn(needle, r.out)
+
+    def test_the_keys_of_the_release_itself_are_looked_for(self):
+        """secrets.files names other ones: whoever forgets a key there would have it searched for by nobody."""
+        w = self.world(self.fresh)
+        put(f"{w.release}/samples/hello.txt", f"hello {KEY}\n")
+        run("python3", "-I", f"{KILN}/tools/release/lib/release.py", "sums", w.release)
+        r = w.prepare(want=1)
+        self.assertIn("FAIL  no secret in any file", r.out)
+        self.assertNotIn(KEY, r.out)
+        at, p = f"{w.base}/keys", {"home": f"{w.base}/home", "secrets.files": [f"{w.base}/secret.key"], "nexus.env": f"{w.base}/nexus.env"}
+        login = f"{p['home']}/.config/kiln-release/authenticode.env"
+        with unittest.mock.patch.dict(os.environ, {"KILN_AUTHENTICODE_ENV": ""}):
+            self.assertEqual([f"{w.base}/secret.key", f"{w.base}/nexus.env"], publish.searched(p))
+            p["sign.updater"] = f"{at}/updater.key"
+            self.assertEqual([f"{at}/updater.key", f"{at}/updater.key.password", login], publish.searched(p)[2:], "and the login of the certificate, there or not: whoever signs has one")
+            self.assertEqual([f"{at}/updater.key", f"{at}/updater.key.password"], publish.searched({**p, "sign.command": ["true"]})[2:])
+        w.private(sign__updater=f"{at}/updater.key")
+        self.assertIn(f"{at}/updater.key holds a secret of a release", w.prepare(want=4, checked=False).out)
 
     def test_an_exception_names_one_finding(self):
         w = self.world(self.fresh)
