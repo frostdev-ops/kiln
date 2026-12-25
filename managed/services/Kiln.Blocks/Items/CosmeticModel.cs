@@ -198,6 +198,13 @@ public sealed record WornLook : IBlock
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public string? Bones { get; init; }
 
+    /// <summary>Regions of the game's own body (<see cref="BodyRegionBlock"/>) not drawn while this is worn on a body part,
+    /// in a place or in one of the game's slots, or as hair or a beard: <c>mod-id:name</c>, or the name of a block of the
+    /// mod that wrote the look. Armor and cosmetics don't hide regions. Since 0.2.0-dev.33.34 (experimental), not yet seen in a
+    /// real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public IReadOnlyList<string>? HidesRegions { get; init; }
+
     /// <summary>Coarser files of <see cref="Model"/>, from the next level on. One level is fine.</summary>
     public IReadOnlyList<string>? Lods { get; init; }
 
@@ -336,7 +343,7 @@ internal sealed class FitVariantsConverter : JsonConverter<IDictionary<Fit, stri
 // A set's slot: a name, or an object that is a worn look when it says what only a worn look says, or names a glTF; otherwise a look.
 internal sealed class ArmorLookConverter : JsonConverter<ArmorLook>
 {
-    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "attach", "bones", "lods", "pixelSizes", "materials"];
+    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "hidesRegions", "attach", "bones", "lods", "pixelSizes", "materials"];
 
     public override ArmorLook? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
