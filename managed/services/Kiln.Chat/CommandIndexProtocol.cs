@@ -85,7 +85,7 @@ internal sealed record CommandIndexSensitive(uint Id, string[] Names, bool Overf
             if (!Valid(names[i])) throw new NetFormatException("command sensitive name");
         }
         // up to 3 zero bytes of the game transport's frame padding (kiln:chatlines' rule), nothing else
-        if (r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("command sensitive trailing bytes");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("command sensitive trailing bytes");
         return new(id, names, (count & OverflowBit) != 0);
     }
 }

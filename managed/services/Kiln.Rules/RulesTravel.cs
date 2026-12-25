@@ -19,13 +19,9 @@ internal static unsafe class RulesTravel
     internal static TravelMsg Read(ref NetReader r)
     {
         var grants = r.UInt32();
-        if (!IsPadding(r.Rest())) throw new NetFormatException("trailing travel rules data");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("trailing travel rules data");
         return new(grants);
     }
-
-    // The game's transport fills a frame up to a multiple of 4 with up to 3 zero bytes (kiln#448). From 33.34 on this is
-    // TransportPadding.Is in Kiln.Network.
-    private static bool IsPadding(ReadOnlySpan<byte> rest) => rest.Length <= 3 && rest.IndexOfAnyExcept((byte)0) < 0;
 
     // The grants that change what the game answers: these a player's own game needs too. The wait is the server's alone.
     private const uint CheckGrants = TravelNative.FromShroud | TravelNative.WhileFalling | TravelNative.UnderWater |

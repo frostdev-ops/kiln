@@ -269,7 +269,7 @@ internal static class CreativeNet
             effects.Add(new(effect.Name, effect.Label, requested == 1, effective, restore, lockedText.Length == 0 ? null : lockedText,
                 others == 1));
         }
-        if (r.Remaining > 3 || r.Remaining > 0 && r.Rest().IndexOfAnyExcept((byte)0) >= 0)
+        if (!TransportPadding.Is(r.Rest()))
         {
             why = "unexpected data after the effect list";
             return null;
@@ -348,7 +348,7 @@ internal static class CreativeNet
         req = req with { Options = options };
         // the backpack slot (a later trailing field; an older peer sends none, or the transport's zero padding)
         if (r.Remaining >= 8) return req with { Slot = r.UInt64() };
-        if (r.Remaining > 3 || r.Remaining > 0 && r.Rest().IndexOfAnyExcept((byte)0) >= 0)
+        if (!TransportPadding.Is(r.Rest()))
             throw new NetFormatException("Truncated creative slot.");
         return req;
     }
