@@ -1034,7 +1034,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1155,6 +1155,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_BLOCKS_SERVICE, sizeof(KILN_UI_BLOCKS_SERVICE) - 1}, &kBlocksTable);
     // input a plugin owns from press to release, and the controllers' view (0.2.0-dev.31.13, input_own.cpp)
     api->register_service(owner, KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, input_table());
+    // what the player is doing, as one answer (kiln_ui_activity.h, activity.cpp): idle until a mod reads it
+    api->register_service(owner, KilnStr{KILN_UI_ACTIVITY_SERVICE, sizeof(KILN_UI_ACTIVITY_SERVICE) - 1}, activity_table());
     // the game-look UI's foundation: tokens, scale, the game's art and sounds (kiln_ui_theme.h, theme.cpp)
     api->register_service(owner, KilnStr{KILN_UI_THEME_SERVICE, sizeof(KILN_UI_THEME_SERVICE) - 1}, theme_table());
     // the game look's window frame, notices and HUD lines (kiln_ui_chrome.h, window_skin.cpp)

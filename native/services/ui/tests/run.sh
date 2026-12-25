@@ -20,6 +20,17 @@ bash "$here/run-text-strike.sh"
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
 bash "$here/test-hud-panels.sh"
+# kiln.ui.activity: what the player is doing, as one answer (activity_core.h): plain logic
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" \
+    "$here/activity_core_test.cpp" -o "$out/activity_core_test"
+# activity.cpp itself over a fake KilnApi: nothing runs until a mod reads, unknown where it cannot tell, leaving a world
+# empties what was sampled. A copy beside no ui.h, so the stand-ins of activity_host/ serve its includes.
+mkdir -p "$out/activity_host"
+cp "$here/../activity.cpp" "$here/../activity_core.h" "$here/../hud_screens.h" "$out/activity_host/"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/activity_host" \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$out/activity_host" "$here/activity_test.cpp" -o "$out/activity_test"
+"$out/activity_test"
+"$out/activity_core_test"
 # kiln.ui.input shares: who holds what of the game's input, who wins, every way one ends (input_share.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined "$here/input_share_test.cpp" -o "$out/input_share_test"
 "$out/input_share_test"

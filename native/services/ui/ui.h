@@ -20,6 +20,7 @@
 #include "pregame_diag.h"
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_activity.h"
 #include "services/kiln_ui_input.h"
 #include "services/kiln_ui_widgets.h"
 
@@ -385,6 +386,7 @@ uint32_t own_pad_owned(uint32_t controller);    // a controller's owned buttons 
 void own_focus_lost();                          // window thread
 void own_world_poll();                          // the game's UI thread, each frame (game.cpp)
 const KilnUiInputApi* input_table();
+const KilnUiActivityApi* activity_table();  // activity.cpp
 // input.cpp: the pad view for kiln.ui.input pad_state (any thread)
 KilnResult input_pad_state(uint32_t controller, KilnUiPadState* out);
 // input.cpp (kiln#251 rumble): the controller the player last moved (KILN_UI_PAD_ACTIVE; a connected one when that one is

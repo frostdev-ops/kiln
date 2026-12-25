@@ -133,6 +133,7 @@ internal static class ServiceNames
         "kiln.toolwear",
         "kiln.types",
         "kiln.ui",
+        "kiln.ui.activity",
         "kiln.ui.ammo",
         "kiln.ui.blocks",
         "kiln.ui.chest",
