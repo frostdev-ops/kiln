@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """steady-deb.py FILE: Tauri's deb with one time ($SOURCE_DATE_EPOCH) and its files in one order. Tauri writes the time of the packing into it and
-takes the files in a random order, so the same launcher would be another file at every run, and no run could be held against another."""
+takes the files in a random order, in the list of their sums too, so the same launcher would be another file at every run, and no run could be held against another."""
 import gzip
 import io
 import os
@@ -22,13 +22,16 @@ def members(data):
     return out
 
 
-def steady_tar(data, when):
+def steady_tar(data, when, sums=None):
     out = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as old, gzip.GzipFile(fileobj=out, mode="wb", compresslevel=6, mtime=0) as z, \
             tarfile.open(fileobj=z, mode="w", format=tarfile.GNU_FORMAT) as new:
         for m in sorted(old, key=lambda m: m.name.split("/")):   # a folder comes before what is in it
             m.mtime = when
-            new.addfile(m, old.extractfile(m) if m.isreg() else None)
+            body = old.extractfile(m) if m.isreg() else None
+            if m.name.removeprefix("./") == sums:
+                body = io.BytesIO(b"".join(sorted(body.read().splitlines(True), key=lambda line: line.split(b"  ", 1)[-1])))   # the same lines: as long as before
+            new.addfile(m, body)
     return out.getvalue()
 
 
@@ -39,7 +42,7 @@ def steady(data, when):
     out = b"!<arch>\n"
     for name, body in parts:
         if name.endswith(".tar.gz"):
-            body = steady_tar(body, when)
+            body = steady_tar(body, when, "md5sums" if name.startswith("control.") else None)
         out += b"%-16s%-12d%-6d%-6d%-8s%-10d`\n" % (name.encode(), when, 0, 0, b"100644", len(body)) + body + b"\n" * (len(body) % 2)
     return out
 

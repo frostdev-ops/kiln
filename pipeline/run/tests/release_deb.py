@@ -28,7 +28,8 @@ def tar(files, when):
 
 def package(when, turn=False, names=("debian-binary", "control.tar.gz", "data.tar.gz")):
     files = [("usr", None), ("usr/lib", None), ("usr/lib/b", b"bb"), ("usr/lib/a", b"a"), ("usr/lib-x", b"x")]
-    parts = [b"2.0\n", tar([("control", b"Package: x\n")], when), tar(files[:2] + files[:1:-1] if turn else files, when)]
+    sums = [b"0  usr/lib/b\n", b"1  usr/lib/a\n", b"2  usr/lib-x\n"]
+    parts = [b"2.0\n", tar([("control", b"Package: x\n"), ("md5sums", b"".join(sums[::-1] if turn else sums))], when), tar(files[:2] + files[:1:-1] if turn else files, when)]
     out = b"!<arch>\n"
     for name, body in zip(names, parts):
         out += b"%-16s%-12d%-6d%-6d%-8s%-10d`\n" % (name.encode(), when, 0, 0, b"100644", len(body)) + body + b"\n" * (len(body) % 2)
@@ -45,7 +46,9 @@ class Deb(unittest.TestCase):
         (_, first), (_, control), (_, data) = deb.members(deb.steady(package(1000), 5))
         self.assertEqual(b"2.0\n", first)
         with tarfile.open(fileobj=io.BytesIO(control)) as t:
-            self.assertEqual(["control"], t.getnames())
+            self.assertEqual(["control", "md5sums"], t.getnames())
+            self.assertEqual(b"Package: x\n", t.extractfile("control").read())
+            self.assertEqual(b"2  usr/lib-x\n1  usr/lib/a\n0  usr/lib/b\n", t.extractfile("md5sums").read())
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             self.assertEqual(["usr", "usr/lib", "usr/lib/a", "usr/lib/b", "usr/lib-x"], t.getnames())
             self.assertEqual({(5, 0o755)}, {(m.mtime, m.mode) for m in t})
