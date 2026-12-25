@@ -108,4 +108,5 @@ native/services/visuals/body_masks.cpp	raw_hook 2, symbol_lookup 2
 native/services/visuals/creature_model.cpp	symbol_lookup 1
 native/services/world/area.cpp	symbol_lookup 2
 native/services/world/teleport.cpp	symbol_lookup 1
+native/services/world/wait.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1

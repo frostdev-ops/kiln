@@ -108,7 +108,12 @@ public:
         return 0;
     }
     uint32_t local() const { return local_.load(std::memory_order_acquire); }
-    bool any() const { return count_.load(std::memory_order_acquire) != 0 || local() != 0; }
+    bool any(uint32_t mask = ~0u) const {
+        const uint32_t n = count_.load(std::memory_order_acquire);
+        for (uint32_t i = 0; i < n; ++i)
+            if (static_cast<uint32_t>(published_[i].load(std::memory_order_acquire)) & mask) return true;
+        return (local() & mask) != 0;
+    }
 
 private:
     struct Row {

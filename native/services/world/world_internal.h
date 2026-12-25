@@ -16,6 +16,7 @@
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 #include "services/kiln_world_travel.h"
+#include "wait_core.h"
 
 namespace kw {
 
@@ -362,6 +363,20 @@ void area_world_event(const KilnWorldEvent* event);  // a server world stops: ev
 KilnResult area_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
 
 // ---- travel.cpp: kiln.world.travel, when a player may travel (PlayerRules' travel rules; since 1.0) ----
+// wait.cpp: the landing wait. Tick thread unless said.
+void wait_resolve();                             // boot: the sigdb constants
+void wait_ready();                               // on_ready: whether it works here, the row
+uint32_t wait_parts();                           // KILN_WORLD_TRAVEL_WAIT, or 0
+void wait_want();                                // any thread: a travel will ask to wait; the hook goes in next tick
+bool wait_place();                               // the hook, put in if it is not; false: it is not in
+bool wait_arm(KilnEntity entity, wait::Source source, uint32_t wait_ms, bool land_anyway, double arm_ms);
+void wait_disarm(KilnEntity entity, wait::Source source);  // an arm nothing used
+void wait_forget(KilnEntity entity, wait::Source source);  // the request is over
+bool wait_holding(KilnEntity entity);            // asked for or held: the caller's own time limit does not run
+bool wait_stayed(KilnEntity entity);             // the wait ran out and it stays where it was
+void wait_pre();                                 // server Pre
+void wait_world_stopping();
+
 void travel_resolve();                                // boot: the sigdb constants, the owner-retiring observer
 void travel_ready();                                  // on_ready: the state names, which parts work, the rows
 void travel_pre();                                    // server and client Pre: a hook the game would not take yet
@@ -371,6 +386,8 @@ KilnResult travel_register(const KilnApi* api, KilnOwner owner);  // after kiln.
 void travel_report_row(const char* row, bool on, bool faulted, const char* what, const char* why);
 int travel_world_kind(void* program_ctx);  // the world a player system step is in: 0 the server world, -1 unreadable
 uint64_t travel_dead_bit();                // keen::actor::StateFlag.Dead by name (after travel_ready); 0: unknown
+uint32_t travel_grants_of(uint32_t entity);   // every owner's grants of that player entity. Any thread, no lock.
+bool travel_grants_have(uint32_t mask);       // whether anybody holds one of these grants. Any thread, no lock.
 bool travel_gate_place();                  // the hook on the player system's travel gate, put in if it is not
 
 // ---- cast.cpp: kiln.world.travel's casts (since 1.0) ----

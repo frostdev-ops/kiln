@@ -104,6 +104,14 @@ void owners() {
     CHECK(g.set(10, 1, 0));
     CHECK(g.of(1) == KILN_TRAVEL_UNDER_WATER);
     CHECK(g.set(10, 7, 0));  // taking back what was never given is fine
+    // the landing wait's grant is not one of the travel check's: asked for by mask
+    constexpr uint32_t kCheckGrants = KILN_TRAVEL_ALL_GRANTS & ~static_cast<uint32_t>(KILN_TRAVEL_WAIT_FOR_GROUND);
+    Grants w;
+    CHECK(w.set(10, 3, KILN_TRAVEL_WAIT_FOR_GROUND));
+    CHECK(w.any() && w.any(KILN_TRAVEL_WAIT_FOR_GROUND) && !w.any(kCheckGrants));
+    CHECK(w.of(3) == KILN_TRAVEL_WAIT_FOR_GROUND);
+    w.drop_owner(10);
+    CHECK(!w.any(KILN_TRAVEL_WAIT_FOR_GROUND));
     // an owner that unloads takes its grants with it
     g.set_local(11, KILN_TRAVEL_FROM_SHROUD);
     g.set_local(12, KILN_TRAVEL_UNDER_WATER);

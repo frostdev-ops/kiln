@@ -227,6 +227,8 @@ cast::Seen look(uint32_t player, const KilnCombatApi* health) {
         s.dead = (state & travel_dead_bit()) != 0;
     s.rider = pairs::is_rider(player);
     s.teleport = open_teleport(player) != nullptr;
+    s.held = wait_holding(player);
+    s.not_loaded = wait_stayed(player);
     const auto* count = static_cast<const uint8_t*>(component(player, component_hash("TeleportCount"), &size));
     if (count && size) seh_copy(&s.count, count, sizeof s.count);
     s.has_position = position(player, &s.position) == KILN_OK;
@@ -299,6 +301,10 @@ void flush() {
         std::lock_guard lock(g_mu);
         reports = g_book.take_reports();
         if (!reports.empty()) watchers = g_watchers;
+        // a cast that is over takes back its arm, unless another cast of that player is the one that armed
+        for (const KilnTravelCast& r : reports)
+            if ((r.state == KILN_CAST_ARRIVED || r.state == KILN_CAST_CANCELED) && !g_book.running(r.player))
+                wait_disarm(r.player, wait::Source::Cast);
         publish_locked();
     }
     for (const KilnTravelCast& r : reports)
@@ -326,8 +332,17 @@ void tick() {
     const KilnCombatApi* health = running.empty() ? nullptr : combat();
     for (const Running& r : running) {
         const cast::Seen seen = look(r.player, health);
-        std::lock_guard lock(g_mu);
-        if (g_book.observe(r.id, seen, now_ms())) landing.push_back(r);
+        cast::Landing again;
+        {
+            std::lock_guard lock(g_mu);
+            if (g_book.observe(r.id, seen, now_ms())) {
+                landing.push_back(r);
+            } else if (seen.held && seen.teleport) {
+                // held at the landing: a cancel or another target still counts, until the game moves them
+                again = g_book.landing(r.id);
+            }
+        }
+        apply(r.player, again);
     }
     flush();
     for (const Running& r : landing) {
@@ -378,10 +393,14 @@ void cast_at_gate(uint8_t* answer) {
 
 KilnResult KILN_CALL cast_request(KilnOwner owner, const KilnTravelCastRequest* req, uint64_t* out) {
     if (out) *out = 0;
-    constexpr uint32_t kFlags = KILN_CAST_REPLACE | KILN_CAST_RESPECT_RULES | KILN_CAST_FIND_GROUND | KILN_CAST_FACE_YAW;
+    constexpr uint32_t kFlags = KILN_CAST_REPLACE | KILN_CAST_RESPECT_RULES | KILN_CAST_FIND_GROUND | KILN_CAST_FACE_YAW |
+                                KILN_CAST_WAIT_FOR_GROUND | KILN_CAST_LAND_ANYWAY;
     if (!req || !out || req->size < sizeof(KilnTravelCastRequest) || !req->player || (req->flags & ~kFlags) ||
-        !usable_target(req->target) || ((req->flags & KILN_CAST_FACE_YAW) && !std::isfinite(req->yaw_deg)))
+        !usable_target(req->target) || ((req->flags & KILN_CAST_FACE_YAW) && !std::isfinite(req->yaw_deg)) ||
+        ((req->flags & KILN_CAST_LAND_ANYWAY) && !(req->flags & KILN_CAST_WAIT_FOR_GROUND)))
         return KILN_ERR_INVALID_ARGUMENT;
+    const bool wait_first = (req->flags & KILN_CAST_WAIT_FOR_GROUND) != 0;
+    if (wait_first && !wait_parts()) return KILN_ERR_UNAVAILABLE;
     if (!casts_on()) return KILN_ERR_UNAVAILABLE;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_world.load() || !exists(req->player)) return KILN_ERR_UNAVAILABLE;
@@ -389,8 +408,23 @@ KilnResult KILN_CALL cast_request(KilnOwner owner, const KilnTravelCastRequest* 
     g_wanted.store(true, std::memory_order_release);
     subscribe_post();
     place();  // tried again each tick while a hook is refused; a cast that waits too long ends REFUSED
+    if (wait_first) {
+        wait_want();
+        if (!wait_place()) return KILN_ERR_UNAVAILABLE;
+    }
     std::lock_guard lock(g_mu);
     const KilnResult rc = g_book.ask(owner, *req, now_ms(), out);
+    if (rc == KILN_OK) {
+        // the arm lasts as long as the game may take to come with its Teleport
+        if (!wait_first) {
+            wait_disarm(req->player, wait::Source::Cast);  // a replaced cast's
+        } else if (!wait_arm(req->player, wait::Source::Cast, req->wait_ms, (req->flags & KILN_CAST_LAND_ANYWAY) != 0,
+                             cast::kAskedLimitMs + cast::kCastLimitMs + 2000.0)) {
+            (void)g_book.cancel(*out);
+            publish_locked();
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     publish_locked();
     return rc;
 }

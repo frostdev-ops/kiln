@@ -171,6 +171,35 @@ void every_wait_ends() {
     CHECK(b.running(3));
     b.observe(id, s, 4001 + kLandedLimitMs);
     CHECK(ends(b) == std::vector<uint32_t>{KILN_CAST_END_INTERRUPTED});
+
+    // held by the landing wait: the landing does not time out under it
+    b.ask(7, to(3, 500), 0, &id);
+    b.passed(id, true, 0, 0);
+    b.observe(id, standing(), 1);
+    CHECK(b.observe(id, s, 4000));
+    b.take_reports();
+    Seen held = s;
+    held.held = true;
+    b.observe(id, held, 4000 + 3 * kLandedLimitMs);
+    CHECK(b.running(3));
+    b.observe(id, s, 4000 + 4 * kLandedLimitMs);  // and counts from where the wait let go
+    CHECK(b.running(3));
+    b.observe(id, standing(2), 4001 + 4 * kLandedLimitMs);
+    CHECK(ends(b) == std::vector<uint32_t>{KILN_CAST_END_NONE});
+
+    // the wait ran out: they stayed, and the cast says why, once the game dropped its Teleport
+    b.ask(7, to(3, 500), 0, &id);
+    b.passed(id, true, 0, 0);
+    b.observe(id, standing(), 1);
+    CHECK(b.observe(id, s, 4000));
+    b.take_reports();
+    Seen stayed = s;
+    stayed.not_loaded = true;
+    b.observe(id, stayed, 14000);
+    CHECK(b.running(3));
+    stayed.teleport = false;
+    b.observe(id, stayed, 14016);
+    CHECK(ends(b) == std::vector<uint32_t>{KILN_CAST_END_NOT_LOADED});
 }
 
 void cancel_takes_effect_at_the_landing() {

@@ -30,8 +30,10 @@ enum {
     KILN_TRAVEL_WHILE_FALLING = 1u << 1, /* travel while falling */
     KILN_TRAVEL_UNDER_WATER = 1u << 2,   /* travel while under water */
     KILN_TRAVEL_WHILE_GLIDING = 1u << 3, /* travel while the glider is open */
+    KILN_TRAVEL_WAIT_FOR_GROUND = 1u << 4, /* the game's own travels land only once the destination is loaded; after
+                                              10 s without that the player stays (server grants only) */
 };
-#define KILN_TRAVEL_ALL_GRANTS 15u
+#define KILN_TRAVEL_ALL_GRANTS 31u
 
 /* refusals (KilnWorldTravelCheck.refused, game_refused) */
 enum {
@@ -48,6 +50,7 @@ enum {
     KILN_WORLD_TRAVEL_GRANT_GLIDE = 1u << 1, /* a travel may also start while another action runs: the glider, a long fall */
     KILN_WORLD_TRAVEL_CHECK = 1u << 2,       /* check() */
     KILN_WORLD_TRAVEL_CAST = 1u << 3,        /* the casts below */
+    KILN_WORLD_TRAVEL_WAIT = 1u << 4,        /* the landing wait above */
 };
 
 /* ---- casts: the game's own travel action ----
@@ -60,7 +63,16 @@ enum {
  * has one cast at a time, as the game has.
  *
  * Cancel takes effect when the game would move the player: the character plays the action to its end and stays. A cast
- * the game breaks off (the character jumped, dodged or was interrupted) ends CANCELED when no move came within 7 s. */
+ * the game breaks off (the character jumped, dodged or was interrupted) ends CANCELED when no move came within 7 s.
+ *
+ * ---- the landing wait ----
+ * The game moves a traveller in its teleport apply system. With the wait, Kiln passes that traveller over, one step at
+ * a time, until the destination is loaded on the server (kiln.queries coverage, two steps in a row); the game loads it
+ * meanwhile as it does for a travel whose ground search has no answer yet. Every wait has an end: after its time (10 s
+ * unless said, at most 60) the traveller stays where they are, or, with LAND_ANYWAY, the game moves them as it would
+ * have. It is asked for per travel (KILN_CAST_WAIT_FOR_GROUND, KILN_TELEPORT_WAIT_FOR_GROUND of kiln.world) or, for
+ * the game's own travels, per player (KILN_TRAVEL_WAIT_FOR_GROUND). A player seated on a creature never waits. The
+ * hook goes in with the first request. */
 
 /* KilnTravelCast.state */
 enum {
@@ -82,6 +94,7 @@ enum {
     KILN_CAST_END_LEFT = 7,        /* the player left */
     KILN_CAST_END_MOUNTED = 8,     /* got on a creature */
     KILN_CAST_END_STOPPED = 9,     /* the server world stopped */
+    KILN_CAST_END_NOT_LOADED = 11, /* the landing wait ran out: the player stayed (10 is not used) */
 };
 /* KilnTravelCast.flags */
 enum {
@@ -95,6 +108,8 @@ enum {
     KILN_CAST_RESPECT_RULES = 1u << 1, /* the game may refuse it as it refuses a map travel (Shroud, falling, water) */
     KILN_CAST_FIND_GROUND = 1u << 2,   /* the game's own ground search near the target */
     KILN_CAST_FACE_YAW = 1u << 3,      /* face yaw_deg on arrival */
+    KILN_CAST_WAIT_FOR_GROUND = 1u << 4, /* the landing waits until the destination is loaded (wait_ms) */
+    KILN_CAST_LAND_ANYWAY = 1u << 5,     /* with WAIT_FOR_GROUND: when the time runs out, move them anyway */
 };
 
 typedef struct KilnTravelCastRequest {
@@ -103,7 +118,9 @@ typedef struct KilnTravelCastRequest {
     KilnEntity player;
     float yaw_deg;
     KilnVec3 target;
-} KilnTravelCastRequest; /* 40 bytes */
+    uint32_t wait_ms;  /* with KILN_CAST_WAIT_FOR_GROUND: the longest wait (0: 10000; at most 60000) */
+    uint32_t reserved; /* 0 */
+} KilnTravelCastRequest; /* 48 bytes */
 
 typedef struct KilnTravelCast {
     uint32_t size; /* set by the caller of cast_read/cast_of: sizeof(KilnTravelCast) */
@@ -148,7 +165,8 @@ typedef struct KilnWorldTravelApi {
      * cast: make req->player cast toward req->target. *out_cast is the new cast. KILN_ERR_UNAVAILABLE with *out_cast
      * not 0: the player already casts (that one's id) and the request has no KILN_CAST_REPLACE.
      * KILN_ERR_INVALID_ARGUMENT: player 0, a target outside the world, unknown flags, or a player seated on a
-     * creature. The cast may still end CANCELED: watch it or read it. */
+     * creature. KILN_ERR_UNAVAILABLE also for KILN_CAST_WAIT_FOR_GROUND without the WAIT part. The cast may still end
+     * CANCELED: watch it or read it. */
     KilnResult(KILN_CALL* cast)(KilnOwner owner, const KilnTravelCastRequest* req, uint64_t* out_cast);
     /* A cast by id, also a while after it ended. KILN_ERR_NOT_FOUND: no such cast (or long over). */
     KilnResult(KILN_CALL* cast_read)(uint64_t cast, KilnTravelCast* out);
@@ -167,7 +185,7 @@ typedef struct KilnWorldTravelApi {
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnWorldTravelCheck) == 24, "kiln.world.travel check record");
-static_assert(sizeof(KilnTravelCastRequest) == 40, "kiln.world.travel cast request");
+static_assert(sizeof(KilnTravelCastRequest) == 48, "kiln.world.travel cast request");
 static_assert(sizeof(KilnTravelCast) == 80, "kiln.world.travel cast record");
 #endif
 #endif /* KILN_WORLD_TRAVEL_H */

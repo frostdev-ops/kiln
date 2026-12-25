@@ -28,6 +28,8 @@ struct Seen {
     bool dead = false;
     bool rider = false;
     bool teleport = false; // a Teleport component the game has not applied, not one Kiln's own teleport pushed
+    bool held = false;       // the landing wait has it: the destination is loading, so nothing times out
+    bool not_loaded = false; // the landing wait ran out and it stays
     uint8_t count = 0;     // TeleportCount
     bool has_position = false;
     KilnVec3 position{};
@@ -169,7 +171,7 @@ public:
 
     // The player system's pass with our request in it is over.
     void passed(uint64_t id, bool taken, uint32_t refusal, double now) {
-        Cast* c = find(id);
+        Cast* c = edit(id);
         if (!c || c->rec.state != KILN_CAST_WAITING) return;
         if (!taken) {
             c->rec.refusal = refusal;
@@ -193,7 +195,7 @@ public:
 
     // One tick's look at a running cast. True: it just came to its landing; after the watchers, take landing(id).
     bool observe(uint64_t id, const Seen& s, double now) {
-        Cast* c = find(id);
+        Cast* c = edit(id);
         if (!c) return false;
         const uint32_t state = c->rec.state;
         if (!s.exists) return end(id, c->stop ? c->stop : KILN_CAST_END_LEFT), false;
@@ -226,12 +228,13 @@ public:
             return false;
         }
         // LANDING
+        if (s.held) c->landed = now;  // the wait has its own limit
         if (s.count != c->count) {  // moved: a cancel that came after the landing was written is too late
             c->rec.state = KILN_CAST_ARRIVED;
             report(*c);
             finish(id);
-        } else if (c->stop && !s.teleport) {
-            end(id, c->stop);
+        } else if ((c->stop || s.not_loaded) && !s.teleport) {
+            end(id, c->stop ? c->stop : KILN_CAST_END_NOT_LOADED);
         } else if (now - c->landed > kLandedLimitMs) {
             end(id, c->stop ? c->stop : KILN_CAST_END_INTERRUPTED);
         }
@@ -241,7 +244,7 @@ public:
     // The landing's report to the watchers: after observe() returned true. Their set_target and cancel count for
     // what landing() returns.
     void announce_landing(uint64_t id, const KilnVec3* game_target) {
-        Cast* c = find(id);
+        Cast* c = edit(id);
         if (!c || c->rec.state != KILN_CAST_LANDING) return;
         if (!(c->rec.flags & KILN_CAST_F_HAS_TARGET) && game_target) {
             c->rec.target = *game_target;
@@ -268,7 +271,7 @@ public:
     }
 
     KilnResult set_target(uint64_t id, const KilnVec3& target) {
-        Cast* c = find(id);
+        Cast* c = edit(id);
         if (!c) return KILN_ERR_NOT_FOUND;
         c->rec.target = target;
         c->rec.flags |= KILN_CAST_F_HAS_TARGET | KILN_CAST_F_CHANGED;
@@ -276,7 +279,7 @@ public:
     }
 
     KilnResult cancel(uint64_t id) {
-        Cast* c = find(id);
+        Cast* c = edit(id);
         if (!c) return KILN_ERR_NOT_FOUND;
         if (c->rec.state == KILN_CAST_WAITING) end(id, KILN_CAST_END_BY_MOD);
         else if (!c->stop) c->stop = KILN_CAST_END_BY_MOD;
@@ -335,7 +338,7 @@ private:
         const double x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
         return std::sqrt(x * x + y * y + z * z);
     }
-    Cast* find(uint64_t id) { return const_cast<Cast*>(static_cast<const Book*>(this)->find(id)); }
+    Cast* edit(uint64_t id) { return const_cast<Cast*>(static_cast<const Book*>(this)->find(id)); }
     Cast* of(uint32_t player) { return const_cast<Cast*>(running(player)); }
     void report(const Cast& c) { reports_.push_back(c.rec); }
     void finish(uint64_t id) {
@@ -346,7 +349,7 @@ private:
         live_.erase(it);
     }
     void end(uint64_t id, uint32_t why) {
-        Cast* c = find(id);
+        Cast* c = edit(id);
         if (!c) return;
         c->rec.state = KILN_CAST_CANCELED;
         c->rec.end = why;

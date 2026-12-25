@@ -183,6 +183,10 @@ enum {
                                           (KILN_TELEPORT_RAW_TARGET). Waits for the destination to stream in */
     KILN_TELEPORT_FACE_YAW = 0x02u,    /* turn to yaw_deg about +Y; otherwise keep the current orientation */
     KILN_TELEPORT_CHECKPOINT = 0x04u,  /* players: also a replication checkpoint, as fast travel sets one */
+    KILN_TELEPORT_WAIT_FOR_GROUND = 0x08u, /* (since 1.0) the move waits until the destination is loaded on the server,
+                                              at most wait_ms; KILN_ERR_UNAVAILABLE without kiln.world.travel's WAIT
+                                              part. Then the entity stays (FAILED, KILN_TELEPORT_NOT_LOADED) */
+    KILN_TELEPORT_LAND_ANYWAY = 0x10u,     /* (since 1.0) with WAIT_FOR_GROUND: when the time runs out, move anyway */
 };
 
 /* KilnTeleportResult.status */
@@ -196,6 +200,7 @@ enum {
     KILN_TELEPORT_OFF_TARGET = 0x01u, /* ended more than 1 m from the target (25 m with spawn_point) */
     KILN_TELEPORT_RAW_TARGET = 0x02u, /* FIND_GROUND found nothing: the entity stands exactly at the target */
     KILN_TELEPORT_TIMED_OUT = 0x04u,  /* FAILED after 10 s without a move; the stuck Teleport component was removed */
+    KILN_TELEPORT_NOT_LOADED = 0x08u, /* (since 1.0) FAILED: the destination did not load in wait_ms; nothing moved */
 };
 
 typedef struct KilnTeleportResult {
@@ -225,7 +230,8 @@ typedef struct KilnTeleportRequest {
     KilnEntity spawn_point; /* optional: an entity with PlayerSpawnPoint (flame altar, spire): the game lands the entity
                                on one of its landing pads, as when respawning there */
     uint32_t flags;         /* KILN_TELEPORT_* */
-    uint32_t reserved;      /* 0 */
+    uint32_t wait_ms;       /* (since 1.0) with KILN_TELEPORT_WAIT_FOR_GROUND: the longest wait (0: 10000; at most
+                               60000); otherwise 0 */
     KilnTeleportFn callback; /* may be NULL */
     void* user;
 } KilnTeleportRequest;
