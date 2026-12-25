@@ -167,7 +167,8 @@ def upload(path):
     r["assets"].append(x); save(d)
     moment("gh-asset", "before")
     os.makedirs(f"{HERE}/assets/{r['id']}", exist_ok=True)
-    open(f"{HERE}/assets/{r['id']}/{name}", "wb").write(data)
+    open(f"{HERE}/assets/{r['id']}/.{name}.new", "wb").write(data)
+    os.replace(f"{HERE}/assets/{r['id']}/.{name}.new", f"{HERE}/assets/{r['id']}/{name}")   # somebody may read it right now
     x.update(state="uploaded", digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data)); save(d)
 
 def publish():
