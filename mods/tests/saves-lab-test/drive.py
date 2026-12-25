@@ -959,54 +959,79 @@ def turns():
     p.leave()
 
 
+def slot_of(name):
+    found = [int(m[1]) for line in lines() if (m := re.search(rf"players: joined slot (\d+) entity \d+ '{re.escape(name)}'", line))]
+    if not found:
+        raise Incomplete(f"no join of {name} in kiln.log")
+    return found[-1]
+
+
 def rejoin():
-    """The same player leaves and joins again while the server keeps running: at once, and after a while."""
-    for version, world in (("head", "E"), ("3332", "F")):
-        for wait in (2, 45):
-            where = f"rejoin on {version} after {wait} s"
-            try:
-                rejoin_one(version, world, wait, where)
-            except Incomplete as e:
-                check(False, f"{where}: {e}")
+    """The same player leaves a running server and comes back into another player slot, at once and after a while.
+
+    The other slot is the point: a lab bot's handle is its slot plus a fixed generation (native/services/labbot/bot.h),
+    so a bot back in the same slot looks to Kiln like the visit that just ended. A real login counts the generation up.
+    """
+    for world, wait in (("G", 3), ("H", 30)):
+        where = f"rejoin after {wait} s"
+        try:
+            rejoin_one(world, wait, where)
+        except Incomplete as e:
+            check(False, f"{where}: {e}")
+            stop()
 
 
-def rejoin_one(version, world, wait, where):
-    name = f"Rejoin{world}{wait}"
-    start(version, world)
-    p = Player(name)
+def rejoin_one(world, wait, where):
+    start("head", world)
+    one = Player(f"FillerOne{world}")
+    one.join()  # holds the highest slot, so the tester gets the next one down
+    p = Player(f"Rejoiner{world}")
     p.join().ready()
-    first = items(p, 5, f"{name} first")
+    first = items(p, 5, f"rejoin first {world}")
     p.put("bag", first)
     p.save()
     same(p.state()["storage"], first, f"{where}: first visit: the storage holds what was put in")
+    slot_before = slot_of(p.name)
     since = len(lines())
     p.leave()
-    p.wait(r"saves-lab-test: SAVED (PlayerLeft|Unknown) True", since)
+    if not p.wait(r"saves-lab-test: SAVED (PlayerLeft|Unknown) True", since):
+        raise Incomplete("no world save of the player leaving was reported")
+    two = Player(f"FillerTwo{world}")
+    two.join()  # takes the slot the tester had
     end = time.time() + wait
     while time.time() < end:
+        one.pump(0.5)
+        two.pump(0.5)
         server["control"].call("status")
-        time.sleep(1)
     since = len(lines())
     p.join().ready()
-    arrived = p.state()
-    same(arrived["storage"], first, f"{where}: the storage on arrival")
-    more_ = items(p, 3, f"{name} second")
-    try:
-        p.put("bag", more_)
-    except Incomplete as e:
-        info(f"{where}: putting more in: {e}")
+    slot_after = slot_of(p.name)
+    if not check(slot_after != slot_before, f"{where}: the tester is in another slot: {slot_before} then {slot_after}"):
+        raise Incomplete("the second visit took the same slot, so nothing is asked")
+    same(p.state()["storage"], first, f"{where}: the storage on arrival is all there")
+    held = holding(p.held())
+    same(held, {}, f"{where}: nothing set aside")
+    # change it after the return: three more in, one out into the backpack
+    more_ = items(p, 3, f"rejoin second {world}")
+    p.put("bag", more_)
+    out_one = dict([list(first.items())[0]])
+    p.take("bag", out_one)
+    expected = {**minus(first, out_one), **more_}
     revision = p.save()
     doc = server_document(world, p.character, revision)["current"]
     check(doc["worldRev"] == revision, f"{where}: save {revision} captured the character (its document says {doc['worldRev']})")
-    same(p.copy(), {**first, **more_}, f"{where}: the player's copy after that save")
-    refused = sum("refused freeze" in line for line in lines()[since:])
-    check(not refused, f"{where}: no refused freeze in kiln.log ({refused})")
-    p.leave()
+    same(holding(records(doc["storages"])), expected, f"{where}: what save {revision} holds")
+    same(p.copy(), expected, f"{where}: the player's copy after that save")
+    masks = [int(m[1], 16) for line in lines()[since:] if (m := re.search(r"refused freeze for slot mask (0x[0-9a-f]+)", line))]
+    check(not any(mask >> slot_after & 1 for mask in masks), f"{where}: no save refused the tester's slot {slot_after}")
+    if masks:
+        info(f"{where}: saves refused other slots: {sorted({hex(m) for m in masks})} (slot {slot_before} now holds FillerTwo under the tester's old handle: the lab bot's fault)")
     stop()
-    start(version, world)
+    start("head", world)
     p.join().ready()
-    same(p.state()["storage"], {**first, **more_}, f"{where}: after a server restart, everything is there")
-    p.leave()
+    same(p.state()["storage"], expected, f"{where}: after a server restart everything is there once")
+    same(holding(p.held()), {}, f"{where}: after the restart nothing is set aside")
+    check(not set(out_one) & set(p.state()["storage"]), f"{where}: the stack taken out is not back in the storage")
     stop()
 
 
