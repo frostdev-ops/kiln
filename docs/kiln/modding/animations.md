@@ -975,7 +975,8 @@ alone. Point templates of your own at the copy and leave the villagers' graph to
 
 Kiln asks the graph a template names, not the graph it was copied from (since 0.2.0-dev.33.33): a creature on a copy keeps
 its points for [creature visuals](creature-attachments.md), and [villager combat](../services/villager-combat.md) and the
-downed poses ask the copy which states it enters.
+downed poses ask the copy which states it enters. The points are the game's slots (`HandR`): the
+[named points](npc-blocks.md#named-attachment-points) of a cooked body stay with the graph they were cooked for.
 
 ### After an update
 
