@@ -3770,6 +3770,252 @@ void test_protected_ranges() {
     check(code::registry().protected_count() == base_count, "every test owner retired: nothing stays protected");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// raw_detour_ex: hooks that bring their own first instructions.
+extern "C" {
+int game_brought_jz(int);
+int game_brought_jz2(int);
+int game_brought_jz3(int);
+int game_brought_park(int);
+uint64_t game_brought_rip(uint64_t);
+uint64_t g_brought_value = 1000;  // what game_brought_rip's first instruction loads
+}
+// f(0) = 100, f(x) = x + 1. The first 12 bytes hold a short jump: mov (4), sub (4), test (2), jz (2).
+#define GAME_JZ(name)                                                                                                  \
+    ".balign 32, 0xCC\n.globl " #name "\n.def " #name "; .scl 2; .type 32; .endef\n" #name ":\n"                       \
+    "  mov dword ptr [rsp + 8], ecx\n  sub rsp, 0x28\n  test ecx, ecx\n  jz 1f\n  mov eax, ecx\n  add eax, 1\n"        \
+    "  add rsp, 0x28\n  ret\n1:\n  mov eax, 100\n  add rsp, 0x28\n  ret\n"
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_JZ(game_brought_jz) GAME_JZ(game_brought_jz2)
+            GAME_JZ(game_brought_jz3) GAME_JZ(game_brought_park)
+        ".balign 32, 0xCC\n.globl game_brought_rip\n.def game_brought_rip; .scl 2; .type 32; .endef\ngame_brought_rip:\n"
+        // f(x) = g_brought_value + x, starting with a RIP-relative load (7 bytes)
+        "  mov rax, qword ptr [rip + g_brought_value]\n  add rax, rcx\n  ret\n  .balign 32, 0xCC\n.text\n");
+
+using FnBr = uint64_t (*)(uint64_t);
+template <int N>
+struct LB {  // a raw link that records its letter and calls on
+    static inline FnBr orig = nullptr;
+    static uint64_t fn(uint64_t x) {
+        ran(static_cast<char>('a' + N));
+        return orig(x);
+    }
+};
+uint64_t call_br(uintptr_t fn, uint64_t x) { return reinterpret_cast<FnBr>(fn)(x); }
+
+// The instructions of a GAME_JZ function up to its short jump, with the jump written over two absolute ones: one back
+// into the function and one to where it pointed (how a hand-relocating mod writes it).
+std::array<uint8_t, 40> brought_for_jz(uintptr_t fn) {
+    const auto* f = reinterpret_cast<const uint8_t*>(fn);
+    std::array<uint8_t, 40> code{};
+    std::memcpy(code.data(), f, 10);
+    code[10] = 0x74, code[11] = 14;
+    abs_jmp(code.data() + 12, f + 12);
+    abs_jmp(code.data() + 26, f + 12 + static_cast<int8_t>(f[11]));
+    return code;
+}
+
+std::string why_refused() {
+    size_t len = 0;
+    A->last_refusal(nullptr, 0, &len);
+    std::string s(len + 1, '\0');
+    A->last_refusal(s.data(), s.size(), &len);
+    s.resize(len);
+    return s;
+}
+
+// A target's row of the hook map, by the function's address.
+json map_target(uintptr_t fn) {
+    const json map = json::parse(chain::map_text({}, "test"), nullptr, false);
+    char rva[24];
+    std::snprintf(rva, sizeof rva, "0x%llx", static_cast<unsigned long long>(fn - kiln::g_image.base));
+    if (map.is_object())
+        for (const auto& t : map["targets"])
+            if (t["rva"].is_string() && t["rva"].get<std::string>() == rva) return t;
+    return json();
+}
+
+// Writes over game code as another loader would: no Kiln record of it.
+void foreign_write(uintptr_t at, const uint8_t* bytes, size_t n) {
+    DWORD old = 0;
+    VirtualProtect(reinterpret_cast<void*>(at), n, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(reinterpret_cast<void*>(at), bytes, n);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), n);
+    DWORD tmp = 0;
+    VirtualProtect(reinterpret_cast<void*>(at), n, old, &tmp);
+}
+
+void test_brought_prologue() {
+    std::puts("-- raw_detour_ex: a hook brings the first instructions itself");
+    const auto rip = reinterpret_cast<uintptr_t>(&game_brought_rip), jz = reinterpret_cast<uintptr_t>(&game_brought_jz),
+               jz2 = reinterpret_cast<uintptr_t>(&game_brought_jz2), jz3 = reinterpret_cast<uintptr_t>(&game_brought_jz3),
+               park = reinterpret_cast<uintptr_t>(&game_brought_park);
+    for (const uintptr_t f : {rip, jz, jz2, jz3, park}) {  // the exe file's bytes, before any hook
+        const auto* b = reinterpret_cast<const uint8_t*>(f);
+        g_file[f] = std::vector<uint8_t>(b, b + 32);
+    }
+    const auto same_as_file = [&](uintptr_t f) {
+        return !std::memcmp(reinterpret_cast<const void*>(f), g_file[f].data(), 32);
+    };
+    check(call_br(rip, 5) == 1005 && call_br(jz, 0) == 100 && call_br(jz, 7) == 8, "the functions before any hook");
+
+    // ---- a RIP-relative load, brought as an absolute one ----
+    static uint8_t load[13] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0x48, 0x8B, 0x00};  // mov rax, addr; mov rax, [rax]
+    const uint64_t value_at = reinterpret_cast<uint64_t>(&g_brought_value);
+    std::memcpy(load + 2, &value_at, 8);
+    const auto o = ord(0, "t/brought");
+    KilnHandle h_rip = 0, h_rip2 = 0;
+    KilnResult r = A->raw_detour_ex(6, rip, &o, reinterpret_cast<void*>(&LB<0>::fn),
+                                    reinterpret_cast<void**>(&LB<0>::orig), load, sizeof load, 7, &h_rip);
+    take_order();
+    check(r == KILN_OK && h_rip && call_br(rip, 5) == 1005 && take_order() == "a",
+          "a RIP-relative load brought as an absolute one: the hook runs and the function answers as before",
+          "rc " + std::to_string(r) + " " + why_refused());
+    const auto* p = reinterpret_cast<const uint8_t*>(rip);
+    check(p[0] == 0xE9 && p[5] == 0x90 && p[6] == 0x90 && why_refused().empty(),
+          "a jump and nops over the 7 replaced bytes; a success leaves no refusal text");
+    check(log_has("detour with test's own first instructions (13 byte(s) for the 7 replaced)"),
+          "kiln.log says the mod brought them");
+    json row = map_target(rip);
+    check(row.is_object() && row["prologue"]["owner"] == "test" && row["prologue"]["bytes"] == 13 &&
+              row["prologue"]["replaced"] == 7 && row["links"][0]["ownPrologue"] == "used",
+          "hooks.json says so too", row.dump());
+
+    // a second mod after it, then the two leave in turn
+    const auto o2 = ord(10, "t/brought-second");
+    r = A->raw_detour(4, rip, &o2, reinterpret_cast<void*>(&LB<1>::fn), reinterpret_cast<void**>(&LB<1>::orig), &h_rip2);
+    take_order();
+    check(r == KILN_OK && call_br(rip, 1) == 1001 && take_order() == "ba",
+          "a second mod on the same place joins the chain; both run and the brought bytes still call on");
+    A->revoke_owner(6);
+    take_order();
+    check(call_br(rip, 2) == 1002 && take_order() == "b", "the bringing mod leaves: the other stays and still calls on");
+    check(A->revoke(h_rip2) == KILN_OK, "then the other");
+    take_order();
+    check(call_br(rip, 3) == 1003 && take_order().empty(), "nobody left: the function answers as before");
+
+    // ---- a short jump, the second mod first ----
+    static std::array<uint8_t, 40> code2;
+    code2 = brought_for_jz(jz2);
+    KilnHandle h_first = 0, h_ex = 0;
+    r = A->raw_detour(4, jz2, &o2, reinterpret_cast<void*>(&LB<2>::fn), reinterpret_cast<void**>(&LB<2>::orig), &h_first);
+    check(r == KILN_OK, "another mod's hook is there first");
+    r = A->raw_detour_ex(6, jz2, &o, reinterpret_cast<void*>(&LB<3>::fn), reinterpret_cast<void**>(&LB<3>::orig),
+                         code2.data(), code2.size(), 12, &h_ex);
+    take_order();
+    check(r == KILN_OK && call_br(jz2, 0) == 100 && call_br(jz2, 7) == 8 && take_order() == "cdcd",
+          "on a target with a Kiln detour the hook joins the chain", why_refused());
+    row = map_target(jz2);
+    check(row.is_object() && !row.contains("prologue") && row["links"][1]["ownPrologue"] == "unused" &&
+              log_has("its own first instructions are not used: the target has a detour already"),
+          "and hooks.json and kiln.log say its bytes are not used", row.dump());
+    check(A->revoke(h_first) == KILN_OK, "the first mod leaves first");
+    take_order();
+    check(call_br(jz2, 7) == 8 && take_order() == "d", "the brought one stays on the chain");
+    A->revoke_owner(6);
+
+    // ---- a short jump, the brought one first ----
+    static std::array<uint8_t, 40> code;
+    code = brought_for_jz(jz);
+    KilnHandle h_jz = 0;
+    r = A->raw_detour_ex(6, jz, &o, reinterpret_cast<void*>(&LB<4>::fn), reinterpret_cast<void**>(&LB<4>::orig),
+                         code.data(), code.size(), 12, &h_jz);
+    take_order();
+    check(r == KILN_OK && call_br(jz, 0) == 100 && call_br(jz, 7) == 8 && take_order() == "ee",
+          "a short jump rewritten by hand: both its ways work", why_refused());
+    r = A->raw_detour(4, jz, &o2, reinterpret_cast<void*>(&LB<5>::fn), reinterpret_cast<void**>(&LB<5>::orig), nullptr);
+    take_order();
+    check(r == KILN_OK && call_br(jz, 0) == 100 && take_order() == "fe", "a second mod after it");
+    A->revoke_owner(4);
+    take_order();
+    check(call_br(jz, 7) == 8 && take_order() == "e", "the second mod leaves");
+    A->revoke_owner(6);
+    take_order();
+    check(call_br(jz, 0) == 100 && take_order().empty(), "and the first");
+
+    // ---- refusals: each says why, and nothing is written ----
+    std::array<uint8_t, 40> code3 = brought_for_jz(jz3);
+    const auto refuse = [&](const void* prologue, size_t len, size_t replaced) {
+        KilnHandle h = 0;
+        return A->raw_detour_ex(6, jz3, &o, reinterpret_cast<void*>(&LB<6>::fn), reinterpret_cast<void**>(&LB<6>::orig),
+                                prologue, len, replaced, &h);
+    };
+    const auto bad = static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE);
+    check(refuse(code3.data(), code3.size(), 6) == bad && why_refused().find("ends inside the instruction at +4") !=
+              std::string::npos && same_as_file(jz3), "a length that splits an instruction", why_refused());
+    check(refuse(code3.data(), code3.size(), 4) == bad && why_refused().find("must be 5 to 32") != std::string::npos,
+          "fewer than 5 replaced bytes", why_refused());
+    check(refuse(code3.data(), code3.size(), 33) == bad && why_refused().find("must be 5 to 32") != std::string::npos,
+          "more than 32 replaced bytes", why_refused());
+    check(refuse(code3.data(), 0, 12) == bad && why_refused().find("prologue_len is 0") != std::string::npos,
+          "no brought bytes", why_refused());
+    static uint8_t many[129] = {};
+    check(refuse(many, sizeof many, 12) == bad && why_refused().find("prologue_len is 129") != std::string::npos,
+          "too many brought bytes", why_refused());
+    check(same_as_file(jz3), "none of those wrote a byte");
+
+    const uint8_t jnz = 0x75;
+    foreign_write(jz3 + 10, &jnz, 1);  // the jz is a jnz now, by someone who is not Kiln
+    check(refuse(code3.data(), code3.size(), 12) == bad &&
+              why_refused().find("not the game's: another mod or loader changed them (at +10") != std::string::npos &&
+              *reinterpret_cast<const uint8_t*>(jz3 + 10) == jnz && *reinterpret_cast<const uint8_t*>(jz3) == 0x89,
+          "changed bytes are refused and left as they are", why_refused());
+    foreign_write(jz3 + 10, g_file[jz3].data() + 10, 1);
+
+    KilnHandle patch = 0;
+    check(A->patch(4, jz3 + 10, &jnz, 1, &patch) == KILN_OK, "a Kiln patch on the same bytes");
+    check(refuse(code3.data(), code3.size(), 12) == bad && why_refused().find("a Kiln patch or detour") != std::string::npos &&
+              why_refused().find("a patch of native:alpha is there") != std::string::npos,
+          "is refused too, and says whose it is", why_refused());
+    A->unpatch(patch);
+
+    check(A->raw_detour_ex(6, jz3, &o, reinterpret_cast<void*>(&LB<6>::fn), nullptr, nullptr, 40, 12, nullptr) ==
+              KILN_ERR_INVALID_ARGUMENT && why_refused() == "no instructions brought", "no pointer", why_refused());
+    g_retired.insert(31);
+    KilnHandle gone = 0;
+    check(A->raw_detour_ex(31, jz3, &o, reinterpret_cast<void*>(&LB<6>::fn), nullptr, code3.data(), code3.size(), 12,
+                           &gone) == KILN_ERR_REVOKED && why_refused() == "the owner is gone",
+          "a revoked owner installs nothing", why_refused());
+    check(same_as_file(jz3), "still nothing written");
+
+    // a hook inside the replaced bytes of a brought target cannot go in
+    const KilnMidFn mid = +[](KilnRegisters*, void*) {};
+    static const KilnHookOrder om = ord(0, "t/brought-inside");
+    KilnHandle h_in = 0;
+    check(A->mid2(4, jz + 4, &om, mid, nullptr, &h_in) == KILN_ERR_UNAVAILABLE &&
+              log_has("is inside the first 12 bytes of rva 0x"),
+          "a hook inside another mod's replaced bytes is refused and says whose they are");
+
+    // ---- a thread stands in the bytes: nothing is written, a later try is ----
+    g_exit_thread = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitThread"));
+    HANDLE th = park_thread(reinterpret_cast<void*>(park), 4, false, 41, false);
+    check(th != nullptr, "a thread parked after the first instruction");
+    if (th) {
+        static std::array<uint8_t, 40> code4;
+        code4 = brought_for_jz(park);
+        KilnHandle h_park = 0;
+        const auto ex = [&] {
+            return A->raw_detour_ex(6, park, &o, reinterpret_cast<void*>(&LB<7>::fn),
+                                    reinterpret_cast<void**>(&LB<7>::orig), code4.data(), code4.size(), 12, &h_park);
+        };
+        r = ex();
+        check(r == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED) && same_as_file(park) &&
+                  why_refused().find("stood inside the bytes to replace") != std::string::npos,
+              "refused while a thread stands in the replaced bytes", "rc " + std::to_string(r) + " " + why_refused());
+        ResumeThread(th);
+        DWORD code_out = 0;
+        const bool done = WaitForSingleObject(th, kMustEndMs) == WAIT_OBJECT_0 && GetExitCodeThread(th, &code_out);
+        check(done && code_out == 42, "that thread runs on in the untouched function", std::to_string(code_out));
+        CloseHandle(th);
+        take_order();
+        check(ex() == KILN_OK && call_br(park, 7) == 8 && take_order() == "h", "and the next try is written",
+              why_refused());
+        A->revoke_owner(6);
+    }
+    chain::check_foreign();
+    check(!log_has("patched over Kiln's t/brought"), "a brought detour is not taken for someone else's patch");
+    take_order();
+}
+
 int main(int argc, char** argv) {
     // The game's section: the range the hooks service treats as the image.
     auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
@@ -3900,6 +4146,7 @@ int main(int argc, char** argv) {
     test_entry_check();
     test_site_check();
     test_protected_ranges();
+    test_brought_prologue();
 
     {
         std::lock_guard lock(g_log_mutex);

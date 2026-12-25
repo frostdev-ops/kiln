@@ -587,6 +587,64 @@ KilnResult KILN_CALL h_raw_detour(KilnOwner owner, uintptr_t target, const KilnH
     KILN_GUARD("raw_detour", KILN_ERR_INTERNAL, return chain::install_raw(owner, target, order_of(order), fn, original, out););
 }
 
+KilnResult copy_text(const std::string& text, char* buf, size_t cap, size_t* len) {
+    if (len) *len = text.size();
+    if (!buf || cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, text.data(), text.size());
+    buf[text.size()] = 0;
+    return KILN_OK;
+}
+
+// Why this thread's last raw_detour_ex, patch_group or group_set was refused (last_refusal).
+std::string& refusal_text() {
+    static thread_local std::string text;
+    return text;
+}
+
+// The name of an owner of a single patch over some byte of [addr, addr + n), or "".
+std::string patch_owner_over(uintptr_t addr, size_t n) {
+    std::lock_guard lock(g_mutex);
+    for (const Patch& p : patches())
+        if (p.addr < addr + n && addr < p.addr + p.original.size()) return reg::owner_name(p.owner);
+    return {};
+}
+
+KilnResult KILN_CALL h_raw_detour_ex(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                                     void** original, const void* prologue, size_t prologue_len, size_t replaced_len,
+                                     KilnHandle* out) {
+    KILN_GUARD("raw_detour_ex", KILN_ERR_INTERNAL, {
+        std::string& why = refusal_text();
+        why.clear();
+        if (!fn || !prologue) {
+            why = !fn ? "no handler" : "no instructions brought";
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
+        chain::Brought b;
+        b.replaced = replaced_len;
+        if (prologue_len && prologue_len <= KILN_HOOKS_PROLOGUE_MAX) {  // else the engine refuses the empty copy
+            b.prologue.resize(prologue_len);
+            if (!seh::copy(b.prologue.data(), prologue, prologue_len)) {
+                why = "the brought instructions cannot be read";
+                return KILN_ERR_INVALID_ARGUMENT;
+            }
+        } else {
+            why = "prologue_len is " + std::to_string(prologue_len) + ": it must be 1 to " +
+                  std::to_string(KILN_HOOKS_PROLOGUE_MAX);
+            return static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE);
+        }
+        const KilnResult rc = chain::install_raw_ex(owner, target, order_of(order), fn, b, original, out, &why);
+        if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE)) {
+            const std::string patcher = patch_owner_over(target, replaced_len);
+            if (!patcher.empty()) why += " (a patch of " + patcher + " is there)";
+        }
+        return rc;
+    });
+}
+
+KilnResult KILN_CALL h_last_refusal(char* buf, size_t cap, size_t* len) {
+    KILN_GUARD("last_refusal", KILN_ERR_INTERNAL, return copy_text(refusal_text(), buf, cap, len););
+}
+
 uintptr_t KILN_CALL h_caller(KilnHandle h) { return chain::caller_of(h); }
 
 KilnResult KILN_CALL h_detour2(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, uint32_t arg_count,
@@ -636,14 +694,6 @@ int sig_positions(const KilnSig* sig) {
 std::string& typed_refusal_text() {
     static thread_local std::string text;
     return text;
-}
-
-KilnResult copy_text(const std::string& text, char* buf, size_t cap, size_t* len) {
-    if (len) *len = text.size();
-    if (!buf || cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
-    std::memcpy(buf, text.data(), text.size());
-    buf[text.size()] = 0;
-    return KILN_OK;
 }
 
 // The descriptor against the function's code (chapter 06b §4.3, §9.7). KILN_OK when the hook may be installed.
@@ -1004,6 +1054,13 @@ const KilnHooksApi kTable = {
     &h_read_owned,
     // a hosted loader's own writes through the Gate (0.2.0-dev.32 round 3, G5b)
     &h_note_owned,
+    // a hook that brings its own first instructions (1.0)
+    &h_raw_detour_ex,
+    // several patches switched together (1.0)
+    nullptr,
+    nullptr,
+    nullptr,
+    &h_last_refusal,
 };
 
 std::mutex g_ready_mutex;

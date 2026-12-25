@@ -92,6 +92,18 @@ const std::string& entry_refusal();
 
 KilnResult install_raw(KilnOwner owner, uintptr_t target, const Order& order, void* fn, void** original,
                        KilnHandle* out);
+
+// What raw_detour_ex brings (kiln_hooks.h): the mod's own instructions for the call-on path, and how many bytes of the
+// target they stand for. `prologue` is a copy, so the caller's memory is never read after the call started.
+struct Brought {
+    std::vector<uint8_t> prologue;
+    size_t replaced = 0;
+};
+// install_raw with the mod's own first instructions. The replaced bytes must be the exe file's, and the write is always a
+// checked one (KILN_HOOKS_ERR_UNCHECKED when a thread stands in them or cannot be checked). A target with a Kiln detour
+// already keeps it and the brought bytes are not used. `why` (may be null) gets the reason of a refusal.
+KilnResult install_raw_ex(KilnOwner owner, uintptr_t target, const Order& order, void* fn, const Brought& brought,
+                          void** original, KilnHandle* out, std::string* why);
 KilnResult install_structured(KilnOwner owner, uintptr_t target, const Order& order, uint32_t arg_count,
                               KilnDetourFn2 fn, void* user, KilnHandle* out);
 KilnResult install_v1(KilnOwner owner, uintptr_t target, int32_t priority, KilnDetourFn fn, void* user,
@@ -206,6 +218,7 @@ struct TargetInfo {
         Kind kind = Kind::Raw;
         int32_t priority = 0;
         std::vector<std::string> aliases;  // add_alias (hooks.json "aliases")
+        std::string own_prologue;          // raw_detour_ex: "used" | "unused"; "" when it brought none
     };
     uintptr_t address = 0, rva = 0;   // rva: 0 for a target in another module
     std::string module;               // a target inside another module (open_module): its file name; "" in the exe
@@ -215,6 +228,9 @@ struct TargetInfo {
     std::string label;                // symbol, else the first link's label, else "rva 0x..."
     std::vector<LinkRow> links;       // live links in chain order (the first one runs first)
     bool has_before = false, has_over = false;
+    // the detour runs instructions a mod brought (raw_detour_ex): whose, how many, and how many bytes they stand for
+    std::string prologue_owner;
+    size_t prologue_len = 0, replaced_len = 0;
     Dest before;                      // a foreign hook was on the function when Kiln hooked it
     Dest over;                        // a foreign hook was found on top of Kiln's detour at the last check
 };
