@@ -7,8 +7,8 @@
 # Output (owned by the caller): run.log, selftest.json, launcher.log, windows.txt, xvfb.log,
 # screen.png (or screen.xwd without ImageMagick). The output directory must be empty and outside the release.
 # ubuntu22 uses the build's digest-pinned Ubuntu base; arch2024 uses the 2024-01-01 Arch archive.
-# --kept: in the images that start-image.sh made before (ubuntu22 only), so nothing is installed and no network is needed. The bare
-# image and the one with a desktop are looked at side by side (bare.log is the first one's). Exit 3: the images are not here.
+# --kept: in the images of start-image.sh (ubuntu22 only), which makes them on a machine that has none; after that nothing is installed. The bare
+# image and the one with a desktop are looked at side by side (bare.log is the first one's). Exit 3: they cannot be made.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/paths.sh"
@@ -52,7 +52,7 @@ if [[ -z $version ]]; then
 fi
 if ((kept)); then
   [[ $distro == ubuntu22 ]] || { echo "start-test: --kept is for ubuntu22 only" >&2; exit 2; }
-  images=$("$here/start-image.sh" --have) || exit
+  images=$("$here/start-image.sh") || exit 3
 fi
 mkdir -p -- "$out"
 [[ -z $(ls -A -- "$out") ]] || { echo "start-test: --out must be empty: $out" >&2; exit 2; }

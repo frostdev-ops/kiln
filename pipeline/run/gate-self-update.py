@@ -101,9 +101,9 @@ def launcher(source):
     last = re.search(r"kiln-launcher_(.+)_amd64", os.path.basename(app))[1]
     if number(manifest["version"]) <= number(last):   # a try on a folder that is out already
         return report("UNSURE", f"{manifest['version']} is not newer than the last release, {last}: no launcher would offer it")
-    have = subprocess.run(["tools/release/linux-build/start-image.sh", "--have", "--update"], capture_output=True, text=True)
+    have = subprocess.run(["tools/release/linux-build/start-image.sh", "--update"], stdout=subprocess.PIPE, text=True)   # makes it on a machine that has none
     if have.returncode:
-        return report("INFRA", f"{have.stderr.strip().splitlines()[-1]}")
+        return report("INFRA", "the image of the self-update is not on this machine and could not be made: the log says why")
     for d in ("last", "player"):
         os.makedirs(f"{tmp}/{d}")
     shutil.copy(app, f"{tmp}/last/Launcher.AppImage")
