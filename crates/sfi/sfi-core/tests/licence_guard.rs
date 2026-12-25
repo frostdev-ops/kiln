@@ -187,7 +187,9 @@ fn check_sources(root: &Path) -> Vec<String> {
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let source = fs::read_to_string(&path).unwrap();
             for (line, text) in source.lines().enumerate() {
-                if text.to_ascii_lowercase().contains(FORBIDDEN_CRATE) {
+                // `enshrouded.kfc` is the game's own data file, not the crate
+                let text = text.to_ascii_lowercase().replace("enshrouded.kfc", "");
+                if text.contains(FORBIDDEN_CRATE) {
                     failures.push(format!(
                         "{}:{}: forbidden crate reference",
                         path.display(),
