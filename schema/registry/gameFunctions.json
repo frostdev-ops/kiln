@@ -32679,6 +32679,13 @@
           "callee": "ui.frameSetSize",
           "symbol": "ui/PlaySelectMenu.JoinTileSizeCall",
           "notes": "Sets the size of the Join tile."
+        },
+        {
+          "name": "sessionStarterTile",
+          "displayName": "Play Menu: Session Starter Tile",
+          "callee": "ui.uiScopeOpen",
+          "symbol": "ui/PlaySelectMenu.SessionStarterTileCall",
+          "notes": "Opens the box of the tile the game calls sessionStarterTile."
         }
       ]
     },

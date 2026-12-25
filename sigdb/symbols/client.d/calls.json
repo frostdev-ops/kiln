@@ -1504,6 +1504,17 @@
           "offset": 7
         }
       ]
+    },
+    "ui/PlaySelectMenu.SessionStarterTileCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlaySelectMenu",
+            "size": 3808
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 4D 70 45 0F 14 D0 66 4C 0F 7E D2"
+        }
+      ]
     }
   }
 }

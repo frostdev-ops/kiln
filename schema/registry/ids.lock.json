@@ -43238,6 +43238,11 @@
               "name": "joinTileSize",
               "callee": "ui.frameSetSize",
               "symbol": "ui/PlaySelectMenu.JoinTileSizeCall"
+            },
+            {
+              "name": "sessionStarterTile",
+              "callee": "ui.uiScopeOpen",
+              "symbol": "ui/PlaySelectMenu.SessionStarterTileCall"
             }
           ]
         },
