@@ -225,6 +225,42 @@ public class GlideShapeTests
         Assert.Null(Combine(RulesLimits.Default with { AllowGlideSteer = false }, Steer(2.5)).GlideSteer);
     }
 
+    // What kiln.rules' store tells about native mods' glider (rules_store.h get_external)
+    private static RulesInternalNative.External FromNativeMods(float thrust = 0, float maxSpeed = 0, float minSpeed = 0, float limit = 0, float pullUp = 0)
+    {
+        const uint both = RulesNative.GlideBoost | RulesNative.GlideSteer;
+        return new RulesInternalNative.External
+        {
+            PresentFlags = both, FlagValues = both,
+            NativeExtraMask = (thrust > 0 || maxSpeed > 0 || minSpeed > 0 ? RulesInternalNative.ExtGlideBoostParams : 0) |
+                              (limit > 0 ? RulesInternalNative.ExtGlideSteerLimit : 0),
+            Values = new RulesNative.Player { GlideThrust = thrust, GlideMaxSpeed = maxSpeed, GlideMinSpeed = minSpeed, GlideSteerLimit = limit, GlidePullUp = pullUp },
+        };
+    }
+
+    [Fact]
+    public void ANativeModsGlideValuesAreTheSameInThePlayersGame()
+    {
+        EffectiveRules With(RulesInternalNative.External ext, params PlayerRules[] sets) => RulesRuntime.OverlayExternal(Combine(sets), [], in ext);
+
+        // the server's step takes a native mod's own numbers (rules_test.cpp has the same cases), so the game gets them too
+        var alone = With(FromNativeMods(thrust: 10, maxSpeed: 20, limit: 30, pullUp: 0.5f));
+        Assert.Equal((10d, 20d, 0d, 0d), (alone.GlideBoost!.Thrust, alone.GlideBoost.MaxSpeed, alone.GlideBoost.Coast, alone.GlideBoost.Climb));
+        Assert.Equal((30d, 0.5), (alone.GlideSteer!.MaxClimbAngle, alone.GlideSteer.PullUpFactor));
+        // named none: the defaults, and a lowest speed beside them
+        var bare = With(FromNativeMods(minSpeed: 14, pullUp: 1));
+        Assert.Equal((15d, 35d, 8d, 15d, 14d), (bare.GlideBoost!.Thrust, bare.GlideBoost.MaxSpeed, bare.GlideBoost.Coast, bare.GlideBoost.Climb, bare.GlideBoost.MinSpeed));
+        Assert.Equal((85d, 1d), (bare.GlideSteer!.MaxClimbAngle, bare.GlideSteer.PullUpFactor));
+        // beside a rule set the larger of each
+        var both = With(FromNativeMods(thrust: 10, maxSpeed: 50, limit: 30, pullUp: 0.5f), Steer(1, 20), Shaped());
+        Assert.Equal((15d, 50d), (both.GlideBoost!.Thrust, both.GlideBoost.MaxSpeed));
+        Assert.Equal((30d, 1d), (both.GlideSteer!.MaxClimbAngle, both.GlideSteer.PullUpFactor));
+        Assert.Equal(0.5, With(FromNativeMods(limit: 30, pullUp: 0.25f), Steer(0.5)).GlideSteer!.PullUpFactor);
+        // a Gate write turns the steering on and names no factor: the rule set's stays
+        Assert.Equal(0.5, With(FromNativeMods(), Steer(0.5)).GlideSteer!.PullUpFactor);
+        Assert.Equal((1d, 85d), (With(FromNativeMods()).GlideSteer!.PullUpFactor, With(FromNativeMods()).GlideSteer!.MaxClimbAngle));
+    }
+
     private static byte[] Body(RulesNativePart part)
     {
         var w = new NetWriter();

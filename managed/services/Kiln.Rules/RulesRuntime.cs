@@ -522,7 +522,7 @@ internal static unsafe class RulesRuntime
         }
     }
 
-    private static EffectiveRules OverlayExternal(EffectiveRules r, List<(RuleSet?, PlayerRules)> matching,
+    internal static EffectiveRules OverlayExternal(EffectiveRules r, List<(RuleSet?, PlayerRules)> matching,
         in RulesInternalNative.External ext)
     {
         var present = ext.PresentFlags;
@@ -550,7 +550,13 @@ internal static unsafe class RulesRuntime
         {
             if ((values & RulesNative.GlideBoost) != 0)
             {
-                boost ??= GlideBoostRule.Default;
+                // no rule set boosts: the values are the native mod's own, as kiln.rules' store takes them for the server's
+                // step (rules_store.h fill_glide_defaults); all five zero, or a Gate write, are the defaults
+                var v = ext.Values;
+                boost ??= (ext.NativeExtraMask & RulesInternalNative.ExtGlideBoostParams) != 0 &&
+                          (v.GlideThrust > 0 || v.GlideMaxSpeed > 0 || v.GlideLift > 0 || v.GlideCoast > 0 || v.GlideClimb > 0)
+                    ? new GlideBoostRule { Thrust = 0, MaxSpeed = 0, Lift = 0, Coast = 0, Climb = 0 }
+                    : GlideBoostRule.Default;
                 if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideBoostParams) != 0)
                 {
                     boost = boost with
@@ -577,14 +583,14 @@ internal static unsafe class RulesRuntime
         {
             if ((values & RulesNative.GlideSteer) != 0)
             {
-                var angle = steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
-                if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0)
-                    angle = Math.Max(angle, ext.Values.GlideSteerLimit);
-                steer = new GlideSteerRule
-                {
-                    MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
-                    PullUpFactor = Math.Max(steer?.PullUpFactor ?? 1, ext.Values.GlidePullUp),
-                };
+                // with no rule set that steers, the native mod's own numbers, as the server's step has them
+                var angle = (ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0
+                    ? Math.Max(steer?.MaxClimbAngle ?? 0, ext.Values.GlideSteerLimit)
+                    : steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
+                var pullUp = ext.Values.GlidePullUp > 0  // 0: no native mod steers
+                    ? Math.Max(steer?.PullUpFactor ?? 0, ext.Values.GlidePullUp)
+                    : steer?.PullUpFactor ?? 1;
+                steer = new GlideSteerRule { MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit), PullUpFactor = pullUp };
             }
             else
             {
