@@ -163,6 +163,37 @@ public sealed unsafe class GameplayDemandTests : ModsFixture
         } finally { NativeMemory.Free(table); _host=null; }
     }
 
+    // An assembly whose code calls Kiln.Terrain.Damage. A stand-in type of that name: the preflight reads names only.
+    private void SaveTerrainCaller(string path)
+    {
+        const System.Reflection.MethodAttributes open = System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static;
+        var standIn = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("TerrainStandIn"), typeof(object).Assembly);
+        var terrain = standIn.DefineDynamicModule("main").DefineType("Kiln.Terrain", System.Reflection.TypeAttributes.Public);
+        terrain.DefineMethod("Damage", open).GetILGenerator().Emit(System.Reflection.Emit.OpCodes.Ret); terrain.CreateType();
+        var standInPath = Path.Combine(Root, "TerrainStandIn.dll"); standIn.Save(standInPath);
+        var damage = System.Reflection.Assembly.Load(File.ReadAllBytes(standInPath)).GetType("Kiln.Terrain", true)!.GetMethod("Damage")!;
+        var caller = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName(Path.GetFileNameWithoutExtension(path)), typeof(object).Assembly);
+        var probe = caller.DefineDynamicModule("main").DefineType("Probe");
+        var il = probe.DefineMethod("Dig", open).GetILGenerator(); il.Emit(System.Reflection.Emit.OpCodes.Call, damage); il.Emit(System.Reflection.Emit.OpCodes.Ret); probe.CreateType();
+        caller.Save(path);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Preflight_notes_an_admitted_mod_that_damages_terrain(bool digs)
+    {
+        Kiln.FirstUse.TerrainDamage = !digs;  // the preflight says either way
+        try {
+            if(digs) {
+                var dir=WriteManifest("demand", """{"id":"demand","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Demand.dll","entryType":"Kiln.Host.Tests.GameplayDemandMod"}""");
+                SaveTerrainCaller(Path.Combine(dir,"Demand.dll"));
+            } else InstallHello();
+            using var mods=NewManager(new FakeHost()); mods.PrepareGameplayHooks();
+            Assert.Equal(digs, Kiln.FirstUse.TerrainDamage);
+        } finally { Kiln.FirstUse.TerrainDamage = false; }
+    }
+
     [Fact]
     public void Unreadable_helper_conservatively_prearms_all_groups_without_aborting_start()
     {
