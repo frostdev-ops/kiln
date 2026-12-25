@@ -1,58 +1,117 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "time",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/time.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/time.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Time/ClientTime.cs:144-162": "internal static void",
-    "managed/services/Kiln.Time/TimeCapabilities.cs:27-35": "private static void Report",
-    "native/services/time/time.cpp:147-164": "struct WeatherTableOffsets",
-    "native/services/time/time.cpp:154": "constexpr int64_t kPhenGuid",
-    "native/services/time/time.cpp:161": "return o.phenomenon_stride",
-    "native/services/time/time.cpp:437-468": "const char* client_clock_of",
-    "native/services/time/time.cpp:615-618": "bool g_call_set_scale",
-    "native/services/time/time.cpp:617": "return static_cast<bool>(gf::time::setTimeScale",
-    "native/services/time/time.cpp:649-667": "void on_set_time_of_day_after",
-    "native/services/time/time.cpp:680-710": "struct ScaleFrame {",
-    "native/services/time/time.cpp:712-756": "void on_set_scale_after",
-    "native/services/time/time.cpp:726": "if (g_ws.load(std::memory_order_relaxed",
-    "native/services/time/time.cpp:758-784": "void on_send_server_info_before",
-    "native/services/time/time.cpp:790": "struct OptTime {",
-    "native/services/time/time.cpp:907-978": "// One queued request",
-    "native/services/time/time.cpp:918-941": {"text": "if (op.r.flags & KILN_TIME_WEATHER_RELEASE", "offset": 1},
-    "native/services/time/time.cpp:936": "at<int64_t>(L, 0) = INT64_MIN",
-    "native/services/time/time.cpp:962-978": {"text": "int rolled = 0;", "offset": 2},
-    "native/services/time/time.cpp:969": "if (at<int64_t>(L, 0",
-    "native/services/time/time.cpp:1035-1065": "struct LayersFrame {",
-    "native/services/time/time.cpp:1227-1246": "KilnResult KILN_CALL get",
-    "native/services/time/time.cpp:1261-1316": "KilnResult apply_time_of_day",
-    "native/services/time/time.cpp:1276-1298": "const int64_t cycle =",
-    "native/services/time/time.cpp:1294-1298": "// What setTimeOfDay",
-    "native/services/time/time.cpp:1300": "g_call_set_tod(d, tod",
-    "native/services/time/time.cpp:1381-1402": "KilnResult set_scale_for",
-    "native/services/time/time.cpp:1407-1428": "KilnResult KILN_CALL reset_weather",
-    "native/services/time/time.cpp:1414": "if (n > 64) return KILN_ERR_INTERNAL",
-    "native/services/time/time.cpp:1427": "at<int64_t>(L, 0) = 0; //",
-    "native/services/time/time.cpp:1510-1536": "KilnResult gate_write_tod",
-    "native/services/time/time.cpp:1515-1521": "if (txn && w->bind ==",
-    "native/services/time/time.cpp:1810-1838": "void KILN_CALL on_client_post",
-    "native/services/time/time.cpp:1866-1876": "const uintptr_t set_fn",
-    "native/services/time/time.cpp:1866-1975": "const uintptr_t set_fn",
-    "native/services/time/time.cpp:1880": "auto sub = gf::time::",
-    "native/services/time/time.cpp:1889-1903": "if (feat(\"time.weather",
-    "native/services/time/time.cpp:1893": "auto sub_a = gf::time::weatherUpdate::",
-    "native/services/time/time.cpp:1904-1921": "// v2: choosing the weather",
-    "native/services/time/time.cpp:1918": "auto sub_a = gf::time::weatherUpdateLayers",
-    "native/services/time/time.cpp:1930-1954": "if (feat(\"time.scale",
-    "native/services/time/time.cpp:1931": "auto sub_a = gf::time::setTimeScale",
-    "native/services/time/time.cpp:1944": "auto sub_a = gf::settings",
-    "native/services/time/wind.cpp:77-107": "void on_layers_after",
-    "native/services/time/wind.cpp:139-157": "KilnResult sample_at",
-    "native/services/time/wind.cpp:183": "const KilnWindApi kTable",
-    "native/services/time/wind.cpp:204-232": "void start(const KilnApi",
-    "native/services/time/wind.cpp:232": "auto sub = gf::time::",
-    "native/services/time/wind.cpp:238": "if (api->register_service",
-    "native/services/time/wind_core.h:29": "constexpr int64_t kPageStride",
-    "native/services/time/wind_core.h:31": "constexpr int64_t kPageCount",
-    "native/services/time/wind_core.h:144-165": "inline bool read_cloud"
+    "managed/services/Kiln.Time/ClientTime.cs#ClientTime.Report": [
+      "internal static void"
+    ],
+    "managed/services/Kiln.Time/TimeCapabilities.cs#TimeCaps.Report": [
+      "private static void Report"
+    ],
+    "native/services/time/time.cpp#LayersFrame": [
+      "struct LayersFrame {"
+    ],
+    "native/services/time/time.cpp#OptTime": [
+      "struct OptTime {"
+    ],
+    "native/services/time/time.cpp#ScaleFrame": [
+      "struct ScaleFrame {"
+    ],
+    "native/services/time/time.cpp#WeatherTableOffsets": [
+      "struct WeatherTableOffsets"
+    ],
+    "native/services/time/time.cpp#apply_time_of_day": [
+      "KilnResult apply_time_of_day",
+      "const int64_t cycle =",
+      "// What setTimeOfDay",
+      "g_call_set_tod(d, tod"
+    ],
+    "native/services/time/time.cpp#client_clock_of": [
+      "const char* client_clock_of"
+    ],
+    "native/services/time/time.cpp#g_call_set_scale": [
+      "bool g_call_set_scale",
+      "return static_cast<bool>(gf::time::setTimeScale"
+    ],
+    "native/services/time/time.cpp#gate_write_tod": [
+      "KilnResult gate_write_tod",
+      "if (txn && w->bind =="
+    ],
+    "native/services/time/time.cpp#get": [
+      "KilnResult KILN_CALL get"
+    ],
+    "native/services/time/time.cpp#kPhenGuid": [
+      "constexpr int64_t kPhenGuid"
+    ],
+    "native/services/time/time.cpp#kiln_plugin_main": [
+      "const uintptr_t set_fn",
+      "auto sub = gf::time::",
+      "if (feat(\"time.weather",
+      "auto sub_a = gf::time::weatherUpdate::",
+      "// v2: choosing the weather",
+      "auto sub_a = gf::time::weatherUpdateLayers",
+      "if (feat(\"time.scale",
+      "auto sub_a = gf::time::setTimeScale",
+      "auto sub_a = gf::settings"
+    ],
+    "native/services/time/time.cpp#on_client_post": [
+      "void KILN_CALL on_client_post"
+    ],
+    "native/services/time/time.cpp#on_send_server_info_before": [
+      "void on_send_server_info_before"
+    ],
+    "native/services/time/time.cpp#on_set_scale_after": [
+      "void on_set_scale_after"
+    ],
+    "native/services/time/time.cpp#on_set_time_of_day_after": [
+      "void on_set_time_of_day_after"
+    ],
+    "native/services/time/time.cpp#on_weather_update_before": [
+      "if (g_ws.load(std::memory_order_relaxed"
+    ],
+    "native/services/time/time.cpp#reset_weather": [
+      "KilnResult KILN_CALL reset_weather",
+      "if (n > 64) return KILN_ERR_INTERNAL",
+      "at<int64_t>(L, 0) = 0; //"
+    ],
+    "native/services/time/time.cpp#roll_held": [
+      "int rolled = 0;",
+      "if (at<int64_t>(L, 0"
+    ],
+    "native/services/time/time.cpp#run_weather_op": [
+      "// One queued request",
+      "if (op.r.flags & KILN_TIME_WEATHER_RELEASE",
+      "at<int64_t>(L, 0) = INT64_MIN"
+    ],
+    "native/services/time/time.cpp#set_scale_for": [
+      "KilnResult set_scale_for"
+    ],
+    "native/services/time/time.cpp#weather_layout_ok": [
+      "return o.phenomenon_stride"
+    ],
+    "native/services/time/wind.cpp#kTable": [
+      "const KilnWindApi kTable"
+    ],
+    "native/services/time/wind.cpp#on_layers_after": [
+      "void on_layers_after"
+    ],
+    "native/services/time/wind.cpp#sample_at": [
+      "KilnResult sample_at"
+    ],
+    "native/services/time/wind.cpp#start": [
+      "void start(const KilnApi",
+      "auto sub = gf::time::",
+      "if (api->register_service"
+    ],
+    "native/services/time/wind_core.h#kPageCount": [
+      "constexpr int64_t kPageCount"
+    ],
+    "native/services/time/wind_core.h#kPageStride": [
+      "constexpr int64_t kPageStride"
+    ],
+    "native/services/time/wind_core.h#read_cloud": [
+      "inline bool read_cloud"
+    ]
   }
 }
