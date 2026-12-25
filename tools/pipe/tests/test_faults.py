@@ -361,8 +361,9 @@ class NothingStaysBehind(SmallBuild):
             self.assertRegex(self.pipe("log", f"n{i}", want=0).stdout, r"/pipe-step-[0-9a-f-]+\.scope", kind)
 
     def test_steps_that_go_before_the_rest_of_the_machine(self):
+        """A group has no cpu.weight while nothing beside it has one either: then it counts as 100."""
         self.scopes()
-        self.write("run/weight.sh", """#!/bin/sh\necho "weight $(cat "/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cpu.weight")"\n""")
+        self.write("run/weight.sh", """#!/bin/sh\necho "weight $(cat "/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cpu.weight" 2>/dev/null || echo 100)"\n""")
         self.steps("".join(f'[step.{n}]\nrun = "run/weight.sh"\nwhy = "{n}"\nkind = "check"\n' for n in ("a", "ab")) +
                    '[target.t]\nwhy = "t"\nsteps = ["a", "ab"]\n')
         self.pipe("run", "t", want=0, PIPE_SCOPES="auto", PIPE_FIRST="x a")
