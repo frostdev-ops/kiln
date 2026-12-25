@@ -1251,6 +1251,15 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
     disk::Container* const c = disk::active().load(std::memory_order_acquire);
+    // The same owner registering the same bytes again under the key derived from them (their SHA-256): a cook names a
+    // model's or a long sound's file twice, as a blob and as its resource's patch. What Kiln has of it stays, so the file
+    // is kept once and written once. (A content file the game refused takes no registration, this one included.)
+    if (!have && !fixed && (!c || !c->refused()))
+        for (const BlobItem& b : g_blobs)
+            if (b.owner == owner && b.hash == h && !b.is_override && !b.alias_of.size) {
+                have = &b;
+                break;
+            }
     const uint8_t* copy = nullptr;
     uint64_t offset = 0;
     if (have) {

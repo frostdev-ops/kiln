@@ -2258,6 +2258,7 @@ int main(int argc, char** argv) {
         KilnContentHash a{}, b{}, c{};
         check(op_blob_add(o, A.data(), A.size(), &a) == KILN_OK && op_blob_add(o, B.data(), B.size(), &b) == KILN_OK,
               "disk: two blobs register before the decision");
+        // the cooks name a model's or a long sound's file twice (a blob entry and the resource's patch blob): one copy
         const auto ram_of = [&](const KilnContentHash& h) -> const uint8_t* {  // the RAM copy the snapshot hands out; null: none
             const int64_t at = offset_of(h);
             ReadGuard g;
@@ -2265,6 +2266,10 @@ int main(int argc, char** argv) {
                 if (static_cast<int64_t>(e.offset) == at) return e.data;
             return nullptr;
         };
+        const uint8_t* once = ram_of(b);
+        KilnContentHash again{};
+        check(once && op_blob_add(o, B.data(), B.size(), &again) == KILN_OK && ram_of(b) == once,
+              "ram.twice: the same bytes registered again keep the copy Kiln has");
         const int64_t off_a = offset_of(a), off_b = offset_of(b);
         check(off_a >= 0 && off_b > off_a && off_a % static_cast<int64_t>(disk::kAlign) == 0 && off_b % static_cast<int64_t>(disk::kAlign) == 0,
               "disk: each has its own 16 KiB step (" + std::to_string(off_a) + ", " + std::to_string(off_b) + ")");
@@ -2335,6 +2340,12 @@ int main(int argc, char** argv) {
             size_t need = 0;
             check(op_blob_read(&b, nullptr, 0, &need) == KILN_ERR_BUFFER_TOO_SMALL && need == B.size(),
                   "ram.size: the size is asked without a read");
+        }
+        {
+            const int writes_now = mem->writes;
+            const int64_t at = offset_of(b);
+            check(op_blob_add(o, B.data(), B.size(), &again) == KILN_OK && mem->writes == writes_now && offset_of(b) == at,
+                  "ram.twice-disk: the same bytes again are not written again");
         }
         // after admission: written and read back before the snapshot lists it
         KilnContentHash e{};
