@@ -266,6 +266,23 @@ the machine's memory gets nearly full. To cap it anyway, start the server with t
 data fail. In a container with a memory limit, Wine shows .NET the whole machine's memory, not the container's limit, so
 the `memory:` line does not know about it: give the container room for the game and its mods, or set the cap.
 
+Since 0.2.0-dev.33.35 `kiln.log` also says what is in use, once a minute while a world steps (not yet seen in a real game):
+
+```
+memory use: process 10.0 GB (peak 10.4 GB), .NET 160 MB, Kiln 2.3 GB (packages 1.0 GB, cooked files 1.2 GB, effects 140 MB), RAM free 5.9 GB of 31.2 GB, commit free 20.1 GB
+```
+
+The process is its working set. .NET is Kiln's managed code and every mod's. Kiln's packages are mod packages it has
+read in, cooked files and effects the files it serves to the game. A client adds the card's memory the process uses and
+its budget, the game's own total from its log, and the models and textures the game had no room for. A value that cannot
+be read is left out: under Wine there is no commit, and a dedicated server has no video memory. Once per start
+`memory by mod, largest first:` names what Kiln holds for each mod. The support report shows the latest line, and holds
+the file below.
+
+`kiln/state/memory.json` keeps the peaks of the latest session that wrote it, in bytes, without a mod's name:
+`{"format":1,"side":"server","started":…,"updated":…,"peaks":{"process":…,"dotnet":…,"kiln":…,"video":…,"gameVideo":…},"ramTotal":…,"videoBudget":…}`
+(a value never read is left out; times are UTC).
+
 .NET also reserves 16 GB of address space, which takes no memory; the mods' memory can grow to that. On a server with a
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
 2.5 GB instead (a `clr:` line in `kiln.log` says so): raise the limit to get the 16 GB.
