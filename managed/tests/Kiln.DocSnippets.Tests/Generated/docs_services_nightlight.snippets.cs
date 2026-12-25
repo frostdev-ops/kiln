@@ -22,6 +22,7 @@ NightLight.Release();                                          // this mod's hol
 
 ClientNightLight.Hold(0.25f);                                  // client mod: this screen only
 NightLightState now = ClientNightLight.State;                  // what is in force here, and whose it is
+NightLightDrawn drawn = ClientNightLight.Drawn;                // what this screen draws right now
 NightLightEye eye = ClientNightLight.Eye;                      // the game's automatic exposure in the last picture
 #line default
         }

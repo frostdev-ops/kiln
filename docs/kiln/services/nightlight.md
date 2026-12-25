@@ -75,9 +75,9 @@ A negative or not-a-number strength, an `EyeLimit` of 0 or less and a negative `
 - **The automatic exposure.** The game brightens a dark picture, which would take most of the darkening back and make torches
   glare. While a night is darkened Kiln limits the exposure at night and counts pure black as dark, by as much as the night is
   darkened.
-- **Kiln's default limit** is 3.62, the exposure where the game stops the second one it computes (at an average brightness of
-  1/128 of full white). An exposure of 3.62 or less stays the game's. A higher one becomes 3.62, but never less than the game's times the
-  lowest strength: a hold at 0.9 takes a tenth from it at most, so a hold near 1 changes the picture little.
+- **Kiln's default limit** is 3.62, the exposure where the game stops the second one it computes (at an average brightness of 1/128
+  in the game's measure, `Eye.Brightness` -7). An exposure of 3.62 or less stays the game's. A higher one becomes 3.62, but never less
+  than the game's times the lowest strength: a hold at 0.9 takes a tenth from it at most, so a hold near 1 changes the picture little.
 - The limit applies to the whole picture wherever the player is, so **a very dark cave or windowless room can look darker at night
   than in the game**, although its own lights are untouched: by the same rule, and at the darkest the exposure is 29 % of the game's.
 - To choose a limit of your own, read `ClientNightLight.Eye.Exposure` on an ordinary night (a hold with every strength 1 starts the

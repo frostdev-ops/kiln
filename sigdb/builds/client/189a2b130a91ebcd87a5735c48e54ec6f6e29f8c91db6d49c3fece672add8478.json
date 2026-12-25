@@ -1268,7 +1268,7 @@
     "night/client.EyeExposure": "0xa61e80",
     "night/client.EyeHistogram": "0xa61ee8",
     "night/client.FogGlowStored": "0x1d0cee",
-    "night/client.LightDone": "0x12273e",
+    "night/client.LightDone": "0x122735",
     "night/client.LightFactors": "0x1265d0",
     "night/client.SkyLightDone": "0x1266bc",
     "night/client.SunMoonLight": "0x121e10",
