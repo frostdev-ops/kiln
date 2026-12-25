@@ -1,0 +1,1109 @@
+[I 18:52:24.914] [kiln] Kiln 0.2.0-dev.33.34+20261225.069f5e5 starting (pid 97188)
+[I 18:52:24.914] [kiln] config: policy=ask clr=1 plugins=1 native.policy=always
+[I 18:52:24.914] [kiln] profile: none (no kiln/profile.json): the drop-in folders (kiln/mods, kiln/native, kiln/plugins)
+[I 18:52:24.914] [kiln] profile: configs in E:\ds-local-445\kiln\config, mod data in E:\ds-local-445\kiln\data
+[I 18:52:24.917] [kiln] compat: 13 compatibility rule(s)
+[I 18:52:24.934] [kiln] game image: base=00007FF7149F0000 size=0x1dfd000 .text=0xbe5bec bytes sha256=8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427 codeview=06DBCACD1C1C4DB0A0F2F0EA4CEF1A3E-464 (hashed in 16 ms)
+[I 18:52:24.934] [kiln] side: server (pdb enshrouded_server.pdb)
+[I 18:52:24.934] [kiln] gate: 1 of 1 capabilities held until their game test
+[I 18:52:24.934] [kiln] gate: kiln-sfi.sf18 stays held by the release policy (kiln.json "preview" does not lift it)
+[I 18:52:24.943] [kiln] launch 3d9b2eb2b52015e0: ShroudForge backend hosted (no kiln.json setting: hosted, the default)
+[I 18:52:24.956] [kiln] hooks: serving early plugins (v2 registry, before sigdb and the services)
+[I 18:52:24.959] [early:kiln-eml.dll] [eml] kiln-eml 0.1.0 (EML 0.2.0) starting
+[I 18:52:24.959] [kiln] service kiln.eml v2 published by early:kiln-eml.dll
+[I 18:52:24.959] [kiln] service kiln.eml.archive v1 published by early:kiln-eml.dll
+[I 18:52:24.959] [kiln] service kiln.eml.values v1 published by early:kiln-eml.dll
+[I 18:52:24.959] [kiln] early plugin kiln-eml.dll: kiln-eml 0.1.0
+[I 18:52:24.959] [kiln] early plugin kiln-enshwick.dll: kiln-enshwick 1.0.0
+[I 18:52:24.959] [early:kiln-sfi.dll] backend hosted: kiln-shroudforge has this start (no kiln.json setting: hosted, the default)
+[I 18:52:24.959] [kiln] early plugin kiln-sfi.dll: kiln-sfi 0.1.0
+[I 18:52:24.959] [early:kiln-shroudforge.dll] ShroudForge backend for this start (kiln.launch): hosted: no kiln.json setting: hosted, the default
+[I 18:52:24.959] [early:kiln-shroudforge.dll] ShroudForge mods are off for this start: no enabled ShroudForge packages or previous startup patch; EML stays with kiln-eml
+[I 18:52:24.959] [kiln] early plugin kiln-shroudforge.dll: shroudforge 0.1.0
+[I 18:52:24.959] [kiln] early plugin kiln-shroudlink.dll: no early work this start; its plugin step runs later as usual
+[I 18:52:25.004] [early:kiln-eml.dll] kiln-eml: no EML mods; game files untouched
+[I 18:52:25.004] [early:kiln-enshwick.dll] [enshwick] kiln-enshwick 1.0.0 (hosts Enshwick v1.0.0) on the server, early phase: no profile (legacy layout): the engine's folder
+[I 18:52:25.004] [early:kiln-enshwick.dll] [enshwick] kiln-enshwick: no Enshwick mods; the loader does not start ("always": true starts it anyway)
+[I 18:52:25.054] [kiln] sigdb: scanning the exe file's code (.text 0xbe5bec bytes, 0 base relocations applied); live code differs in 0 bytes, 0 runs (hooks or patches made before this check) (20.5 ms)
+[I 18:52:25.381] [kiln] hooks: GetComponent: 4 arguments (rcx, rdx, r8, r9), the function reads [rcx, rdx, r8, r9]: ok
+[I 18:52:25.381] [kiln] hooks: abilities/RegisterNative: 5 arguments (rcx, rdx, r8, r9, stack+0x28), the function reads [rcx, rdx, r8, r9, stack+0x28]: ok
+[I 18:52:25.381] [kiln] hooks: items/AttrChanged: 2 arguments (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: items/AttrFind: 2 arguments and a return buffer (rcx, rdx, r8), the function reads [rcx, rdx, r8]: ok
+[I 18:52:25.381] [kiln] hooks: items/GetItemVolume: 1 argument and a return buffer (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/BaseAdoption: 1 argument (rcx), the function reads [rcx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/DecideTask: 2 arguments (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/FinishState: 2 arguments (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/ProcessCommands: 1 argument (rcx), the function reads [rcx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/SetDecision: 2 arguments (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/SetState: 2 arguments (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/SleepCheck: 1 argument (rcx), the function reads [rcx]: ok
+[I 18:52:25.381] [kiln] hooks: routines/VillagerWorker: 1 argument (rcx), the function reads [rcx]: ok
+[I 18:52:25.381] [kiln] hooks: rules/QuatRotate: 3 arguments (rcx, rdx, r8), the function reads [rcx, rdx, r8]: ok
+[I 18:52:25.381] [kiln] hooks: time/GetGameTime: 2 arguments (rcx, rdx), the function reads [rcx, rdx]: ok
+[I 18:52:25.381] [kiln] hooks: time/SetTimeScale: 3 arguments (rcx, xmm1, r8), the function reads [rcx, xmm1, r8]: ok
+[I 18:52:25.381] [kiln] hooks: weather/SampleAt: 3 arguments and a return buffer (rcx, rdx, r8, r9), the function reads [rcx, rdx, r8, r9]: ok
+[I 18:52:25.381] [kiln] hooks: world/ReadOther: 4 arguments (rcx, rdx, r8, r9), the function reads [rcx]: ok
+[I 18:52:25.384] [kiln] hooks: 76/76 mid-link site contracts hold on this game build (0 more name a symbol it does not have)
+[W 18:52:25.385] [kiln] sigdb: symbol set/Hit.health_copy unresolved: set/Hit.health_copy.find[0]: 0 matches
+[I 18:52:25.385] [kiln] sigdb: 1401/1403 symbols, 1496/1496 constants resolved in 351.9 ms
+[I 18:52:25.385] [kiln] build record: qualified on this game build: build.filtered_terrain (static), items.tool_wear_debit (lab), markers.map_pair (static), set.combat_xp (static), set.game_build (static), tools.presentation (static)
+[I 18:52:25.398] [kiln] build 8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427: verified
+[I 18:52:25.398] [kiln] hooks: raw link "tick/SimStep" on rva 0x6cccd0 prio -1000000 (handle 4294967297, owner kiln, 1 on target, new detour)
+[I 18:52:25.398] [kiln] tick: SimStep hooked (world.storage=0xe195c0 kind@+0x8 clock@+0x4dc period@resolved, Post waits for world jobs)
+[I 18:52:25.400] [kiln] hooks: raw link "tick/WorldDestroy" on rva 0x641ae0 prio -1000000 (handle 8589934594, owner kiln, 1 on target, new detour)
+[I 18:52:25.400] [kiln] tick: WorldDestroy hooked (rva 0x641ae0): world stops are seen
+[I 18:52:25.400] [kiln] log: game log mirror registered
+[I 18:52:25.400] [kiln] service kiln.boot v1: available
+[I 18:52:25.400] [kiln] service kiln.caps v1: available
+[I 18:52:25.400] [kiln] service kiln.chat.commands v1: available
+[I 18:52:25.400] [kiln] service kiln.client v1: available
+[I 18:52:25.400] [kiln] service kiln.client.build_cursor v1: available
+[I 18:52:25.400] [kiln] service kiln.client.crosshair v1: available
+[I 18:52:25.400] [kiln] service kiln.client.game_input v4: available
+[I 18:52:25.400] [kiln] service kiln.client.skill_input v1: available
+[I 18:52:25.400] [kiln] game_functions: ready (665 cataloged functions)
+[I 18:52:25.400] [kiln] service kiln.gate.functions v1: available
+[I 18:52:25.400] [kiln] service kiln.gate.actions v1: available
+[I 18:52:25.400] [kiln] service kiln.internal.gate.actions v1: available
+[I 18:52:25.400] [kiln] service kiln.internal.gate.net v1: available
+[I 18:52:25.400] [kiln] service kiln.internal.gate.records v1: available
+[I 18:52:25.400] [kiln] service kiln.gate v1: available
+[I 18:52:25.400] [kiln] service kiln.internal.gate v1: available
+[I 18:52:25.400] [kiln] hooks: ready (v2 registry, 512 target slots)
+[I 18:52:25.400] [kiln] hooks: the Native tier answers through kiln.gate's raw tier (writes and patches are raw entries of their owner)
+[I 18:52:25.400] [kiln] service kiln.hooks v2: available
+[I 18:52:25.400] [kiln] service kiln.log v1: available
+[I 18:52:25.400] [kiln] service kiln.map.actions v1: available
+[I 18:52:25.400] [kiln] service kiln.mod-values v1: available
+[I 18:52:25.400] [kiln] service kiln.profile v1: available
+[I 18:52:25.400] [kiln] service kiln.progress v2: available
+[I 18:52:25.401] [kiln] kiln.tasks: 2 worker(s), 8 LongRunning
+[I 18:52:25.401] [kiln] service kiln.tasks v1: available
+[I 18:52:25.401] [kiln] service kiln.ui.entitycheck v1: available
+[I 18:52:25.401] [kiln] ui.snapshot: client only, not started on a server
+[I 18:52:25.401] [kiln] service kiln.ui.snapshot v1: unavailable
+[I 18:52:25.401] [kiln] ui.values: client only, not started on a server
+[I 18:52:25.401] [kiln] service kiln.ui.values v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.inventory v2: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.item_detail v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.slots v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.tints v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.chest v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.map v4: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.confirm v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.entityscreens v4: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.hudline v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.gamehud v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.screenrows v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.damagenumbers v2: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.enemybars v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.ui.playerbars v1: unavailable
+[I 18:52:25.401] [kiln] service kiln.window_clock v1: available
+[I 18:52:25.405] [kiln] boot: game-data snapshot de46eb00c9f23afd2d79568792217240 found: OnBoot can read the game's data
+[I 18:52:25.405] [kiln] boot: deferred generation on for boot-gallery: the collectors prepare after OnBoot, before the game's entry point
+[I 18:52:25.410] [kiln] hooks: typed link "abilities.registerNative" on rva 0x9a8ad0 prio 0 (handle 12884901891, owner kiln, 1 on target, new detour)
+[I 18:52:25.410] [kiln] hooks: typed link "abilities.createInstance" on rva 0x9a5e00 prio 0 (handle 17179869188, owner kiln, 1 on target, new detour)
+[I 18:52:25.410] [kiln] hooks: typed link "abilities.runImpact" on rva 0x9ae160 prio 0 (handle 21474836485, owner kiln, 1 on target, new detour)
+[I 18:52:25.410] [service:kiln-abilities.dll] kiln.abilities: natives on, programs on, instances on, attributes on, sequences on
+[I 18:52:25.410] [kiln] service kiln.abilities v1 published by service:kiln-abilities.dll
+[I 18:52:25.410] [kiln] service kiln-abilities.dll loaded: kiln.abilities 1
+[I 18:52:25.411] [service:kiln-assets.dll] assets: original VFX census 0 distinct key(s), capacity 4096
+[I 18:52:25.412] [kiln] hooks: typed link "assets.resourceByKey" on rva 0x834620 prio 0 (handle 25769803782, owner kiln, 1 on target, new detour)
+[I 18:52:25.412] [kiln] hooks: typed link "assets.resourceData" on rva 0x834110 prio 0 (handle 30064771079, owner kiln, 1 on target, new detour)
+[I 18:52:25.413] [kiln] hooks: typed link "assets.resourceKeyOf" on rva 0x832890 prio 0 (handle 34359738376, owner kiln, 1 on target, new detour)
+[I 18:52:25.413] [kiln] hooks: typed link "assets.resourcesByType" on rva 0x835270 prio 0 (handle 38654705673, owner kiln, 1 on target, new detour)
+[I 18:52:25.413] [kiln] hooks: typed link "assets.resourceInit" on rva 0x832ee0 prio 0 (handle 42949672970, owner kiln, 1 on target, new detour)
+[I 18:52:25.413] [service:kiln-assets.dll] assets: resource service hooked
+[I 18:52:25.414] [kiln] hooks: typed link "assets.kfcContentMap" on rva 0xa75a30 prio 0 (handle 47244640267, owner kiln, 1 on target, new detour)
+[I 18:52:25.414] [kiln] hooks: typed link "assets.asyncIoCreate" on rva 0x5afa20 prio 0 (handle 51539607564, owner kiln, 1 on target, new detour)
+[I 18:52:25.414] [service:kiln-assets.dll] assets: content reader hooked; I/O ring lookup hook installed, decision pending (made when the game makes its async IO, after Kiln's boot, and logged then as "I/O ring decision")
+[I 18:52:25.414] [kiln] service kiln.assets v1 published by service:kiln-assets.dll
+[I 18:52:25.414] [kiln] service kiln.internal.assets v1 published by service:kiln-assets.dll
+[I 18:52:25.414] [kiln] service kiln.assets.vfx v1 published by service:kiln-assets.dll
+[I 18:52:25.414] [kiln] service kiln-assets.dll loaded: kiln.assets 1
+[I 18:52:25.414] [service:kiln-audio.dll] audio: not a game client (the dedicated server has no sound system): kiln.audio unavailable here; Kiln.Audio relays server calls to Kiln clients
+[I 18:52:25.414] [kiln] service kiln-audio.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.414] [service:kiln-build.dll] kiln.build: read on, write on, items on, base zones on, placement checks on; level 6, base cell 32.0 m, store +0x1220
+[I 18:52:25.416] [kiln] hooks: typed link "build.saveRegions" on rva 0x944320 prio 0 (handle 55834574861, owner kiln, 1 on target, new detour)
+[I 18:52:25.416] [service:kiln-build.dll] save regions: the save-region builder's three call sites resolved: Kiln's save boxes go into the world save's region list only (a call it cannot place, through another module or on a stack it cannot walk, gets them too: it may be the world save)
+[I 18:52:25.416] [kiln] hooks: typed link "build.voxelSaveRecord" on rva 0x847c40 prio 0 (handle 60129542158, owner kiln, 1 on target, new detour)
+[I 18:52:25.416] [service:kiln-build.dll] voxel save: enlarged altar terrain compaction on (kiln/config/build.json compactBaseTerrain)
+[I 18:52:25.416] [service:kiln-build.dll] save regions: base water save fix on (kiln/config/build.json fixBaseWaterSave)
+[I 18:52:25.416] [kiln] hooks: typed link "build.waterSaveRecord" on rva 0x8f6f00 prio 0 (handle 64424509455, owner kiln, 1 on target, new detour)
+[I 18:52:25.417] [kiln] hooks: typed link "build.tlsfAllocatorDestroy" on rva 0x59c340 prio 0 (handle 68719476752, owner kiln, 1 on target, new detour)
+[I 18:52:25.417] [kiln] hooks: typed link "build.voxelStoreCreate" on rva 0x83f630 prio 0 (handle 73014444049, owner kiln, 1 on target, new detour)
+[I 18:52:25.417] [kiln] hooks: typed link "build.voxelUsedBudget" on rva 0x8487c0 prio 0 (handle 77309411346, owner kiln, 1 on target, new detour)
+[I 18:52:25.417] [service:kiln-build.dll] voxel store: dynamic expansion on (uncapped; OS headroom guard active; Solid and Fog stores)
+[I 18:52:25.417] [kiln] hooks: typed link "build.voxelWorldDestroy" on rva 0x840ba0 prio 0 (handle 81604378643, owner kiln, 1 on target, new detour)
+[I 18:52:25.419] [kiln] hooks: typed link "build.voxelWorldUpdate" on rva 0x85c300 prio 0 (handle 85899345940, owner kiln, 1 on target, new detour)
+[I 18:52:25.419] [kiln] hooks: typed link "build.fogJobPush" on rva 0x85a7d0 prio 0 (handle 90194313237, owner kiln, 1 on target, new detour)
+[I 18:52:25.419] [service:kiln-build.dll] fog removal queue: overflow fix on (Shroud removal jobs past the game's 16-job queue are kept and re-queued)
+[I 18:52:25.420] [kiln] hooks: typed link "build.waterHeapCreate" on rva 0x8a08b0 prio 0 (handle 94489280534, owner kiln, 1 on target, new detour)
+[I 18:52:25.420] [kiln] hooks: typed link "build.waterUsedBudget" on rva 0x8831d0 prio 0 (handle 98784247831, owner kiln, 1 on target, new detour)
+[I 18:52:25.420] [service:kiln-build.dll] water store: growth on (uncapped; OS headroom guard active)
+[I 18:52:25.421] [kiln] hooks: typed link "build.waterMaintenance" on rva 0x9144c0 prio 0 (handle 103079215128, owner kiln, 1 on target, new detour)
+[I 18:52:25.421] [kiln] service kiln.build v1 published by service:kiln-build.dll
+[I 18:52:25.421] [kiln] service kiln-build.dll loaded: kiln.build 1
+[I 18:52:25.421] [kiln] service kiln.camera v1 published by service:kiln-camera.dll
+[I 18:52:25.421] [kiln] service kiln-camera.dll loaded: kiln.camera 1
+[I 18:52:25.421] [service:kiln-characters.dll] characters: CharacterId at record +0x50, account at +0x48, 16 records of 0x148 bytes
+[I 18:52:25.421] [kiln] service kiln.characters v1 published by service:kiln-characters.dll
+[I 18:52:25.421] [kiln] service kiln-characters.dll loaded: kiln.characters 1
+[I 18:52:25.421] [kiln] hooks: typed link "net.serverReceive" on rva 0x7c83e0 prio 0 (handle 107374182425, owner kiln, 1 on target, new detour)
+[I 18:52:25.423] [kiln] hooks: typed link "chat.chatLogAdd" on rva 0x926ad0 prio 0 (handle 111669149722, owner kiln, 1 on target, new detour)
+[I 18:52:25.423] [service:kiln-chat.dll] chat: hooks on ChatReceive rva 0x7c83e0, ChatLogAdd rva 0x926ad0 (receive call rva 0x7c8f09); receive on, send on, players on, line tag2 read
+[I 18:52:25.423] [kiln] service kiln.chat v1 published by service:kiln-chat.dll
+[I 18:52:25.423] [kiln] service kiln-chat.dll loaded: kiln.chat 1
+[I 18:52:25.424] [service:kiln-combat.dll] actor state: +0xbf8 through the game's state test (override flag, on/off layers resolved)
+[I 18:52:25.424] [service:kiln-combat.dll] resolved: falls on, regeneration on, attribute heals on
+[I 18:52:25.424] [service:kiln-combat.dll] resolved: health on, hits on (record 0x150), deaths on
+[I 18:52:25.424] [kiln] hooks: typed link "combat.hitConclusion" on rva 0x199050 prio 0 (handle 115964117019, owner kiln, 1 on target, new detour)
+[I 18:52:25.424] [kiln] hooks: typed link "combat.applyHit" on rva 0x1941d0 prio 0 (handle 120259084316, owner kiln, 1 on target, new detour)
+[I 18:52:25.424] [kiln] hooks: typed link "combat.alreadyHit" on rva 0x9a6a50 prio 0 (handle 124554051613, owner kiln, 1 on target, new detour)
+[I 18:52:25.424] [service:kiln-combat.dll] mid hooks: lazy (fall_damage_infliction ready, health_recharge ready, changeAttributeValue ready)
+[I 18:52:25.424] [kiln] service kiln.internal.rider_fall.combat v1 published by service:kiln-combat.dll
+[I 18:52:25.424] [service:kiln-combat.dll] hooked impact_hit_conclusion 00007FF714B89050 and applyHitToEntity 00007FF714B841D0
+[I 18:52:25.424] [service:kiln-combat.dll] speed: resolved: sequence clock yes, graph yes, bow timing yes
+[I 18:52:25.424] [kiln] service kiln.combat.speed v1 published by service:kiln-combat.dll
+[I 18:52:25.424] [kiln] service kiln.internal.actionspeed v1 published by service:kiln-combat.dll
+[I 18:52:25.424] [service:kiln-combat.dll] creatureState is a kind of the Gate (56 fields from 2)
+[I 18:52:25.424] [service:kiln-combat.dll] hostility: isEnemy/isFriend/filterFriends ready, filterFaction/hasFaction ready; players' enemy mask 0xf67e
+[I 18:52:25.424] [kiln] service kiln.combat.hostility v1 published by service:kiln-combat.dll
+[I 18:52:25.424] [kiln] service kiln.combat.villagers v1 published by service:kiln-combat.dll
+[I 18:52:25.424] [kiln] service kiln.attributes v1 published by service:kiln-combat.dll
+[I 18:52:25.424] [kiln] service kiln.combat.shelter v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [kiln] service kiln.combat.modattr v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [kiln] service kiln.internal.modbonus v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [service:kiln-combat.dll] damage: applyDamage sites resolved (frame: hit -16, base 144, raw -96, ctx 1824; crit rsp+65, immune rsp+72); links go in with the first handler
+[I 18:52:25.426] [kiln] service kiln.combat.damage v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [service:kiln-combat.dll] release: spawn sites resolved (Actor at rbp+912, params consume +0xe0, rotation +0x30, velocity +0x80); links go in with the first handler
+[I 18:52:25.426] [kiln] service kiln.combat.release v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [service:kiln-combat.dll] cast: phases resolved; SpawnImpact releases resolved; links go in with the first handler
+[I 18:52:25.426] [kiln] service kiln.combat.cast v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [service:kiln-combat.dll] resources: cost reader resolved (entry rbp+87, config rbp+119, payer reads 00007FF714A31D3B..00007FF714A31DBA); its link goes in with the first handler
+[I 18:52:25.426] [service:kiln-combat.dll] resources: regeneration ramp resolved (pools 0x1e); its link goes in with the first handler
+[I 18:52:25.426] [kiln] service kiln.combat.resources v1 published by service:kiln-combat.dll
+[I 18:52:25.426] [kiln] service kiln.combat v2 published by service:kiln-combat.dll
+[I 18:52:25.426] [kiln] service kiln-combat.dll loaded: kiln.combat 1
+[I 18:52:25.428] [service:kiln-content.dll] near memory: 128 MB set aside at 0000000070000000
+[I 18:52:25.428] [service:kiln-content.dll] near memory: 7 arena(s) of 128 MB set aside above 4 GB, from 000001259BBD0000 (the system's next allocation would go to 0000012598910000): 000001259BBD0000, 000001267BBD0000, 000001275BBD0000, 000001283BBD0000, 000001291BBD0000, 00000129FBBD0000, 0000012ADBBD0000
+[I 18:52:25.428] [service:kiln-content.dll] near memory: 16.0 MB set aside at 00000124BBBD0000 for the gap near 00000124BBBD0000
+[I 18:52:25.428] [kiln] hooks: typed link "content.defaultInventoryAcquire" on rva 0x1a0c20 prio 0 (handle 128849018910, owner kiln, 1 on target, new detour)
+[I 18:52:25.428] [service:kiln-content.dll] resolved: reflection on, items on (map +0x38, loading flag +0x320), recipes on (map +0x48), random loot on (registry +0x18, map +0x40), drop tables on, stack guard available, level guard available
+[I 18:52:25.430] [kiln] hooks: mid link "content.lootContainerGenerate#contextBuilt" on rva 0x17019b prio 0 (handle 133143986207, owner kiln, 1 on target, new detour)
+[I 18:52:25.430] [service:kiln-content.dll] loot: available 1, installed 1, slots 1
+[I 18:52:25.430] [kiln] service kiln.loot v2 published by service:kiln-content.dll
+[I 18:52:25.430] [kiln] hooks: typed link "content.lootItems" on rva 0x94ecc0 prio 0 (handle 137438953504, owner kiln, 1 on target, new detour)
+[I 18:52:25.430] [service:kiln-content.dll] new content on (workshop lists +0xf8, 512 x 4104 B); client parts: loca off, item icons off, crafting UI off
+[I 18:52:25.431] [service:kiln-content.dll] new content: game languages (keen::LanguageId): 0=none 1=en-us 2=en-gb 3=de-de 4=nl-nl 5=fr-fr 6=it-it 7=es-es 8=es-mx 9=ru-ru 10=pl-pl 11=ja-jp 12=id-id 13=ko-kr 14=ms-my 15=pt-pt 16=pt-br 17=th-th 18=tr-tr 19=vi-vn 20=zh-cn 21=zh-tw 22=fr-ca 23=es-419 24=bg-bg 25=cs-cz 26=da-dk 27=fi-fi 28=el-gr 29=hu-hu 30=no-no 31=nb-no 32=ro-ro 33=sv-se 34=uk-ua
+[I 18:52:25.431] [service:kiln-content.dll] new content: random loot of new items on, drop tables on
+[I 18:52:25.442] [service:kiln-content.dll] new content: item Kiln_Unknown_Item defined (c7d9a1e4-52b6-4f08-93ad-6e1f0b7c24d8, id 0x851ddceb) by owner 21 from kiln (null item)
+[I 18:52:25.443] [kiln] service kiln.internal.gamedata.boot_sequences v1 published by service:kiln-content.dll
+[I 18:52:25.443] [service:kiln-content.dll] gamedata: template clones on; sequence, perk and buff clones on (the game's buff lookup resolved for the self-check); the perk list grows when mods need more room (the tables it replaces are freed a step later)
+[I 18:52:25.443] [kiln] service kiln.gamedata v1 published by service:kiln-content.dll
+[I 18:52:25.443] [kiln] service kiln.internal.gameconfig v1 published by service:kiln-content.dll
+[I 18:52:25.443] [kiln] service kiln.stationmenus v1 published by service:kiln-content.dll
+[I 18:52:25.443] [kiln] boot: collector content registered (service:kiln-content.dll)
+[I 18:52:25.443] [service:kiln-content.dll] boot profile: the boot generation's content definitions are prepared before the game's entry point
+[I 18:52:25.443] [kiln] boot: collector patches registered (service:kiln-content.dll)
+[I 18:52:25.443] [kiln] service kiln.registry v1 published by service:kiln-content.dll
+[I 18:52:25.443] [kiln] service kiln.internal.registry v7 published by service:kiln-content.dll
+[I 18:52:25.443] [kiln] service kiln.registry.live v1 published by service:kiln-content.dll
+[I 18:52:25.443] [kiln] service kiln.registry.view v1 published by service:kiln-content.dll
+[I 18:52:25.445] [service:kiln-content.dll] registry: 11 of Kiln's own declared registries (kiln:*)
+[I 18:52:25.446] [kiln] service kiln.registry.declared v1 published by service:kiln-content.dll
+[I 18:52:25.446] [kiln] service kiln.internal.registry.numbers v1 published by service:kiln-content.dll
+[I 18:52:25.446] [kiln] service kiln.content v4 published by service:kiln-content.dll
+[I 18:52:25.446] [kiln] service kiln-content.dll loaded: kiln.content 4
+[I 18:52:25.446] [service:kiln-creature-control.dll] kiln.pets: petState is a kind of the Gate (14 fields; the held taming refunds are saved with the world)
+[I 18:52:25.446] [kiln] service kiln.pets v1 published by service:kiln-creature-control.dll
+[I 18:52:25.446] [kiln] service kiln.creature_control v1 published by service:kiln-creature-control.dll
+[I 18:52:25.446] [kiln] service kiln-creature-control.dll loaded: kiln.creature_control 1
+[I 18:52:25.448] [kiln] hooks: mid link "creatures.handleCondition#entry" on rva 0x12e490 prio 0 (handle 141733920801, owner kiln, 1 on target, new detour)
+[I 18:52:25.449] [kiln] hooks: mid link "creatures.setState#entry" on rva 0x12ced0 prio 0 (handle 146028888098, owner kiln, 1 on target, new detour)
+[I 18:52:25.450] [kiln] hooks: typed link "spawn.destroyEntity" on rva 0x642570 prio 0 (handle 150323855395, owner kiln, 1 on target, new detour)
+[I 18:52:25.450] [service:kiln-creatures.dll] resolved: slots on, ai on (hooks installed), ready on, arsenals on, reflection on, commands on
+[I 18:52:25.450] [kiln] service kiln.creatures v1 published by service:kiln-creatures.dll
+[I 18:52:25.450] [kiln] service kiln-creatures.dll loaded: kiln.creatures 1
+[I 18:52:25.450] [kiln] service kiln.decisions v1 published by service:kiln-decisions.dll
+[I 18:52:25.450] [kiln] service kiln.component_changes v1 published by service:kiln-decisions.dll
+[I 18:52:25.450] [kiln] service kiln-decisions.dll loaded: kiln.decisions 1
+[I 18:52:25.464] [service:kiln-engine.dll] kiln.engine: exact engine profile enshrouded-server-27410843 for enshrouded_server.exe (sha256 8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427, TimeDateStamp 1797334266, SizeOfImage 31444992, KFC4)
+[I 18:52:25.464] [kiln] service kiln.engine v1 published by service:kiln-engine.dll
+[I 18:52:25.464] [kiln] service kiln.internal.engine v1 published by service:kiln-engine.dll
+[I 18:52:25.464] [kiln] service kiln-engine.dll loaded: kiln.engine 1
+[I 18:52:25.464] [kiln] service kiln.example v1 published by service:kiln-example.dll
+[I 18:52:25.464] [kiln] service kiln-example.dll loaded: kiln.example 1
+[I 18:52:25.465] [service:kiln-gameplay.dll] protect: item moves on, container actions on, altar actions on, kinds on
+[I 18:52:25.466] [service:kiln-gameplay.dll] kiln.gameplay: intercept on (queues on), emit on, discard on, components on, transforms on, craft phase on (an automated station's cycle is one CRAFTED); hashes craft a4766fb7 accept 82e404b2 loot 730ab56d pickup 7c31fc55 accepted 1ed14908 declined 13f49577
+[I 18:52:25.466] [kiln] service kiln.gameplay v1 published by service:kiln-gameplay.dll
+[I 18:52:25.466] [kiln] service kiln.internal.zone_box v1 published by service:kiln-gameplay.dll
+[I 18:52:25.466] [kiln] service kiln.gameplay.protect v1 published by service:kiln-gameplay.dll
+[I 18:52:25.466] [service:kiln-gameplay.dll] kiln.gameplay.hammer: ready on this build (+0x229835); hooked at the first set
+[I 18:52:25.466] [kiln] service kiln.gameplay.hammer v1 published by service:kiln-gameplay.dll
+[I 18:52:25.466] [service:kiln-gameplay.dll] kiln.gameplay.grapple: ready on this build (+0xb0d0e); linked at the first decider
+[I 18:52:25.466] [kiln] service kiln.gameplay.grapple v1 published by service:kiln-gameplay.dll
+[I 18:52:25.466] [kiln] service kiln-gameplay.dll loaded: kiln.gameplay 1
+[I 18:52:25.468] [kiln] hooks: mid link "items.createPide#pideSpawn" on rva 0x1b50d1 prio 0 (handle 154618822692, owner kiln, 1 on target, new detour)
+[I 18:52:25.468] [service:kiln-items.dll] gear options at creation (KILN_ITEMS_UNLOCK, KILN_ITEMS_GEM_SLOT): on
+[I 18:52:25.468] [service:kiln-items.dll] gem sockets on any gear (GEM_SLOT_ANY, DYE, DURABILITY, gemSlotOverride, socket_roll): on
+[I 18:52:25.471] [kiln] hooks: mid link "items.createPide#pideRarity" on rva 0x1b4ea7 prio 0 (handle 158913789989, owner kiln, 1 on target, new detour)
+[I 18:52:25.471] [service:kiln-items.dll] rarity rolls at creation (rarity_rolls): on
+[I 18:52:25.471] [service:kiln-items.dll] items received (kiln.items.received): on; moves like a pickup (KILN_ITEMS_MOVE_AS_PICKUP): on
+[I 18:52:25.471] [service:kiln-items.dll] give-and-equip: instance-backed ammo (eternal spells) on
+[I 18:52:25.471] [service:kiln-items.dll] resolved: transaction on (tx 29104 bytes), read on, catalog on, scan on, own program registration possible, recipe path on, tracked Fuel writes on, moves on, transfer hooks possible (a sort keeps their stacks: possible), container names on (renames on), item instances on, equip possible, equipment sets possible
+[I 18:52:25.471] [service:kiln-items.dll] tool wear: the debit's functions and frames are known on this build
+[I 18:52:25.471] [service:kiln-items.dll] gems: forge actions possible (needs kiln.world)
+[I 18:52:25.471] [service:kiln-items.dll] gems: payers and returns other than the player possible
+[I 18:52:25.471] [service:kiln-items.dll] stations: reads on, fill on, control on, events on, output sources on, craft sources on, item fills on (need kiln.world for the program)
+[I 18:52:25.471] [service:kiln-items.dll] stations: the live crafting-stock overlay is ready (kiln.internal.basestock; hooks on demand)
+[I 18:52:25.471] [service:kiln-items.dll] gear writes: the symbols resolved (Level 0x724bf568 / max 0x638a979a); upgrades can pay (the inventory transaction)
+[I 18:52:25.471] [service:kiln-items.dll] per-instance power (gear_scale): resolved (checked and hooked at the first scale); armour: resolved (checked and hooked at the first scale)
+[I 18:52:25.480] [kiln] hooks: mid link "gameplay.inventorySort#sortTxReady" on rva 0x1a28e9 prio 0 (handle 163208757286, owner kiln, 1 on target, new detour)
+[I 18:52:25.480] [service:kiln-items.dll] sort: inventories past 16 pages (128 stacks) sort with Kiln's bounded work vectors (the game's input holds 32 links in all; 16384 bytes a buffer; KILN_SORT_GROWTH=0 turns it off)
+[I 18:52:25.484] [kiln] hooks: typed link "characters.capture" on rva 0x731cd0 prio 0 (handle 167503724583, owner kiln, 1 on target, new detour)
+[I 18:52:25.492] [kiln] hooks: typed link "characters.read" on rva 0x72a110 prio 0 (handle 171798691880, owner kiln, 1 on target, new detour)
+[I 18:52:25.499] [kiln] hooks: typed link "characters.joinApply" on rva 0x7b36c0 prio 0 (handle 176093659177, owner kiln, 1 on target, new detour)
+[I 18:52:25.500] [kiln] hooks: typed link "saves.capturesDone" on rva 0x721640 prio 0 (handle 180388626474, owner kiln, 1 on target, new detour)
+[I 18:52:25.500] [kiln] service kiln.items.storage v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.internal.toolwear v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.toolwear v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.item_costs v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.gemcraft v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.stations v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.stations.client v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.items.client v3 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.internal.basestock v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.internal.items v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.items.inventory_kinds v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.items.received v3 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.items.layout v1 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln.items v9 published by service:kiln-items.dll
+[I 18:52:25.500] [kiln] service kiln-items.dll loaded: kiln.items 6
+[I 18:52:25.501] [service:kiln-markers.dll] markers: localMarkers and personalPins (client-owned) and playerMarkers are kinds of the Gate
+[I 18:52:25.501] [kiln] service kiln.markers v1 published by service:kiln-markers.dll
+[I 18:52:25.501] [kiln] service kiln.pins v1 published by service:kiln-markers.dll
+[I 18:52:25.501] [kiln] service kiln.markers.bridge v1 published by service:kiln-markers.dll
+[I 18:52:25.501] [kiln] service kiln-markers.dll loaded: kiln.markers 1
+[I 18:52:25.501] [kiln] hooks: mid link "net.serverReceive#syncReturn" on rva 0x7c8408 prio 0 (handle 184683593771, owner kiln, 1 on target, new detour)
+[I 18:52:25.501] [kiln] hooks: typed link "net.machineLogin" on rva 0x7b9830 prio 0 (handle 188978561068, owner kiln, 1 on target, new detour)
+[I 18:52:25.503] [kiln] hooks: typed link "net.replicationEnqueue" on rva 0x66ce90 prio 0 (handle 193273528365, owner kiln, 1 on target, new detour)
+[I 18:52:25.503] [service:kiln-net.dll] net: clients without Kiln: gate available, withholding available
+[I 18:52:25.504] [kiln] hooks: mid link "net.serverReceive#machineRead" on rva 0x7c84d5 prio 0 (handle 197568495662, owner kiln, 1 on target, new detour)
+[I 18:52:25.504] [kiln] hooks: mid link "net.sessionReceiveLoop#entry" on rva 0xa238d2 prio 0 (handle 201863462959, owner kiln, 1 on target, new detour)
+[I 18:52:25.504] [kiln] hooks: mid link "net.sessionReceiveLoop#next" on rva 0xa238f8 prio 0 (handle 206158430256, owner kiln, 1 on target, new detour)
+[I 18:52:25.504] [kiln] tick stats: section "net" added by service:kiln-net.dll (on the server world's tick-stats.jsonl line)
+[I 18:52:25.504] [service:kiln-net.dll] net: session watch: packet pool reading on, receive budget on (512 packets or 25 ms a call, rva 0xa238f8), tick-stats "net" section on
+[I 18:52:25.504] [service:kiln-net.dll] net: server role on: after-sync hook rva 0x7c8408 (GameServer in r13), channel 12, players on, kick on, session kick on, loop read Kiln's
+[I 18:52:25.504] [service:kiln-net.dll] net: steam messages: GameServer exports found; leases open for the designated owner (kiln.internal.launch resolved) and for owners the managed host admitted (kiln.internal.owners resolved)
+[I 18:52:25.504] [kiln] service kiln.net.holds v1 published by service:kiln-net.dll
+[I 18:52:25.504] [kiln] service kiln.net v1 published by service:kiln-net.dll
+[I 18:52:25.504] [kiln] service kiln-net.dll loaded: kiln.net 1
+[I 18:52:25.506] [kiln] service kiln-nightlight.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.508] [service:kiln-npcai.dll] npcai: resolved 0x1f of 0x1f (Hostile, HostileValue, Friend, FriendOpt, FriendValue); hooks go in with the first relation
+[I 18:52:25.508] [kiln] service kiln.npcai v1 published by service:kiln-npcai.dll
+[I 18:52:25.508] [kiln] service kiln-npcai.dll loaded: kiln.npcai 1
+[I 18:52:25.508] [service:kiln-npcspeech.dll] npcspeech: npcspeech.bubble is off in this process (a dedicated server, or a client build without the bubble functions): NPCs keep the game's lines here
+[I 18:52:25.508] [kiln] service kiln-npcspeech.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.508] [service:kiln-pacing.dll] pacing: found: loop wait yes, message wait no, server wait yes, task workers yes; hooks go in when a mod or kiln-pacing.json asks
+[I 18:52:25.508] [kiln] service kiln.pacing v1 published by service:kiln-pacing.dll
+[I 18:52:25.508] [kiln] service kiln-pacing.dll loaded: kiln.pacing 1
+[I 18:52:25.508] [kiln] service kiln.playeranim v1 published by service:kiln-playeranim.dll
+[I 18:52:25.508] [kiln] service kiln-playeranim.dll loaded: kiln.playeranim 1
+[I 18:52:25.515] [kiln] hooks: typed link "core.registerSingleton" on rva 0x6823f0 prio 0 (handle 210453397553, owner kiln, 1 on target, new detour)
+[I 18:52:25.515] [service:kiln-players.dll] players: layout resolved, admin bit resolved, singleton map resolved, GetEntityTransform resolved, log mirror subscribed
+[I 18:52:25.515] [kiln] service kiln.internal.players.gate v1 published by service:kiln-players.dll
+[I 18:52:25.515] [service:kiln-players.dll] progression: layout: level/experience resolved, skill tree resolved, skill-point knowledge resolved, XPGainedEvent resolved, Level maximum resolved
+[I 18:52:25.518] [kiln] hooks: typed link "players.knowledgePoints" on rva 0x9b0490 prio 0 (handle 214748364850, owner kiln, 1 on target, new detour)
+[I 18:52:25.518] [service:kiln-players.dll] progression: knowledge skill points: 32-bit sum enabled
+[I 18:52:25.518] [kiln] service kiln.internal.progression v1 published by service:kiln-players.dll
+[I 18:52:25.518] [kiln] service kiln.progression v1 published by service:kiln-players.dll
+[I 18:52:25.519] [kiln] hooks: typed link "gameplay.deliverEvents" on rva 0x6c6120 prio 0 (handle 219043332147, owner kiln, 1 on target, new detour)
+[I 18:52:25.519] [kiln] service kiln.playerstate v1 published by service:kiln-players.dll
+[I 18:52:25.519] [kiln] hooks: mid link "players.jumpTypeChooser#jumpTypeChosen" on rva 0x1c82a0 prio 0 (handle 223338299444, owner kiln, 1 on target, new detour)
+[I 18:52:25.519] [service:kiln-players.dll] jump: available 1, installed 1
+[I 18:52:25.519] [kiln] service kiln.jump v1 published by service:kiln-players.dll
+[I 18:52:25.519] [service:kiln-players.dll] special_ability: available 1
+[I 18:52:25.519] [kiln] service kiln.special_ability v1 published by service:kiln-players.dll
+[I 18:52:25.519] [kiln] service kiln.players v1 published by service:kiln-players.dll
+[I 18:52:25.519] [kiln] service kiln-players.dll loaded: kiln.players 1
+[I 18:52:25.521] [service:kiln-queries.dll] queries: ray budget 64 rays and 500 microseconds per server step (defaults; no kiln.queries.json)
+[I 18:52:25.521] [service:kiln-queries.dll] queries: voxel ray resolved (realms +0x1bf8, count +0x1c00, stride 0x3870; ray grid origin +0x70, shift +0x10, counts +0x14/+0x18)
+[I 18:52:25.521] [service:kiln-queries.dll] queries: path result record: count +0x8, counter u16 +0x20, result +0x22
+[I 18:52:25.521] [kiln] service kiln.queries v1 published by service:kiln-queries.dll
+[I 18:52:25.521] [kiln] service kiln.queries.cells v1 published by service:kiln-queries.dll
+[I 18:52:25.521] [kiln] service kiln-queries.dll loaded: kiln.queries 1
+[I 18:52:25.521] [kiln] service kiln.questmark v1 published by service:kiln-questmark.dll
+[I 18:52:25.521] [kiln] service kiln-questmark.dll loaded: kiln.questmark 1
+[I 18:52:25.522] [kiln] hooks: typed link "quests.knowledgeApplyQueue" on rva 0x9b27c0 prio 0 (handle 227633266741, owner kiln, 1 on target, new detour)
+[I 18:52:25.523] [kiln] hooks: mid link "quests.knowledgeInputPush#inputPush" on rva 0x1bf3f6 prio 0 (handle 231928234038, owner kiln, 1 on target, new detour)
+[I 18:52:25.523] [kiln] hooks: mid link "quests.dialogLineFound#lineFound" on rva 0x1fef78 prio 0 (handle 236223201335, owner kiln, 1 on target, new detour)
+[I 18:52:25.524] [kiln] hooks: mid link "quests.questReward#rewardPaid" on rva 0x1beee5 prio 0 (handle 240518168632, owner kiln, 1 on target, new detour)
+[I 18:52:25.524] [kiln] hooks: typed link "quests.questReward" on rva 0x1bed90 prio 0 (handle 244813135929, owner kiln, 1 on target, new detour)
+[I 18:52:25.524] [service:kiln-quests.dll] knowledge: roster: reads on; the second unlock page can be installed (only when a mod's roster needs more than 64 entries)
+[I 18:52:25.524] [service:kiln-quests.dll] knowledge: settings: vetoClientKnowledge off, checkDialogue off (range 12.0 m), 0 allowed ids, logClientKnowledge on
+[I 18:52:25.524] [service:kiln-quests.dll] knowledge: layout: knowledge on, in-step apply on (revoke/set, ordered grants, change events), journal on, NPC registry on, dialogue on, client input on, grants without XP on, object lists on
+[I 18:52:25.524] [kiln] service kiln.knowledge v1 published by service:kiln-quests.dll
+[I 18:52:25.524] [kiln] service kiln.survivors v1 published by service:kiln-quests.dll
+[I 18:52:25.524] [kiln] service kiln-quests.dll loaded: kiln.knowledge 1
+[I 18:52:25.525] [kiln] hooks: typed link "repl.sendStep" on rva 0x7c6030 prio 0 (handle 249108103226, owner kiln, 1 on target, new detour)
+[I 18:52:25.525] [service:kiln-repl.dll] repl: observe on (send step hooked; per-peer stats and watches install their hooks when asked)
+[I 18:52:25.525] [service:kiln-repl.dll] repl: client off (a game client's receive side; this is a server)
+[I 18:52:25.525] [service:kiln-repl.dll] repl: filters on (the snapshot hook goes in while a filter or a remapped peer exists)
+[I 18:52:25.525] [service:kiln-repl.dll] repl: message hooks: receive server on/client off, send on, inject on (hooks go in while a hook exists)
+[I 18:52:25.525] [service:kiln-repl.dll] repl: message codec on (the game's own SchemaEncode / SchemaDecode; schemas found at first use)
+[I 18:52:25.525] [kiln] service kiln.repl v1 published by service:kiln-repl.dll
+[I 18:52:25.525] [kiln] service kiln.repl.lab v1 published by service:kiln-repl.dll
+[I 18:52:25.525] [kiln] service kiln.repl.net v1 published by service:kiln-repl.dll
+[I 18:52:25.525] [kiln] service kiln-repl.dll loaded: kiln.repl 1
+[I 18:52:25.526] [kiln] service kiln.routines v1 published by service:kiln-routines.dll
+[I 18:52:25.526] [kiln] service kiln-routines.dll loaded: kiln.routines 1
+[I 18:52:25.526] [kiln] hooks: mid link "rules.cursorFlags#cursorFlagsStored" on rva 0xa0fe3 prio 0 (handle 253403070523, owner kiln, 1 on target, new detour)
+[I 18:52:25.527] [kiln] hooks: mid link "rules.cursorFlags#cursorFlagsOccupied" on rva 0xa113b prio 0 (handle 257698037820, owner kiln, 1 on target, new detour)
+[I 18:52:25.527] [kiln] hooks: mid link "rules.serverCursorNoPrediction#cursorReported" on rva 0x9f394 prio 0 (handle 261993005117, owner kiln, 1 on target, new detour)
+[I 18:52:25.527] [service:kiln-rules.dll] gliding: a boosted glider pitches with the movement stick (PlayerInput +0x2c0; S climbs, W dives)
+[I 18:52:25.527] [service:kiln-rules.dll] glider steering: actor_rotation's pitch step at rva 0x82831, hooked when a rule set first asks for GlideSteer (S raises the nose, centred holds, W dives; until then actor_rotation stays unhooked for other loaders)
+[I 18:52:25.527] [service:kiln-rules.dll] no glider available, fall speed available (each hooked when a rule set first asks for it)
+[I 18:52:25.527] [service:kiln-rules.dll] hooks: flight on, building zone on, placement on (collider on, reported on), costs on, mining on, Shroud timer on, gliding on, glider steering on, no glider on, fall speed on, player compass OFF, nameplate OFF, near OFF/OFF (creative hooks: at the first world)
+[I 18:52:25.527] [service:kiln-rules.dll] base count: OFF: kiln.world has no program wraps here
+[I 18:52:25.527] [kiln] service kiln.rules.base_count v1 published by service:kiln-rules.dll
+[I 18:52:25.527] [kiln] service kiln.rules v1 published by service:kiln-rules.dll
+[I 18:52:25.527] [kiln] service kiln-rules.dll loaded: kiln.rules 1
+[I 18:52:25.529] [kiln] hooks: typed link "saves.save2WriteWorld" on rva 0x7333c0 prio 0 (handle 266287972414, owner kiln, 1 on target, new detour)
+[I 18:52:25.529] [kiln] hooks: typed link "saves.loadSavegameStep" on rva 0x7bbd50 prio 0 (handle 270582939711, owner kiln, 1 on target, new detour)
+[I 18:52:25.529] [kiln] hooks: typed link "saves.requestServerSave" on rva 0x7c3c50 prio 0 (handle 274877907008, owner kiln, 1 on target, new detour)
+[I 18:52:25.529] [kiln] service kiln.internal.saves.terrain v1 published by service:kiln-saves.dll
+[I 18:52:25.529] [kiln] tick stats: section "saves" added by service:kiln-saves.dll (on the server world's tick-stats.jsonl line)
+[I 18:52:25.529] [service:kiln-saves.dll] saves: hooks request on (rva 0x7c3c50), write on (rva 0x7333c0), load on (rva 0x7bbd50), reasons on, autosave every 30.0 s; save dir E:\ds-local-445\savegame; world (no world file yet) rev 0 (from -); tick-stats "saves" section on
+[I 18:52:25.529] [kiln] service kiln.saves v1 published by service:kiln-saves.dll
+[I 18:52:25.529] [kiln] service kiln-saves.dll loaded: kiln.saves 1
+[I 18:52:25.530] [kiln] service kiln-screen.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.530] [kiln] hooks: typed link "settings.sendServerInfo" on rva 0x7cce80 prio 0 (handle 279172874305, owner kiln, 1 on target, new detour)
+[I 18:52:25.530] [service:kiln-settings.dll] settings: SendServerInfo hooked (rva 0x7cce80); block at instance+0x1758, send flag instance+0x18e0, world check on, day/night probe on; config E:\ds-local-445\enshrouded_server.json
+[I 18:52:25.530] [kiln] service kiln.settings v1 published by service:kiln-settings.dll
+[I 18:52:25.530] [kiln] service kiln-settings.dll loaded: kiln.settings 1
+[I 18:52:25.532] [kiln] hooks: typed link "skills.treeLoad" on rva 0x9807f0 prio 0 (handle 283467841602, owner kiln, 1 on target, new detour)
+[I 18:52:25.533] [kiln] hooks: typed link "skills.loginCheck" on rva 0xe1f50 prio 0 (handle 287762808899, owner kiln, 1 on target, new detour)
+[I 18:52:25.533] [kiln] service kiln.skills.client v1 published by service:kiln-skills.dll
+[I 18:52:25.533] [kiln] service kiln.skills.canvas v2 published by service:kiln-skills.dll
+[I 18:52:25.533] [kiln] service kiln.skills v1 published by service:kiln-skills.dll
+[I 18:52:25.533] [kiln] service kiln-skills.dll loaded: kiln.skills 1
+[I 18:52:25.534] [kiln] hooks: typed link "spawn.actorSpawnEntity" on rva 0x43210 prio 0 (handle 292057776196, owner kiln, 1 on target, new detour)
+[I 18:52:25.535] [kiln] hooks: typed link "abilities.spawnFromImpact" on rva 0x18fae0 prio 0 (handle 296352743493, owner kiln, 1 on target, new detour)
+[I 18:52:25.535] [kiln] hooks: typed link "items.commandCreateEntity" on rva 0x5fef20 prio 0 (handle 300647710790, owner kiln, 1 on target, new detour)
+[I 18:52:25.535] [service:kiln-spawn.dll] kiln.spawn: ready (world from the core; destroy on, engine templates on, entity scan on; 270 shipped catalog entries)
+[I 18:52:25.535] [kiln] service kiln.spawn v1 published by service:kiln-spawn.dll
+[I 18:52:25.535] [kiln] service kiln-spawn.dll loaded: kiln.spawn 1
+[I 18:52:25.535] [service:kiln-steamguard.dll] steamguard: no Steam user on a dedicated server: the achievement guard is not needed here
+[I 18:52:25.535] [kiln] service kiln-steamguard.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.536] [kiln] service kiln.surfaces v1 published by service:kiln-surfaces.dll
+[I 18:52:25.536] [kiln] service kiln-surfaces.dll loaded: kiln.surfaces 1
+[I 18:52:25.536] [kiln] service kiln.internal.worldstate v1 published by service:kiln-time.dll
+[I 18:52:25.536] [service:kiln-time.dll] time: worldState is a kind of the Gate (71 fields; kiln.time serves the clock and the weather)
+[I 18:52:25.537] [kiln] hooks: typed link "time.weatherUpdateLayers" on rva 0xa35620 prio 0 (handle 304942678087, owner kiln, 1 on target, new detour)
+[I 18:52:25.537] [kiln] service kiln.wind v1 published by service:kiln-time.dll
+[I 18:52:25.537] [kiln] hooks: typed link "time.setTimeOfDay" on rva 0x96b580 prio 0 (handle 309237645384, owner kiln, 1 on target, new detour)
+[I 18:52:25.537] [kiln] hooks: typed link "time.weatherUpdate" on rva 0xa35a50 prio 0 (handle 313532612681, owner kiln, 1 on target, new detour)
+[I 18:52:25.537] [kiln] hooks: typed link "time.setTimeScale" on rva 0x96d3b0 prio 0 (handle 317827579978, owner kiln, 1 on target, new detour)
+[I 18:52:25.537] [service:kiln-time.dll] time: hooks on setTimeOfDay rva 0x96b580; set on, weather on, weather choice on, sync probe on, speed on
+[I 18:52:25.537] [kiln] service kiln.time v4 published by service:kiln-time.dll
+[I 18:52:25.537] [kiln] service kiln-time.dll loaded: kiln.time 4
+[I 18:52:25.539] [kiln] service kiln.tools v1 published by service:kiln-tools.dll
+[I 18:52:25.539] [kiln] service kiln.ui.ammo v2 published by service:kiln-tools.dll
+[I 18:52:25.539] [kiln] service kiln-tools.dll loaded: kiln.tools 1
+[I 18:52:25.599] [kiln] hooks: typed link "types.programRunner" on rva 0x64ec30 prio 0 (handle 322122547275, owner kiln, 1 on target, new detour)
+[I 18:52:25.599] [service:kiln-types.dll] types: 11244 types (682 components, 132 events), 651 systems (runner hooked), events on, impact names on; 59.6 ms
+[I 18:52:25.599] [service:kiln-types.dll] types: impact names: 11244 of 11244 types (7095 distinct, 4149 shared by several types, 0 empty, 0 malformed)
+[I 18:52:25.599] [kiln] service kiln.types v1 published by service:kiln-types.dll
+[I 18:52:25.599] [kiln] service kiln-types.dll loaded: kiln.types 1
+[I 18:52:25.599] [kiln] service kiln-ui.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.601] [service:kiln-vfx.dll] vfx: not a game client (the dedicated server has no VFX): kiln.vfx unavailable here; Kiln.Vfx relays server calls to Kiln clients
+[I 18:52:25.601] [kiln] boot: collector vfx registered (service:kiln-vfx.dll)
+[I 18:52:25.601] [kiln] service kiln-vfx.dll: not used here (off on this game build or side, or by its config); skipped
+[I 18:52:25.601] [kiln] service kiln.visuals v2 published by service:kiln-visuals.dll
+[I 18:52:25.601] [kiln] service kiln.internal.model_ref v1 published by service:kiln-visuals.dll
+[I 18:52:25.601] [kiln] service kiln.internal.body_physics v1 published by service:kiln-visuals.dll
+[I 18:52:25.601] [kiln] service kiln.internal.creature_model v1 published by service:kiln-visuals.dll
+[I 18:52:25.601] [kiln] service kiln.internal.own_bones v1 published by service:kiln-visuals.dll
+[I 18:52:25.601] [kiln] service kiln.internal.bone_layer v1 published by service:kiln-visuals.dll
+[I 18:52:25.601] [kiln] service kiln-visuals.dll loaded: kiln.visuals 2
+[I 18:52:25.603] [kiln] hooks: typed link "world.entityRetire" on rva 0x65ae20 prio 0 (handle 326417514572, owner kiln, 1 on target, new detour)
+[I 18:52:25.603] [kiln] hooks: typed link "world.entityMapEmplace" on rva 0x66efc0 prio 0 (handle 330712481869, owner kiln, 1 on target, new detour)
+[I 18:52:25.603] [service:kiln-world.dll] entity lifetime ledger: covering births (emplace 00007FF71505EFC0) and retirements (00007FF71504AE20) from now on
+[I 18:52:25.603] [kiln] hooks: typed link "world.registerAllPrograms" on rva 0x249290 prio 0 (handle 335007449166, owner kiln, 1 on target, new detour)
+[I 18:52:25.603] [service:kiln-world.dll] program kiln_world accepted (internal, flags 0x14, iterator 8 bytes)
+[I 18:52:25.603] [service:kiln-world.dll] game programs: directory on, threads on (players mask at storage+0x7ddc0a), lab parallel switch off
+[I 18:52:25.603] [service:kiln-world.dll] kiln.world: programs on, entities on, find on, names on (singletons on, events on), queue on, write on, read_other on, teleport on, dead check on, tracked writes on
+[I 18:52:25.603] [kiln] service kiln.world v4 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.world.budget v1 published by service:kiln-world.dll
+[I 18:52:25.603] [service:kiln-world.dll] kiln.world.budget: published (world.program_budget)
+[I 18:52:25.603] [kiln] service kiln.world.area v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.internal.rider_realm v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.internal.rider_fall v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.internal.world_origin_scan v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.internal.world.lifetime v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.internal.world.airborne v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln.internal.world.aitarget v1 published by service:kiln-world.dll
+[I 18:52:25.603] [kiln] service kiln-world.dll loaded: kiln.world 4
+[I 18:52:25.604] [kiln] service kiln.worldtables v1 published by service:kiln-worldtables.dll
+[I 18:52:25.610] [kiln] service kiln-worldtables.dll loaded: kiln.worldtables 1
+[I 18:52:25.611] [kiln] plugin kiln-dllmod.dll loaded: kiln-dllmod 1.0.0
+[I 18:52:25.611] [kiln] plugin kiln-ember.dll loaded: kiln-ember 0.1.0
+[I 18:52:25.612] [kiln] service kiln.emf.settings v1 published by plugin:kiln-emf.dll
+[I 18:52:25.612] [kiln] plugin kiln-emf.dll loaded: kiln-emf 0.1.0
+[I 18:52:25.612] [kiln] plugin kiln-eml.dll loaded: kiln-eml 0.1.0
+[I 18:52:25.612] [kiln] plugin kiln-enshwick.dll loaded: kiln-enshwick 1.0.0
+[I 18:52:25.614] [kiln] service kiln.flame v1 published by plugin:kiln-flame.dll
+[I 18:52:25.614] [kiln] plugin kiln-flame.dll loaded: kiln-flame 1.1.0
+[I 18:52:25.615] [kiln] plugin kiln-greeneye.dll loaded: kiln-greeneye 1.0.0
+[I 18:52:25.615] [kiln] service kiln.set.ui v1 published by plugin:kiln-set.dll
+[I 18:52:25.615] [kiln] plugin kiln-set.dll loaded: kiln-set 0.2.0
+[I 18:52:25.616] [kiln] plugin kiln-sfi.dll loaded: kiln-sfi 0.1.0
+[I 18:52:25.616] [kiln] plugin kiln-shroudforge.dll loaded: shroudforge 0.1.0
+[I 18:52:25.616] [kiln] plugin kiln-shroudlink.dll loaded: kiln-shroudlink 0.9.0+kiln.1
+[I 18:52:25.618] [kiln] plugin kiln-shroudtopia.dll loaded: kiln-shroudtopia 1.0.0
+[I 18:52:25.618] [service:kiln-abilities.dll] kiln.abilities: ImpactStarting is an event kind of the Gate (event:ImpactStarting: cancel, variable)
+[I 18:52:25.618] [service:kiln-assets.dll] assets: the asset registry is a kind of the Gate (6 fields; layers of this server)
+[I 18:52:25.618] [kiln] boot: collector assets registered (service:kiln-assets.dll)
+[I 18:52:25.618] [service:kiln-assets.dll] assets: boot profile: the mods' assets.json load with the boot generation
+[I 18:52:25.618] [service:kiln-assets.dll] assets: loaded resources on (enshrouded-server-27410843)
+[I 18:52:25.618] [service:kiln-assets.dll] assets: loaded resource writes on (enshrouded-server-27410843)
+[I 18:52:25.618] [service:kiln-assets.dll] assets: ready; {"resources":0,"resourcesNew":0,"resourcesOverride":0,"blobs":0,"icons":0,"catalog":{"generation":1,"change":"none"},"carried":[],"carriedOff":[],"carryState":{"paused":false,"worldStops":"events","scalarBytes":0,"scalarBytesMax":8388608,"passBytes":1048576,"openReads":0,"baselineBytes":0,"baselineBytesMax":67108864,"lostReads":0}}
+[I 18:52:25.618] [service:kiln-build.dll] props: placement at a scale on (ScaleComponent.uniformScale +0 of 4 bytes)
+[I 18:52:25.618] [service:kiln-build.dll] build.voxel_grid_tasks: on (enshrouded-server-27410843)
+[I 18:52:25.618] [service:kiln-build.dll] kiln.build: worldState's build and terrain actions are served here (the Gate)
+[I 18:52:25.618] [service:kiln-build.dll] kiln.build: voxel read on, write on (kept by the save on), items on, props on (spawn yes, world yes, zones yes)
+[I 18:52:25.618] [service:kiln-camera.dll] camera: localCamera (client-owned) and playerCamera are kinds of the Gate
+[I 18:52:25.618] [service:kiln-camera.dll] camera: ready (dedicated server; owner cleanup on; capability bits: server 0x1, local 0x0)
+[I 18:52:25.618] [service:kiln-chat.dll] chat: chat lines are actions of the Gate (chat[world].send, say, inject)
+[I 18:52:25.618] [service:kiln-combat.dll] speed: routes: ActionSequence trigger +0x18, used item +0x38 (reflection); kiln.items found, kiln.client found
+[I 18:52:25.618] [service:kiln-combat.dll] speed: creature attack speed: authority yes, presentation NO (sequence id +0x0, trigger time +0x8, HitReaction 20, Death 25)
+[I 18:52:25.618] [service:kiln-combat.dll] shelter: buffs: ready (applyBuff's target args[1], source IterSelf 00007FF71504F510 of NativeCtx+0x30, ImpactHierarchy.rootImpactId +0x4): attached while anyone is sheltered
+[I 18:52:25.618] [service:kiln-combat.dll] modattr: keen::ImpactVariable: 24 bytes, type +0x8, size +0xc, offsetInBytes +0xe
+[I 18:52:25.618] [service:kiln-combat.dll] modattr: Equipment.equipmentImpacts +0x8, 11 x 0x48 bytes (itemInstance.itemId +0x8): item bonuses follow the game's equipment
+[I 18:52:25.618] [service:kiln-combat.dll] reflected: WorldTransform matches; HitEventFlags KillingBlow 0x2000, Healing 0x4000, ForceInterrupt 0x800000; damage record transforms on (+0x8, +0x108)
+[I 18:52:25.618] [service:kiln-combat.dll] attributes: kiln.types found, kiln.assets found
+[I 18:52:25.618] [service:kiln-world.dll] program kiln_combat_deaths accepted (each, flags 0x14, iterator 16 bytes)
+[I 18:52:25.618] [service:kiln-combat.dll] program kiln_combat_deaths registered through kiln.world (EntityDiedEvent in iterator slot 1)
+[I 18:52:25.618] [service:kiln-world.dll] program kiln_combat_revives accepted (each, flags 0x14, iterator 16 bytes)
+[I 18:52:25.618] [service:kiln-combat.dll] program kiln_combat_revives registered through kiln.world (RevivedPlayerEvent in iterator slot 1)
+[I 18:52:25.619] [kiln] hooks: typed link "gamedata/DestroyTemplateStorage" on rva 0x5fd2c0 prio 1000000 (handle 339302416463, owner service:kiln-content.dll, 1 on target, new detour)
+[I 18:52:25.620] [kiln] hooks: typed link "gamedata/RegisterTemplateInfo" on rva 0x66aec0 prio -1000000 (handle 343597383760, owner service:kiln-content.dll, 1 on target, new detour)
+[I 18:52:25.620] [service:kiln-content.dll] gamedata: template span overflow: template span arena spills cleanly into Kiln-owned slabs
+[I 18:52:25.620] [service:kiln-content.dll] boot profile: resource patches are applied when the game's resource service is up
+[I 18:52:25.620] [kiln] service kiln.base_rules v1 published by service:kiln-content.dll
+[I 18:52:25.620] [service:kiln-creature-control.dll] guard: 77 of 77 field paths matched (broker ok, footprint ok): keen::ecs::SteeringAgent size ok; keen::ecs::SteeringAgent.queryId ok; keen::ecs::SteeringAgent.desiredVelocity ok; keen::ecs::SteeringAgent.velocity ok; keen::ecs::ActorInput size ok; keen::ecs::ActorInput.triggerContext.sequenceRuntimeId.sequenceId ok; keen::ecs::ActorInput.desiredLocalMoveInput ok; keen::ecs::ActorInput.desiredWorldMoveInput ok; keen::ecs::ActorInput.desiredWorldLookDirection ok; keen::ecs::ActorInput.locomotionSpeed ok; keen::ecs::Actor.currentAction.playbackContext.state ok; keen::ecs::Actor.currentState ok; keen::actor::ActionSequenceFlags::IsActive ok; keen::actor::StateFlag::IsReadyForGameplay ok; keen::actor::StateFlag::Dead ok; keen::actor::StateFlag::Flying ok; keen::ecs::LocomotionSpeedSelector::Zero ok; keen::ecs::LocomotionSpeedSelector::Walk ok; keen::ecs::LocomotionSpeedSelector::Run ok; keen::ecs::LocomotionSpeedSelector::Sprint ok; keen::ecs::ActorInput.externalTriggerJumpType ok; keen::ecs::ActorInput.externalTriggerJumpTime ok; keen::actor::JumpType::Invalid ok; keen::actor::JumpType::Default ok; keen::actor::StateFlag::Grounded ok; keen::actor::StateFlag::Jumping ok; keen::actor::StateFlag::Sitting ok; keen::ecs::Flying size ok; keen::ecs::Flying.maxAcceleration ok; keen::ecs::Movement size ok; keen::ecs::Movement.dataStorage ok; keen::ecs::Velocity size ok; keen::ecs::Velocity.velocity ok; keen::ecs::StartFlyingEvent size ok; keen::ecs::StartFlyingEvent.targetId ok; keen::actor::StateFlag::Grounded ok; keen::ecs::EnterFlyingStateEvent size ok; keen::ecs::EnterFlyingStateEvent.targetId ok; keen::ecs::Flying.stopFlyingSequence ok; keen::ecs::StopFlyingEvent size ok; keen::ecs::StopFlyingEvent.targetId ok; keen::ecs::CurrentTransform.transform.scale ok; keen::ecs::CurrentTransform.transform.orientation ok; keen::ecs::MovementColliderConfig.maxStepHeightVoxels ok; keen::ecs::MovementColliderConfig.maxStepHeightProps ok; keen::ecs::SlopeConfig.slopeDefinition.slidingAngle ok; keen::ecs::MovementCollider.isEnabled ok; keen::ecs::MovementCollider.results.m_isSet ok; keen::ecs::MovementCollider.results.m_value.groundDistance ok; keen::ecs::DynamicLocomotion.state ok; keen::ecs::LocomotionState::Swimming ok; keen::ecs::LocomotionState::Diving ok; keen::ecs::MovementColliderConfig.width ok; keen::ecs::MovementColliderConfig.height ok; keen::ecs::MovementColliderConfig size ok; keen::ecs::MovementColliderConfig.width ok; keen::ecs::MovementColliderConfig.height ok; keen::ecs::MovementColliderConfig.maxStepHeightVoxels ok; keen::ecs::MovementColliderConfig.maxStepHeightProps ok; keen::ecs::MovementCollider.results.m_value.spheroidNormal ok; keen::ecs::MovementCollider.results.m_value.groundNormal ok; keen::ecs::MovementCollider.results.m_value.attachmentEntityId ok; keen::ecs::MovementCollider.results.m_value.groundVoxelTypeId ok; keen::ecs::MovementCollider.results.m_value.hasGroundCollision ok; keen::ecs::MovementCollider.results.m_value.hasSpheroidCollision ok; keen::ecs::PathWalker.horizontalRadius ok; keen::ecs::PathWalker.height ok; keen::ecs::CurrentTransform size ok; keen::ecs::CurrentTransform.transform.position ok; keen::ecs::CurrentTransform.transform.orientation ok; keen::ecs::LastTransform.transform.position ok; keen::ecs::MovementVector size ok; keen::ecs::MovementVector.velocity ok; keen::ecs::MovementVector.movement ok; keen::ecs::NetworkMovementVelocity size ok; keen::ecs::NetworkMovementVelocity.speed ok; keen::ecs::NetworkMovementVelocity.direction ok
+[I 18:52:25.620] [service:kiln-world.dll] program kiln_creature_control accepted (each, flags 0x14, iterator 24 bytes)
+[I 18:52:25.620] [service:kiln-creature-control.dll] program kiln_creature_control accepted (SYSTEM, host only, other-write ActorInput + SteeringAgent; ActorInput slot 1)
+[I 18:52:25.620] [service:kiln-creature-control.dll] bodies bind under kiln.world's entity lifetime ledger (incarnation checked before every write)
+[I 18:52:25.620] [service:kiln-world.dll] program kiln_ground_drive accepted (each, flags 0x14, iterator 40 bytes)
+[I 18:52:25.620] [kiln] hooks: mid link "creatureFlight.flyingStep#activeVelocityStore" on rva 0x1d543c prio 0 (handle 347892351057, owner kiln, 1 on target, new detour)
+[I 18:52:25.620] [kiln] hooks: mid link "creatureFlight.flyingStep#neutralVelocityStore" on rva 0x1d533a prio 0 (handle 352187318354, owner kiln, 1 on target, new detour)
+[I 18:52:25.620] [service:kiln-world.dll] program kiln_flight_drive accepted (each, flags 0x14, iterator 40 bytes)
+[I 18:52:25.620] [service:kiln-creature-control.dll] kiln.creature_control v1 ready: 256 bodies, 1024 leases, 65536 tombstones per world at most
+[I 18:52:25.620] [service:kiln-creatures.dll] formula values (creatures.stats): health growth 0.01 per level, 3 attribute points per level
+[I 18:52:25.622] [service:kiln-creatures.dll] tracked writes of ActiveNpcStateSaved declared (Villager.SetHome)
+[I 18:52:25.622] [service:kiln-creatures.dll] tracked writes of DynamicAnimal, NpcCommon, DynamicAnimalTarget, AnimalSaved declared (Animals)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures accepted (each, flags 0x14, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures accepted (event-out slots 1 2 3 4 5 6, program time yes)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_scale accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_scale accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_transform accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_transform accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_level accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_level accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_xp accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_xp accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_loot accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_loot accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_loot_slots accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_loot_slots accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_resist accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_resist accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_damage accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_damage accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_movement accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_movement accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_ai accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_ai accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_aggro accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_aggro accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_creatures_marks_targets accepted (raw, flags 0x10, iterator 56 bytes)
+[I 18:52:25.622] [service:kiln-creatures.dll] program kiln_creatures_marks_targets accepted (1 write slot)
+[I 18:52:25.622] [service:kiln-decisions.dll] decisions: on (requests 4096, outcomes 8192, metadata rows 8192; players from kiln.players)
+[I 18:52:25.622] [service:kiln-decisions.dll] decisions: deaths can be held; the hook at events/DeathBoundary goes in when a mod listens for a death (or a native guard is set), nothing is hooked before
+[I 18:52:25.622] [service:kiln-decisions.dll] decisions: walk-over pickups can be held; the entry hook at events/PickupInRange goes in when a mod listens for one, nothing is hooked before (receiver [rsp+0x40], feedback [rsp+0x48], item DynamicRuntimePickupItem at source+8: id +0, amount +6, the template's RuntimePickupItem when its id is 0)
+[I 18:52:25.622] [service:kiln-decisions.dll] component changes: on (32 watches, 4096 pairs, 128 roots a watch; nothing is read while nobody watches)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_gameplay accepted (each, flags 0x14, iterator 32 bytes)
+[I 18:52:25.622] [service:kiln-gameplay.dll] program kiln_gameplay accepted (event-out slots 1 2 3, program time yes)
+[I 18:52:25.622] [service:kiln-gameplay.dll] kiln.gameplay: its decisions are event:Gameplay writes of the Gate
+[I 18:52:25.622] [service:kiln-items.dll] player-storage: main-page baseline 5 (baseline from the authored default)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_items accepted (raw, flags 0x14, iterator 112 bytes)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_items_socket accepted (raw, flags 0x14, iterator 120 bytes)
+[I 18:52:25.622] [service:kiln-items.dll] program kiln_items registered through kiln.world
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_items_equip accepted (each, flags 0x10, iterator 128 bytes)
+[I 18:52:25.622] [service:kiln-items.dll] program kiln_items_equip registered through kiln.world (equip and unequip)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_items_gems accepted (each, flags 0x10, iterator 224 bytes)
+[I 18:52:25.622] [service:kiln-items.dll] program kiln_items_gems registered through kiln.world (forge actions)
+[I 18:52:25.622] [service:kiln-items.dll] stations: the answers to the game's crafting queries are event:Station writes of the Gate
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_items_stations accepted (each, flags 0x14, iterator 176 bytes)
+[I 18:52:25.622] [service:kiln-items.dll] program kiln_items_stations registered through kiln.world (station actions; knowledge here, players here, gameplay here)
+[I 18:52:25.622] [kiln] hooks: typed link "items.inventoryRemoveItems" on rva 0x1b4010 prio 0 (handle 356482285651, owner kiln, 1 on target, new detour)
+[I 18:52:25.622] [kiln] hooks: typed link "dyes.tintAction" on rva 0x1a4530 prio 0 (handle 360777252948, owner kiln, 1 on target, new detour)
+[I 18:52:25.622] [service:kiln-world.dll] program kiln_items_gear accepted (each, flags 0x14, iterator 136 bytes)
+[I 18:52:25.622] [service:kiln-items.dll] program kiln_items_gear registered through kiln.world (gear writes; DurabilityInitialized 0x0002, IsEquipped 0x0008)
+[I 18:52:25.622] [service:kiln-items.dll] items: itemState and inventoryState are kinds of the Gate (gear values, scales, fuel; give, take, move, equip, rename)
+[I 18:52:25.622] [service:kiln-markers.dll] markers: anchors on the server world on (CurrentTransform checked, create/destroy observed); on the client world off: the client's world exists in a game client only
+[I 18:52:25.622] [service:kiln-playeranim.dll] playeranim: no mod defines a player state in a player-states.json: the game's graph is untouched unless a mod defines a player state or pose in OnBoot
+[I 18:52:25.624] [service:kiln-players.dll] players: tracked writes of Hide and PlayerState declared
+[I 18:52:25.624] [service:kiln-players.dll] players: tracked write of DynamicServerProgress declared (respawn altar choice)
+[I 18:52:25.624] [service:kiln-world.dll] program kiln_players_progression accepted (each, flags 0x10, iterator 200 bytes)
+[I 18:52:25.624] [service:kiln-players.dll] progression: program kiln_players_progression accepted (write slots 1 7 13, singletons 19 20 21 22 23, XPGainedEvent slot 24)
+[I 18:52:25.624] [service:kiln-world.dll] program kiln_players_xp_gained accepted (each, flags 0x14, iterator 16 bytes)
+[I 18:52:25.624] [service:kiln-players.dll] progression: program kiln_players_xp_gained accepted (XPGainedEvent in: player +0x8, amount +0xc, source +0x10)
+[I 18:52:25.624] [kiln] hooks: mid link "players/InputApplied" on rva 0x604fef prio 0 (handle 365072220245, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.624] [service:kiln-players.dll] players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)
+[I 18:52:25.625] [kiln] hooks: mid link "playerHolds/Frame" on rva 0xd987d prio 0 (handle 369367187542, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.625] [kiln] hooks: mid link "playerHolds/Movement" on rva 0xcf293 prio 0 (handle 373662154839, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.626] [kiln] hooks: mid link "playerHolds/GliderHint" on rva 0xc93e5 prio 0 (handle 377957122136, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.626] [kiln] hooks: mid link "playerHolds/BuildBlueprint" on rva 0xc5fa0 prio 0 (handle 382252089433, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.626] [kiln] hooks: mid link "playerHolds/BuildProp" on rva 0xc7e71 prio 0 (handle 386547056730, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.626] [kiln] hooks: mid link "playerHolds/BuildDismantle" on rva 0xc6ac0 prio 0 (handle 390842024027, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.627] [kiln] hooks: mid link "playerHolds/BuildUndo" on rva 0xc89b0 prio 0 (handle 395136991324, owner service:kiln-players.dll, 1 on target, new detour)
+[I 18:52:25.627] [kiln] service kiln.player_action_holds v1 published by service:kiln-players.dll
+[I 18:52:25.627] [kiln] service kiln.internal.player_action_holds_link_v2 v2 published by service:kiln-players.dll
+[I 18:52:25.627] [service:kiln-world.dll] program kiln_queries_path accepted (each, flags 0x814, iterator 48 bytes)
+[I 18:52:25.627] [service:kiln-queries.dll] queries: paths on: program kiln_queries_path accepted (slots: transform 4, stamp 5, grid 2); no native request quotas
+[I 18:52:25.628] [kiln] hooks: typed link "queries.waterServerUpdate" on rva 0x7c3490 prio 0 (handle 399431958621, owner kiln, 1 on target, new detour)
+[I 18:52:25.628] [service:kiln-queries.dll] queries: water on (the server's simulation at +0x1a8; read between its updates, on their thread)
+[I 18:52:25.628] [service:kiln-queries.dll] queries: water writes on (Add, Remove, ClearBox between the server's updates; cell 0.500 m)
+[I 18:52:25.628] [service:kiln-queries.dll] queries: water lakes on (sim_state +0x40, lakes +0x1460/+0x1468, keep +0x40/+0x44; cell 0.500 m)
+[I 18:52:25.628] [kiln] hooks: typed link "queries.resetBoundsSet" on rva 0x96d1d0 prio 0 (handle 403726925918, owner kiln, 1 on target, new detour)
+[I 18:52:25.628] [service:kiln-queries.dll] queries: playable_bounds on (box 0 copied from the reset-box setter's source; worldMin +8, worldMax +32)
+[I 18:52:25.628] [service:kiln-queries.dll] queries: shroud_sample on (the game's FogSample; query +8/+16, 18 weights at +8)
+[I 18:52:25.628] [service:kiln-world.dll] program kiln_queries_doors accepted (each, flags 0x810, iterator 168 bytes)
+[I 18:52:25.628] [service:kiln-world.dll] program kiln_questmark accepted (each, flags 0x10, iterator 56 bytes)
+[I 18:52:25.628] [service:kiln-questmark.dll] questmark: program kiln_questmark accepted (PlayerWaypoint slot 1)
+[I 18:52:25.629] [kiln] hooks: mid link "quests.assignNpc#staffBed" on rva 0xc5d82 prio 0 (handle 408021893215, owner kiln, 1 on target, new detour)
+[I 18:52:25.629] [service:kiln-world.dll] program kiln_survivors_beds accepted (each, flags 0x814, iterator 24 bytes)
+[I 18:52:25.629] [service:kiln-quests.dll] survivors: layout on, bed program registered; read on, recruit on, summon on, assign on
+[I 18:52:25.629] [kiln] boot: collector knowledge registered (service:kiln-quests.dll)
+[I 18:52:25.629] [service:kiln-quests.dll] knowledge: native: boot profile: the mods' quest files are read with the boot generation
+[I 18:52:25.629] [service:kiln-world.dll] program kiln_flame accepted (each, flags 0x10, iterator 72 bytes)
+[I 18:52:25.629] [service:kiln-quests.dll] flame: program kiln_flame accepted (Level write slot 2, NetworkServerProgress read slot 1, attribute registry slot 8)
+[I 18:52:25.629] [service:kiln-quests.dll] flame: worldState.flameLevel is served by kiln.knowledge (the Gate)
+[I 18:52:25.629] [service:kiln-world.dll] program kiln_knowledge accepted (each, flags 0x14, iterator 32 bytes)
+[I 18:52:25.629] [service:kiln-quests.dll] knowledge: program kiln_knowledge accepted (dialogue events slot 3, queue slot 2)
+[I 18:52:25.629] [service:kiln-repl.dll] repl: loopback off (lab servers only: needs kiln.json policy "any" and kiln.net's lab port (labPort in kiln/config/network.json))
+[I 18:52:25.629] [service:kiln-world.dll] program kiln_repl_touch accepted (each, flags 0x14, iterator 40 bytes)
+[I 18:52:25.629] [service:kiln-repl.dll] repl: touch on (program kiln_repl_touch, carriers CurrentTransform 1, ItemState 3, Inventory 2, NetworkServerProgress 4)
+[I 18:52:25.629] [service:kiln-repl.dll] repl: capabilities() = 0x1, kiln.repl.net 0xfd
+[I 18:52:25.629] [service:kiln-routines.dll] routines: ready: the worker, the chooser and the setters resolved, the layout fits; the links go in with the first assignment
+[I 18:52:25.630] [kiln] hooks: mid link "rules.cursorFlags#altarPlacementFinal" on rva 0xa1168 prio 0 (handle 412316860512, owner kiln, 1 on target, new detour)
+[I 18:52:25.630] [kiln] hooks: mid link "rules.altarCursorMain#altarPlacementCapture" on rva 0xa0346 prio 0 (handle 416611827809, owner kiln, 1 on target, new detour)
+[I 18:52:25.630] [kiln] hooks: mid link "rules.altarRemovalCheck#altarRemovalInhibitor" on rva 0x9c738 prio 0 (handle 420906795106, owner kiln, 1 on target, new detour)
+[I 18:52:25.630] [service:kiln-rules.dll] active altar placement on, removal on
+[I 18:52:25.630] [service:kiln-rules.dll] landing read on: MovementCollider +0x4 (isWorldColliderReady), TeleportCount +0x0 (1 bytes)
+[I 18:52:25.630] [service:kiln-rules.dll] game enums from this build: PlayerInputType Jump 32, Sprint 54, Sneak 56; CursorFlag InsideWater 0x40000, no permission 0xc000
+[I 18:52:25.631] [kiln] hooks: typed link "gameplay.terraformImpact" on rva 0x191930 prio 0 (handle 425201762403, owner kiln, 1 on target, new detour)
+[I 18:52:25.631] [service:kiln-rules.dll] tool tuning: radius on, mine any on
+[I 18:52:25.631] [kiln] boot: collector skills registered (service:kiln-skills.dll)
+[I 18:52:25.631] [service:kiln-skills.dll] skills: boot profile: the game-tree definitions are read with the boot generation
+[I 18:52:25.631] [service:kiln-skills.dll] skills: ready: tree expansion on, login guard on, game functions on, node texts on, shadow table on; 0 game-tree definition(s) at boot
+[I 18:52:25.631] [service:kiln-skills.dll] skills: game requests (GameTree.GameRequest unlock/unlearn/reset; clientless entities only): PlayerInput 1480 B, unlockSkillAction skillId +0x180, unlearnSkill +0x184, resetAllSkills +0x185, version +0x188 (this build's reflection; the game's input handler reads skillId there too)
+[I 18:52:25.631] [service:kiln-spawn.dll] kiln.spawn: worldState's spawn and destroy actions are served here (the Gate)
+[I 18:52:25.631] [service:kiln-spawn.dll] kiln.spawn: item pickups spawn with keen::ecs::DynamicRuntimePickupItem (8 bytes: itemId +0, pickupAmount +6, level +4 (1 bytes))
+[I 18:52:25.631] [service:kiln-spawn.dll] kiln.spawn: spawned creatures and chests get the loot node of the nearest loaded spawner or spawner-made creature, as the game's spawners give theirs (RandomLootContainer 0x061dda01, 12 bytes, parentNodeId +4; SceneLootNodeId 0x688d481a)
+[I 18:52:25.631] [kiln] hooks: typed link "tools.terrainCarveKernel" on rva 0xa4c430 prio 0 (handle 429496729700, owner kiln, 1 on target, new detour)
+[I 18:52:25.631] [kiln] hooks: typed link "tools.terrainCarveDispatch" on rva 0xa44ea0 prio 0 (handle 433791696997, owner kiln, 1 on target, new detour)
+[I 18:52:25.632] [kiln] hooks: typed link "tools.removeBuildingVoxels" on rva 0x22b480 prio 0 (handle 438086664294, owner kiln, 1 on target, new detour)
+[I 18:52:25.632] [kiln] hooks: typed link "tools.terrainCostBuild" on rva 0x22c740 prio 0 (handle 442381631591, owner kiln, 1 on target, new detour)
+[I 18:52:25.633] [kiln] hooks: typed link "tools.terrainCostScale" on rva 0x22cdc0 prio 0 (handle 446676598888, owner kiln, 1 on target, new detour)
+[I 18:52:25.633] [kiln] hooks: typed link "tools.historyBegin" on rva 0x233b90 prio 0 (handle 450971566185, owner kiln, 1 on target, new detour)
+[I 18:52:25.634] [kiln] hooks: typed link "tools.terrainConfigLookup" on rva 0x957ec0 prio 0 (handle 455266533482, owner kiln, 1 on target, new detour)
+[I 18:52:25.634] [service:kiln-types.dll] types: system switches and event posts are actions of the Gate (ecs[world].systemEnabled, postEvent)
+[I 18:52:25.634] [service:kiln-visuals.dll] visuals: tracked writes of CharacterSetup declared (character looks)
+[I 18:52:25.634] [service:kiln-visuals.dll] visuals: body colliders ready at 0x7ff7150b0ed0 (lazy subscribe)
+[I 18:52:25.634] [service:kiln-visuals.dll] visuals: body step/movement collider ready at 0x7ff714a86910 (lazy subscribe)
+[I 18:52:25.634] [service:kiln-visuals.dll] visuals: ResolveEquipmentVisuals ready at 0x7ff714b35e30 (lazy subscribe)
+[I 18:52:25.634] [service:kiln-world.dll] program kiln_visuals_entities accepted (each, flags 0x14, iterator 72 bytes)
+[I 18:52:25.634] [service:kiln-visuals.dll] visuals: registered kiln_visuals_entities (hide=1 slot_sel=1)
+[I 18:52:25.634] [service:kiln-visuals.dll] visuals: ResolveSpawnEntityMid ready at 0x7ff714a310f0 (lazy subscribe)
+[I 18:52:25.634] [service:kiln-world.dll] world.ecs_write: on (enshrouded-server-27410843)
+[I 18:52:25.634] [service:kiln-world.dll] world.ecs_read: on (enshrouded-server-27410843)
+[I 18:52:25.634] [kiln] service kiln.internal.rider_recovery.teleport v1 published by service:kiln-world.dll
+[I 18:52:25.634] [kiln] service kiln.internal.rider_recovery.destinations v3 published by service:kiln-world.dll
+[I 18:52:25.634] [kiln] service kiln.internal.attachments.safety v1 published by service:kiln-world.dll
+[I 18:52:25.634] [service:kiln-world.dll] rider recovery: player carry is on: players are admitted as mortal riders with fall protection and bounded recovery (kiln.json "riding": {"playerCarry": false} turns it off); the stock teleport guard installs in the first server Pre
+[I 18:52:25.634] [kiln] service kiln.attachments v1 published by service:kiln-world.dll
+[I 18:52:25.634] [kiln] service kiln.attachment_points v1 published by service:kiln-world.dll
+[I 18:52:25.634] [service:kiln-world.dll] program kiln_attachments accepted (each, flags 0x14, iterator 24 bytes)
+[I 18:52:25.634] [kiln] service kiln.internal.creature_visuals v1 published by service:kiln-world.dll
+[I 18:52:25.634] [service:kiln-world.dll] world.named_read: on (enshrouded-server-27410843: ecs::GameSettings)
+[I 18:52:25.634] [service:kiln-world.dll] gate: ai.target layout of this build: DynamicAggro 0xaf0 (6 slots +0x0 x 0x1a8, entityId +0x34; path queries +0x9f0 x 0x28, next check +0x8; next target change +0xae0; allowTargetSwitches +0xae8), SelectedTargets 0x888 (16 x TargetInfo 0x88 at +0x0: entity +0x64, counter +0x80, flags +0x82)
+[I 18:52:25.634] [service:kiln-world.dll] gate: frame kind registered (transform.position, transform.scale, programSlots, trackedWrites, teleport, ai.target); frame leases read kiln.world's components
+[I 18:52:25.634] [service:kiln-world.dll] world.keep_area: cells on, creatures on, relevance on (nothing hooked until a lease asks)
+[I 18:52:25.634] [kiln] boot: collector worldtables registered (service:kiln-worldtables.dll)
+[I 18:52:25.634] [service:kiln-worldtables.dll] worldtables: boot profile: the mods' blocks are read with the boot generation
+[I 18:52:25.634] [plugin:kiln-dllmod.dll] [dllmod] kiln-dllmod 1.0.0 (mods for Enshrouded ModLoader, ABI 1): no profile (legacy layout): the engine's folder; 0 mod(s)
+[I 18:52:25.639] [plugin:kiln-ember.dll] [ember] kiln-ember 0.1.0 on the server: no profile (legacy layout): the engine's folder; 0 Ember mod(s)
+[I 18:52:25.640] [plugin:kiln-emf.dll] kiln-emf 0.1.0 (EmfApi v49, 1160 bytes) on the server; services: world 1, items 1, content 1, spawn 1, chat 1, players 1, saves 1, settings 1, combat 1, client 1, ui 0, profile 1, progression 1; config E:\ds-local-445\kiln\config\emf, status E:\ds-local-445\kiln\state\emf.json
+[I 18:52:25.640] [plugin:kiln-emf.dll] EMF mod messages (v27): loopback on; chat server on, client off (official #!emf1 wire); mods check on join: on
+[I 18:52:25.640] [plugin:kiln-emf.dll] EMF commands run through Kiln.Chat (kiln.chat.commands)
+[I 18:52:25.640] [plugin:kiln-emf.dll] players' chat: EMF commands and on_chat on (kiln.chat)
+[I 18:52:25.640] [plugin:kiln-emf.dll] profile: mode legacy, 0 emf entries, drop-ins on
+[I 18:52:25.640] [plugin:kiln-emf.dll] EMF mods' in-place component writes: compared at each callback's end and recorded under the mod's emf:<mod> owner (kiln.gate)
+[I 18:52:25.640] [service:kiln-world.dll] program emf_components accepted (each, flags 0x14, iterator 8 bytes)
+[I 18:52:25.640] [plugin:kiln-emf.dll] change_component (v23) and offers (v25): program emf_components registered
+[I 18:52:25.640] [service:kiln-world.dll] program emf_ev accepted (each, flags 0x14, iterator 16 bytes, slots in each world's own type order)
+[I 18:52:25.640] [plugin:kiln-emf.dll] on_event InteractionAcceptedEvent: program emf_ev registered (1 registration(s))
+[I 18:52:25.640] [plugin:kiln-emf.dll] kiln-emf: 0 of 0 EMF mod(s) loaded
+[I 18:52:25.640] [early:kiln-enshwick.dll] [enshwick] kiln-enshwick: handled in the early phase (nothing)
+[I 18:52:25.644] [plugin:kiln-flame.dll] [flame] kiln-flame 1.1.0 on the server: no profile (legacy layout): the engine's folder; 0 Flame mod(s)
+[I 18:52:25.645] [plugin:kiln-greeneye.dll] [greeneye] kiln-greeneye 1.0.0: no Greeneye mods (no profile (legacy layout): the engine's folder)
+[I 18:52:25.662] [plugin:kiln-set.dll] kiln-set: diagnostic: this process can be read through a handle to its own pid (what a Toolhelp module snapshot needs; the SET check reads the loader list instead)
+[I 18:52:25.662] [plugin:kiln-set.dll] [set] Catalog: combat_xp checked out
+[I 18:52:25.662] [plugin:kiln-set.dll] [set] Catalog: hit off (Untested build)
+[I 18:52:25.662] [plugin:kiln-set.dll] [set] Catalog: 1 of 2 targets checked out
+[I 18:52:25.664] [plugin:kiln-set.dll] kiln-set 0.2.0 (SET Lua API) on the server: mods in E:\ds-local-445\shrouded_engine_tweaks\mods (folder missing: no SET mods), ticks on, overlay off, console E:\ds-local-445\kiln\control\set\*.lua, SET re-check on DLL load or module-list change; 96 loaded modules read from the loader list, no SET runtime
+[I 18:52:25.665] [early:kiln-shroudforge.dll] ShroudForge mods are off for this start: no enabled ShroudForge packages or previous startup patch; EML stays with kiln-eml
+[I 18:52:25.665] [plugin:kiln-shroudlink.dll] [shroudlink] kiln-shroudlink 0.9.0+kiln.1 (server): no profile (legacy layout): shroudlink_mods/
+[I 18:52:25.719] [plugin:kiln-shroudlink.dll] [shroudlink] no shroudlink mods (profile mods.shroudlink, shroudlink_mods/): the core stays off, nothing is hooked
+[I 18:52:25.725] [plugin:kiln-shroudtopia.dll] [shroudtopia] kiln-shroudtopia 1.0.0: no Shroudtopia mods (no profile (legacy layout): the engine's folder); idle until the next start
+[I 18:52:25.726] [kiln] boot: collectors registered: assets, worldtables, content, skills, knowledge, vfx, patches
+[I 18:52:25.782] [kiln] boot: game-data snapshot de46eb00c9f23afd2d79568792217240: its 10 files match their checksums (372 ms, beside the start, which waited 57 ms for it)
+[I 18:52:25.784] [kiln] hooks: raw link "kiln/unload" on ntdll.dll+0xc9d10 [C:\WINDOWS\SYSTEM32\ntdll.dll] prio 0 (handle 459561500779, owner kiln, 1 on target, new detour)
+[I 18:52:25.784] [kiln] unload: Kiln's own exit steps only on native Windows (plugin on_unload handlers are off there by default, not yet proven; kiln.json "unloadAtExit" not set: auto); kiln.json "unloadAtExit": "on" calls them too, "off" places no link: 18 on_unload handler(s) will be called when the process exits with code 0, Kiln's own first: 18 service handler(s), then the task pool parks, then 0 plugin handler(s) (link on ntdll!RtlExitUserProcess; up to 3000 ms each, 10000 ms in all)
+[I 18:52:25.816] [kiln] clr: Kiln.Host loaded (default context)
+[I 18:52:25.856] [host] tasks: C# tasks run on Kiln's task pool
+[I 18:52:25.867] [kiln] kiln.pacing: places this build lets mods pace: LoopWait, ServerWait, TaskWorkers
+[I 18:52:25.903] [kiln] hooks: typed link "gameplay.craftRecipe" on rva 0x214ab0 prio 0 (handle 463856468076, owner kiln, 1 on target, new detour)
+[I 18:52:25.903] [service:kiln-gameplay.dll] kiln.gameplay: craft hooks installed on first use by 79
+[I 18:52:25.903] [service:kiln-gameplay.dll] kiln.gameplay: terraform hooks installed on first use by 79
+[I 18:52:25.905] [kiln] hooks: typed link "gameplay.queueSpawn" on rva 0x5fed10 prio 0 (handle 468151435373, owner kiln, 1 on target, new detour)
+[I 18:52:25.905] [service:kiln-gameplay.dll] kiln.gameplay: spawn hooks installed on first use by 79
+[I 18:52:25.906] [kiln] hooks: typed link "gameplay.placeBlueprint" on rva 0x2294d0 prio 0 (handle 472446402670, owner kiln, 1 on target, new detour)
+[I 18:52:25.906] [kiln] hooks: mid link "gameplay.placeProp#doneFalse" on rva 0x228f9f prio 0 (handle 476741369967, owner kiln, 1 on target, new detour)
+[I 18:52:25.907] [kiln] hooks: mid link "gameplay.placeProp#done" on rva 0x228f76 prio 0 (handle 481036337264, owner kiln, 1 on target, new detour)
+[I 18:52:25.907] [kiln] hooks: mid link "gameplay.placeProp#body" on rva 0x228c84 prio 0 (handle 485331304561, owner kiln, 1 on target, new detour)
+[I 18:52:25.908] [kiln] hooks: typed link "gameplay.dismantleBlock" on rva 0x229d00 prio 0 (handle 489626271858, owner kiln, 1 on target, new detour)
+[I 18:52:25.908] [kiln] hooks: typed link "gameplay.dismantleBlock2" on rva 0x22a890 prio 0 (handle 493921239155, owner kiln, 1 on target, new detour)
+[I 18:52:25.909] [kiln] hooks: typed link "gameplay.pickUpProp" on rva 0x22b810 prio 0 (handle 498216206452, owner kiln, 1 on target, new detour)
+[I 18:52:25.909] [service:kiln-gameplay.dll] kiln.gameplay: build hooks installed on first use by 79
+[I 18:52:25.910] [kiln] hooks: typed link "spawn.createEntity" on rva 0x627920 prio 0 (handle 502511173749, owner kiln, 1 on target, new detour)
+[I 18:52:25.912] [service:kiln-gameplay.dll] kiln.gameplay: entities hooks installed on first use by 80
+[I 18:52:25.913] [host] gameplay pre-world demand: 2 assemblies read in 20.3 ms
+[I 18:52:25.935] [service:kiln-content.dll] registry: Kiln.Host gave the runtime load order (the stage runs mods in it)
+[I 18:52:25.935] [host] registry: stage order = Kiln.Host load order, 2 mod(s), 1 using the registry API, 0 reading registry views
+[I 18:52:25.945] [kiln] boot: OnBoot of boot-gallery (roles 1)
+[I 18:52:25.972] [kiln] Kiln.Saves: started (native events from seq 1; state none, world unknown revision 0)
+[I 18:52:25.983] [service:kiln-items.dll] equipment sets: component layouts checked against this build's reflection
+[I 18:52:26.000] [kiln] net: Kiln.Network 1 on kiln.net: roles 1, channel 12, max frame 8000, policy Warn/Exact
+[I 18:52:26.001] [kiln] net: channel kiln:character v1 open (id 1, kiln)
+[I 18:52:26.074] [service:kiln-combat.dll] listener set
+[I 18:52:26.184] [kiln] net: channel kiln:content v1 open (id 2, kiln)
+[I 18:52:26.197] [service:kiln-content.dll] gamedata: pack section "creatures" registered
+[I 18:52:26.197] [kiln] Kiln.Creatures: "creatures" data-pack section registered with kiln.content
+[I 18:52:26.232] [boot-author:boot-gallery] boot-gallery: staged 6 definitions in generation 1 (token stack 250, from the game's wood logs)
+[I 18:52:26.233] [host] boot: boot-gallery: OnBoot staged 6 definition(s)
+[I 18:52:26.321] [kiln] boot: boot-gallery staged 6 definition(s)
+[I 18:52:26.322] [kiln] boot: preparing generation 1: 1 participant(s), envelope 11040 bytes
+[I 18:52:26.324] [service:kiln-assets.dll] assets: E:\ds-local-445\kiln\mods\boot-gallery: icons 0, textures 0, resources 1, blobs 0, errors 0
+[I 18:52:26.324] [service:kiln-assets.dll] assets: E:\ds-local-445\kiln\mods\boot-gallery: icons 0, textures 0, resources 1, blobs 0, errors 0
+[I 18:52:26.324] [service:kiln-assets.dll] assets: E:\ds-local-445\kiln\mods\boot-gallery: icons 0, textures 0, resources 1, blobs 0, errors 0
+[I 18:52:26.324] [service:kiln-assets.dll] assets: E:\ds-local-445\kiln\mods\boot-gallery: icons 0, textures 0, resources 1, blobs 0, errors 0
+[I 18:52:26.324] [service:kiln-assets.dll] assets: boot generation 1 prepared: 0 manifest(s), 4 document(s)
+[I 18:52:26.324] [kiln] boot: collector assets prepared in 1 ms
+[I 18:52:26.324] [service:kiln-worldtables.dll] worldtables: boot generation 1 prepared: 0 tweak(s), 0 material(s), 0 shape(s), 0 crafting prop(s)
+[I 18:52:26.324] [kiln] boot: collector worldtables prepared in 0 ms
+[I 18:52:26.324] [service:kiln-content.dll] new content: item boot-gallery.wood-token defined (58a4bfd9-fecc-5e54-b9b7-803cc93fbcb8, id 0xe6c06c05) by boot:boot-gallery from boot:boot-gallery/wood-token#3
+[I 18:52:26.324] [service:kiln-content.dll] new content: item boot-gallery.cold-bolt defined (bbbf7d6f-091e-50f8-a352-64c871665fe4, id 0x1db5b75f) by boot:boot-gallery from boot:boot-gallery/cold-bolt#8
+[I 18:52:26.324] [service:kiln-content.dll] boot generation 1 prepared: 2 definition(s), 3 clone(s)
+[I 18:52:26.324] [kiln] boot: collector content prepared in 0 ms
+[I 18:52:26.324] [service:kiln-skills.dll] skills: 1 game-tree node(s) of mod boot-gallery from its boot definitions
+[I 18:52:26.325] [service:kiln-skills.dll] skills: boot generation 1 prepared: 1 game-tree definition(s)
+[I 18:52:26.325] [kiln] boot: collector skills prepared in 0 ms
+[I 18:52:26.325] [service:kiln-quests.dll] knowledge: native: boot generation 1 prepared: 1 mod(s) with quests or NPCs
+[I 18:52:26.325] [kiln] boot: collector knowledge prepared in 0 ms
+[I 18:52:26.325] [kiln] boot: collector vfx prepared in 0 ms
+[I 18:52:26.325] [service:kiln-content.dll] boot: resource patches are not checked against a base view of this start's game data before the start (not a kiln-backend start (the archive's writer of this start is not kiln-eml's startup pass)); the bytes decide when they are written
+[I 18:52:26.325] [service:kiln-content.dll] boot generation 1 prepared: 1 resource patch change(s) on 1 resource(s), 0 base rule(s)
+[I 18:52:26.325] [kiln] boot: collector patches prepared in 0 ms
+[I 18:52:26.325] [kiln] boot: generation 1 published: 1 mod(s) committed, 0 out, 7 plan(s)
+[I 18:52:26.325] [kiln] boot: OnBoot's game data came from the boot snapshot de46eb00c9f23afd2d79568792217240: 5 read(s) answered, 0 not found or unavailable, 28 ms in all
+[I 18:52:26.328] [host] boot: boot-gallery: inputs frozen: 4 file(s), 0.0 MiB; read before OnBoot in 1 ms (4 hashed), again at the commit in 0 ms (0 hashed)
+[I 18:52:26.343] [host] boot: boot-gallery: boot content fffc7c1280d15dbb (the join compares it with the other side's)
+[I 18:52:26.345] [host] boot: generation 1 published: 1 boot mod(s) committed, 11040 bytes of IR, 0 issue(s) (state/boot.json)
+[I 18:52:26.346] [host] Kiln.Host 0.2.0.0 (mod API 0.2.79, build 0.2.0-dev.33.34+20261225.069f5e5) on .NET 10.0.14; side server; no profile: kiln/mods; 2 mod folder(s), loading at the first server step; configs in E:\ds-local-445\kiln\config; fault policy 5 in 60 s
+[I 18:52:26.346] [kiln] clr: .NET up in 32 ms, Kiln.Host initialised in 529 ms
+[I 18:52:26.352] [host] prefetch: 44 file(s), 25.0 MB of the mods' and Kiln's assemblies read in 7 ms on a background thread (the first mod load reads them from memory)
+[I 18:52:26.357] [kiln] hooks: 117 target(s), 117 link(s) (3 raw); 0 chained over another module's hook (0 over Kiln's own), 0 hooked over by another module; map state/hooks.json
+[I 18:52:26.357] [kiln] boot complete; handing control to the game
+[I 18:52:26.408] [service:kiln-assets.dll] assets: I/O ring decision: a server: its async IO reads Kiln's container through the queue Kiln serves, as always
+[I 18:52:26.408] [service:kiln-assets.dll] assets: the game asked for the I/O ring API (QueryIoRingCapabilities): not found, so it reads its containers, Kiln's among them, through ReadFile and its completion port, as with its --disable-ioring launch option
+[I 18:52:26.411] [service:kiln-assets.dll] assets: the game opened Kiln's container (handle 00000000000009EC, flags 0x2000080)
+[I 18:52:26.411] [service:kiln-assets.dll] assets: the game opened Kiln's container (handle 0000000000000A1C, flags 0x60000080)
+[I 18:52:26.411] [service:kiln-assets.dll] assets: Kiln's container joined the IO completion port 00000000000009EC (key 10)
+[I 18:52:26.411] [service:kiln-assets.dll] assets: async IO queue 00000125BFCC3648: 10 game container(s) + Kiln's as #10 (E:\ds-local-445\kiln\data\assets\kiln-content.dat)
+[I 18:52:26.641] [service:kiln-assets.dll] assets: resource service 00000125E836D418 initialized
+[I 18:52:26.641] [service:kiln-assets.dll] assets: bound 4 resource(s) to the game
+[I 18:52:26.986] [service:kiln-content.dll] new content: keen::ItemInfo 2088 bytes (21 blob fields rebased per clone), keen::RecipeInfo 168 bytes (4), input 48 B, output 24 B
+[I 18:52:27.512] [service:kiln-content.dll] registry: the cache holds the base of this start (0 of 19819 resources decoded again, 11317 KiB read ahead in 250.9 ms, waited 0.0 ms, checked in 509.3 ms; 509.4 ms on stage)
+[I 18:52:27.604] [service:kiln-content.dll] registry: plan cache: this start's inputs have a kept plan (e186de68dae3, 0 field(s), 18 KiB read and checked in 0.3 ms): the edits are not composed again
+[I 18:52:27.642] [service:kiln-content.dll] boot: the game's resource service is up: resource patches of 1 resource(s) are written into copies of the bytes kiln.assets serves now
+[I 18:52:27.643] [service:kiln-assets.dll] assets: resource 15506ca1-f0b2-8a43-a087-75a7c83d5596:0xc9ce5b84:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 36920 bytes, 1 word(s) set by Kiln's layers; 9222 scalar bytes carried, mapped by kiln.types keen::TerraformingEfficiencyRegistryResource)
+[I 18:52:27.643] [service:kiln-content.dll] boot: resource patch boot-gallery/friction-mark: keen::TerraformingEfficiencyRegistryResource 15506ca1-f0b2-8a43-a087-75a7c83d5596 "terrainConfigs[0].frictionFactor" = 0.999 (1 value(s))
+[I 18:52:27.643] [service:kiln-content.dll] boot: resource patches applied before the game read its resources: 1 value(s) in 1 resource(s)
+[I 18:52:27.643] [service:kiln-content.dll] registry: boot-gallery's friction-mark stays a resource patch: a value it sets has no registry field on this game build
+[I 18:52:27.643] [service:kiln-content.dll] registry: the stage ran (kiln.host order, 0 mod(s)): 0 edit(s) in effect or waiting for the world, 0 refused, 0 conflict line(s); restart fields are final (phase start)
+[I 18:52:27.795] [service:kiln-content.dll] registry: 42 definitions registries are kinds of the Gate (their writes become registry layers)
+[I 18:52:27.795] [service:kiln-content.dll] registry: stage times: inputs 357.3 ms, base 602.6 ms (base cache), old paths 3.1 ms, compose 0.1 ms (plan cache), boot list 36.0 ms, report and plan 6.4 ms, live handoff 145.9 ms; 1151.3 ms in all
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:bodyPlaces (binder, declared by kiln in kiln:schema/registry/kiln/bodyPlaces.json): 15 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:clearance (binder, declared by kiln in kiln:schema/registry/kiln/clearance.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:gemSockets (kiln, declared by kiln in kiln:schema/registry/kiln/gemSockets.json): 1 entry, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:itemCosts (binder, declared by kiln in kiln:schema/registry/kiln/itemCosts.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:lootTables (binder, declared by kiln in kiln:schema/registry/kiln/lootTables.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:modValues (binder, declared by kiln in kiln:schema/registry/kiln/modValues.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:movementProfiles (kiln, declared by kiln in kiln:schema/registry/kiln/movementProfiles.json): 2 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:playerRules (binder, declared by kiln in kiln:schema/registry/kiln/playerRules.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:rarityRolls (binder, declared by kiln in kiln:schema/registry/kiln/rarityRolls.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:stationMenus (binder, declared by kiln in kiln:schema/registry/kiln/stationMenus.json): 0 entries, 0 field(s) edited
+[I 18:52:27.795] [service:kiln-content.dll] registry: declared registry kiln:toolFamilies (binder, declared by kiln in kiln:schema/registry/kiln/toolFamilies.json): 0 entries, 0 field(s) edited
+[I 18:52:27.797] [service:kiln-assets.dll] assets: resource 02fe2e7a-aa7f-4707-b75c-9284381f5917:keen::ecs::TemplateResource:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 232 bytes, 1 word(s) set by Kiln's layers; 83 scalar bytes carried, mapped by kiln.types keen::ecs::TemplateResource)
+[I 18:52:27.797] [service:kiln-assets.dll] assets: resource 9ffd6c8a-d937-4be9-8d57-81461e3a3236:keen::ecs::TemplateResource:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 416 bytes, 1 word(s) set by Kiln's layers; 95 scalar bytes carried, mapped by kiln.types keen::ecs::TemplateResource)
+[I 18:52:27.797] [service:kiln-assets.dll] assets: resource fb5e883d-0afe-4f1a-8bb4-1861274651f3:keen::ecs::TemplateResource:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 416 bytes, 1 word(s) set by Kiln's layers; 95 scalar bytes carried, mapped by kiln.types keen::ecs::TemplateResource)
+[I 18:52:27.797] [service:kiln-assets.dll] assets: resource 508c84a4-923c-448b-8fcf-860af1b34336:keen::ecs::TemplateResource:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 424 bytes, 1 word(s) set by Kiln's layers; 111 scalar bytes carried, mapped by kiln.types keen::ecs::TemplateResource)
+[I 18:52:27.797] [service:kiln-content.dll] gamedata: impacts: 4 of 4 stamina-damage impact templates of Chain Lightning and Lightning Channel get a 2 s LifeTime, so each of their hits ends after it lands instead of holding the game's impact memory for the session (kiln#116; kiln.json "impacts": {"staminaLifeTime": false} switches it off)
+[I 18:52:27.804] [service:kiln-playeranim.dll] playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched
+[I 18:52:27.805] [service:kiln-worldtables.dll] worldtables: the game's resource service is up: merging from the bytes kiln.assets serves now
+[I 18:52:27.818] [service:kiln-worldtables.dll] worldtables: nothing to change: the game's 4 tables are served as they are (registry fnv 4b9e7567e3a95926); hash 0000000000000000
+[I 18:52:27.834] [service:kiln-assets.dll] assets: resource cb1eeb8b-f58a-4785-bf0f-6dd5437e9a5b:0xbc47511c:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 932184 bytes, 6 word(s) set by Kiln's layers; 854 scalar bytes carried, mapped by kiln.types keen::GameKnowledgeResource)
+[I 18:52:27.837] [service:kiln-assets.dll] assets: resource 3064d35d-7342-40ca-bdc9-aad58f83bf45:0xca6d44a7:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 341976 bytes, 3 word(s) set by Kiln's layers; 0 scalar bytes carried, mapped by kiln.types keen::ItemKnowledgeResource)
+[I 18:52:27.839] [service:kiln-quests.dll] knowledge: native: 0 mod(s): 2 new knowledge object(s), 0 quest(s), 0 NPC(s) in the roster, 0 template(s), 0 text(s), 2 item row(s); per-mod boot rollback
+[I 18:52:27.921] [service:kiln-build.dll] fog store: Kiln grows it when it fills (side=server, stock 20 MiB)
+[I 18:52:28.074] [service:kiln-build.dll] water store: Kiln grows this world's water heap when it fills (dedicated, stock 190 MiB)
+[I 18:52:28.079] [service:kiln-time.dll] time: server WeatherSystem captured at 00000126BCB38470 (0 layers)
+[I 18:52:28.081] [service:kiln-time.dll] time: game setTimeOfDay(7.0000 h, ecs 0) from rva 0x2382bb; counter 2 (Daytime object captured)
+[I 18:52:28.081] [service:kiln-world.dll] program kiln_world_writes accepted (raw, flags 0x14, iterator 128 bytes, slots in each world's own type order)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_world registered as #818 (T0 R0 W0 S0 OT0 O0 EI0 EO0, iterator 8 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_combat_deaths registered as #819 (T0 R0 W0 S0 OT0 O0 EI1 EO0, iterator 16 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_combat_revives registered as #820 (T0 R0 W0 S0 OT0 O0 EI1 EO0, iterator 16 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creature_control registered as #821 (T0 R0 W0 S0 OT0 O2 EI0 EO0, iterator 24 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_ground_drive registered as #822 (T0 R0 W0 S0 OT0 O4 EI0 EO0, iterator 40 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_flight_drive registered as #823 (T0 R0 W0 S0 OT0 O1 EI0 EO3, iterator 40 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures registered as #824 (T0 R0 W0 S0 OT0 O0 EI0 EO6, iterator 56 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks registered as #825 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_scale registered as #826 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_transform registered as #827 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_level registered as #828 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_xp registered as #829 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_loot registered as #830 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_loot_slots registered as #831 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_resist registered as #832 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_damage registered as #833 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_movement registered as #834 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_ai registered as #835 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_aggro registered as #836 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_creatures_marks_targets registered as #837 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_gameplay registered as #838 (T0 R0 W0 S0 OT0 O0 EI0 EO3, iterator 32 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_items registered as #839 (T0 R0 W0 S4 OT0 O7 EI0 EO2, iterator 112 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_items_socket registered as #840 (T0 R0 W0 S4 OT0 O8 EI0 EO2, iterator 120 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_items_equip registered as #841 (T0 R2 W0 S4 OT0 O7 EI0 EO2, iterator 128 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_items_gems registered as #842 (T0 R2 W1 S6 OT1 O9 EI0 EO3, iterator 224 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_items_stations registered as #843 (T0 R0 W0 S7 OT0 O12 EI0 EO2, iterator 176 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_items_gear registered as #844 (T0 R0 W0 S4 OT0 O10 EI0 EO2, iterator 136 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_players_progression registered as #845 (T0 R0 W3 S5 OT0 O0 EI0 EO1, iterator 200 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_players_xp_gained registered as #846 (T0 R0 W0 S0 OT0 O0 EI1 EO0, iterator 16 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_queries_path registered as #847 (T0 R0 W0 S3 OT0 O2 EI0 EO0, iterator 48 bytes, flags 0x814)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_queries_doors registered as #848 (T0 R2 W3 S0 OT0 O0 EI0 EO0, iterator 168 bytes, flags 0x810)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_questmark registered as #849 (T0 R0 W1 S0 OT0 O0 EI0 EO0, iterator 56 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_survivors_beds registered as #850 (T0 R0 W0 S0 OT0 O2 EI0 EO0, iterator 24 bytes, flags 0x814)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_flame registered as #851 (T0 R1 W1 S1 OT0 O0 EI0 EO0, iterator 72 bytes, flags 0x10)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_knowledge registered as #852 (T0 R0 W0 S2 OT0 O0 EI1 EO0, iterator 32 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_repl_touch registered as #853 (T0 R0 W0 S0 OT0 O4 EI0 EO0, iterator 40 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_visuals_entities registered as #854 (T0 R0 W0 S1 OT0 O7 EI0 EO0, iterator 72 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_attachments registered as #855 (T0 R0 W0 S0 OT0 O2 EI0 EO0, iterator 24 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program emf_components registered as #856 (T0 R0 W0 S0 OT0 O0 EI0 EO0, iterator 8 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program emf_ev registered as #857 (T0 R0 W0 S0 OT0 O0 EI1 EO0, iterator 16 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_world_writes registered as #858 (T0 R0 W0 S1 OT0 O14 EI0 EO0, iterator 128 bytes, flags 0x14)
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_world_writes: laid out by this world's type indices: other_read SpawnTime #535 @2, other_write ActiveNpcStateSaved #1 @3, other_write DynamicAggro #7 @4, other_write DynamicAnimal #11 @5, other_write AnimalSaved #12 @6, other_write DynamicAnimalTarget #13 @7, other_write CharacterSetup #49 @8, other_write CurrentTransform #129 @9, other_write Hide #245 @10, other_write NetworkCameraControl #366 @11, other_write NpcCommon #396 @12, other_write PlayerState #448 @13, other_write SelectedTargets #491 @14, other_write DynamicServerProgress #508 @15
+[I 18:52:28.082] [service:kiln-world.dll] program kiln_world_writes: on this game build (8fbc801bcbe6) the server world orders types differently from their names, and its slots follow the world (name order, engine type index; * moves): other_write: ActiveNpcStateSaved #1, AnimalSaved #12*, CharacterSetup #49*, CurrentTransform #129*, DynamicAggro #7*, DynamicAnimal #11*, DynamicAnimalTarget #13*, DynamicServerProgress #508*, Hide #245*, NetworkCameraControl #366*, NpcCommon #396*, PlayerState #448*, SelectedTargets #491*
+[I 18:52:28.082] [service:kiln-world.dll] world 0x126700c0080: 41 Kiln programs; the program table holds 858 of 896
+[I 18:52:28.082] [service:kiln-world.dll] kiln.world program slots: 41 of 64 taken, 41 by Kiln's services and loaders, 0 by mods' declarations: kiln_world, kiln_combat_deaths, kiln_combat_revives, kiln_creature_control, kiln_ground_drive, kiln_flight_drive, kiln_creatures, kiln_creatures_marks, kiln_creatures_marks_scale, kiln_creatures_marks_transform, kiln_creatures_marks_level, kiln_creatures_marks_xp, kiln_creatures_marks_loot, kiln_creatures_marks_loot_slots, kiln_creatures_marks_resist, kiln_creatures_marks_damage, kiln_creatures_marks_movement, kiln_creatures_marks_ai, kiln_creatures_marks_aggro, kiln_creatures_marks_targets, kiln_gameplay, kiln_items, kiln_items_socket, kiln_items_equip, kiln_items_gems, kiln_items_stations, kiln_items_gear, kiln_players_progression, kiln_players_xp_gained, kiln_queries_path, kiln_queries_doors, kiln_questmark, kiln_survivors_beds, kiln_flame, kiln_knowledge, kiln_repl_touch, kiln_visuals_entities, kiln_attachments, emf_components, emf_ev, kiln_world_writes
+[I 18:52:28.082] [service:kiln-world.dll] tracked writes: 13 component type(s) can be written, 0 listed name(s) refused
+[I 18:52:28.124] [service:kiln-chat.dll] chat: GameServer at 000001266A92CEC8
+[I 18:52:28.124] [service:kiln-net.dll] net: GameServer at 000001266A92CEC8 (server role ready)
+[I 18:52:28.126] [service:kiln-skills.dll] skills: the game's skill tree 108ac23f-a77d-4f18-bfac-acc397edaaf0: 243 nodes, 312 links, levelIndex up to 90 (78608 bytes)
+[I 18:52:28.127] [kiln] hooks: typed link "skills.isUnlocked" on rva 0x95e1f0 prio 0 (handle 506806141046, owner kiln, 1 on target, new detour)
+[I 18:52:28.127] [kiln] hooks: typed link "skills.nodeSet" on rva 0x931780 prio 0 (handle 511101108343, owner kiln, 1 on target, new detour)
+[I 18:52:28.129] [kiln] hooks: typed link "skills.reachable" on rva 0x931280 prio 0 (handle 515396075640, owner kiln, 1 on target, new detour)
+[I 18:52:28.130] [kiln] hooks: typed link "skills.pointsSpent" on rva 0x933be0 prio 0 (handle 519691042937, owner kiln, 1 on target, new detour)
+[I 18:52:28.131] [kiln] hooks: typed link "skills.reset" on rva 0xbb3e0 prio 0 (handle 523986010234, owner kiln, 1 on target, new detour)
+[I 18:52:28.132] [kiln] hooks: typed link "skills.treeConnected" on rva 0x981620 prio 0 (handle 528280977531, owner kiln, 1 on target, new detour)
+[I 18:52:28.133] [service:kiln-assets.dll] assets: resource 108ac23f-a77d-4f18-bfac-acc397edaaf0:0xe4b6994f:0: kept in step with the game's copy (KILN_ASSET_PUT_GAME_LAYOUT; 78608 bytes, 2 word(s) set by Kiln's layers; 7552 scalar bytes carried, mapped by kiln.types keen::SkillTreeResource)
+[I 18:52:28.133] [service:kiln-skills.dll] skills: first world: skill tree built: 244 nodes (243 game + 1 Kiln, 0 of them shadow nodes), 313 links (312 + 1), 12 of 256 native node slots and 9 of 100 level slots free, 117792 bytes (served as the game's resource)
+[I 18:52:28.133] [service:kiln-skills.dll] skills: the server world's skill tree loaded 244 nodes and 313 links (expected 244 / 313, Kiln's resource): node map 244 of 512, link map 313 of 1024, index map 244 of 512, id list 244 of 256
+[I 18:52:28.166] [kiln] tick: first server-world step on thread 44412
+[I 18:52:28.166] [kiln] tick: server world 0x126700c0080 started (session 1, thread 44412)
+[I 18:52:28.166] [kiln] client: 6 of 6 client-owned kinds that no service of a dedicated server registers are named on its Gate (refused gate:client_owned)
+[I 18:52:28.168] [kiln] hooks: first world: 123 target(s), 123 link(s); 0 hooked over by another module
+[I 18:52:28.178] [kiln] hooks: typed link "rules.recipePayAlt" on rva 0x19dd70 prio 0 (handle 532575944828, owner kiln, 1 on target, new detour)
+[I 18:52:28.178] [service:kiln-rules.dll] free crafting: the recipe's payments (rva 0x19d040 returns to 0x19d64c; second payer 0x19dd70)
+[I 18:52:28.178] [service:kiln-rules.dll] kept consumables: the consume removals (rva 0x1b4010; ammunition calls return to 0x434dd and 0x420cd, food and potions to 0x770fb)
+[I 18:52:28.178] [service:kiln-rules.dll] creative hooks: free crafting on, kept ammunition on, kept food and potions on
+[I 18:52:28.179] [kiln] hooks: typed link "rules.inventoryPay" on rva 0x19d040 prio 0 (handle 536870912125, owner kiln, 1 on target, new detour)
+[I 18:52:28.179] [service:kiln-rules.dll] storage upgrade: free with BuildCost 0 (payment rva 0x19d040, the upgrade's call returns to rva 0x1aa852)
+[I 18:52:28.180] [kiln] hooks: mid link "rules.locomotionState#locoStateWrite" on rva 0x1e31ff prio 0 (handle 541165879422, owner kiln, 1 on target, new detour)
+[I 18:52:28.180] [kiln] hooks: mid link "rules.gravityApplyVelocityActor#flightGravity" on rva 0xa22ef prio 0 (handle 545460846719, owner kiln, 1 on target, new detour)
+[I 18:52:28.182] [kiln] hooks: typed link "rules.flightMover" on rva 0x1d3bc0 prio 0 (handle 549755814016, owner kiln, 1 on target, new detour)
+[I 18:52:28.182] [service:kiln-rules.dll] character flight: state rva 0x1e31ff, gravity 0xa22ef, mover 0x1d3bc0 (BuildingFlying for players with the rule)
+[I 18:52:28.183] [kiln] hooks: typed link "rules.resolveActorCollider" on rva 0x96910 prio 0 (handle 554050781313, owner kiln, 1 on target, new detour)
+[I 18:52:28.183] [service:kiln-rules.dll] NoClip: collision step rva 0x96910 (skipped for a player in Kiln's flight with the rule)
+[I 18:52:28.185] [kiln] hooks: mid link "rules.locomotionAnimation#flightPoseMode" on rva 0x1df9d3 prio 0 (handle 558345748610, owner kiln, 1 on target, new detour)
+[I 18:52:28.186] [kiln] hooks: mid link "rules.locomotionAnimation#flightPoseState" on rva 0x1dadcf prio 0 (handle 562640715907, owner kiln, 1 on target, new detour)
+[I 18:52:28.186] [service:kiln-rules.dll] character flight's look: locomotion_animation's state rva 0x1dadcf and mode rva 0x1df9d3; Superman's sky-dive body and the sideways lean on; Levitate available
+[I 18:52:28.187] [kiln] hooks: mid link "rules.rangedWeaponReady#flightRangedGate" on rva 0x210e31 prio 0 (handle 566935683204, owner kiln, 1 on target, new detour)
+[I 18:52:28.187] [service:kiln-rules.dll] character flight's ranged weapon: the readiness test's grounded answer at rva 0x210e31
+[I 18:52:28.189] [service:kiln-abilities.dll] kiln.abilities: native registry 00000126CF9A30D0: 107 vanilla natives captured; 3 Kiln key(s) registered (wraps and routers)
+[I 18:52:28.189] [service:kiln-abilities.dll] kiln.abilities: world 00000126700C0080: ImpactSystem 00000126CF9A30D0, ImpactRegistry 00000126BDFEF770 (0 programs so far, capacity 2048); the game lists 572 programs; Kiln programs are inserted once the game has loaded them
+[I 18:52:28.190] [service:kiln-abilities.dll] kiln.abilities: impact pool watch on for the server world: 16 MiB, 5.1% used (peak 5.1%), 0 live impact instances (peak 0); kiln.log warns at 50/75/90%
+[I 18:52:28.191] [service:kiln-build.dll] voxel world: VoxelWorld 000001266C0C19D0, origin (0.00, 0.00, 0.00), level 6 cell 0.500 m, tiles 80 x 80 of 256 x 256 cells (10240 x 10240 m)
+[I 18:52:28.191] [service:kiln-chat.dll] chat: chat system 000001266451BC28 ready: inbox 0 lines, 0 active readers, 0 players connected
+[I 18:52:28.191] [service:kiln-combat.dll] world singletons: AttributeRegistry 00000125C662DB88, ImpactSystem 00000126CF9A30D0
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: Health: component keen::ecs::Health (0xDC101091), current 0x8EB84995, min 0x80ABBEB8, max 0xDC8358BE, 8 slots, the game's formula clamps current to [min, max]
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: Stamina: component keen::ecs::Stamina (0x92410664), current 0x04B6AA8B, min 0x519C89A1, max 0xF443C410, 8 slots, the game's formula clamps current to [min, max]
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: Mana: component keen::ecs::Mana (0x4D7229A8), current 0x6AA2574E, min 0x9FD4B645, max 0x17536777, 8 slots, the game's formula clamps current to [min, max]
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: BodyHeat: component keen::ecs::BodyHeat (0x2F5BF675), current 0xC7AEAF1D, min 0x227C527E, max 0x783EC3B6, 8 slots, the game's formula clamps current to [min, max]
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: Oxygen: component keen::ecs::Oxygen (0xCE399097), current 0xF0E36BEC, min 0x5B8230C8, max 0x13B6298C, 6 slots, the game's formula clamps current to [min, max]
+[I 18:52:28.191] [service:kiln-combat.dll] max health: on (Health_Max = Health_Max_Base 0x59185EF5 + Health_Max_Adder 0x8BC688F7, slots 2 + 3; the current value keeps its share of the max (the game's ScaleToNewMax)); identity: kiln.world's generation, kiln.spawn's stamp
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: FogResistance: component keen::ecs::FogResistance (0x5F4EF514), current 0x6951DF16, min 0x11C09660, max 0xB34AD82F, 6 slots, effective max formula qualified
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: checked Shroud time restore resolved (server Post, live player session)
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: kiln.attributes reads 307 attributes in 59 groups by id (307 indexed)
+[I 18:52:28.191] [service:kiln-combat.dll] attributes: on (6 pairs resolved from the game's attribute resource)
+[I 18:52:28.191] [service:kiln-combat.dll] shelter: layout: DynamicAggro 0xaf0 (slots +0x0 x 0x1a8, entityId +0x34; path queries +0x9f0 x 0x28, next check +0x8; next target change +0xae0), SelectedTargets 0x888 (targets[0] +0x0: entity +0x64, counter +0x80, flags +0x82)
+[I 18:52:28.191] [service:kiln-combat.dll] shelter: aggro on: enemies do not target a sheltered player (kiln.npcai's shield) and drop one they have
+[I 18:52:28.196] [service:kiln-gameplay.dll] subscriber 1 (owner 0) for kinds 0x1
+[I 18:52:28.196] [kiln] Kiln.Gameplay: listening to kiln.gameplay
+[I 18:52:28.197] [service:kiln-creatures.dll] rules: layout: AI switch +0x498, behaviour index +0x410, phase +0x10, buff stride 12
+[I 18:52:28.197] [service:kiln-creature-control.dll] program kiln_creature_control is active in server world 1
+[I 18:52:28.202] [service:kiln-creature-control.dll] ground drive program #822 follows creature control broker #821
+[I 18:52:28.202] [service:kiln-creature-control.dll] flight input program #823 follows creature control broker #821
+[I 18:52:28.207] [service:kiln-creatures.dll] ready: slots on, ai hooks on, table on, ready bit on, arsenals on (208), reflection on, commands on, marks on, lab readiness switch off
+[I 18:52:28.207] [service:kiln-creatures.dll] villagers.combat: brain gate not armed (server world of a dedicated server): no villager combat bodies in this start (kiln.content's row villagers.combat.body is not reported)
+[I 18:52:28.208] [service:kiln-net.dll] net: peer 0x80 up (machine slot 0, flags 0x0)
+[I 18:52:28.210] [service:kiln-players.dll] players: record[0] 000001266A92D0A8 non-zero qwords: +0x38=7ff714a447f0 +0x120=3f80000000000000 +0x128=3f8000003f800000 +0x130=3f800000
+[I 18:52:28.210] [service:kiln-players.dll] players: BasicPlayerInfos[0] 00000126C9E33838 non-zero qwords: +0x18=1265c0bdad8 +0x20=126b22a64d0 +0x28=100 +0x30=1265c0bdad8 +0x38=1265c0bdad8 +0x40=126cf965958 +0x48=400 +0x58=1265c0bdad8 +0x60=126aff7dd90 +0x68=40 +0x70=1265c0bdad8 +0x78=1265c0bdad8 +0x80=126cf965d60 +0x88=100
+[I 18:52:28.210] [service:kiln-players.dll] players: world 00000126700C0080 (server world: yes), ServerPlayers 000001266A92D0A8 (map 000001266A92D0A8: match), BasicPlayerInfos 00000126C9E33838 (map 00000126C9E33838: match), GameServer+0x1d0 = world: yes
+[I 18:52:28.210] [service:kiln-players.dll] players: source records; 16 slots x 0x148 (state +0xa, name +0x20, entity +0x18, account +0x48), admin bit on, positions on, log mirror on
+[I 18:52:28.210] [service:kiln-players.dll] playerstate: 21 of 21 state sources from the game's reflection, 46 client actions (cancelable), actions cancelable, sequence names yes, item details yes
+[I 18:52:28.212] [service:kiln-players.dll] players: gameplay flag on (the game's PlayerInput.fromClientIsReadyForGameplay of each player in game (server world, every step))
+[I 18:52:28.212] [service:kiln-players.dll] players: the log mirror delivers multi-line messages (3 so far)
+[I 18:52:28.212] [service:kiln-players.dll] progression: world 00000126700C0080: level on (cap 50; experience per level 1..5: 1000 2023 3046 4069 5092, at the cap 11937), skills on (244 nodes, 2 points per level), skill-point knowledge on (78 entries, 60 of them +1, 114 points in all)
+[I 18:52:28.212] [service:kiln-players.dll] progression: program kiln_players_progression is active
+[I 18:52:28.212] [service:kiln-quests.dll] knowledge: world 00000126700C0080: registry 00000126C9E34E58, GameKnowledgeResource 5946 world + 10897 player objects, world map 0 entries (capacity 16384), 16 player blocks, queue 00000126CF638750, journal 00000126A5BDFF58, NpcRegistry 00000126BDFED9A8
+[I 18:52:28.212] [service:kiln-quests.dll] knowledge: GameKnowledgeResource 00000125B2FA3040 (registry data 00000125E83D4130 + 0x10) is the resource service's GameKnowledgeResource (00000125B2FA3040, 1529048 bytes)
+[I 18:52:28.212] [service:kiln-repl.dll] repl: registry of world 0x126700c0080: 634 components, 100 with the replication bit, 5 with a codec of their own
+[I 18:52:28.212] [service:kiln-rules.dll] building programs: blueprints +0xc5f10, place_prop +0xc7dc0, undo +0xc8900, dismantle +0xc6980
+[I 18:52:28.212] [service:kiln-settings.dll] settings: worldState.settings.* is served by kiln.settings (the Gate)
+[I 18:52:28.212] [service:kiln-spawn.dll] kiln.spawn: no world save found yet; tracking under 'unknown-world' (the key changes once the world is saved)
+[I 18:52:28.212] [service:kiln-spawn.dll] kiln.spawn: world unknown-world, sidecar E:\ds-local-445\kiln\data\spawn\unknown-world.json (0 tracked records)
+[I 18:52:28.212] [service:kiln-spawn.dll] kiln.spawn: entity map readable (0 entities, 0 with a template; cap 1048576, count 0, occupied 0, mismatched 0, fault 0x0)
+[I 18:52:28.235] [service:kiln-spawn.dll] kiln.spawn: 12454 engine templates loaded; catalog 12454 entries
+[I 18:52:28.235] [service:kiln-time.dll] time: server world 00000126700C0080: Daytime 00000126CF9A1010 (setTimeOfDay saw 00000126CF9A1010: same), WeatherSystem 00000126BCB38470
+[I 18:52:28.235] [service:kiln-time.dll] time: Daytime 00000126CF9A1010: 7.0001 h (field 12.0000 h), night, day 6.00-18.00 h, day 1800 s, night 720 s, scale 1.00, counter 2, game time 510016666667 ns, ecs 16666667 ns
+[I 18:52:28.238] [service:kiln-world.dll] world 0 0x126700c0080: program directory, 858 programs (817 of the game's, 198 of them with no update in this world)
+[W 18:52:28.244] [plugin:kiln-set.dll] [set] Server World: 00000126700C0080 Not recognized or ready yet: Waiting
+[I 18:52:28.301] [kiln] net: channel kiln:gemsources v1 open (id 3, kiln)
+[I 18:52:28.304] [kiln] net: channel kiln:gemdmg v1 open (id 4, kiln)
+[I 18:52:28.326] [mod:boot-gallery] boot-gallery: Committed, generation 1: statuses/cold, effects/cold-hit, items/wood-token, spells/cold-bolt, talents/cold-talent, resourcePatches/friction-mark
+[I 18:52:28.328] [host] mod boot-gallery 0.1.0 loaded in 11.9 ms (layout check 2.3 ms, assemblies 1.7 ms, OnLoad 4.7 ms)
+[I 18:52:28.357] [kiln] permissions: loaded 2 group(s), 0 player(s), 1 user-group mapping(s); server user groups: Admin=0x1f
+[I 18:52:28.361] [service:kiln-combat.dll] listener interest 0x10 (a handler was added)
+[I 18:52:28.399] [kiln] kiln.chat: Kiln.Chat receives players' lines
+[I 18:52:28.401] [mod:kiln-admin] progression ops on (ProgressionStatus { Levels = True, Skills = True, SkillKnowledge = True, ExperienceEvents = True, Program = True, World = True, TreeNodes = 244, KnowledgeEntries = 78, KnowledgePlusOne = 60, LevelCap = 50, SkillPointsPerLevel = 2, Pending = 0, Submitted = 0, Applied = 0, Failed = 0, ProgramUpdates = 0, Reason = , ExperienceGains = True }); chat commands: /level, /xp, /skillpoints, /skill
+[I 18:52:28.404] [mod:kiln-admin] knowledge ops on (knowledge on, in-step changes on, journal on, npc on, dialogue on, client input on, program on; 5946 world + 10897 player objects, world map 0 entries (world still loading), 0 player maps; catalog 0 NPCs, 0 quests, 0 queries); chat commands: /knowledge, /journal
+[I 18:52:28.410] [mod:kiln-admin] quest engine ops on (modquests_status, modquests_list, modquest_state, modquest_set, modquest_signal, modquests_reload)
+[I 18:52:28.412] [mod:kiln-admin] world status ops: world_status, world_status_player, world_chests
+[I 18:52:28.415] [service:kiln-combat.dll] damage: hit flags from kiln.types: WasCrit 0x8, WasBlocked 0x1, WasImmune 0x200
+[I 18:52:28.417] [kiln] hooks: mid link "combat.applyDamage#damageQueuedFallback" on rva 0x1827d6 prio 0 (handle 571230650501, owner kiln, 1 on target, new detour)
+[I 18:52:28.417] [kiln] hooks: mid link "combat.applyDamage#damageQueued" on rva 0x182716 prio 0 (handle 575525617798, owner kiln, 1 on target, new detour)
+[I 18:52:28.418] [kiln] hooks: mid link "combat.applyDamage#damageFinal" on rva 0x181c78 prio 0 (handle 579820585095, owner kiln, 1 on target, new detour)
+[I 18:52:28.418] [kiln] hooks: mid link "combat.applyDamage#damageTarget" on rva 0x181bec prio 0 (handle 584115552392, owner kiln, 1 on target, new detour)
+[I 18:52:28.420] [kiln] hooks: mid link "combat.applyDamage#damageHit" on rva 0x1819e7 prio 0 (handle 588410519689, owner kiln, 1 on target, new detour)
+[I 18:52:28.421] [kiln] hooks: mid link "combat.applyDamage#damageRaw" on rva 0x18142e prio 0 (handle 592705486986, owner kiln, 1 on target, new detour)
+[I 18:52:28.421] [service:kiln-combat.dll] damage: links in: applyDamage raw 00007FF714B7142E, hit 00007FF714B719E7, target 00007FF714B71BEC, final 00007FF714B71C78
+[I 18:52:28.421] [service:kiln-combat.dll] listener interest 0x18 (a handler was added)
+[I 18:52:28.422] [mod:kiln-admin] creative and rules ops are on (/creative itself is Kiln.Rules')
+[I 18:52:28.429] [mod:kiln-admin] item edit and progression rule ops are on (0 item edit(s) kept)
+[I 18:52:28.440] [mod:kiln-admin] team chat commands: /team
+[I 18:52:28.446] [mod:kiln-admin] PvP: off (Kiln.PlayerHostility ready)
+[I 18:52:28.513] [mod:kiln-admin] KAP/1 on 127.0.0.1:15637 (endpoint E:\ds-local-445\kiln\data\kiln-admin\endpoint.json, token E:\ds-local-445\kiln\data\kiln-admin\admin-token)
+[I 18:52:28.513] [mod:kiln-admin] file bridge at E:\ds-local-445\shroudforge\exports\emberwatch; ops: ping, status, players, teleport, teleport_to_player, enemies, inventory, give_item, item_search, spawn, despawn_spawned, spawn_item, settings_get, settings_set, settings_save, time_get, time_set, weather_reset, broadcast, tell, command, command_run, commands, health, heal, god, kill, damage, powers_get, powers_set, save_status, save_now, backup_list, backup_create, backup_restore, backup_cancel_restore, backup_delete, gameplay_status, zones_list, zones_add, zones_remove, content_status, content_get, content_fields, content_search, content_entry, content_set, content_reset, content_recipe, content_definitions, sync_status, content_report, content_dump, content_reload, server_characters, server_character_options, character_profile_level, character_profile_get, character_profile_save, character_profile_capture, character_profile_knowledge, server_character_reset, server_character_delete, config_list, config_get, config_set, config_locks, config_reload, permissions_get, permissions_check, permissions_player_node, permissions_player_group, permissions_group, permissions_group_remove, permissions_map_user_group, permissions_reload, commands_describe, command_complete, events_stats, mods, mod_reload, mod_unload, mod_load, mod_test, crash_reports, update_list, update_stage, update_remove, update_cancel, update_rollback, admin_info, network_status, network_reload, native_status, log_tail, admin_token_rotate, places_list, places_set, places_remove, spawners_list, spawners_set, spawners_remove, spawners_reset, groups_list, groups_set, groups_remove, raids_list, raids_set, raids_remove, raid_launch, raid_stop, creature_stats, creature_status, creature_catalog, creature_near, creature_inspect, creature_set, creature_ai, creature_reset, creature_spawn, creature_variants, creature_command, gamedata_status, gamedata_configs, gamedata_definitions, gamedata_search, template_get, template_set, template_reset, arsenal_get, arsenal_set, arsenal_reset, sequence_get, sequence_set, sequence_reset, template_fields, gamedata_get, gamedata_set, gamedata_reset, gamedata_dump, build_status, build_bases, build_regions, build_release, build_read, build_shape, build_props, build_prop_place, build_prop_remove, build_schematics, build_capture, build_paste, build_undo, build_history, build_placeonce_list, build_placeonce_forget, world_ground, altars_list, progression_status, players_progression, players_progression_get, players_progression_set, give_xp, give_skill_points, skill_unlock, skill_lock, skill_respec, skill_nodes, skill_tree, knowledge_status, knowledge_get, knowledge_list, knowledge_grant, knowledge_revoke, knowledge_set, knowledge_resolve, knowledge_npcs, knowledge_security, knowledge_security_set, quests_list, quest_state, modquests_status, modquests_list, modquest_state, modquest_set, modquest_signal, modquests_reload, world_status, world_status_player, world_chests, server_stats, combat_tally, creative, rules, creative_give, creative_cycle, item_edits_list, item_edits_set, item_edits_remove, item_edit_fields, progression_rules_get, progression_rules_set, repl_stats, repl_watch, repl_capture, repl_component, teams_list, teams_set, teams_remove, teams_member, pvp_get, pvp_set, bases_list, bases_set, bases_place_altar, bases_remove_altar, objects_list, objects_protect, objects_remove, chest_label, server_restart, server_restart_cancel, login_mint, login_redeem, supervisor_get, supervisor_set
+[I 18:52:28.514] [host] mod kiln-admin 0.2.0 loaded in 185.3 ms (layout check 0.0 ms, assemblies 3.2 ms, OnLoad 181.9 ms)
+[I 18:52:28.524] [host] mods: 2 loaded, 0 failed, 0 skipped; load order: boot-gallery, kiln-admin
+[I 18:52:28.526] [kiln] registry reads: generation 1: 0 changed field(s) read for Kiln's catalogs in 1.8 ms (registry.json 2 KiB, a worker)
+[I 18:52:28.535] [host] lifecycle: mods loaded, server starting (step 1)
+[I 18:52:28.540] [kiln] net: channel kiln:commands v1 open (id 5, kiln)
+[I 18:52:28.541] [kiln] net: channel kiln:chat v1 open (id 6, kiln)
+[I 18:52:28.542] [kiln] net: channel kiln:chatlines v1 open (id 7, kiln)
+[I 18:52:28.551] [kiln] net: channel kiln:config v1 open (id 8, kiln)
+[I 18:52:28.553] [kiln] net: channel kiln:personal v1 open (id 9, kiln)
+[I 18:52:28.553] [kiln] net: channel kiln.steamguard v1 open (id 10, kiln)
+[I 18:52:28.554] [kiln] net: channel kiln:gate v1 open (id 11, kiln)
+[I 18:52:28.554] [kiln] net: channel kiln:gate v1 open (not required): clients' requests and views of the server's holds
+[I 18:52:28.555] [kiln] net: channel kiln:player-holds v2 open (id 12, kiln)
+[I 18:52:28.573] [kiln] net: channel kiln:ui.entityscreens v1 open (id 13, kiln)
+[I 18:52:28.573] [kiln] net: channel kiln:ui.entitycheck v1 open (id 14, kiln)
+[I 18:52:28.574] [kiln] net: channel kiln:shields v1 open (id 15, kiln)
+[I 18:52:28.577] [kiln] ui: kiln.ui is not available here (dedicated server, or no overlay on this build)
+[I 18:52:28.581] [kiln] net: channel kiln:skills v1 open (id 16, kiln)
+[I 18:52:28.581] [kiln] skills: started: 0 talent tree(s) from loaded mods' skills/*.json (data-only), 0 in all
+[I 18:52:28.584] [kiln] net: channel kiln:audio v1 open (id 17, kiln)
+[I 18:52:28.586] [kiln] audio: Kiln.Audio up: no kiln.audio (server: relay only), relay channel kiln:audio v1 open
+[I 18:52:28.589] [kiln] quests: started: 0 quest(s) from loaded mods' quests/*.json, 0 in all
+[I 18:52:28.591] [kiln] net: channel kiln:vfx v1 open (id 18, kiln)
+[I 18:52:28.592] [kiln] net: channel kiln:screen v1 open (id 19, kiln)
+[I 18:52:28.592] [kiln] net: channel kiln:nightlight v1 open (id 20, kiln)
+[I 18:52:28.596] [kiln] vfx: Kiln.Vfx up: no kiln.vfx (server: relay only), relay channel kiln:vfx v1 open
+[I 18:52:28.608] [kiln] net: channel kiln:rules v4 open (id 21, kiln)
+[I 18:52:28.617] [kiln] net: channel kiln:creative v1 open (id 22, kiln)
+[I 18:52:28.631] [kiln] net: channel kiln:storage v1 open (id 23, kiln)
+[I 18:52:28.658] [kiln] kiln.players: identity.players and the players' entity source supplied (kiln.players available)
+[I 18:52:28.671] [kiln] net: channel kiln:riders v1 open (id 24, kiln)
+[I 18:52:28.676] [kiln] net: channel kiln:grapple v1 open (id 25, kiln)
+[I 18:52:28.682] [kiln] net: channel kiln:speed v1 open (id 26, kiln)
+[I 18:52:28.683] [kiln] net: channel kiln:attributes v1 open (id 27, kiln)
+[I 18:52:28.699] [kiln] net: channel kiln.camera v1 open (id 28, kiln)
+[I 18:52:28.702] [service:kiln-camera.dll] camera: transport bridge bound (owner 94): camera.remote is on
+[I 18:52:28.703] [kiln] camera: the transport bridge is bound: kiln.camera v1 (at most 16384 bytes), server visuals reach players whose client runs Kiln, the host's own player through a local queue
+[I 18:52:28.703] [kiln] net: channel kiln:markers v1 open (id 29, kiln)
+[I 18:52:28.707] [service:kiln-markers.dll] markers: the built-in receiver attached the marker channel (kiln:markers v1)
+[I 18:52:28.714] [kiln] net: channel kiln:mod-values v1 open (id 30, kiln)
+[I 18:52:28.719] [kiln] kiln.mod-values: Kiln.ModValues' backend is bound: native callers reach the ledger
+[I 18:52:28.741] [kiln] net: channel kiln:pets v1 open (id 31, kiln)
+[I 18:52:28.751] [kiln] net: channel kiln:taming v1 open (id 32, kiln)
+[I 18:52:28.759] [kiln] net: channel kiln:craftstock v1 open (id 33, kiln)
+[I 18:52:28.763] [kiln] net: channel kiln:upgrades v1 open (id 34, kiln)
+[I 18:52:28.764] [kiln] net: channel kiln:status-vfx v1 open (id 35, kiln)
+[I 18:52:28.767] [kiln] net: channel kiln:ui-command v1 open (id 36, kiln)
+[I 18:52:28.770] [kiln] blocks: ui-command: kiln:ui-command v1 open: the receiver runs joined players' commands as those players
+[I 18:52:28.770] [kiln] net: channel kiln:server-ui v1 open (id 37, kiln)
+[I 18:52:28.773] [kiln] server-ui: kiln:server-ui v1 open: server windows reach players with Kiln 0.2.0-dev.31.33 or later
+[I 18:52:28.776] [kiln] net: channel kiln:npcspeech v1 open (id 38, kiln)
+[I 18:52:28.776] [kiln] net: channel kiln:npcdialog v1 open (id 39, kiln)
+[I 18:52:28.777] [kiln] net: channel kiln:notice v1 open (id 40, kiln)
+[I 18:52:28.783] [kiln] net: channel kiln:map v1 open (id 41, kiln)
+[I 18:52:28.784] [kiln] net: channel kiln:map.actions v1 open (id 42, kiln)
+[I 18:52:28.785] [kiln] net: channel kiln:map.offers v1 open (id 43, kiln)
+[I 18:52:28.788] [kiln] villagers.combat: death guard (kiln.combat): refuses: no villager combat bodies in this start
+[I 18:52:28.788] [kiln] villagers.combat: brain gate state (kiln.creatures): refuses: the villager brain gate is off: no villager combat bodies in this start (kiln.content's row villagers.combat.body is not reported)
+[I 18:52:28.788] [kiln] villagers.combat: off (dedicated server; Policy at the death guard (kiln.combat)): no villager combat bodies in this start
+[I 18:52:28.796] [kiln] kiln.chat: /creature added (Kiln's, node kiln.command.creature) for kiln
+[I 18:52:28.810] [kiln] kiln.chat: /build added (Kiln's, node kiln.command.build) for kiln
+[I 18:52:28.816] [kiln] net: channel kiln:visuals v1 open (id 44, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:visuals2 v1 open (id 45, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:visuals3 v1 open (id 46, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:visuals4 v1 open (id 47, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:attachments v1 open (id 48, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:visuals_glow v1 open (id 49, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:visuals_colors v1 open (id 50, kiln)
+[I 18:52:28.816] [kiln] net: channel kiln:bodies v1 open (id 51, kiln)
+[I 18:52:28.818] [kiln] net: channel kiln:body-parts v1 open (id 52, kiln)
+[I 18:52:28.818] [kiln] net: channel kiln:models v1 open (id 53, kiln)
+[I 18:52:28.819] [kiln] net: channel kiln:bones v1 open (id 54, kiln)
+[I 18:52:28.819] [kiln] net: channel kiln:body-proportions v1 open (id 55, kiln)
+[I 18:52:28.836] [kiln] net: vanilla clients are refused: these mods need Kiln on the client: boot-gallery
+[I 18:52:28.840] [kiln] net: advertising 1 mod(s) players need: boot-gallery 0.1.0 kdh1:c61bb22d
+[I 18:52:28.851] [kiln] config: watching E:\ds-local-445\kiln\config (file watcher, polling every 5 s as fallback)
+[I 18:52:28.858] [kiln] abilities: managed listener installed
+[I 18:52:28.858] [service:kiln-abilities.dll] kiln.abilities: sync native kiln.AimPoint (0x2c49225a, argc 4) registered
+[I 18:52:28.858] [kiln] kiln.abilities: Kiln's native kiln.AimPoint (0x2c49225a, argc 4) registered
+[I 18:52:28.858] [service:kiln-abilities.dll] kiln.abilities: sync native kiln.ZoneGround (0x7652785e, argc 4) registered
+[I 18:52:28.858] [kiln] kiln.abilities: Kiln's native kiln.ZoneGround (0x7652785e, argc 4) registered
+[I 18:52:28.861] [kiln] blocks: boot-gallery: status cold -> 1 buff(s), 1 program(s)
+[I 18:52:28.861] [kiln] blocks: boot-gallery: effect cold-hit -> effect (compiled where it is used)
+[I 18:52:28.863] [kiln] blocks: boot-gallery: item wood-token -> 1 item(s)
+[I 18:52:28.863] [kiln] blocks: boot-gallery: spell cold-bolt -> 1 item(s), 2 template(s), 2 program(s)
+[I 18:52:28.864] [kiln] blocks: boot-gallery: talent cold-talent -> 1 program(s)
+[I 18:52:28.864] [kiln] blocks: boot-gallery: 6 boot definition(s) of generation 1 active for this runtime instance
+[I 18:52:28.866] [service:kiln-content.dll] gamedata: pack section "structures" registered
+[I 18:52:28.866] [kiln] Kiln.Build: "structures" data-pack section registered with kiln.content
+[I 18:52:29.055] [service:kiln-time.dll] wind: the clouds drift to heading 84 at 26.5 m/s (read at each weather update; the game has no wind, its picture shows one fixed breeze)
+[I 18:52:29.055] [service:kiln-settings.dll] settings: GameServer instance 000001266A92CEC8 (SendServerInfo)
+[I 18:52:29.055] [service:kiln-time.dll] time: GameServer 000001266A92CEC8 syncs Daytime 00000126CF9A1010 (same as Kiln's), last sent counter 2
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: impact_simulation's view (kiln.world, session 1): ctx + tpl 1, read 6, write 1, singletons 21, other_tpl 4, other 91, events 2/14 (1168 bytes); impact::ImpactSystem at qword 34 (+0x110), impact::AttributeRegistry at qword 26
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: program 9a9d1258-d8dd-5c00-b76a-2a3efb06fdfa (0x1f6f0572) registered from kiln.assets 9a9d1258-d8dd-5c00-b76a-2a3efb06fdfa: 13 code words, max stack depth 1, 0 call(s) of Kiln natives routed
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: program e55627e4-33b4-5b99-a181-d68fb4e58bfe (0xa2d84d13) registered from kiln.assets e55627e4-33b4-5b99-a181-d68fb4e58bfe: 23 code words, max stack depth 3, 0 call(s) of Kiln natives routed
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: program 8e927c12-e63f-50b0-be36-f2739ddde5bf (0x9b996f6b) registered from kiln.assets 8e927c12-e63f-50b0-be36-f2739ddde5bf: 275 code words, max stack depth 25, 0 call(s) of Kiln natives routed
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: program 34f4d718-4a2c-5a2a-abf5-5289a7bef1de (0x514b27d5) registered from kiln.assets 34f4d718-4a2c-5a2a-abf5-5289a7bef1de: 107 code words, max stack depth 25, 0 call(s) of Kiln natives routed
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: the game's ImpactRegistry holds 572 programs (step 2); 4 Kiln program(s) from kiln.assets registered
+[I 18:52:29.110] [service:kiln-abilities.dll] kiln.abilities: natives (the world's programs are in): 4 Kiln native(s) [kiln 4] of 3936 slots, no limit per mod: they take no key of the game's registry; 0 router(s) carry their calls (argument counts none yet) through 0 route(s); the game's native registry holds 107 of the 128 keys it takes (107 the game's own)
+[I 18:52:29.114] [service:kiln-gameplay.dll] subscriber 2 (owner 13) for kinds 0x200
+[I 18:52:29.116] [service:kiln-content.dll] near memory: chunk 1 at 000001267BBD0000, 256 KB, for target 000001260F17E0B4
+[I 18:52:29.120] [service:kiln-content.dll] new content: item Kiln_Unknown_Item: 10 reference / visual field(s) and 0 list(s) from kitbash
+[I 18:52:29.120] [service:kiln-content.dll] new content: item Kiln_Unknown_Item (Common, level 1): generateRarity off, levels 1..55 -> 1, so it is made as its tooltip shows (base Weapon_T1_1H_SwordEpic_01; "rolledLoot" keeps the base's)
+[I 18:52:29.120] [service:kiln-content.dll] new content: item Kiln_Unknown_Item (0x851ddceb, c7d9a1e4-52b6-4f08-93ad-6e1f0b7c24d8) added to the server world's registry (clone of Weapon_T1_1H_SwordEpic_01 at 000001267BBD0000)
+[I 18:52:29.125] [service:kiln-content.dll] new content: item boot-gallery.wood-token (0xe6c06c05, 58a4bfd9-fecc-5e54-b9b7-803cc93fbcb8) added to the server world's registry (clone of Material_T1_Bones at 000001267BBD1550)
+[I 18:52:29.125] [service:kiln-content.dll] new content: item boot-gallery.cold-bolt: 2 reference / visual field(s) and 0 list(s) from kitbash
+[I 18:52:29.125] [service:kiln-content.dll] new content: item boot-gallery.cold-bolt (0x1db5b75f, bbbf7d6f-091e-50f8-a352-64c871665fe4) added to the server world's registry (clone of Ammo_T1_Spell_Ice_Bolt_lvl5 at 000001267BBD1D90)
+[I 18:52:29.125] [service:kiln-content.dll] new content: server world: 3 item(s), 0 recipe(s) added, 0 recipe(s) listed at their station, 0 taken off (definition version 4)
+[I 18:52:29.125] [service:kiln-content.dll] new content: server world 00000126700C0080: definitions registered 953 ms after its first step (it loads its registries while it steps, before the save is read; in its Pre): 2 item(s), 0 recipe(s)
+[I 18:52:29.125] [service:kiln-content.dll] near memory: 1 chunks, 10 of 256 KB used, 0 of 1040 MB set aside taken (9 arenas), 1 scans, 1 refused without one
+[I 18:52:29.128] [service:kiln-gameplay.dll] entity events: categories 0x1f (was 0x0)
+[I 18:52:29.128] [service:kiln-items.dll] gems: the gem handler's iterator: 256 bytes from equipment_actions' declaration (kiln.world's view) (input +0x10, consumed +0x48, forge +0xa8, WeaponGemSlot +0xe8, CurrentTransform, PlayerBasesSystemServer: the game also pays from the base's chests)
+[I 18:52:29.128] [service:kiln-settings.dll] settings: not on this game build (its GameSettings has no such field), so absent here: fishingDifficulty
+[I 18:52:29.180] [service:kiln-settings.dll] settings: the game's own ranges of 27 settings from the registry's difficulty bounds; where they differ from the server readme's: playerDivingTimeFactor 0.75 to 2 (readme 0.5 to 2), enemyDamageFactor 0.25 to 2.5 (readme 0.25 to 5), bossHealthFactor 0.2 to 4 (readme 0.2 to 5), flameLevelFogRemoval 1 to 11 (readme 0 to 20)
+[I 18:52:29.180] [service:kiln-settings.dll] settings: reflection: keen::ecs::GameSettings is 144 bytes, 37 fields, 37 usable
+[I 18:52:29.180] [service:kiln-settings.dll] settings: ready: 37 settings in the 144-byte block at 0000001ED274BED0 (instance 000001266A92CEC8, world 00000126700C0080); world singleton ecs::GameSettings: same block; preset Default; resend on
+[I 18:52:29.180] [service:kiln-settings.dll] settings: values: playerHealthFactor=1, playerManaFactor=1, playerStaminaFactor=1, playerBodyHeatFactor=1, playerDivingTimeFactor=1, enableDurability=true, enableStarvingDebuff=false, foodBuffDurationFactor=1, fromHungerToStarving=10 min, shroudTimeFactor=1, tombstoneMode=AddBackpackMaterials, enableGliderTurbulences=true, weatherFrequency=Normal, miningDamageFactor=1, plantGrowthSpeedFactor=1, resourceDropStackAmountFactor=1, factoryProductionSpeedFactor=1, perkUpgradeRecyclingFactor=0.5, perkCostFactor=1, experienceCombatFactor=1, experienceMiningFactor=1, experienceExplorationQuestsFactor=1, randomSpawnerAmount=Automatic, aggroPoolAmount=Normal, enemyDamageFactor=1, enemyHealthFactor=1, enemyStaminaFactor=1, enemyPerceptionRangeFactor=1, bossDamageFactor=1, bossHealthFactor=1, threatBonus=1, pacifyAllEnemies=false, tamingStartleRepercussion=LoseSomeProgress, dayTimeDuration=30 min, nightTimeDuration=12 min, curseModifier=Normal, flameLevelFogRemoval=11
+[I 18:52:29.180] [service:kiln-world.dll] rider recovery: mortal admission open (players): the stock teleport guard is installed (step 2)
+[I 18:52:29.203] [service:kiln-content.dll] registry view: template.components[bossHealthBar].displayName refused: an entry has no value of it
+[I 18:52:29.203] [service:kiln-content.dll] registry view: template.components[triggerSpawner].entityTemplate refused: an entry has no value of it
+[I 18:52:29.203] [service:kiln-content.dll] registry view: template.components[randomSpawner].spawnEntries refused: an entry has no value of it
+[I 18:52:29.203] [service:kiln-content.dll] registry view: template.components[knowledgeTriggerOnKill] refused: an entry has no value of it
+[I 18:52:29.203] [service:kiln-content.dll] registry view: template.components[randomLootContainer] refused: an entry has no value of it
+[I 18:52:29.203] [service:kiln-content.dll] registry view: template.components[inventoryEmptyState] refused: an entry has no value of it
+[I 18:52:29.209] [service:kiln-content.dll] registry view: template.components[mapMarker].markerId refused: an entry has no value of it
+[I 18:52:29.234] [kiln] quests: world progress: 10 spires, 68 flame shrines and sanctums, 75 shroud roots, 13 obelisks from the game's data in 0.75 s (views)
+[I 18:52:29.235] [service:kiln-players.dll] progression: live balance: the Before stage on player_level is active: a level cap or XP change refreshes the loaded characters' Level maximum and XP requirement before the game's next level-up
+[I 18:52:29.236] [kiln] net: channel kiln:station-menu v1 open (id 56, kiln)
+[I 18:52:29.236] [kiln] station menus: channel kiln:station-menu v1 open
+[I 18:52:29.279] [service:kiln-content.dll] load timing, definitions before the world: define 0 ms / 3 (max 0.2), define (locked) 0 ms / 3 (max 0.0), clone define 0 ms / 3 (max 0.1), world sync 12 ms / 4 (max 11.8), sync items 12 ms / 1 (max 11.7), build clone 10 ms / 3 (max 5.6), kitbash 4 ms / 2 (max 4.0), world items 0 ms / 2 (max 0.2), resolve item 2 ms / 4 (max 1.7), map insert 0 ms / 3 (max 0.0), sync recipes 0 ms / 1 (max 0.0), crafted notes 0 ms / 1 (max 0.0), loot 0 ms / 1 (max 0.0), drop tables 0 ms / 1 (max 0.0), near alloc 6 ms / 34 (max 5.6), is new 0 ms / 3 (max 0.0), own lists 0 ms / 3 (max 0.1), status 0 ms / 6 (max 0.0), listing 0 ms / 3 (max 0.1), texts 0 ms / 9 (max 0.0)
+[I 18:52:29.279] [service:kiln-content.dll] store lock before the world: 83412 holds, 279 ms in all, longest 88.8 ms (outside the timed phases), 0 over 100 ms; longest wait 5.9 ms, a job thread's longest 0.0 ms (-)
+[I 18:52:29.437] [kiln] station menus: the mods' station menus are declared
+[I 18:52:29.503] [service:kiln-quests.dll] knowledge: catalog: 35 NPCs (28 with an unlock requirement; NpcRegistry: -1 unlocked, version 0), 188 quests (406 steps), 5307 named queries, 4485 names
+[I 18:52:29.544] [kiln] kiln.chat: console folder E:\ds-local-445\kiln\control\console (<name>.cmd -> <name>.result.json)
+[I 18:52:29.698] [service:kiln-content.dll] reflection: keen::ItemInfo 2088 bytes, 350 fields; keen::RecipeInfo 168 bytes, 31 fields (inputs +0x28 x48 B, outputs +0x30 x24 B); keen::LootableItemInfo 36 bytes, 13 fields; keen::ecs::ItemStackInfoResource 40 bytes, 7 fields
+[I 18:52:29.724] [service:kiln-content.dll] near memory: chunk 2 at 000001259BBD0000, 832 KB, for target 000001260869F4CA
+[I 18:52:29.724] [service:kiln-content.dll] gamedata: buff clones: Kiln's copy of the buff collection at 000001259BBD0000 (278 game buffs, room for 4096 clones, 804816 bytes; 8 self-relative offsets per 184-byte record; the game's collection 000001260868DA60, 512 map buckets)
+[I 18:52:29.725] [service:kiln-content.dll] gamedata: template boot-gallery.cold-bolt.impact (9e7340f9-4a8d-5eb4-8221-1cae30d707c1, clone of Explosion_Player_Spell_IceBolt_1) registered in the server world: TemplateInfo 00000126702BF940, 12455 of 13000 template infos
+[I 18:52:29.725] [service:kiln-content.dll] gamedata: template boot-gallery.cold-bolt.projectile (7da88964-5f3c-5cbf-9107-c345d7e84aa9, clone of Projectile_Player_Staff_IceBolt_1) registered in the server world: TemplateInfo 00000126702BF9E8, 12456 of 13000 template infos
+[I 18:52:29.725] [service:kiln-content.dll] gamedata: the server world's BuffRegistry (00000126B29BFF78 +0x20) reads Kiln's buff collection: 279 buffs (1 clones)
+[I 18:52:29.725] [service:kiln-content.dll] gamedata: buff boot-gallery.cold (c531edc6-e616-54a5-97e7-5cb2c8e11b62, id 0x89663345, clone of 0xc3c07632): record 278 of Kiln's buff collection (000001259BBDC7D0)
+[I 18:52:29.725] [service:kiln-content.dll] gamedata: the game's getBuffType(0x89663345) in the server world = 000001259BBDC7D0 (the clone's record, 1 of 1); a game buff 0xcdbe9c80 = 000001259BBD0000 (Kiln's copy)
+[I 18:52:29.725] [service:kiln-content.dll] gamedata: buff batch: 1 clone(s) in the server world, one new header (279 records); Kiln keeps 1 header(s), 6360 bytes, and 804816 bytes of records (1 of 4096 clone records used)
+[I 18:52:29.727] [service:kiln-content.dll] gamedata: config vocabulary: 289 config ids with names (462 aliases) from 576 impact programs and 6 C++-read ids
+[I 18:52:29.727] [service:kiln-content.dll] gamedata ready (server world, through kiln.assets) in 18 ms: 12456 templates, 208 arsenals, 2175 sub-sequences, 279 buffs, 372 perks, 244 skill nodes, 4337 items
+[I 18:52:29.727] [service:kiln-content.dll] gamedata: template data at 000001260B569A30: protect 0x2, MEM_PRIVATE, allocation 0000012608640000
+[I 18:52:29.727] [service:kiln-content.dll] registries ready at step 12 (429 ms after the server world's first step): 4337 items, 2570 recipes (22 input categories), 4335 random-loot items, drop tables on (filled as the game loads them), loot rules on, 798 random loot tables; snapshot in 9.9 ms
+[I 18:52:29.729] [service:kiln-content.dll] memory: items data at 000001260F26A1A0: protect 0x2, MEM_PRIVATE, region 000001260F26A000 + 381.8 MB (allocation 0000012608640000)
+[I 18:52:29.729] [service:kiln-content.dll] memory: recipes data at 000001260E14F180: protect 0x2, MEM_PRIVATE, region 000001260E14F000 + 398.9 MB (allocation 0000012608640000)
+[I 18:52:29.730] [service:kiln-content.dll] memory: loot data at 000001260B227E6C: protect 0x2, MEM_PRIVATE, region 000001260B227000 + 446.1 MB (allocation 0000012608640000)
+[I 18:52:30.391] [service:kiln-content.dll] registry: 5 entries made by older front-ends (NewContent.Register, kiln.gamedata define, packs' add lists, blocks) are registry entries of their mods (5 definitions looked at, 645.0 ms with the composition)
+[I 18:52:30.417] [service:kiln-content.dll] registry (live): registry reads pass (apply; 0 field(s), tick)
+[I 18:52:30.417] [service:kiln-content.dll] data packs applied: 0 file(s), 0 change(s), 0 error(s), 0 conflict(s), 14 field(s) differ from the game's data, stack guard off, level guard off, in 1.7 ms (generation 1); writes since boot: 14 to writable memory, 0 to read-only resource pages (0 VirtualProtect pairs), 0 refused
+[I 18:52:30.417] [service:kiln-content.dll] load timing, world load: clone register 0 ms / 3 (max 0.1), clone fields 0 ms / 3 (max 0.1), clone flush 0 ms / 2 (max 0.0), gamedata ready 20 ms / 1 (max 19.8), world sync 0 ms / 9 (max 0.0), flush 0 ms / 4 (max 0.0), write batch 0 ms / 1 (max 0.0), near alloc 0 ms / 2 (max 0.0), apply packs 2 ms / 1 (max 1.8), build registries 10 ms / 1 (max 9.9), asset put 0 ms / 2 (max 0.0), game register 0 ms / 2 (max 0.0), build bytes 0 ms / 2 (max 0.0), status 0 ms / 12 (max 0.0), texts 0 ms / 1 (max 0.0), conflicts 0 ms / 1 (max 0.0)
+[I 18:52:30.417] [service:kiln-content.dll] store lock at world load: 297928 holds, 820 ms in all, longest 669.9 ms (outside the timed phases), 1 over 100 ms; longest wait 668.4 ms, a job thread's longest 0.0 ms (-)
+[W 18:52:30.417] [service:kiln-content.dll] kiln.content: registries ready check took 719 ms in the world's Pre (0 ms of it waiting for kiln.content's store lock)
+[I 18:52:30.426] [kiln] missing gamedata: world : 1 new perk / buff clone(s) recorded (1 in all): kept as placeholders if their mod goes away
+[I 18:52:30.426] [kiln] missing gamedata: world : 2 new template(s) of placed things recorded (2 in all): the world is copied first if a start does not have them
+[I 18:52:30.431] [kiln] missing content: world : 2 new item(s) recorded (2 in all): their stacks get a stand-in if their mod goes away
+[I 18:52:30.433] [mod:boot-gallery] boot-gallery: terrainConfigs[0].frictionFactor = 0.999 (the resource patch friction-mark set 0.999)
+[I 18:52:30.438] [kiln] registry reads: generation 2: 0 changed field(s) read for Kiln's catalogs in 0.1 ms (registry.json 3 KiB, a worker)
+[I 18:52:30.503] [service:kiln-content.dll] blocks of boot-gallery: 5 change(s), 0 error(s) in 0.2 ms: 2 write batch(es), 0 VirtualProtect pair(s) (writes since boot: 18 writable, 0 read-only pages, 0 VirtualProtect pairs)
+[I 18:52:30.711] [service:kiln-content.dll] gamedata: the server world's sequence registry: id map at +0x90, 2170 entries (2170 checked against the resources)
+[I 18:52:31.910] [service:kiln-content.dll] creature room: mods use 2 of the 546 templates the game leaves free (Boot Gallery (Mod.OnBoot sample) 2); 544 left; mods use 0 action sequences; Kiln makes the list bigger when they need more
+[I 18:52:32.296] [kiln] skills: game tree: clients without Kiln are refused (node 0xf800dd6a is at index 243, past the game's 243 nodes)
+[I 18:52:32.338] [service:kiln-items.dll] player-storage: main-page baseline 5 (1_Player original InventorySetup)
