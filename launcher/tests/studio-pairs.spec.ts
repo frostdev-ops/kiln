@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 const SHOTS = process.env.KILN_STUDIO_SHOTS;
-const shot = async (page: Page, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: SHOTS + "/" + name + ".png", fullPage: false }); } };
+const shot = async (page: Page, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: SHOTS + "/" + name + ".png", fullPage: false, animations: "disabled" }); } };
 type Mods = Record<string, { id: string; enabled: boolean }[]>;
 const choices = (page: Page) => page.evaluate(() => (window as unknown as { __kilnStudioMock: { state: () => { source: { mods: Record<string, unknown> } }[] } }).__kilnStudioMock.state()[0].source.mods);
 const profileIds = (page: Page) => page.evaluate(async () => {
@@ -23,6 +23,7 @@ test("a mod and its settings part are one row, one choice and one tick", async (
   // same name, no declared pair: two rows
   await expect(table.getByTestId("studio-mod-legacy-map-core")).toBeVisible();
   await expect(table.getByTestId("studio-mod-legacy-map-ui")).toBeVisible();
+  await table.getByTestId("studio-mod-legacy-map-core").scrollIntoViewIfNeeded();
   await shot(page, "pack-maker-one-row");
 
   await page.getByTestId("studio-pair-unlock-map-markers").click();
