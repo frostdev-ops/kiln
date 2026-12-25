@@ -102,6 +102,8 @@ internal sealed record CatalogMod
     /// <summary>Kiln mods: the notes its manifest carries per version, newest first (<see cref="ModInfo.Changelog"/>); empty for the
     /// rest. The detail's WHAT'S NEW section lists them.</summary>
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
+    /// <summary>A Kiln settings mod: the gameplay mod it is for (<see cref="ModInfo.SettingsFor"/>).</summary>
+    public (string Engine, string Id)? SettingsFor { get; init; }
 }
 
 /// <summary>One engine (a group of mods).</summary>
@@ -146,6 +148,8 @@ internal sealed record KilnModInput(string Id, string Name, string Version, stri
 {
     /// <summary>The mod's notes per version (<see cref="ModInfo.Changelog"/>), newest first; empty when it has none.</summary>
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
+    /// <summary>The gameplay mod this one holds the settings of (<see cref="ModInfo.SettingsFor"/>).</summary>
+    public (string Engine, string Id)? SettingsFor { get; init; }
 }
 
 /// <summary>Where <see cref="ModCatalog.Read"/> looks.</summary>
@@ -904,6 +908,7 @@ internal static class ModCatalog
                 Engine = "kiln", Id = m.Id, Name = string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name, Version = m.Version, State = state,
                 Word = m.State.ToString().ToLowerInvariant(), Reason = reason, Help = help, Folder = m.Directory, Side = side,
                 Source = "kiln", SkippedDropIn = skipped, LoadIndex = m.LoadIndex, Dependencies = m.Dependencies, Changelog = m.Changelog,
+                SettingsFor = m.SettingsFor,
             });
         }
         var known = new HashSet<string>(mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
@@ -2262,7 +2267,7 @@ internal static class ModCatalog
             Side = Mods.Side == ModSide.Client ? "client" : "server",
             ConfigDir = KilnPaths.Config,
             KilnMods = () => Kiln.Mods.All.Select(m => new KilnModInput(m.Id, m.Name, m.Version, m.Directory, m.Side, m.State, m.Error,
-                m.Dependencies, m.LoadIndex) { Changelog = m.Info?.Changelog ?? [] }).ToArray(),
+                m.Dependencies, m.LoadIndex) { Changelog = m.Info?.Changelog ?? [], SettingsFor = m.Info?.SettingsFor }).ToArray(),
         };
     }
 
