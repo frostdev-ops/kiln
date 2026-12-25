@@ -5,10 +5,13 @@ What `blows` keeps is { weapon: { alone: BLOWS, beside: BLOWS } }, alone and bes
 how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the listening mod
 heard, and why one did not begin.
 """
+from datetime import datetime
+
 from lab import seen
 
 HALVES = {"alone": "off", "beside": "on"}
-TRIES = 3  # for blows that got lost while the world was saved: Kiln loses a hit that it holds for a listener in that step, rarely, and that isn't asked here
+TRIES = 2  # a weapon can pass its target within one long step, whatever mods there are. So blows that miss on a slow server or in a save are struck once more
+SLOW = 50  # server steps a second
 
 
 def _listen(lab, who, half):
@@ -18,6 +21,14 @@ def _listen(lab, who, half):
     lab.wait("hit-listener.listening", where=f"on == {'true' if half == 'beside' else 'false'}", within_s=5)
     lab.settle(2)
     lab.read()
+
+
+def _slow(events):
+    """Whether the server was slow, or saved the world, between the marks before and after these blows."""
+    marks = [e for e in events if e["event"] == "mark"]
+    a, b = marks[0], marks[-1]
+    seconds = (datetime.fromisoformat(b["utc"]) - datetime.fromisoformat(a["utc"])).total_seconds()
+    return b["step"] - a["step"] < SLOW * seconds or any(e["event"] == "world.saved" for e in events)
 
 
 def blows(lab, who, at, weapons, times, needs=()):
@@ -33,16 +44,19 @@ def blows(lab, who, at, weapons, times, needs=()):
             _listen(lab, who, half)
             for _ in range(TRIES):
                 since = lab.mark_here()
+                lab.mark(f"{name} {half}")
                 lab.do("swing", who.name, at=at, times=times)
                 lab.came("swing.done", where=f"bot == {who.bot.id}", count=times, within_s=14 * times + 12, since=since)  # the longest that the agent tries
                 these = f"by == {who.bot.entity} and target == {number}"
                 hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
                 heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
+                lab.mark(f"{name} {half} done")
+                lab.came("mark", count=2, within_s=5, since=since)
                 new = lab.record.events[since[0]:]
                 done = [e for e in new if e["event"] == "swing.done" and e["bot"] == who.bot.id]
                 out[name][half] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard,
                                        why=next((e["error"] for e in done if e.get("error")), ""))
-                if hits >= times or not any(e["event"] == "world.saved" for e in new):
+                if hits >= times or not _slow(new):
                     break
     return out
 

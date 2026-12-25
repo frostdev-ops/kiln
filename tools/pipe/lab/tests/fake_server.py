@@ -82,7 +82,9 @@ class Server:
         if self.agent:
             self.last += 1
         if self.agent and name != self.how.get("drops"):
-            self.events.write(json.dumps(dict(event=name, step=self.step(), utc=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), **fields)) + "\n")
+            now = time.time()
+            utc = f"{time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(now))}.{int(now % 1 * 1000):03d}Z"
+            self.events.write(json.dumps(dict(event=name, step=self.step(), utc=utc, **fields)) + "\n")
             self.events.flush()
 
     def when(self, moment):
