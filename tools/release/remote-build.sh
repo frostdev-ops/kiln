@@ -19,6 +19,8 @@
 # KILN_REMOTE: hz2. KILN_REMOTE_TOOLS: the folder of tools/run. KILN_REMOTE_HOLD=FILE: a file that keeps other tools' jobs off
 # the machine while it exists; made here for the build and removed at its end (one that is there already stays).
 # KILN_REMOTE_SIGN_NEW: runtime files (their paths in the runtime zip) that the last release did not have.
+# KILN_PIPE_STAGES="checks files": 4 and most of 5 happen while the build still runs (releasing.md, "Files that come early").
+# KILN_REMOTE_GAME_KBPS (2500): how fast the files come then while a game runs. KILN_REMOTE_CHECK_CORES (4): for the checks here.
 # For a comparison build of an old release only, with keys made for the test: KILN_REMOTE_TEST=DIR (DIR/sign signs PE files,
 # DIR/updater.key), KILN_REMOTE_WORK=DIR (the --work path there), KILN_REMOTE_SITE_REV (the site's commit), KILN_RELEASE_OVERLAY
 # (release.sh: newer build scripts for that release's sources). Such a folder has a TEST-SIGNED file beside it and no closing
