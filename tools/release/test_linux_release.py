@@ -65,8 +65,7 @@ def rpm_fixture(data, compressor="gzip"):
     if compressor == "gzip":
         payload = gzip.compress(body, mtime=0)
     else:
-        import compression.zstd
-        payload = compression.zstd.compress(body)
+        payload = subprocess.run(["zstd", "-q", "-c"], input=body, stdout=subprocess.PIPE, check=True).stdout
     return lead + header([], b"") + header(entries, store) + payload
 
 
@@ -389,13 +388,18 @@ class LinuxReleaseTests(unittest.TestCase):
     def test_rpm_compressed_payload_is_actually_checked(self):
         for compression in ("gzip", "zstd"):
             with self.subTest(compression=compression):
-                if compression == "zstd" and sys.version_info < (3, 14):
-                    self.skipTest("Python 3.14 packs zstd")
+                if compression == "zstd" and not shutil.which("zstd"):
+                    self.skipTest("no zstd here")
                 p = self.dir / f"probe-{compression}.rpm"
                 p.write_bytes(rpm_fixture(self.elf().read_bytes(), compression))
                 s = self.scan(p)
                 self.assertEqual(s.elfs, 1, s.problems)
                 self.assertTrue(any("GLIBC_2.99" in p for p in s.problems), s.problems)
+                which = shutil.which
+                with patch.object(release.shutil, "which", lambda x: None if x == "zstd" else which(x)):
+                    s = self.scan(p)
+                # a newer 7z has unpacked it by itself; an older one cannot, and then the message names what is missing
+                self.assertTrue(s.elfs == 1 or compression == "zstd" and any("the program zstd is needed" in p for p in s.problems), s.problems)
 
     def test_empty_linux_package_cannot_pass(self):
         p = self.elf("empty.AppImage")
@@ -776,6 +780,53 @@ runuser() { echo 'kilnctl 1.0'; return 19; }
         for other in ("kiln 0.2.0-dev", "kiln 0.2.0-dev.99.1", "kiln ", VERSION):
             with self.subTest(other=other):
                 self.assertNotEqual(self.cli_versions(f"kilnctl {VERSION}", kiln=other), 0)
+
+    def signatures(self, setups=("windows", "nexus/windows"), runtime=("kiln/core/kiln-core.dll", "kiln/dotnet/hostfxr.dll"), broken=""):
+        """check_authenticode with a 7z that unpacks a folder, Python as unzip, and an authenticode.sh that says what it was given."""
+        shutil.rmtree(self.dir / "signed", ignore_errors=True)
+        d, out = self.dir / "signed", self.dir / "signed/release"
+        for f in ("ck", "bin", "release/runtime", "release/sdk"):
+            (d / f).mkdir(parents=True)
+        for f in setups:
+            (out / f / "setup.exe").mkdir(parents=True)
+            (out / f / "setup.exe/kiln-launcher.exe").touch()
+        with zipfile.ZipFile(out / f"runtime/kiln-runtime-{VERSION}.zip", "w") as z:
+            for name in runtime:
+                z.writestr(name, "MZ")
+        if broken == "runtime":
+            (out / f"runtime/kiln-runtime-{VERSION}.zip").write_bytes(b"PK\x03\x04")
+        elif broken.endswith("empty"):
+            (out / broken.removesuffix(" empty") / "setup.exe/kiln-launcher.exe").unlink()
+        seven = d / "bin/7z"
+        seven.write_text(f'#!/bin/bash\n[[ -z "{broken}" || $4 != *"/release/{broken}/setup.exe" ]] || exit 2\ncp -r "$4/." "${{3#-o}}"\n')
+        unzip = d / "bin/unzip"
+        unzip.write_text('#!/bin/bash\n[[ "$1 $3" == "-q -d" ]] && exec python3 -I -m zipfile -e "$2" "$4"\n')
+        verify = d / "authenticode.sh"
+        verify.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+        for f in (seven, unzip, verify):
+            f.chmod(0o755)
+        script = ('set -euo pipefail; source "$1"; here=$2 ck=$2/ck out=$2/release version=$3 S=setup.exe setup=$4 nexus_setup=$5; '
+                  'if check_authenticode; then exit 0; else exit 1; fi')
+        return subprocess.run(["bash", "-c", script, "test", str(HERE / "checks.sh"), str(d), VERSION, *(
+            "x" if f in setups else "" for f in ("windows", "nexus/windows"))], text=True, capture_output=True,
+            env=dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}"))
+
+    def test_every_program_of_ours_goes_to_the_signature_check(self):
+        for setups in (("windows", "nexus/windows"), ("windows",), ()):
+            with self.subTest(setups=setups):
+                r = self.signatures(setups)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.count("/kiln-launcher.exe"), len(setups), r.stdout)
+                self.assertEqual(r.stdout.count("/kiln-core.dll"), 1)
+                self.assertNotIn("hostfxr", r.stdout)
+
+    def test_what_cannot_be_unpacked_is_no_good_signature(self):
+        for broken in ("windows", "nexus/windows", "windows empty", "nexus/windows empty", "runtime"):
+            with self.subTest(broken=broken):
+                r = self.signatures(broken=broken)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        r = self.signatures(runtime=("kiln/dotnet/hostfxr.dll",))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
 
 
