@@ -151,7 +151,7 @@ int main(int,char** argv){
  kiln::compat::selected=&rules;
  const char service[]="kiln.internal.original-code";
  check(kiln::api_service({service,sizeof(service)-1},2)==&rules,"any KilnApi caller can reach the private table by name");
- check(!kiln::api_service({service,sizeof(service)-1},3),"private lookup refuses a newer version");
+ check(!kiln::api_service({service,sizeof(service)-1},kiln::compat::kOriginalCodeVersion+1),"private lookup refuses a newer version");
  const auto reads=kiln::sigdb::read_calls;
  uint8_t probe=0;
  check(!rules.read(base+0x1000,&probe,4131) && !rules.read(base+0x1000,nullptr,1) && !rules.read(base+0x1000,&probe,0) && kiln::sigdb::read_calls==reads,"core callback rejects oversized, null and empty reads before sigdb");
