@@ -50,6 +50,9 @@ uint32_t g_fields = 0;
 int64_t g_ctx_job = -1, g_slice_storage = -1, g_storage_kind = -1, g_world_storage = -1;
 int64_t g_row = 0, g_row_size = 0, g_actor_slot = -1;  // player_control_action_sequence's iterator, from rbp
 int64_t g_velocity = -1;                                // locomotion's row: the velocity slot
+int64_t g_find_info = -1, g_info_slot = -1;             // AttrFind's result: the definition; the definition: its slot
+// keen::ecs::AttributeComponent, by the types' own names
+uint64_t g_root_at = 0, g_storage_at = 0, g_flags_at = 0, g_count_at = 0;
 int64_t g_zone_state = -1, g_zone_countdown = -1, g_zone_flags = -1, g_zone_bit = 0;
 int64_t g_fall_frame = 0, g_fall_pct = -1;
 // component offsets by the types' own names, for reading back
@@ -107,22 +110,22 @@ bool player_row(uintptr_t ctx, KilnEntity* entity, uint32_t* kind_out) {
 
 // ---- stamina and mana -----------------------------------------------------------------------------------------------
 // The game's current and maximum attribute values, found as the game's own network_stamina_attribute finds them (Air
-// Time). The root id and the offset's range are checked, so a layout that changed writes nothing.
+// Time). The root id and the slot are checked, so a component that is not this attribute's is left alone.
 bool attribute(const uint8_t* data, void* registry, uint32_t id, int32_t* out) {
     alignas(16) uint8_t result[32]{};
     if (!gf::items::attrFind::call(g_owner, result, id, registry).ok()) return false;
-    // kiln-game-value: the attribute lookup's result (status byte, then the definition), as players/progression.cpp reads it
-    const auto* def = read<const uint8_t*>(result + 8);
-    if (result[0] || !def || read<uint32_t>(def) != read<uint32_t>(data)) return false;
-    // kiln-game-value: the component's value offset and the definition's slot, as the game's stamina system adds them
-    const uint32_t offset = read<uint16_t>(data + 4) + 4u * read<uint16_t>(def + 12);
+    const auto* def = read<const uint8_t*>(result + g_find_info);
+    if (result[0] || !def || read<uint32_t>(def) != read<uint32_t>(data + g_root_at)) return false;
+    const uint32_t slot = read<uint16_t>(def + g_info_slot);
+    if (slot >= data[g_count_at]) return false;
+    const uint32_t offset = read<uint16_t>(data + g_storage_at) + 4u * slot;
     if (offset < 8 || offset > 36) return false;
     *out = read<int32_t>(data + offset);
     return true;
 }
 void hold_attribute(void** slot, void* registry, const Range& range, uint32_t id, uint32_t max_id) {
     const auto* data = static_cast<const uint8_t*>(*slot);
-    if (!data || !registry || !(data[6] & 1) || !id || !max_id) return;
+    if (!data || !registry || !(data[g_flags_at] & 1) || !id || !max_id) return;  // flags bit 0: initialised
     int32_t current = 0, maximum = 0;
     if (!attribute(data, registry, id, &current) || !attribute(data, registry, max_id, &maximum) || current < 0) return;
     const int32_t want = attribute_value(current, maximum, range);
@@ -376,7 +379,12 @@ uint32_t resolve() {
     if (g_api->feature(str("players.step_holds")) && displacement("players/step.row", &g_row) &&
         constant("players/step.rowSize", &g_row_size) && g_row_size > 0 && g_row_size <= 0x4000 && g_combat &&
         g_combat->attribute_ids && gf::items::attrFind::is_resolved() && gf::combat::attrAdd::is_resolved() &&
-        gf::players::writeAttributes::is_resolved())
+        gf::players::writeAttributes::is_resolved() && constant("players/attr_find.info", &g_find_info) && g_find_info > 0 &&
+        g_find_info <= 24 && constant("players/attr_info.slot", &g_info_slot) && g_info_slot >= 0 && g_info_slot <= 0xff &&
+        field_offset(types, "keen::ecs::AttributeComponent", "rootId", &g_root_at) &&
+        field_offset(types, "keen::ecs::AttributeComponent", "storageOffset", &g_storage_at) &&
+        field_offset(types, "keen::ecs::AttributeComponent", "flags", &g_flags_at) &&
+        field_offset(types, "keen::ecs::AttributeComponent", "storageCount", &g_count_at))
         fields |= (1u << kStamina) | (1u << kMana);
     g_velocity_hash = g_world->component_hash(str("keen::ecs::Velocity"));
     if (gf::creatureFlight::flyingStep::is_resolved() && gf::creatureFlight::writeVelocity::is_resolved() &&

@@ -57,7 +57,7 @@
   "features": {
     "players.step_holds": {
       "symbols": ["players/ControlRowFirst", "players/ControlRowMore"],
-      "constants": ["players/step.row", "players/step.rowSize"]
+      "constants": ["players/step.row", "players/step.rowSize", "players/attr_find.info", "players/attr_info.slot"]
     },
     "players.step_zone": {
       "symbols": ["players/ZoneTickState", "players/ZoneTickCountdown"],
