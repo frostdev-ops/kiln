@@ -55,7 +55,7 @@ internal static unsafe class EquipmentScenes
     private static readonly string[] Names =
         ["Ring of the Flameborn", "Eternal Acid Bite Ring", "Verzauberter Ring der uralten Wächterin", "Amulet of the Hollow Halls", "炎の護符"];
 
-    private static EquipmentSheet Sample(int slots, bool fits)
+    internal static EquipmentSheet Sample(int slots, bool fits)
     {
         var all = new ExtraEquipmentSlotView[slots];
         for (var i = 0; i < slots; i++)

@@ -154,6 +154,26 @@ internal static unsafe class ShellScenes
         ["equipment-button-controller"] = new(1920, 1080, r => EquipmentScenes.Button(r)) { Input = "xbox" },
         ["equipment-button-long"] = new(1920, 1080, r => EquipmentScenes.Button(r, "AUSRÜSTUNGSVERWALTUNG DER FLAMMENGEBORENEN")) { UiScale = 1.5f, TextScale = 1.4f },
         ["equipment-button-wide"] = new(3440, 1440, r => EquipmentScenes.Button(r)),
+        // the panel for the same slots while the Equipment Manager is off (EquipmentPanelScenes.cs)
+        ["equipment-panel"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 3)),
+        ["equipment-panel-many"] = new(1920, 1080, r => EquipmentPanelScenes.Page(r, 16)),
+        // the boxes for modded slots on the game's Character page (EquipmentBoxScenes.cs; kiln#408): 1, 3 and more slots than
+        // room at 16:9, 21:9, 16:10 and the largest Kiln size and text scale, the pointer on one, and a controller
+        ["equipment-boxes-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-hover"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)),
+        ["equipment-boxes-controller"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3)) { Input = "xbox" },
+        ["equipment-boxes-controller-on"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox" },
+        ["equipment-boxes-wide-1"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-wide-3"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-wide-many"] = new(3440, 1440, r => EquipmentBoxScenes.Page(r, 32)),
+        ["equipment-boxes-16x10-1"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 1)),
+        ["equipment-boxes-16x10-3"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 3)),
+        ["equipment-boxes-16x10-many"] = new(1280, 800, r => EquipmentBoxScenes.Page(r, 16)),
+        ["equipment-boxes-max-1"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-max-3"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 3, hover: 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["equipment-boxes-max-many"] = new(1920, 1080, r => EquipmentBoxScenes.Page(r, 16, focus: true)) { Input = "xbox", UiScale = 1.5f, TextScale = 1.4f },
         // the creative menu (CreativeScenes.cs; Jace's report 12-01: 2560x1440, the default Kiln size, creative mode off, the
         // Items page clipped at its right edge and its list through the frame): off and on at 1440p, at the largest Kiln size and
         // text scale (150 % and 140 %), at 1080p, a controller in the item grid, the Powers and World pages, a search without a
