@@ -256,6 +256,11 @@ void managed_host_view() {
     check(api_register_service_services(1, visuals, &holds_tbl) == KILN_OK &&
           api_service_managed_host(visuals, 1) == &holds_tbl && !api_service(visuals, 1),
           "only the host and Kiln services see the creature visual bridge");
+    constexpr char rides_name[] = "kiln.internal.world.rides";
+    const KilnStr rides{rides_name, sizeof rides_name - 1};
+    check(api_register_service_services(1, rides, &holds_tbl) == KILN_OK &&
+          api_service_managed_host(rides, 1) == &holds_tbl && !api_service(rides, 1),
+          "only the host and Kiln services see kiln.world's rides table");
     constexpr char view_name[] = "kiln.internal.rider_view";
     const KilnStr riders{view_name, sizeof view_name - 1};
     check(api_register_service(1, riders, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
