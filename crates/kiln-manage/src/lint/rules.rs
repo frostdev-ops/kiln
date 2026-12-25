@@ -2173,9 +2173,9 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
             match &served {
                 Some(set) if !set.contains(&bin) => {
                     let rel = pathdiff(&bin, manifest_path.parent().unwrap_or(Path::new(".")));
-                    out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {rel}, which {} does not list: kiln.assets will not serve it (cook with --update-manifest)", display_rel(&manifest_path, &m.root))));
+                    out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {rel}, which {} does not list: kiln.assets will not serve it, and a .kiln whose cook at install adds it is refused (cook with --update-manifest, then pack)", display_rel(&manifest_path, &m.root))));
                 }
-                None => out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {stem}.bin, but there is no {} to serve it", display_rel(&manifest_path, &m.root)))),
+                None => out.push(Diagnostic::new(&f.display, codes::COOK_UNLISTED, st.span, &format!("this step writes {stem}.bin, but there is no {} to serve it, and a .kiln whose cook at install writes one is refused", display_rel(&manifest_path, &m.root)))),
                 _ => {}
             }
         }

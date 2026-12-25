@@ -266,6 +266,11 @@ enum {
     KILN_FLIGHT_VELOCITY_ATTITUDE = 1u << 0, /* attitude is set, else the body levels out */
     KILN_FLIGHT_VELOCITY_PIVOT = 1u << 1,    /* only with ATTITUDE: pivot is set, else the body turns about its feet */
     KILN_FLIGHT_VELOCITY_PLACE = 1u << 2,    /* place and max_mps are set and count instead of the velocity */
+    /* Stay on the ground (1.0): the velocity's x and z (with PLACE: the way to it over x and z) as ordered, the height
+     * from the terrain and buildings under and ahead of the body; velocity_y and place.y are ignored. The body stays in
+     * the engine's flying state. It stops at a drop, a wall or a slope too steep for it and deep water, and stands where
+     * the ground can't be read. KilnFlightReading.walk says which. A core before 1.0 answers KILN_ERR_INVALID_ARGUMENT. */
+    KILN_FLIGHT_VELOCITY_ON_GROUND = 1u << 3,
 };
 enum { KILN_LAND_AT_SITE = 1u << 0 };            /* site is set, else right below */
 
@@ -284,6 +289,17 @@ enum {
 
 /* KilnFlightReading.ground */
 enum { KILN_FLIGHT_GROUND_UNKNOWN = 0, KILN_FLIGHT_GROUND_FOUND = 1, KILN_FLIGHT_GROUND_NONE = 2 };
+
+/* KilnFlightReading.walk: what became of a KILN_FLIGHT_VELOCITY_ON_GROUND order in this step. */
+enum {
+    KILN_FLIGHT_WALK_NONE = 0,        /* no such order was carried out; also a core before 1.0 */
+    KILN_FLIGHT_WALK_ON_GROUND = 1,   /* it follows the ground */
+    KILN_FLIGHT_WALK_COMING_DOWN = 2, /* still above the ground, on its way down to it */
+    KILN_FLIGHT_WALK_LEDGE = 3,       /* stopped: the ground ahead falls away */
+    KILN_FLIGHT_WALK_STEEP = 4,       /* stopped: a wall or a slope too steep ahead */
+    KILN_FLIGHT_WALK_WATER = 5,       /* stopped: the water ahead is too deep */
+    KILN_FLIGHT_WALK_UNKNOWN = 6,     /* stopped: the ground can't be read now */
+};
 
 /* KilnFlightReading.flags */
 enum {
@@ -437,7 +453,7 @@ typedef struct KilnFlightReading {
     /* With KILN_FLIGHT_READING_PLACE: KilnFlightVelocity.place and max_mps of the last order, as given. */
     KilnVec3 place;
     float max_mps;
-    uint32_t reserved4;
+    uint32_t walk; /* KILN_FLIGHT_WALK_* (1.0); 0 from an older core */
 } KilnFlightReading;
 
 typedef struct KilnCreatureControlApi {

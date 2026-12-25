@@ -642,7 +642,7 @@ fn with_leave_out(mut cmd: Command, leave_out: bool) -> Command {
 }
 
 /// Recipes with sound steps the blocks made, so that deleting the last sound block also removes its steps.
-fn has_sound_blocks(dir: &Path) -> bool {
+pub fn has_sound_blocks(dir: &Path) -> bool {
     let has_sounds = std::fs::read_dir(dir.join("blocks")).into_iter().flatten().flatten()
         .any(|e| e.path().extension().is_some_and(|x| x == "json") && read_jsonc(&e.path()).is_some_and(|d| d.get("sounds").is_some()));
     has_sounds || read_jsonc(&dir.join("assets/cook.json")).is_some_and(|d| d.get("blockSounds").is_some())

@@ -54,6 +54,8 @@ For managed mods both commands produce:
 
 `KilnPackageOutputPath` chooses the output directory; a relative value is relative to the project, not the shell's
 current directory. `kiln pack --json` returns `package` for the `.kiln` and keeps `zip` for the release ZIP.
+Since 1.0 it also returns `warnings` when a player's cook would change the package's own lists, which the launcher
+refuses at install ([KL512](lint.md#kl512-cook-unlisted)); the package is made all the same.
 Native projects still produce their existing folder-layout ZIP, not a `.kiln`.
 
 KilnPack includes the output of the build-time bake, such as `blocks/generated/<id>.json`, after the build finishes.

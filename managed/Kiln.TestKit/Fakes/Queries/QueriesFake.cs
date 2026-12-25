@@ -102,6 +102,7 @@ internal static unsafe class QueriesAbi
         public nint PlacementVolumeBy, Coverage, WaterLakes, WaterLakeSet;
         public delegate* unmanaged[Cdecl]<RayUsageResult*, RayUse*, uint, int> RayUsage;  // since 1.0, offset 216
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> CollidersBy;  // since 1.0, offset 224
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesWithBy;  // since 1.0, offset 232
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -205,6 +206,7 @@ internal sealed unsafe class QueriesFake : IKitFake
             t->RayVoxelsBy = (nint)(delegate* unmanaged[Cdecl]<ulong, QueriesAbi.RayRequest*, QueriesAbi.RayResult*, int>)&RayVoxelsBy;
             t->RayUsage = &RayUsage;
             t->CollidersBy = &CollidersBy;
+            t->EntitiesWithBy = &EntitiesWithBy;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(QueriesAbi.Service, (nint)_table);
@@ -381,7 +383,19 @@ internal sealed unsafe class QueriesFake : IKitFake
     private static int Entities(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_) =>
         EntitiesCore(req, ids, capacity, out_);
 
-    private static int EntitiesCore(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
+    // As the service: the entities that have the component, then entities' own shape and order.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int EntitiesWithBy(ulong owner, NativeStr component, QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
+    {
+        if (component.Ptr == null || component.Len == 0)
+        {
+            if (out_ != null) out_->Ok = 0;
+            return FakeTables.InvalidArgument;
+        }
+        return EntitiesCore(req, ids, capacity, out_, WorldTable.Hash(new ReadOnlySpan<byte>(component.Ptr, checked((int)component.Len))));
+    }
+
+    private static int EntitiesCore(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_, uint? component = null)
     {
         try
         {
@@ -400,7 +414,8 @@ internal sealed unsafe class QueriesFake : IKitFake
                 return FakeTables.Ok;
             }
             var found = new List<(double D2, uint Id)>();
-            foreach (var id in world.Entities)
+            IEnumerable<uint> listed = component is { } hash ? world.With(hash) ?? [] : world.Entities;
+            foreach (var id in listed)
             {
                 if (id == req->Exclude || world.PositionOf(id) is not { } p) continue;
                 double dx = p.X - req->Center.X, dy = p.Y - req->Center.Y, dz = p.Z - req->Center.Z;

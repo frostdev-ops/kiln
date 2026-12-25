@@ -59,6 +59,9 @@ await Teleport.ToEntity(player, otherPlayer);       // 1.5 m beside it, ground s
 await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a PlayerSpawnPoint entity
 ```
 
+`World.Has` looks only at the thing itself, not at its template: a component the template holds for every entity of its
+kind answers false (a rock's `MiningNode`, for example; `Harvesting.TargetOf` is the way to ask that one).
+
 - The task completes on the tick thread 2-3 steps after the call (about 80-120 ms on a dedicated server; FindGround
   waits for the destination to stream: up to ~1.3 s for 1 km per EMF). `Status`, `Position`, `Distance`, `Flags`
   (`OffTarget`, `RawTarget`, `TimedOut`), `Steps`, `Reason`.
