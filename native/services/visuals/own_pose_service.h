@@ -8,7 +8,7 @@
 
 namespace kop {
 void init(const KilnApi* api, KilnOwner owner);                            // kiln_plugin_main
-KilnResult register_service(const KilnApi* api, KilnOwner owner);          // kiln.internal.own_bones
+KilnResult pose_register(const KilnApi* api, KilnOwner owner);             // kiln.internal.own_bones
 void ready(const KilnCapsApi* caps, const KilnWorldApi* world);            // on_ready: visuals.own_bones
 void retire(KilnOwner owner);                                              // a mod is stopping
 void unload();                                                             // on_unload

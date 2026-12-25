@@ -1595,7 +1595,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "visuals: kiln.internal.body_physics could not be registered; body colliders, step height and camera stay vanilla");
     if (kcm::creatures_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.creature_model could not be registered; an unchanged creature is logged without the reason");
-    if (kop::register_service(api, owner) != KILN_OK)
+    if (kop::pose_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.own_bones could not be registered; mods' own bones don't move");
     if (kbl::layer_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.bone_layer could not be registered; characters' bones stay the game's");

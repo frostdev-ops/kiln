@@ -326,11 +326,11 @@
     "native/services/visuals/own_pose.cpp#install": [
       "const KilnResult rc = g_world->game_program_wrap"
     ],
+    "native/services/visuals/own_pose.cpp#pose_register": [
+      "return api->register_service"
+    ],
     "native/services/visuals/own_pose.cpp#ready": [
       "void ready(const KilnCapsApi"
-    ],
-    "native/services/visuals/own_pose.cpp#register_service": [
-      "return api->register_service"
     ],
     "native/services/visuals/visuals.cpp#api_hide_attachments": [
       "g_draw.hook = AttachmentDraw"
@@ -343,8 +343,7 @@
       "const KilnResult rc = api",
       "if (kmr::model_ref_register",
       "if (kbp::physics_register",
-      "if (kcm::creatures_register",
-      "if (kop::register_service"
+      "if (kcm::creatures_register"
     ],
     "native/services/visuals/visuals.cpp#on_appearance_prefix_after": [
       "void on_appearance_prefix_after"

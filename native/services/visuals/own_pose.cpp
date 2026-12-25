@@ -581,8 +581,8 @@ void init(const KilnApi* api, KilnOwner owner) {
     g_owner = owner;
 }
 
-KilnResult register_service(const KilnApi* api, KilnOwner owner) {
-    return api->register_service(owner, ks(KILN_OWN_BONES_SERVICE), &kService);
+KilnResult pose_register(const KilnApi* api, KilnOwner owner) {
+    return api->register_service(owner, KilnStr{KILN_OWN_BONES_SERVICE, sizeof(KILN_OWN_BONES_SERVICE) - 1}, &kService);
 }
 
 void ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
