@@ -1329,7 +1329,7 @@ public sealed class RidersLabTestMod : Mod
             await Fought(foes, seconds);
             await Steps(3);  // the last blow held is put back
             now.Kiln = Counts().Zip(was, (after, before) => after - before).ToArray();
-            Say("INFO", $"{name}: {now.Blows} blow(s) landed, damage [{string.Join(" ", now.Amounts.Order())}], {now.Offers.Count} offered; " +
+            Say("INFO", $"{name}: kiln.combat saw {now.Kiln[0]}; {now.Blows} blow(s) landed, damage [{string.Join(" ", now.Amounts.Order())}], {now.Offers.Count} offered; " +
                         $"kiln.combat held {now.Kiln[1]}, let {now.Kiln[2]} go, canceled {now.Kiln[3]}, {now.Kiln[4]} repeat(s); " +
                         $"the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}; " +
                         string.Join(", ", now.Hits.GroupBy(h => h.Kind).OrderBy(g => g.Key).Select(g => $"[{g.Key}: {string.Join(" ", g.Select(h => h.Amount).Order())}]")));
@@ -1372,10 +1372,15 @@ public sealed class RidersLabTestMod : Mod
             var other = same.Where(h => !plain[h.Kind].Contains(h.Amount)).ToList();
             return (same.Count, other.Count, other.Select(h => $"{h.Kind} did {h.Amount}, without {string.Join(" ", plain[h.Kind].Distinct().Order())}").Distinct().ToList());
         }
-        var text = $"a handler that does nothing keeps no blow from the player: without one {watch.Blows} and {again.Blows} blows in 2 x 30 s, " +
-                   $"with one {through.Blows} in 30 s; meanwhile kiln.combat held {through.Kiln[1]} hit(s) and let {through.Kiln[2] + through.Kiln[3]} go";
-        if (bare < 4) Say("SKIP", "blows under a handler: fewer than 4 came without one, nothing was asked: " + text);
-        else Check(through.Blows / 30.0 >= bare / 60.0 / 3 && (through.Kiln[1] == 0 || through.Kiln[2] + through.Kiln[3] > 0), text);
+        // How often the creatures swing differs widely from phase to phase (2 to 16 in 30 s with no handler at all), so
+        // a count says nothing by itself: every hit kiln.combat held must come back (or be canceled), and every blow
+        // the handler was shown must land.
+        static (ulong Held, ulong Back) Held(Seen x) => (x.Kiln[1], x.Kiln[2] + x.Kiln[3]);
+        var lost = through.Offers.Keys.Count(k => !through.Landed.ContainsKey(k));
+        var text = $"a handler that does nothing keeps no blow from the player: kiln.combat held {Held(through).Held} hit(s) and gave {Held(through).Back} back, " +
+                   $"{through.Offers.Count} blows shown to the handler, {through.Blows} landed, {lost} shown and not landed; without a handler {watch.Blows} and {again.Blows} blows in 2 x 30 s";
+        if (Held(through).Held == 0) Say("SKIP", "blows under a handler: nothing was held, so nothing was asked: " + text);
+        else Check(Held(through).Back >= Held(through).Held && through.Blows > 0 && lost <= 1, text);
 
         var offered = through.Offers.Count == 0 ? 0 : through.Offers.Values.Max(l => l.Count);
         var unseen = through.Landed.Keys.Count(k => !through.Offers.ContainsKey(k));
@@ -1422,10 +1427,10 @@ public sealed class RidersLabTestMod : Mod
         else Check(offered <= 2 && unmarked == 0, text);
 
         var strange = Against(knock).Other;
-        text = $"a handler for knockbacks alone keeps no blow from the player: {knock.Blows} blows in 20 s, {knock.Knocks} knockback event(s), at most {knock.Most} landing(s) per blow, " +
-               $"{strange} with another amount than without it; kiln.combat held {knock.Kiln[1]} and let {knock.Kiln[2] + knock.Kiln[3]} go";
-        if (bare < 4) Say("SKIP", "blows under a knockback handler: fewer than 4 came without one, nothing was asked: " + text);
-        else Check(knock.Blows / 20.0 >= bare / 60.0 / 3 && knock.Most <= 1 && strange == 0, text);
+        text = $"a handler for knockbacks alone keeps no blow from the player: kiln.combat held {Held(knock).Held} hit(s) and gave {Held(knock).Back} back, {knock.Blows} blows landed, " +
+               $"{knock.Knocks} knockback event(s), at most {knock.Most} landing(s) per blow, {strange} with another amount than without it";
+        if (Held(knock).Held == 0) Say("SKIP", "blows under a knockback handler: nothing was held, so nothing was asked: " + text);
+        else Check(Held(knock).Back >= Held(knock).Held && knock.Blows > 0 && knock.Most <= 1 && strange == 0, text);
         Clear();
     }
 
