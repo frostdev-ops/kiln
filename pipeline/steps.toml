@@ -14,6 +14,9 @@ why = "the server image that `pipe run server-image` made: image.tar and what wa
 [input.symbols]
 why = "the debug symbols of the release's programs"
 
+[input.relay]
+why = "what the PC signed for a build on a rented machine: signed.jsonl, and updater.pub (tools/release/lib/remote-early.sh)"
+
 [input.receipt]
 why = "receipt.json and notes.md of the release; pipe gives this folder itself"
 

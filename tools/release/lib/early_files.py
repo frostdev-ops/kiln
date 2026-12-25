@@ -11,16 +11,19 @@ On the machine that builds; lib/early-files.sh calls these, EARLY is <work>/earl
 On the PC that started the build; lib/remote-early.sh calls it:
   pull CONFIG.json                       fetches what is listed until the folder is whole. Exit 0: it is; 3: it gave up, and says why
 
-A list is EARLY/lists/STAGE.json as tools/pipe reads it (tools/pipe/stages.py), or EARLY/also/NAME.json, which has the files' times too. It is
-written under another name and renamed when its files are there. On the PC a file has its name only when its hash is the listed one: until
-then it lies in another folder, CONFIG's "arriving", where a transfer that was cut goes on."""
+Each has two lists: EARLY/files/NAME.json for the PC, with the files' times, and for a stage then EARLY/lists/STAGE.json, as tools/pipe reads
+it (tools/pipe/stages.py). A list is written under another name and renamed when its files are there; a file does not change after that, not
+even its time. On the PC a file has its name only when its hash is the listed one: until then it lies in another folder, CONFIG's "arriving",
+where a transfer that was cut goes on."""
 import concurrent.futures
+import fcntl
 import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -28,6 +31,7 @@ import time
 
 SCHEMA = 1
 GIVE_UP_S = 600     # so long without the machine, and the files come after the build, as they do without the word
+ENDED_S = 60        # the same once the build has ended
 GAME_S = 20         # tools/run's game watcher touches its file every 5 s while a game runs
 TRIES = 3           # so often may one file arrive with another content than the listed one
 
@@ -79,7 +83,7 @@ def mode_of(st):
 # ---------------------------------------------------------------- on the machine that builds
 
 def copy(source, early, name):
-    """[mode, sha256] of the copy EARLY/release/NAME. A copy, not a link: a later stage may write into its own file again."""
+    """[mode, sha256, time] of the copy EARLY/release/NAME. A copy, not a link: a later stage may write into its own file again."""
     to = f"{early}/release/{name}"
     if os.path.lexists(to):
         raise Trouble(f"{name} is there from an earlier stage")
@@ -92,7 +96,12 @@ def copy(source, early, name):
     os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
     os.makedirs(os.path.dirname(to), exist_ok=True)
     os.rename(tmp, to)
-    return [mode_of(st), h.hexdigest()]
+    return [mode_of(st), h.hexdigest(), st.st_mtime_ns]
+
+
+def give(early, stage, commit, rows, **more):
+    write_list(f"{early}/files/{stage}.json", {"name": stage, "commit": commit, "folder": f"{early}/release", "files": rows, **more})
+    write_list(f"{early}/lists/{stage}.json", {"stage": stage, "commit": commit, "inputs": {"release": [r[:3] for r in rows]}})
 
 
 def put(early, stage, commit, words):
@@ -101,17 +110,17 @@ def put(early, stage, commit, words):
         name, _, source = w.partition("=")
         name += os.path.basename(source) if name[-1:] in ("", "/") else ""
         rows.append([name, *copy(source, early, name)])
-    write_list(f"{early}/lists/{stage}.json", {"stage": stage, "commit": commit, "inputs": {"release": rows}})
+    give(early, stage, commit, rows)
 
 
 def folder(early, commit, out, stages):
     given = {}
     for s in stages[:-1]:
         try:
-            with open(f"{early}/lists/{s}.json", "rb") as f:
-                given.update({p: [mode, sha] for p, mode, sha in json.load(f)["inputs"]["release"]})
+            with open(f"{early}/files/{s}.json", "rb") as f:
+                given.update({p: row for p, *row in json.load(f)["files"]})
         except FileNotFoundError:
-            write_list(f"{early}/lists/{s}.json", {"stage": s, "commit": commit, "inputs": {"release": []}})
+            give(early, s, commit, [])
     with open(f"{out}/SHA256SUMS", encoding="utf-8") as f:
         sums = {line[66:]: line[:64] for line in f.read().splitlines()}
     sums["SHA256SUMS"] = sha_of(f"{out}/SHA256SUMS")
@@ -119,49 +128,48 @@ def folder(early, commit, out, stages):
     for p in sorted({*there, *sums, *given}):
         if p not in there or p not in sums:
             raise Trouble(f"{p}: " + ("not in SHA256SUMS" if p in there else "not in the finished folder"))
-        row = [mode_of(there[p]), sums[p]]
-        if (given[p] if p in given else copy(f"{out}/{p}", early, p)) != row:
+        row = given.get(p) or copy(f"{out}/{p}", early, p)
+        if row[:2] != [mode_of(there[p]), sums[p]]:
             raise Trouble(f"{p} in the finished folder is another file than the one that was given out")
+        if row[2] != there[p].st_mtime_ns:   # what the PC has already keeps its time, so its last look at this folder finds nothing to do
+            os.utime(f"{out}/{p}", ns=(row[2], row[2]))
         rows.append([p, *row])
-    write_list(f"{early}/also/release.json", {"name": "release", "commit": commit, "folder": out, "files": [[*r, there[r[0]].st_mtime_ns] for r in rows]})
-    write_list(f"{early}/lists/{stages[-1]}.json", {"stage": stages[-1], "commit": commit, "inputs": {"release": rows}})
+    give(early, stages[-1], commit, rows, out=out)
 
 
 def also(early, name, commit, root, suffix):
     there = sorted(files_of(root, suffix).items())
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         sums = list(pool.map(lambda x: sha_of(f"{root}/{x[0]}"), there))
-    write_list(f"{early}/also/{name}.json", {"name": name, "commit": commit, "folder": os.path.realpath(root),
-                                             "files": [[p, mode_of(st), sha, st.st_mtime_ns] for (p, st), sha in zip(there, sums)]})
+    write_list(f"{early}/files/{name}.json", {"name": name, "commit": commit, "folder": os.path.realpath(root),
+                                              "files": [[p, mode_of(st), sha, st.st_mtime_ns] for (p, st), sha in zip(there, sums)]})
 
 
 # ---------------------------------------------------------------- on the PC
 
-def checked(text, what, commit):
+def checked(text, name, commit):
     """A list from the machine. It decides which files this PC writes, so nothing in it may lead out of the folder."""
     try:
         d = json.loads(text)
-        rows = d["inputs"]["release"] if "inputs" in d else d["files"]
-        ok = d["schema"] == SCHEMA and all(
-            len(r) == (3 if "inputs" in d else 4) and isinstance(r[0], str) and r[0] and r[0].isprintable() and not r[0].startswith("/")
-            and os.path.normpath(r[0]) == r[0] and r[0].split("/")[0] != ".." and r[1] in ("644", "755") and re.fullmatch("[0-9a-f]{64}", r[2])
-            and all(isinstance(t, int) for t in r[3:]) for r in rows)
-    except (ValueError, KeyError, TypeError, AttributeError):
+        ok = d["schema"] == SCHEMA and d["name"] == name and isinstance(d["folder"], str) and all(
+            len(r) == 4 and isinstance(r[0], str) and r[0] and r[0].isprintable() and not r[0].startswith("/") and os.path.normpath(r[0]) == r[0]
+            and r[0].split("/")[0] != ".." and r[1] in ("644", "755") and re.fullmatch("[0-9a-f]{64}", r[2]) and isinstance(r[3], int) for r in d["files"])
+    except (ValueError, KeyError, TypeError):
         ok = False
     if not ok:
-        raise Trouble(f"{what} from the machine is no list of files")
+        raise Trouble(f"the list {name} from the machine is no list of its files")
     if d["commit"] != commit:
-        raise Trouble(f"{what} from the machine is of another commit than {commit}")
-    return d, rows
+        raise Trouble(f"the list {name} from the machine is of another commit than {commit}")
+    return d, d["files"]
 
 
 class Pull:
     def __init__(self, c, say=print):
         self.c, self.say = c, say
         self.have = {}    # sha256 -> a file here with that content
-        self.listed = {}  # path in the release folder -> [mode, sha256]
-        self.taken = set()
+        self.listed = {}  # path in the release folder -> [mode, sha256, time]
         self.down = None  # since when the machine does not answer
+        self.lock = os.open(c["lock"], os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)   # held as long as anything of this may write, rsync too
 
     # ---- the connection
 
@@ -186,7 +194,7 @@ class Pull:
                 if self.down is None:
                     self.down = now
                     self.say(f"{e}: trying again")
-                if now - self.down > self.c.get("give_up_s", GIVE_UP_S):
+                if now - self.down > (ENDED_S if os.path.exists(self.c["ended"]) else self.c.get("give_up_s", GIVE_UP_S)):
                     raise Trouble(f"the machine did not answer for {now - self.down:.0f} s: {e}") from None
                 time.sleep(self.c.get("pause_s", 3))
 
@@ -205,7 +213,7 @@ class Pull:
                 listed.write("".join(n + "\0" for n in names or ()).encode())
                 listed.seek(0)
                 p = subprocess.Popen(["rsync", *limit, "--timeout=60", "-e", shlex.join(self.c["ssh"]), *args],
-                                     stdin=listed if names else subprocess.DEVNULL, stdout=said, stderr=said)
+                                     stdin=listed if names else subprocess.DEVNULL, stdout=said, stderr=said, pass_fds=[self.lock])
                 try:
                     while p.poll() is None and self.playing() == slow:
                         time.sleep(0.2)
@@ -228,24 +236,23 @@ class Pull:
     # ---- the files
 
     def look(self):
-        """The lists that the machine has: names like lists/runtime and also/symbols."""
+        """The names of the lists that the machine has."""
         said = self.on(f"cd {shlex.quote(self.c['early'])} 2>/dev/null || exit 0; [ ! -e failed ] || {{ echo 'failed:'; cat failed; exit 0; }}; "
-                       "for f in lists/*.json also/*.json; do [ ! -e \"$f\" ] || echo \"$f\"; done")
+                       "for f in files/*.json; do [ ! -e \"$f\" ] || echo \"$f\"; done")
         if said.startswith("failed:"):
             raise Trouble("the machine stopped giving files out early: " + "".join(x if x.isprintable() else " " for x in said[7:300]).strip())
-        return [n[:-5] for n in said.split() if re.fullmatch(r"(lists|also)/[a-z0-9-]+\.json", n)]
+        return re.findall(r"^files/([a-z0-9-]+)\.json$", said, re.M)
 
     def list(self, name):
-        text = self.patient(lambda: self.on(f"cat {shlex.quote(self.c['early'])}/{name}.json"))
-        return checked(text, f"the list {name}", self.c["commit"])
+        return checked(self.patient(lambda: self.on(f"cat {shlex.quote(self.c['early'])}/files/{name}.json")), name, self.c["commit"])
 
     def fetch(self, source, to, rows):
-        """Every file of the rows (path, mode, sha256[, time]) into the folder `to`, from the folder `source` there. Returns how many bytes came."""
+        """Every file of the rows (path, mode, sha256, time) into the folder `to`, from the folder `source` there. Returns how many bytes came."""
         arriving, came = self.c["arriving"], 0
         os.makedirs(arriving, exist_ok=True)
         for attempt in range(TRIES + 1):
             missing = []
-            for p, mode, sha, *when in rows:
+            for p, mode, sha, when in rows:
                 full = f"{to}/{p}"
                 if self.have.get(sha) != full and not (os.path.isfile(full) and not os.path.islink(full) and sha_of(full) == sha):
                     if sha not in self.have or not self.twin(self.have[sha], full, sha):
@@ -253,15 +260,14 @@ class Pull:
                         continue
                 self.have[sha] = full
                 os.chmod(full, int(mode, 8))
-                if when:
-                    os.utime(full, ns=(when[0], when[0]))
+                os.utime(full, ns=(when, when))
             if not missing:
                 return came
             if attempt == TRIES:
                 raise Trouble(f"{missing[0]} arrived {TRIES} times, and never as its list says")
             self.patient(lambda: self.rsync("--times", "--partial", "--inplace", "-z", "--compress-choice=zstd", "--from0", "--files-from=-",
                                             f"{self.c['host']}:{source}/", f"{arriving}/", names=missing))  # noqa: B023
-            wanted = {p: sha for p, _, sha, *_ in rows}
+            wanted = {p: sha for p, _, sha, _ in rows}
             for p in missing:
                 got, full = f"{arriving}/{p}", f"{to}/{p}"
                 came += os.path.getsize(got)
@@ -302,41 +308,33 @@ class Pull:
 
     def stage(self, name):
         t0 = time.monotonic()
-        d, rows = self.list(f"lists/{name}")
-        if d.get("stage") != name:
-            raise Trouble(f"the list of {name} is the one of {str(d.get('stage'))[:40]!r}")
-        for p, mode, sha in rows:
-            if self.listed.setdefault(p, [mode, sha]) != [mode, sha]:
+        d, rows = self.list(name)
+        new = [r for r in rows if r[0] not in self.listed]
+        for p, *row in rows:
+            if self.listed.setdefault(p, row) != row:
                 raise Trouble(f"{p}: {name} lists another file than an earlier stage")
-        new = [r for r in rows if r[0] not in self.taken]
-        came = self.fetch(f"{self.c['early']}/release", self.c["to"], new)
-        self.taken.update(r[0] for r in new)
-        inputs = {"release": rows}
+        came = self.fetch(d["folder"], self.c["to"], new)
+        inputs = {"release": [r[:3] for r in rows]}
         if name == self.c["stages"][-1]:
-            inputs["relay"] = self.whole(rows)
+            inputs["relay"] = self.whole(d.get("out"))
         write_list(f"{self.c['lists']}/{name}.json", {"stage": name, "commit": d["commit"], "inputs": inputs})
         self.say(f"{name}: {len(new)} files, {came / 1e6:.1f} MB in {time.monotonic() - t0:.1f} s")
 
-    def whole(self, rows):
-        """The finished folder: nothing else is in it, and it has the times and rights of the one there, so the last look (fetch_folder)
-        finds nothing to do. Returns the files that say what this PC signed, for the checks here."""
-        d, timed = self.list("also/release")
-        if [r[:3] for r in timed] != rows:
-            raise Trouble("the machine's two lists of the finished folder differ")
-        self.only(self.c["to"], {r[0] for r in rows})
-        for p, _, _, when in timed:
-            os.utime(f"{self.c['to']}/{p}", ns=(when, when))
-        self.patient(lambda: self.rsync("-a", "--delete", f"{self.c['host']}:{d['folder']}/", f"{self.c['to']}/"))
-        out = []
+    def whole(self, out):
+        """The finished folder: nothing else is in it, and remote-build.sh's own look at it (fetch_folder) finds nothing to do. Returns the files
+        that say what this PC signed, for the checks here."""
+        self.only(self.c["to"], self.listed)
+        self.patient(lambda: self.rsync("-a", "--delete", f"{self.c['host']}:{out}/", f"{self.c['to']}/"))
+        relay = []
         for name, source in sorted(self.c["relay"].items()):
             with open(source, "rb") as f:
                 write(f"{self.c['relay_to']}/{name}", f.read())
-            out.append([name, "644", sha_of(f"{self.c['relay_to']}/{name}")])
-        return out
+            relay.append([name, "644", sha_of(f"{self.c['relay_to']}/{name}")])
+        return relay
 
     def beside(self, name):
         t0 = time.monotonic()
-        d, rows = self.list(f"also/{name}")
+        d, rows = self.list(name)
         to = self.c["also"][name]
         os.makedirs(to, exist_ok=True)
         came = self.fetch(d["folder"], to, rows)
@@ -345,8 +343,14 @@ class Pull:
 
     def run(self):
         """Until the folder is whole and what lies beside it is here. Trouble: it will not be."""
-        shutil.rmtree(self.c["lists"], ignore_errors=True)
-        os.makedirs(self.c["lists"])
+        for n in range(self.c.get("lock_s", 120) + 1):
+            try:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if n == self.c.get("lock_s", 120):
+                    raise Trouble("a transfer of an earlier run still writes here") from None
+                time.sleep(1)
         os.makedirs(self.c["to"], exist_ok=True)
         for root in (self.c["to"], *self.c["also"].values()):   # what an earlier run fetched
             for p in files_of(root) if os.path.isdir(root) else ():
@@ -355,8 +359,8 @@ class Pull:
         while stages:
             ended = os.path.exists(self.c["ended"])   # asked first: what the build listed before its end is seen below
             there = self.patient(self.look)
-            now = [("stage", s) for s in stages[:-1] if f"lists/{s}" in there] + [("beside", n) for n in beside if f"also/{n}" in there]
-            if not now and stages[:-1] == [] and f"lists/{stages[-1]}" in there:
+            now = [("stage", s) for s in stages[:-1] if s in there] + [("beside", n) for n in beside if n in there]
+            if not now and stages[:-1] == [] and stages[-1] in there:
                 now = [("stage", stages[-1])]
             for kind, name in now:
                 getattr(self, kind)(name)
@@ -375,6 +379,7 @@ def pull(config):
 
     def say(text):
         print(f"early files ({time.monotonic() - t0:.0f} s): {text}", flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # so that the transfer that runs is ended too
     try:
         Pull(c, say).run()
     except (Trouble, OSError) as e:

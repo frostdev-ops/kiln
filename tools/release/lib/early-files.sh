@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Sourced by release.sh when KILN_PIPE_STAGES has the word files (docs/kiln/launcher/releasing.md, "Files that come early"): what a stage has
-# finished is copied to $work/early/release under its final name and listed in $work/early/lists/STAGE.json (lib/early_files.py). A PC that
+# finished is copied to $work/early/release under its final name and then listed (lib/early_files.py). A PC that
 # started the build on a rented machine fetches it then, and with the word checks the checks begin on it (pipe_checks_early).
 # Nothing here ends a release: after any trouble $work/early/failed says what it was, and files and checks wait for the finished folder,
 # as they do without the word.
@@ -8,7 +8,7 @@ early_dir=$work/early
 early_stages=(export cli runtime launcher-linux launcher-linux-final launcher-windows sdk samples folder)   # [stage.*] in pipeline/steps.toml
 
 early_failed() { [[ -e $early_dir/failed ]]; }
-early_begin() { rm -rf -- "$early_dir" && mkdir -p "$early_dir"/{release,lists,also,tmp}; }
+early_begin() { rm -rf -- "$early_dir" && mkdir -p "$early_dir"/{release,lists,files,tmp}; }
 
 # early_stage STAGE: it is finished, or taken from the run before. `preflight`: the API's XML files are there.
 early_stage() {
