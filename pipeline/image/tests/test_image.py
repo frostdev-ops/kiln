@@ -141,6 +141,36 @@ class Compiler(unittest.TestCase):
         self.assertIn("must be PART=PATH", self.check("mac=s")[1])
 
 
+class Link(unittest.TestCase):
+    """rust-link.py: the linker sees the same names whatever rustc's folder is called."""
+
+    def link(self, name, coding=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(f"{tmp}/bin")
+            os.makedirs(f"{tmp}/out/{name}")
+            with open(f"{tmp}/out/{name}/symbols.o", "w", encoding="ascii") as f:
+                f.write("symbols")
+            with open(f"{tmp}/bin/lld-link", "w", encoding="ascii") as f:  # says what it was given and reads its file
+                f.write('#!/bin/sh\nfor a; do case $a in @*) tr -d "\\0" <"${a#@}" | tail -c +3;; *) echo "$a";; esac; done\ncat "$OUT/rustc-link/symbols.o"\nexit 7\n')
+            os.chmod(f"{tmp}/bin/lld-link", 0o755)
+            args = [f"/DEF:{tmp}/out/{name}/lib.def", f"{tmp}/out/{name}/symbols.o", f"/OUT:{tmp}/out/x.dll"]
+            if coding:
+                with open(f"{tmp}/out/{name}/args", "w", encoding=coding) as f:
+                    f.write("\n".join(args) + "\n")
+                args = [f"@{tmp}/out/{name}/args"]
+            r = subprocess.run([sys.executable, REPO / "pipeline/run/rust-link.py", *args], capture_output=True, text=True,
+                               env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "OUT": f"{tmp}/out"})
+            self.assertEqual((7, ""), (r.returncode, r.stderr))
+            self.assertEqual([name], os.listdir(f"{tmp}/out"))
+            return r.stdout.replace(tmp, "")
+
+    def test_the_name_is_always_the_same_and_the_files_are_found(self):
+        want = "/DEF:/out/rustc-link/lib.def\n/out/rustc-link/symbols.o\n/OUT:/out/x.dll\nsymbols"
+        self.assertEqual(want, self.link("rustcAbC123"))
+        self.assertEqual(want, self.link("rustcZZ9xy0"))
+        self.assertEqual(want, self.link("rustcZZ9xy0", "utf-16"))
+
+
 class Built(unittest.TestCase):
     def test_the_pinned_digest_belongs_to_the_recipe_and_the_known_steps_to_the_digest(self):
         contents = image.pinned()["contents"]  # raises when pipeline/image was changed and not built again

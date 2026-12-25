@@ -9,7 +9,8 @@ contents = "422d392509b4fdf48face1106777a79853e0a5d28cd76fcc9822f32339beb3cd"
 "known-linux" = "e1e6ce22c605c947a15da9bd0a9ec45c693fbe494b16fe8cd762b13fc3eaa4e5"
 
 [step.rust-windows]
-"known_windows.dll" = "6a2be9eae7cc2d92ad8537a90eb435af92fd4d4915299ee0da797916ef7322d2"
+"known_windows.dll" = "e5ee7e5897b571a699b4853815e014364b893b2cc5e432dcd5f88aa6cf6ac4ff"
+"known_windows.pdb" = "3db908a5051d78ef5cc6b38eb0bec84bacad35d496c21269e156f2676b5d9872"
 
 [step.dotnet-lib]
 "Known.deps.json" = "53024fe8d9259f04ccff9d84e1c8230b9632b4bbc4f47b587cb49c58be129cee"

@@ -52,6 +52,7 @@ current list gives others under the same SDK number, so the list itself is pinne
 `rust-toolchain.toml` of the folder it is started in, or above it; where there is none, the step sets `KILN_RUST` to a part of
 `lock.toml`. All versions are in the image, and the image is in the key; a part's own `rust-toolchain.toml` is one of its declared
 files, so that is in the key too.
+`pipeline/run/third-party-compiler.py PART=FILE` reads the compiler's commit out of the finished files and compares it with the part's.
 
 ## In a step
 
@@ -63,7 +64,8 @@ files, so that is in the key too.
 | `/tmp`, `$HOME` | empty, gone afterwards. Everything else is read only |
 
 Paths are the same on every machine, so a path in a binary is too. The **user's number** is not: write archives with
-`--owner=0 --group=0`. A file keeps the time of its checkout: do not let a time get into an output.
+`--owner=0 --group=0`. A file keeps the time of its checkout: do not let a time get into an output. **Windows Rust** programs differ
+from build to build unless they are linked with `/Brepro` and `pipeline/run/rust-link.py` (it says why); `known/rust-windows` shows how.
 
 A step that reads a file it does not declare fails, and the log says which file the repository has. When the engine runs a red
 step once more with the whole repository in view, each file that it opens is noted by `strace`; if it is green then, the

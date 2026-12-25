@@ -4,7 +4,7 @@ schema = 1
 [check.image-tests]
 discover = "pipeline/image/tests/test_*.py"
 run      = "pipeline/run/image-tests.sh {name}"
-src      = ["pipeline/image/**", "pipeline/run/third-party-compiler.py", "tools/pipe/*", "tools/pipe/tests/made_up.py",
+src      = ["pipeline/image/**", "pipeline/run/third-party-compiler.py", "pipeline/run/rust-link.py", "tools/pipe/*", "tools/pipe/tests/made_up.py",
              "tools/release/lib/remote-vm.sh", "tools/release/linux-build/Dockerfile"]
 needs    = ["docker"]
 env      = ["PIPE_STORE"]
@@ -20,7 +20,7 @@ why      = "the build image and the seal: {name}"
 
 [check.image-known]
 run      = "pipeline/run/image-known.sh"
-src      = ["pipeline/image/**", "tools/pipe/*"]
+src      = ["pipeline/image/**", "pipeline/run/rust-link.py", "tools/pipe/*"]
 needs    = ["docker"]
 env      = ["PIPE_STORE"]
 cores    = 5

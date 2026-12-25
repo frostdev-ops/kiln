@@ -14,13 +14,14 @@ import threading
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 STEPS = ("win-dll", "rust-linux", "rust-windows", "dotnet-lib", "nsis-setup")
+MORE = {"rust-windows": ["pipeline/run/rust-link.py"]}  # what a step reads beside its own folder
 Step = collections.namedtuple("Step", "name run src kind")
 
 
 def make(seal, name, tmp, cores):
     """Runs one step sealed. Returns (Ended, {output: sha256}, the log's text)."""
     import execute
-    files = sorted(p.relative_to(REPO).as_posix() for p in (HERE / name).rglob("*") if p.is_file())
+    files = sorted(p.relative_to(REPO).as_posix() for p in (HERE / name).rglob("*") if p.is_file()) + MORE.get(name, [])
     step = Step(f"known-{name}", (f"pipeline/image/known/{name}/build.sh",), tuple(files), "build")
     base = pathlib.Path(tmp) / name
     for d in ("src", "dep", "in", "out", "tmp", "home"):
