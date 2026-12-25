@@ -197,6 +197,7 @@
     "native/services/items/equip_logic.h:22": "inline int selection_index",
     "native/services/items/equip_logic.h:37": "inline uint8_t slot_type_of",
     "native/services/items/equip_logic.h:47": "// The keen::EquipmentSlot an",
+    "native/services/items/fishing.cpp:212-252": "bool apply_count_write",
     "native/services/items/fishing.cpp:251-275": {"text": "bool ensure_hook_installed", "offset": 3},
     "native/services/items/fishing.cpp:260": "const KilnApi* api = items_api();\nconst auto* hooks = api ? static_cast<const KilnHooksApi*>(",
     "native/services/items/fishing.cpp:365-430": {"text": "const KilnResult rc = g_engine.subscribe_catch", "offset": 2},
