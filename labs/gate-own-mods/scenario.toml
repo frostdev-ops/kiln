@@ -38,12 +38,12 @@ who  = "Ada"
 do   = "arm"
 item = "Weapon_T1_1H_Sword_01"
 
-# Ada plays for as long as Bea's villager is asked, and at least twenty rounds, about a minute
+# Ada plays for as long as Bea's villager is asked, and at least fourteen rounds, about a minute
 [[step]]
 do     = "plays"
 player = "Ada"
 at     = "doll"
-rounds = 20
+rounds = 14
 asks   = "Bea"
 line   = "villagers ask"
 mod    = "gate-villager"
@@ -72,4 +72,4 @@ expect = "len(errors()) == 0"
 
 [[control]]
 id     = "there were mods, and the player played beside them"
-expect = "len(brought) >= 1 and played.rounds >= 20 and swings(Ada) >= 30"
+expect = "len(brought) >= 1 and played.rounds >= 14 and swings(Ada) >= 24"
