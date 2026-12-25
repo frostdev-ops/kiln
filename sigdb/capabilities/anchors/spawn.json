@@ -39,8 +39,8 @@
     "native/services/spawn/spawn.cpp:1098-1144": "KilnResult i_spawn_item",
     "native/services/spawn/spawn.cpp:1136": "if (entity >= 1 && entity",
     "native/services/spawn/spawn.cpp:1307-1349": "KilnResult i_cleanup",
-    "native/services/spawn/spawn.cpp:1900": "(game::can_track_owner",
-    "native/services/spawn/spawn.cpp:1902": "\nconst KilnSpawnApi kTable = {",
+    "native/services/spawn/spawn.cpp:1914": "(game::can_track_owner",
+    "native/services/spawn/spawn.cpp:1916": "\nconst KilnSpawnApi kTable = {",
     "native/services/spawn/spawn_owner.h:29": "constexpr uint32_t kCompImpactHierarchy",
     "native/services/spawn/tests/spawn_owner_sigdb_test.py:26-27": "FEATURE = \"spawn.owner"
   }

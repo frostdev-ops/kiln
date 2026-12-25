@@ -185,7 +185,7 @@ struct KilnStartGuardApi {
 }
 
 /// begin's skip 2 (KILN_START_SKIPPED_CUT_OFF); anything else but 0 is a crash.
-const SKIPPED_CUT_OFF: u32 = 2;
+const SKIPPED_CUT_OFF: u32 = 2; // kiln-game-value: not a game value: a number of Kiln's own interface
 
 /// One mod DLL's start, written down for Kiln's crash guard while this lives. `skipped`: why it must not be loaded.
 /// Without the service (an older kiln-core) every DLL simply loads.

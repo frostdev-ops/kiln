@@ -118,7 +118,7 @@
       "evidence": [
         "native/services/playeranim/numbers.cpp:328-339",
         "native/services/playeranim/numbers.cpp:417-443",
-        "docs/re/npc-internals.md:257"
+        "docs/re/npc-internals.md:258"
       ],
       "confidence": "checked",
       "note": "stages after actor_animation, around locomotion_animation and around server_to_network_animation_graph_input in the server world, around the last two in the player's own prediction, after network_to_client_animation_graph_input in a client's world (for creatures only those after locomotion_animation and around the sending in the server world, and the client's), each held to the program's contract. An absent program or field in the server world makes the row unavailable with its name. Without the prediction's stages the numbers are still right there; without those around the sending a start's seconds are sent in every step; without the client's, what plays on the server's clock stands at its first picture on that client and the row says so."

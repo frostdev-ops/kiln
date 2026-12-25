@@ -15,7 +15,7 @@ internal static unsafe class GameplayNative
     /// <summary>The event struct's size from 0.2.0-dev.31.33 (host_kind, object appended); an older DLL sends 0xC0.</summary>
     public const uint EventSizeV2 = 0xC8;
     /// <summary>The event struct's size from 1.0 (the box of a build event appended); an older DLL sends less.</summary>
-    public const uint EventSizeV3 = 0x100;
+    public const uint EventSizeV3 = 0x100;  // kiln-game-value: not a game value: the size of Kiln's own event struct
     // KILN_GAMEPLAY_BOX_*
     public const uint BoxContains = 1;
 

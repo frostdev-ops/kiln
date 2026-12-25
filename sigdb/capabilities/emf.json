@@ -221,9 +221,9 @@
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:1145-1149",
+        "native/core/src/boot.cpp:1160-1164",
         "native/core/src/log.cpp:220-225",
-        "native/core/src/api.cpp:192-195"
+        "native/core/src/api.cpp:194-197"
       ],
       "confidence": "checked",
       "note": "AddLogListener is no read: it writes Kiln's callback into the game's listener list through the game's own function (no layout of Kiln's; the call shape rests on that function's bytes). The listener itself only records, but the registration is a write into the game: class 3."
@@ -254,11 +254,11 @@
       "writes": [
         {
           "what": "an entity created",
-          "at": "native/services/spawn/spawn.cpp:1944"
+          "at": "native/services/spawn/spawn.cpp:1959"
         }
       ],
       "evidence": [
-        "native/services/spawn/spawn.cpp:1944"
+        "native/services/spawn/spawn.cpp:1959"
       ],
       "confidence": "checked",
       "note": "entities spawned through the game's create path"
@@ -341,7 +341,7 @@
       "class": 1,
       "evidence": [
         "native/services/world/world.cpp:83",
-        "native/services/queries/queries.cpp:335"
+        "native/services/queries/queries.cpp:337"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

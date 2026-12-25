@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localPlayer (the bases this client knows, copied when a mod asks; reads only)
 // kiln.bases.client (kiln_client_bases.h): the bases a game client knows, read from its own memory when a mod asks
 // (client_bases_core.h; feature bases.client, sigdb/symbols/client.d/client-bases.json). The read is GreeneyeDS's Find's
 // and Quick Deposit's (MIT, Copyright (c) 2026 Greeneye0).
