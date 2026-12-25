@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "PlayerRules.AirJumps and AirJumpSpeed: the game's double jump (players/JumpStep, the two places that ask it, its skill test and the jump's bookkeeping), statically matched in the server build 27410843 and the client build 27410447. The method is Greeneye0's Air Time's (MIT, Copyright (c) 2026 Greeneye0).",
+  "comment": "PlayerRules.AirJumps and AirJumpSpeed: the game's double jump (players/JumpStep, the two places that ask it, its skill test and the jump's bookkeeping) and the glider's press, statically matched in the server build 27410843 and the client build 27410447. The method is Greeneye0's Air Time's (MIT, Copyright (c) 2026 Greeneye0).",
   "symbols": {
     "rules/AirJumpOffer": {
       "comment": "The jump-type chooser, the store of its flags argument right before it calls players/JumpStep: rdx = the DynamicLocomotion, [rsp+0x28] = now (ns), [rdi] = the ProgramContext.",
@@ -13,6 +13,18 @@
       "comment": "The glider's may-I-open check, at its test of the jump count, reached only while the character falls: rdi = the DynamicLocomotion, r14 = the ProgramContext, rsi = now (ns). It asks players/JumpStep and keeps the glider shut while a jump is possible.",
       "find": [
         { "pattern": "80 BF {players/motion.jumpCount:d32} 00 76 ?? 48 8D 54 24 ?? C7 44 24 48 01 01 01 01 49 8B CE C7 44 24 4C 01 01 01 01 E8 ?? ?? ?? ?? 4C 8B 8C 24 ?? ?? ?? ?? 48 8D 4C 24 ?? 4C 8B 84 24 ?? ?? ?? ?? 48 8B D7 C6 44 24 30 00 48 8B 00 48 89 44 24 28 48 8D 44 24 48 48 89 44 24 20 E8 {players/JumpStep:rel32}" }
+      ]
+    },
+    "rules/AirJumpGlidePress": {
+      "comment": "The player's action step (world/PlayerSystem), its glider press: the button went down, and the ability test (10 = glider) just answered in al. r13 = the input (its button masks at 0 and 8), rsi = the ProgramContext, [rbp+rules/action.motion] = the DynamicLocomotion. Right after it the step reads whether the glider may open (byte +0x34 bit 0x40), and an opened glider uses up both the glider's and the jump's press.",
+      "find": [
+        { "scope": { "symbol": "world/PlayerSystem.GlidePressedCall", "size": 128 }, "pattern": "B2 0A E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? F6 40 34 40", "offset": 7 }
+      ]
+    },
+    "rules/AirJumpActionMotion": {
+      "comment": "Anchor only, in the same step's updraft branch: where its frame keeps the pointer to the DynamicLocomotion.",
+      "find": [
+        { "pattern": "48 8B 85 {rules/action.motion:d32} 45 33 ED F6 80 ?? ?? ?? ?? 40 0F 85" }
       ]
     },
     "rules/AirJumpSkill": {
@@ -58,13 +70,18 @@
     "players/motion.airJumpFrom": { "min_votes": 2, "comment": "The int64 (ns) players/JumpStep measures the double jump's time window from." },
     "players/motion.jumpTime": { "min_votes": 1, "comment": "DynamicLocomotion.lastJumpTime (int64 ns)." },
     "players/motion.state": { "min_votes": 1, "comment": "DynamicLocomotion.state (u8, keen::ecs::LocomotionState; 2 = Falling)." },
-    "players/jump.impulseY": { "min_votes": 1, "comment": "The stack offset of the jump impulse's upward part in the bookkeeping." }
+    "players/jump.impulseY": { "min_votes": 1, "comment": "The stack offset of the jump impulse's upward part in the bookkeeping." },
+    "rules/action.motion": { "min_votes": 1, "comment": "The player's action step (world/PlayerSystem): rbp + this holds the pointer to the character's DynamicLocomotion." }
   },
   "features": {
     "rules.air_jumps": {
       "symbols": [
         "rules/AirJumpOffer",
         "rules/AirJumpGlideOffer",
+        "rules/AirJumpGlidePress",
+        "rules/AirJumpActionMotion",
+        "world/PlayerSystem.GlidePressedCall",
+        "gameplay/ProgramTime",
         "rules/AirJumpSkill",
         "rules/AirJumpCommit",
         "rules/AirJumpImpulse",
@@ -79,7 +96,8 @@
         "players/motion.airJumpFrom",
         "players/motion.jumpTime",
         "players/motion.state",
-        "players/jump.impulseY"
+        "players/jump.impulseY",
+        "rules/action.motion"
       ]
     }
   }

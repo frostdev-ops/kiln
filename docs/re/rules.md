@@ -526,18 +526,25 @@ Since 1.0 (`rules/AirJump*`, sigdb/symbols/server.d/rules-air.json). The game's 
 component. The bookkeeping writes `lastJumpTime` (+0xb8) for every jump and `takeOffTime` only for jump types 10 to 13
 (not the double jumps, 2 to 4), so the time Kiln offers is the later of the two, and at most 0.5 s ago.
 Two callers: the jump-type chooser, and `player_can_trigger_glider`, which keeps the glider shut while it answers a jump.
-The bookkeeping after a jump adds one to `jumpCount` (+0x155) and the jump's impulse to the velocity. Kiln's four mid
-hooks:
+The bookkeeping after a jump adds one to `jumpCount` (+0x155) and the jump's impulse to the velocity.
+
+The glider's answer is kept apart from its press. Every step `player_can_trigger_glider` (client `0x427c60`) writes
+whether it may open into bit 0x40 of the byte at +0x34 of the player's action state. The action step
+(`world/PlayerSystem`) then takes a press of the glider button (37): ability test 10, that bit, the action's cost; an
+opened glider uses up the press of the glider and of the jump button (32). So with one key for both, the bit alone decides
+between a jump and the glider. Kiln's five mid hooks:
 
 | Site | Where | What | client 27410447 | server 27410843 |
 |---|---|---|---|---|
 | `rules/AirJumpOffer` | the chooser's call to `players/JumpStep` | rdx swapped for a copy that says what the rule allows | `0x42abcf` | `0x1c81ef` |
-| `rules/AirJumpGlideOffer` | the glider check's test of `jumpCount` | rdi swapped the same way; after it rdi is only passed to `players/JumpStep`, then restored from the stack | `0x427dad` | `0x1c53cd` |
+| `rules/AirJumpGlideOffer` | the glider check's test of `jumpCount` | rdi swapped for a copy with no jump left, so the glider may open; after it rdi is only passed to `players/JumpStep`, then restored from the stack | `0x427dad` | `0x1c53cd` |
+| `rules/AirJumpGlidePress` | the action step, after the glider press's ability test | al = 0 when the jump button went down in the same step and the rule has a jump to take: the press stays the jump's. r13 = the input, `[rbp + rules/action.motion]` = the motion | `0x2e32df` | `0xcdc7f` |
 | `rules/AirJumpSkill` | after the skill test inside `players/JumpStep` | al = 1 when rsi is the copy | `0x42959a` | `0x1c6bba` |
 | `rules/AirJumpCommit` | the bookkeeping, before it counts | `jumpCount` made 1 for a jump out of a fall with none before it; velocity y held to `AirJumpSpeed` | `0x428349` | `0x1c5969` |
 
-The method is Air Time's (Greeneye0, MIT); Air Time changes the code at its places, Kiln only swaps registers there and
-writes the two values. Not seen at runtime.
+The method is Air Time's (Greeneye0, MIT), which leaves the glider's check to the game and tells a short press from a long
+one itself; Air Time changes the code at its places, Kiln only swaps registers there and writes the two values. Not seen
+at runtime.
 
 ### 7.5 The updraft: `rules/UpdraftSpent` and `rules/UpdraftStart` **[refl] [dis]**
 Since 1.0 (sigdb/symbols/server.d/rules-updraft.json). The player's action step starts an updraft when jump is pressed

@@ -58,6 +58,17 @@ int main() {
     o = offer(0, INT64_MIN, INT64_MIN + 1, 1);
     check(o.from == INT64_MIN, "a clock at its end does not wrap");
 
+    // one press of jump and glider: the jump's exactly while the game would take the jump it is offered
+    bool same = true;
+    for (uint8_t behind : {0, 1, 2, 3, 250})
+        for (uint32_t jumps : {0u, 1u, 2u, 250u})
+            for (int64_t ago : {1 * kMs, 199 * kMs, 200 * kMs, 5'000 * kMs}) {
+                const Offer shown = offer(behind, now - ago, now, jumps);
+                same = same && jump_first(behind, now - ago, now, jumps) == game_takes(shown.count, shown.from, now);
+            }
+    check(same, "a press of both is the jump's while there is one the game takes, else the glider's");
+    check(jump_first(3, now, now, 2), "and the jump's when this step took the last one with it");
+
     check(count_before(0) == 1 && count_before(1) == 1 && count_before(7) == 7, "a jump out of a fall counts as one in the air");
     check(count_before(250) == 249 && count_before(255) == 249, "the count's byte never wraps");
     check(used(static_cast<uint8_t>(count_before(250) + 1)) < 250, "from 250 jumps on a rule never runs out");

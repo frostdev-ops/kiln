@@ -1581,7 +1581,8 @@
           "kiln.rules"
         ],
         "symbols": [
-          "players/JumpStep"
+          "players/JumpStep",
+          "gameplay/ProgramTime"
         ],
         "constants": [
           "players/motion.jumpCount",
@@ -1589,11 +1590,14 @@
           "players/motion.airJumpFrom",
           "players/motion.jumpTime",
           "players/motion.state",
-          "players/jump.impulseY"
+          "players/jump.impulseY",
+          "rules/action.motion"
         ],
         "literals": [
           "native/services/rules/air_math.h:17 keen::ecs::LocomotionState Falling=2",
-          "native/services/rules/air_math.h:19 keen::actor::JumpType 2..4 are the jumps in the air"
+          "native/services/rules/air_math.h:19 keen::actor::JumpType 2..4 are the jumps in the air",
+          "native/services/rules/air_math.h:43 players/JumpStep takes the next jump 0.2 s after the last at the soonest",
+          "native/services/rules/air.cpp:154 players/ButtonHeld's two button masks, at 0 and 8 of the input; button 32 is the jump"
         ]
       },
       "hooks": [
@@ -1614,6 +1618,11 @@
         },
         {
           "symbol": "rules/AirJumpGlideOffer",
+          "mode": "steer",
+          "at": "native/services/rules/air.cpp:227"
+        },
+        {
+          "symbol": "rules/AirJumpGlidePress",
           "mode": "steer",
           "at": "native/services/rules/air.cpp:227"
         }
@@ -1637,6 +1646,16 @@
             "rules/AirJumpSkill"
           ],
           "at": "native/services/rules/air.cpp:143"
+        },
+        {
+          "what": "the glider press's ability answer (al) made 'no' when the same press is a jump's that the rule still has, so the jump takes it",
+          "via": [
+            "rules/AirJumpGlidePress"
+          ],
+          "constants": [
+            "rules/action.motion"
+          ],
+          "at": "native/services/rules/air.cpp:167"
         },
         {
           "what": "jumpCount before the game adds one, so that a jump out of a fall counts as one in the air",

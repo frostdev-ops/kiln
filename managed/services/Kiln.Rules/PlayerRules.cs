@@ -276,9 +276,10 @@ public sealed record PlayerRules
     /// <summary>How many times the character can jump while in the air, after a jump or after walking off a ledge, with no
     /// double jump skill needed: 1 is one more jump in the air, 0 is none (a learned double jump does nothing), 250 or more
     /// never runs out. <c>null</c> (the default) leaves the game's own double jump. The jump from the ground does not count,
-    /// a jump comes 0.2 seconds after the last one at the earliest, and the count starts again on the ground. A jump in the
-    /// air takes the place of opening the glider; the glider opens once the jumps are used up. Only while falling: swimming,
-    /// climbing, mounted, a glide, character flight and NoClip are left alone. Among rule sets the largest wins. The jump
+    /// a jump comes 0.2 seconds after the last one at the earliest, and the count starts again on the ground. Where one
+    /// key is both the jump and the glider it jumps while a jump is left and opens the glider after the last (250 or more:
+    /// never); the glider's own key, or a long press (<c>GameInput.TapOrHold</c>), opens it at any time. Only while
+    /// falling: swimming, climbing, mounted, a glide, character flight and NoClip are left alone. Among rule sets the largest wins. The jump
     /// runs in the player's game too, so it applies to a player only once their game confirmed it has the hooks (Kiln's
     /// rules channel); until then that player has the game's own double jump. Denied where this server's build has no hook
     /// (<c>airJumpsUnavailable</c>; <see cref="RulesStatus.AirJumps"/>). See also <c>playerState.airJumpsUsed</c>. Since
