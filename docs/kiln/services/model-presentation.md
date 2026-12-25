@@ -96,7 +96,7 @@ So:
    - The carried table `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:
      {"model":<GUID hex>} | {"refused":<why>}},"named":{key:<GUID hex>}}`, at most 1 MiB and 4096 keys. A table for another exe
      or side is ignored. A dedicated server has no model source: it builds the particle without a model and doesn't warn.
-   - Since 0.2.0-dev.33.36 the installed mods' own files (`model_claims.h`), read at the first key asked: a `templates.add`
+   - Since 0.2.0-dev.33.35 the installed mods' own files (`model_claims.h`), read at the first key asked: a `templates.add`
      with `fields."ModelResource.model"`, an `items.add` with its own `iconModel`, a `props` block's `visual.model`, and the
      cooked `keen::RenderModel` files `assets/assets.json` ships. A named model is judged by its own cooked bytes
      (`kiln.internal.model_ref` `describe`), by the rules a world's answer is (rigid, with geometry). A definition with no model

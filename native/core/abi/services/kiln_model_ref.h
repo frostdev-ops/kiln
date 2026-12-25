@@ -133,7 +133,7 @@ typedef struct KilnModelRefApi {
      * observed only by resolve(), and live references must always recheck their incarnation. */
     uint64_t(KILN_CALL* generation)(void);
     KilnResult(KILN_CALL* status)(KilnModelRefStatus* out);
-    /* Since 0.2.0-dev.33.36. Any thread. The facts of a cooked keen::RenderModel's own bytes, for a model the game has not
+    /* Since 0.2.0-dev.33.35. Any thread. The facts of a cooked keen::RenderModel's own bytes, for a model the game has not
      * loaded yet (a mod's cooked file at start): flags (HAS_MODEL, HAS_BOUNDS, HAS_GEOMETRY or EMPTY, SKINNED), box and
      * counts, read with this build's layout as resolve reads a loaded one. No GUID and no generation (they are not in the
      * bytes). KILN_ERR_UNAVAILABLE: kiln.types has no layout (yet); reason says which. */

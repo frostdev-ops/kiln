@@ -142,7 +142,7 @@ block with `"dissolve": true` in a model step's `materialMap` ([materials.md](ma
 particle is one drawn copy of the model. As advice, not a measured limit: keep a piece under about 200 triangles (a leaf or a page needs
 2 to 20), and a few dozen alive at once; 50 pieces of 200 triangles are 10,000 triangles. Give the block a `maxCount` when it loops.
 
-**From the first start.** Since 0.2.0-dev.33.36 the piece draws the first time the game starts with your mod (not yet seen in a real
+**From the first start.** Since 0.2.0-dev.33.35 the piece draws the first time the game starts with your mod (not yet seen in a real
 game): Kiln reads which model your own files name, and looks at the cooked model your mod ships. That covers a `props` block's template, as
 above, a template your data pack adds with its own `"ModelResource.model"`, and an item your pack adds with its own `"iconModel"`, when
 `assets/assets.json` ships that model. The rules are the same as in a world: rigid models only. Kiln still looks again in a world, and what

@@ -138,7 +138,7 @@ the field. The game's own VFX take their own parameters the same way ([blocks.md
 
 Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. Your mod's own
 template or item with a model your mod ships ([a shape of your own](model-presentation.md#a-shape-of-your-own)) draws
-from the first start (since 0.2.0-dev.33.36; not yet seen in a real game). Any other model, the game's among them, shows
+from the first start (since 0.2.0-dev.33.35; not yet seen in a real game). Any other model, the game's among them, shows
 a soft round glow on the first start and after a game update: once the client has learned it in a world, it draws it from
 the next game start. Set `"fallbackTexture": "vfx/lantern.png"` on the particle to show your own sprite until then. Use
 `FallbackTexture` in C#.
