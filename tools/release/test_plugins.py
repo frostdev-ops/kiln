@@ -429,7 +429,7 @@ class WiringTests(unittest.TestCase):
             # the provenance is read from the staged enshwick.tag (tag, then commit): a malformed one is refused as such
             tag = Path(d) / "enshwick/kiln/plugins/enshwick/enshwick.tag"
             tag.parent.mkdir(parents=True)
-            tag.write_text("v1.0.0-alpha.14\nnot-a-commit\n")
+            tag.write_text("v1.0.0\nnot-a-commit\n")
             r = subprocess.run(["bash", "-c", 'set -euo pipefail; stage=$1; KILN_OUT=$1/out; nuget_args=(); '
                                 'die() { echo "$*" >&2; exit 1; };\n' + checks, "test", d],
                                capture_output=True, text=True)
@@ -447,7 +447,7 @@ class WiringTests(unittest.TestCase):
             ew = root / "out/enshwick-runtime"
             ew.mkdir(parents=True)
             files = {"enshwick.dll": "MZ fixture", "LICENSE": "MIT\n",
-                     "enshwick.tag": "v1.0.0-alpha.14\n" + "0" * 40 + "\n"}
+                     "enshwick.tag": "v1.0.0\n" + "0" * 40 + "\n"}
             for name, text in files.items():
                 (ew / name).write_text(text)
 
@@ -777,7 +777,7 @@ class EnshwickPinTests(unittest.TestCase):
 
     def test_pin_is_a_full_commit(self):
         s = self.SCRIPT.read_text()
-        # any release tag (the pin moves with Enshwick's releases; alpha.14 since dev.23), always with its full commit
+        # any release tag (the pin moves with Enshwick's releases; 1.0.0 since dev.33.33), always with its full commit
         self.assertRegex(s, r'\nTAG="v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?"\n')
         self.assertRegex(s, r'\nCOMMIT="[0-9a-f]{40}"\n')
 
@@ -852,7 +852,8 @@ if os.environ.get("TEST_SWAP"):
     src.mkdir()
     (src / "LICENSE").write_text("swapped copyright")
 record = {"args": sys.argv[1:], "flags": os.environ.get("CARGO_ENCODED_RUSTFLAGS", "").split("\\x1f"),
-          "license": (root / "LICENSE").read_text(), "lock": (root / "Cargo.lock").read_text(), "cwd": str(root)}
+          "license": (root / "LICENSE").read_text(), "lock": (root / "Cargo.lock").read_text(), "cwd": str(root),
+          "toolchain": os.environ.get("RUSTUP_TOOLCHAIN")}
 pathlib.Path(os.environ["TEST_RECORD"]).write_text(json.dumps(record))
 dest = pathlib.Path(os.environ["CARGO_TARGET_DIR"]) / "x86_64-pc-windows-msvc/release"
 dest.mkdir(parents=True, exist_ok=True)
@@ -904,6 +905,13 @@ dest.mkdir(parents=True, exist_ok=True)
         self.assertEqual((self.out / "enshwick-runtime/enshwick.tag").read_text(), self.TAG + "\n" + self.commit + "\n")
         self.assertEqual(sorted(p.name for p in (self.out / "enshwick-runtime").iterdir()),
                          ["LICENSE", "enshwick.dll", "enshwick.tag"])
+
+    def test_the_tags_toolchain_file_decides_the_compiler(self):
+        # a build machine that exports RUSTUP_TOOLCHAIN (the rented runners do) would override the pinned source's
+        # rust-toolchain.toml, and Enshwick 1.0.0 needs a newer compiler than theirs
+        r = self.run_build(RUSTUP_TOOLCHAIN="1.0.0")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIsNone(json.loads(self.record.read_text())["toolchain"])
 
     def test_reused_checkout_refetches_tag_and_refuses_a_moved_tag(self):
         (self.upstream / "LICENSE").write_text("changed upstream\n")
