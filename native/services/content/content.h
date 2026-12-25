@@ -9,6 +9,7 @@
 //   content.cpp    boot, tick, the C table
 // Evidence and layouts: docs/re/content.md.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -830,6 +831,23 @@ KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* b
 const KilnAssetsApi* assets_api();
 uintptr_t active_world();  // content.cpp: the world whose registries kiln.content serves (0 = none / not ready)
 uint32_t active_kind();
+// content.cpp's content-ready callbacks of a joined (CLIENT) world go over several steps, so the game reads the server's messages between
+// them (spread_ready). Until the last one ran, the world is not ready between those steps: status() says so and the table calls refuse,
+// as before the callbacks ran. A server world (dedicated and hosted) is never spread.
+inline std::atomic<bool> g_ready_spreading{false};
+// A callback of a spread round runs now. Every thread gets the registries meanwhile, as in a world that is not spread (a handler
+// may read from a worker thread and wait for it); between two steps every caller is held.
+inline std::atomic<bool> g_ready_calling{false};
+inline bool content_held() { return g_ready_spreading.load() && !g_ready_calling.load(); }
+// kiln.internal.content.ready v1 (Kiln.Content's ContentReadySteps.cs mirrors it): what a ready callback asks about its step
+struct KilnContentReadyStep {
+    KilnServiceHeader header;
+    uint8_t(KILN_CALL* spreading)();    // a joined world's callbacks are still going out
+    uint8_t(KILN_CALL* continuing)();   // inside a callback: this call goes on where a held one stopped
+    uint8_t(KILN_CALL* out_of_time)();  // inside a callback of a spread round: the step has used its time
+    void(KILN_CALL* hold)();            // inside a callback of a spread round: call me again at the next step
+};
+inline constexpr const char* kKilnContentReadyStepName = "kiln.internal.content.ready";
 // Stock game entry texts (items, perks, buffs): world-scoped gamedata bridge between newcontent.cpp and gamedata_clones.cpp.
 // Keeps host tests standalone while letting kiln-content.dll (KC_GAMEDATA) resolve live PerkRegistry and BuffRegistry
 // records, handle BuffMirror table relocation and preserve unmodified stock tags when cloning perks or buffs.
