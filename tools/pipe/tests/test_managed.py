@@ -11,6 +11,7 @@ import textwrap
 import tomllib
 import unittest
 
+import graph
 from tests.made_up import PIPE, MadeUp
 
 KILN = os.path.dirname(os.path.dirname(PIPE))
@@ -209,6 +210,17 @@ class TheBuild(Managed):
         found, long = checks["managed-tests"]["discover"], checks["managed-long"]["discover"]
         self.assertEqual(sorted(built), sorted(p for p in found if p[0] != "!"))
         self.assertEqual(sorted(map(folder, long)), sorted(folder(p) for p in found if p[0] == "!"), "left out here, run there")
+
+    def test_the_build_sees_a_new_file_in_the_root(self):
+        """dotnet obeys what lies there: a build that does not see it would not be the real one."""
+        with open(f"{KILN}/pipeline/checks/managed.toml", "rb") as f:
+            src = tomllib.load(f)["step"]["managed-check"]["src"]
+        seen = lambda path: any(graph.pattern(p).fullmatch(path) for p in src if p[0] != "!") and \
+            not any(graph.pattern(p[1:]).fullmatch(path) for p in src if p[0] == "!")  # noqa: E731
+        for path in ("VERSION", "global.json", ".editorconfig", "Directory.Build.props", "Directory.Packages.props", "nuget.config", "managed/tests/X.Tests/A.cs"):
+            self.assertTrue(seen(path), path)
+        for path in ("Cargo.lock", "README.md", ".gitattributes", "managed/tests/skips.txt", "managed/tests/X.Tests/X.Tests.timing", "managed/tests/X.Tests/checks.toml"):
+            self.assertFalse(seen(path), path)
 
     def test_builds_side_by_side_do_not_share_a_packages_folder(self):
         names = [f"b{i}" for i in range(4)]
