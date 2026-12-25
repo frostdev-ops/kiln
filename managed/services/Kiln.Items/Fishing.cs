@@ -165,7 +165,8 @@ public static unsafe class Fishing
     internal static Func<string, Action<ulong>, IDisposable?> AddTick = (name, step) => ServiceTickAccess.Add(name, step);
 
     /// <summary>True when catch rules and <see cref="FishCaughtEvent"/> work here: kiln.items found the game's catch handout
-    /// on this build (capability <c>fishing.catch_count</c>) and has not turned it off. Read live.</summary>
+    /// on this build, can tell fish from boots and treasure there (capability <c>fishing.catch_count</c> says why not) and has
+    /// not turned it off. Read live.</summary>
     public static bool Available => Capabilities.Is("fishing.catch_count") && Current is { } t && t.Available();
 
     /// <summary>Sets a rule for how many items a catch gives. It is the calling mod's, stacks with every other rule and stays

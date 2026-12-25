@@ -45,7 +45,7 @@ foreach (var found in clams)
 
 ### Threading and performance
 
-The index of placed things starts the first time a mod asks `WorldFinds` for them; a server without such a mod reads and keeps nothing more than before. A background thread of its own reads the world scene, the chunks asked about first, and keeps 20 bytes for each placed thing (some 1.6 million of them, about 32 MB). `WorldFinds.InBox` and `WorldFinds.Near` answer from that memory and never read game data on the thread that calls them.
+The index of placed things starts the first time a mod asks `WorldFinds` for them; a server without such a mod reads and keeps nothing more than before. A background thread of its own reads the world scene, the chunks asked about first, and keeps 20 bytes for each placed thing (some 1.6 million of them), some 50 MB in all. `WorldFinds.InBox` and `WorldFinds.Near` answer from that memory and never read game data on the thread that calls them. When the last mod that asked unloads, that memory is freed, with the water and terrain data `WorldFinds` kept; the next mod that asks starts again.
 
 While the index is being built an answer can be incomplete: a chunk that is not read yet is left out. `WorldFinds.Pending(box)` is true while that is so, and `await WorldFinds.WhenReady()` waits for the whole world. Live state is read once per template for all the results together, so ask for the area you need and pass `includeState: false` when positions are enough.
 
@@ -84,4 +84,10 @@ Large grids (over 1,048,576 water cells or 262,144 cave cells) log one warning b
 
 ## Multiplayer and version compatibility
 
-All reads use the local machine's shipped game archive (no network protocol changes). A 1.0 server or client works with 33.x peers unchanged; a client only reads shipped placements, water, and caves (never live server entity states for unloaded areas).
+All reads use the local machine's shipped game archive (no network protocol changes). A 1.0 server or client works with 33.x peers unchanged; on a player's game `WorldFinds` gives places, water and caves only, never whether something was opened, looted or toggled.
+
+## Known limits
+
+- Not yet tried in a running game: the live state (`Loaded`, `Opened`, `Looted`, `Toggled`) of clams, chests and secret doors, and any lookup on a player's game. The counts and places above were read from the game's files.
+- `PearlClams` are all things placed from the game's one pearl clam template. Nobody has gone to them in the game yet to compare.
+- Places, water and caves are those of the shipped world. What players build, dig, flood or remove does not change them.

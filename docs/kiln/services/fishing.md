@@ -17,8 +17,9 @@ game clients work against a 1.0 server that uses it.
 | to see the rules in effect | `Fishing.CatchRules()` |
 | bite waits, attempts, spots, spawn tables | the [`fishing` registry](../modding/registries/fishing.md) |
 
-Check `Fishing.Available` first. It is false where Kiln did not find the game's catch handout on this build (capability
-`fishing.catch_count`), and on a player who only joined someone else's game.
+Check `Fishing.Available` first. It is false where Kiln did not find the game's catch handout on this build or cannot tell
+fish from boots and treasure there (capability `fishing.catch_count`, which gives the reason), and on a player who only joined
+someone else's game.
 
 ## Three fish per catch, not for boots and treasure
 
@@ -47,7 +48,7 @@ For each catch Kiln starts at the game's 1, then:
 4. posts `FishCaughtEvent`, where a handler can change the number or cancel.
 
 0 items means nothing is handed out. Kiln puts no upper limit on the number. Above 100 it writes one warning to kiln.log
-for each mod, and if the catch does not fit the player's inventory the game takes it back.
+for each mod.
 
 ## The catch event
 
@@ -65,7 +66,7 @@ public sealed class LuckyAnglers : Mod
 ```
 
 While a handler is subscribed the game holds the catch for one step, so the handler runs on the tick thread. Without a
-handler nothing is held.
+handler nothing is held. If a handler fails, or its mod unloads meanwhile, the player gets the number the rules gave.
 
 ## Data
 
@@ -74,6 +75,10 @@ Set `catchCountFactor` on the `fish` entries from a data pack or from C#; see th
 
 ## Known limits
 
-- The registry's fields are off until Kiln has proven them on a game build; `kiln.content` gives the reason. The catch
-  rules and `FishCaughtEvent` do not depend on that.
-- Not yet tried in a running game: the handout with a changed number, and a canceled catch.
+- **The registry's fields are off for now**, `catchCountFactor` too: Kiln has not proven them on any game build yet. A data pack
+  or mod that sets one changes nothing and gets one line in kiln.log for each edit ("Unproven: fishing.catchCountFactor is not
+  proven for ...; this edit was not applied"). The catch rules and `FishCaughtEvent` do not depend on that.
+- Not yet tried in a running game: the handout with a changed number, telling fish from boots and treasure, the one-step hold
+  for an event handler, and a canceled catch.
+- A catch that does not fit the player's inventory: the game's code takes the whole catch back, as it does with one fish and a
+  full inventory. What the player then sees with a larger number was not tried either.
