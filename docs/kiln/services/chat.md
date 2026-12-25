@@ -104,8 +104,9 @@ What the others see:
   lines: 160 bytes in Radiance and Deshrouded, 240 in Town Portals). Longer or binary data travels in several lines in a
   form only Kiln reads.
 - **Speed.** A game client sends at most 8 lines a second (4 at once), shared by its mods, so that players' own chat is
-  not held back; a mod may have 128 lines waiting. A server sends 64 lines a second. A receiver drops what one sender
-  sends beyond 64 lines a second (after 192 at once). `Send` answers false when a message was not queued.
+  not held back; a mod may have 128 lines waiting. A server sends 64 lines a second, all players together, and a mod may
+  have 2048 waiting there. A receiver drops what one sender sends beyond 64 lines a second (after 192 at once). `Send`
+  answers false when a message was not queued.
 - **The server's say.** `"hiddenLines": false` in [`chat.json`](#server-settings) makes a server drop players' hidden
   lines and send none, and tells joining Kiln 1.0 games, whose `Send` then answers false (`Status.Client` is
   `Refused`). A game that was already connected learns it at its next join. On by default. A mod for another loader

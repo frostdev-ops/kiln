@@ -261,7 +261,8 @@ bool add_line(uint8_t* sys, uint8_t type, uint32_t handle, uint64_t account, con
     StrView v{text, len};
     OptTime none{};
     if (!guarded_add(&r, sys, type, &v, 0, tag2, handle, account, &none) || r.code != 0) {
-        logf(KILN_LOG_WARN, "chat: ChatLogAdd refused a line (code %u)", r.code);
+        // counted false: a hidden line, which kiln.chat's log never mentions; hidden.cpp counts it as dropped
+        if (counted) logf(KILN_LOG_WARN, "chat: ChatLogAdd refused a line (code %u)", r.code);
         return false;
     }
     if (counted) g_sent.fetch_add(1);
@@ -361,13 +362,14 @@ void on_server_receive_before(gf::net::serverReceive::BeforeEvent& ev) {
 // lines.
 bool hook_add() {
     static std::mutex mutex;
-    static bool hooked = false;
+    static bool hooked = false, failed = false;
     std::lock_guard lock(mutex);
-    if (hooked) return true;
+    if (hooked || failed) return hooked;
     auto add_sub = gf::chat::chatLogAdd::before(g_owner, &on_chat_log_add_before, 0, 0, "chat/ChatLogAdd");
     if (!add_sub) {
         logf(KILN_LOG_ERROR, "chat: hooking ChatLogAdd at rva 0x%llx failed (%d)",
              static_cast<unsigned long long>(g_add_target - g_base), static_cast<int>(add_sub.status()));
+        failed = true;  // said once: hidden.cpp asks at every first use
         return false;
     }
     add_sub.detach();

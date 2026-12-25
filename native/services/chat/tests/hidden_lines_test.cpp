@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Host test of kiln.chat's hidden lines, the pure part (hidden_lines.h): the wire form beside the lines of Greeneye's
-// mods, long messages, wrong and missing parts, two channels, a flood, a sender who leaves half way, echoes, pacing.
+// mods, long messages, wrong and missing parts, two channels, a flood, one sender beside the others, a sender who leaves
+// half way, echoes, pacing.
 //   native/services/chat/tests/hidden_lines_test.sh
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -178,8 +180,8 @@ void memory_caps_and_leaving() {
         for (size_t i = 0; i + 1 < parts.size(); ++i) feed(r, 1, parts[i], 10 + id, &out);
         check(r.open() <= hl::kOpenPerSender && r.bytes_of(1) <= hl::kBytesPerSender, "one sender stays under its caps");
     }
-    for (uint64_t sender = 2; sender < 60; ++sender) feed(r, sender, hl::encode("c", data, 1)[0], 100, &out);
-    check(r.open() <= hl::kOpenInAll, "all senders together stay under the cap");
+    for (uint64_t sender = 2; sender < 100; ++sender) feed(r, sender, hl::encode("c", data, 1)[0], 100, &out);
+    check(r.open() == hl::kOpenInAll, "all senders together stay under the cap");
     r.clear();
     check(r.open() == 0, "a new world starts empty");
     // a sender who leaves half way takes its parts along; another's stay, and its own late parts start nothing whole
@@ -191,6 +193,46 @@ void memory_caps_and_leaving() {
     bool whole = false;
     for (size_t i = 1; i < parts.size(); ++i) whole = whole || feed(r, 5, parts[i], 201, &out);
     check(!whole, "the rest of a message whose start is gone is never delivered");
+}
+
+void room_beside_others() {
+    // senders who each hold all they may push out their own halves, never the one an earlier sender waits to complete
+    const std::string data = bytes(300, 6);
+    const auto parts = hl::encode("c", data, 1);
+    std::string out;
+    hl::Reassembler r;
+    feed(r, 1, parts[0], 10, &out);
+    for (uint32_t id = 0; id < hl::kOpenPerSender; ++id)
+        for (uint64_t sender = 2; sender < 40; ++sender) feed(r, sender, hl::encode("c", data, id)[0], 20 + id, &out);
+    check(r.open() == hl::kOpenInAll, "the crowd fills the room");
+    bool whole = false;
+    for (size_t i = 1; i < parts.size(); ++i) whole = feed(r, 1, parts[i], 50, &out);
+    check(whole && out == data, "a quiet sender's half message survives the crowd");
+
+    // the world stands still: one sender's lines take no one else's room
+    hl::Inbox in;
+    size_t kept = 0;
+    for (int i = 0; i < 5000; ++i) kept += in.push({1, 11, "c x"});
+    check(kept == hl::kInBurst, "one sender holds at most a burst of waiting lines");
+    for (uint32_t c = 2; c <= 16; ++c)
+        for (size_t i = 0; i < hl::kInBurst; ++i) kept += in.push({c, 12, "c y"});
+    check(kept == hl::kInKept && !in.push({17, 13, "c z"}), "a full server's players all have their own; more is dropped");
+    check(in.take().size() == hl::kInKept && in.size() == 0 && in.push({1, 11, "c x"}), "the next step takes them all");
+}
+
+void who_left() {
+    hl::Present p;
+    p.heard(5, 500);
+    p.heard(6, 600);
+    auto here = [](std::vector<uint64_t> accounts) {
+        return [accounts](uint64_t a) { return std::find(accounts.begin(), accounts.end(), a) != accounts.end(); };
+    };
+    check(p.left(here({500})).empty(), "a sender the list never had has not left");
+    p.heard(5, 500);
+    check(p.left(here({500})).empty() && p.left(here({})) == std::vector<uint32_t>{5}, "one it had, and has no more, has");
+    check(p.left(here({})).empty(), "once");
+    p.heard(5, 500);
+    check(p.left(here({})).empty(), "who comes back starts anew");
 }
 
 void flood() {
@@ -209,6 +251,9 @@ void flood() {
 }
 
 void pacing() {
+    const auto longest = hl::encode(std::string(hl::kMaxChannel, 'c'), bytes(hl::kMaxMessage, 1), 0xffffffffu);
+    check(longest.size() <= hl::kClientWaiting && 64 * longest.size() <= hl::kServerWaiting,
+          "the longest message fits one mod's room, on a server one to each of 64 players");
     hl::SendQueue<int> q(hl::kClientBurst, hl::kClientPerSecond, hl::kClientWaiting);
     check(q.push(1, std::vector<int>(100, 1)), "a mod queues 100 lines");
     check(!q.push(1, std::vector<int>(hl::kClientWaiting - 99, 1)) && q.size() == 100, "a message that does not fit is refused whole");
@@ -240,6 +285,8 @@ void echoes() {
     check(hl::from_of(7, 7, ours("DSH1 Q", 200)) == hl::From::Echo, "our own line coming back");
     check(hl::from_of(7, 7, ours("DSH1 Q", 201)) == hl::From::Server, "only once");
     sent.add("x y", 100);
+    check(sent.take("x y", 90), "a clock read a moment before the line was kept forgets nothing");
+    sent.add("x y", 100);
     check(hl::from_of(7, 7, ours("x y", 100 + hl::kEchoMs + 1)) == hl::From::Server, "a line is forgotten after a minute");
     check(hl::from_of(7, 0, ours("never sent", 5)) == hl::From::Player, "own handle unknown: not guessed");
     for (size_t i = 0; i < hl::kEchoKept + 10; ++i) sent.add("l" + std::to_string(i), 5);
@@ -254,6 +301,8 @@ int main() {
     wrong_and_missing_parts();
     two_channels_and_two_senders();
     memory_caps_and_leaving();
+    room_beside_others();
+    who_left();
     flood();
     pacing();
     echoes();

@@ -58,7 +58,6 @@ struct StrView {
 };
 
 constexpr size_t kCommandBytes = 0x420;  // the game's UI command is 0x410 bytes; the text at +2, its length after it
-constexpr size_t kInKept = 512;          // lines waiting to be read, per side
 constexpr uint32_t kRosterSlots = 16;    // BasicPlayerInfos' records
 constexpr uint64_t kSweepMs = 1000;      // how often half messages of players who left are looked for
 
@@ -71,11 +70,6 @@ struct Sub {
     KilnChatHiddenFn fn;
     void* user;
     std::atomic<bool> live{true};
-};
-struct In {
-    uint32_t connection;
-    uint64_t account;
-    std::string text;
 };
 struct ServerOut {
     uint32_t connection;
@@ -101,10 +95,10 @@ char g_client_why[128] = "this game build lacks feature chat.hidden";  // set be
 
 std::mutex g_mutex;  // the subscriptions, queues, flood and reassembly state, and g_client_why after start
 std::vector<std::shared_ptr<Sub>> g_subs;
-std::vector<In> g_server_in, g_client_in;
+hl::Inbox g_server_in, g_client_in;
 hl::Flood g_server_flood, g_client_flood;
 hl::Reassembler g_server_parts, g_client_parts;
-std::vector<std::pair<uint32_t, uint64_t>> g_client_senders;  // connection -> account of senders with parts
+hl::Present g_client_senders;  // the senders of the client's half messages
 hl::SendQueue<ServerOut> g_server_out(hl::kServerBurst, hl::kServerPerSecond, hl::kServerWaiting);
 hl::SendQueue<std::string> g_client_out(hl::kClientBurst, hl::kClientPerSecond, hl::kClientWaiting);
 hl::Sent g_sent_lines;
@@ -226,12 +220,11 @@ void server_line(AddEvent& ev) {
             if (s->side == KILN_SIDE_SERVER && s->channel == line.channel && s->live.load())
                 wanted = true, keep = keep || s->keep;
         if (!wanted) return;
-        if (!g_server_flood.take(ev.connection, now_ms()) || g_server_in.size() >= kInKept) {
-            ++g_dropped;
-        } else {
-            g_server_in.push_back(In{ev.connection, ev.account, std::move(text)});  // `line` points into it no more
+        if (g_server_flood.take(ev.connection, now_ms()) &&
+            g_server_in.push(hl::In{ev.connection, ev.account, std::move(text)}))  // `line` points into it no more
             g_server_in_n = static_cast<uint32_t>(g_server_in.size());
-        }
+        else
+            ++g_dropped;
     }
     if (keep) take_out(ev);
 }
@@ -242,12 +235,11 @@ void client_line(AddEvent& ev) {
     take_out(ev);  // never shown as chat
     if (!read) return;
     std::lock_guard lock(g_mutex);
-    if (!g_client_flood.take(ev.connection, now_ms()) || g_client_in.size() >= kInKept) {
+    if (g_client_flood.take(ev.connection, now_ms()) &&
+        g_client_in.push(hl::In{ev.connection, ev.account, std::move(text)}))
+        g_client_in_n = static_cast<uint32_t>(g_client_in.size());
+    else
         ++g_dropped;
-        return;
-    }
-    g_client_in.push_back(In{ev.connection, ev.account, std::move(text)});
-    g_client_in_n = static_cast<uint32_t>(g_client_in.size());
 }
 
 // ---- delivery ----
@@ -284,8 +276,8 @@ struct Roster {
     uint32_t count = 0;
     uint32_t entity[kRosterSlots] = {};
     uint64_t account[kRosterSlots] = {};
-    KilnEntity of(uint64_t a) const {
-        for (uint32_t i = 0; i < count; ++i)
+    KilnEntity of(uint64_t a) const {  // 0: no such player, or a line without an account
+        for (uint32_t i = 0; a && i < count; ++i)
             if (account[i] == a) return entity[i];
         return 0;
     }
@@ -315,17 +307,17 @@ bool read_roster(Roster* out) {
 
 void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
     if (!g_client_in_n.load(std::memory_order_relaxed) && !g_client_open.load(std::memory_order_relaxed)) return;
-    std::vector<In> in;
+    std::vector<hl::In> in;
     {
         std::lock_guard lock(g_mutex);
-        in.swap(g_client_in);
+        in = g_client_in.take();
         g_client_in_n = 0;
     }
     const uint64_t now = now_ms();
     Roster roster;
     const bool known = read_roster(&roster);
     const uint32_t own = g_own.load();
-    for (const In& i : in) {
+    for (const hl::In& i : in) {
         hl::Line line;
         if (!hl::parse(i.text, &line)) {
             ++g_dropped;
@@ -341,8 +333,7 @@ void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
             // an echo's parts, a server's answer and another player's never mix, whatever their message numbers
             const uint64_t key = uint64_t{i.connection} | (uint64_t{static_cast<uint32_t>(from)} << 32);
             std::lock_guard lock(g_mutex);
-            std::erase_if(g_client_senders, [&](const auto& s) { return s.first == i.connection; });
-            g_client_senders.emplace_back(i.connection, i.account);
+            g_client_senders.heard(i.connection, i.account);
             const bool done = g_client_parts.add(key, line, now, &whole);
             g_client_open = static_cast<uint32_t>(g_client_parts.open());
             if (!done) continue;
@@ -355,13 +346,11 @@ void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
     if (!g_client_open.load() || now - swept < kSweepMs) return;
     swept = now;
     std::lock_guard lock(g_mutex);
-    if (known)
-        g_client_parts.forget([&](uint64_t key) {  // a sender who left takes its half messages along
-            const auto connection = static_cast<uint32_t>(key);
-            for (const auto& s : g_client_senders)
-                if (s.first == connection) return roster.of(s.second) == 0;
-            return true;
-        });
+    if (known) {  // a sender who left takes its half messages along
+        const std::vector<uint32_t> left = g_client_senders.left([&](uint64_t account) { return roster.of(account) != 0; });
+        g_client_parts.forget(
+            [&](uint64_t key) { return std::find(left.begin(), left.end(), static_cast<uint32_t>(key)) != left.end(); });
+    }
     g_client_parts.expire(now);
     g_client_open = static_cast<uint32_t>(g_client_parts.open());
     if (!g_client_open.load()) g_client_senders.clear();
@@ -429,17 +418,20 @@ void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
     g_client_refused = false;  // the next server says for itself
 }
 
-// The first client use: the command loop, the client world's step and ChatLogAdd are followed from here on.
+// The first client use: the command loop, the client world's step and ChatLogAdd are followed from here on. What cannot be
+// followed is said once, and hidden_status keeps the reason; it is not tried again at every call.
 bool ensure_client() {
     std::lock_guard lock(g_install_mutex);
     if (!g_client_ready) return false;
+    if (g_client_used.load()) return true;
+    if (g_client_off.load()) return false;
     const KilnApi* api = g_host.api;
     if (!g_loop_in) {
         auto sub = gf::ui::commandLoop::before(
             g_host.owner,
             [](const gf::ui::commandLoop::BeforeEvent& ev) { on_command_loop(reinterpret_cast<uintptr_t>(ev.application)); }, 0);
         if (!sub) {
-            logf(KILN_LOG_WARN, "chat: hidden lines: hooking the UI command loop failed (%d)", static_cast<int>(sub.status()));
+            latch_client_off("the game's UI command loop could not be hooked");
             return false;
         }
         (void)sub.detach();
@@ -450,7 +442,10 @@ bool ensure_client() {
         g_tick_in = api->subscribe_world_tick(g_host.owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h) ==
                     KILN_OK;
     if (!g_world_in) g_world_in = api->subscribe_world(g_host.owner, &on_client_world, nullptr, &h) == KILN_OK;
-    if (!g_tick_in || !g_host.need_add_hook()) return false;
+    if (!g_tick_in || !g_world_in || !g_host.need_add_hook()) {
+        latch_client_off("the client world or the game's chat could not be followed");
+        return false;
+    }
     g_client_used = true;
     return true;
 }
@@ -517,14 +512,14 @@ void on_server_step() {
     if (!g_server_in_n.load(std::memory_order_relaxed) && !g_server_waiting.load(std::memory_order_relaxed) &&
         !g_server_open.load(std::memory_order_relaxed))
         return;
-    std::vector<In> in;
+    std::vector<hl::In> in;
     {
         std::lock_guard lock(g_mutex);
-        in.swap(g_server_in);
+        in = g_server_in.take();
         g_server_in_n = 0;
     }
     const uint64_t now = now_ms();
-    for (const In& i : in) {
+    for (const hl::In& i : in) {
         hl::Line line;
         if (!hl::parse(i.text, &line)) continue;
         std::string whole;

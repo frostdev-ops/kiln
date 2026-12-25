@@ -34,19 +34,21 @@ inline constexpr uint32_t kMaxParts = 128;
 // Putting parts back together: what one sender, and everyone together, may hold half received.
 inline constexpr size_t kOpenPerSender = 4;
 inline constexpr size_t kBytesPerSender = 2 * kMaxMessage;
-inline constexpr size_t kOpenInAll = 32;
+inline constexpr size_t kOpenInAll = 16 * kOpenPerSender;  // a full server's players
 inline constexpr uint64_t kIdleMs = 30000;   // a half message nobody added to for this long is dropped
 
 // Arriving lines, per sender: more than this is a flood and is dropped before it is kept. A server's answers reach a
 // client under one sender (the client's own handle, with its echoes), so this is at least what a server sends one player.
 inline constexpr uint32_t kInBurst = 192, kInPerSecond = 64;
 inline constexpr size_t kSendersKept = 64;
+inline constexpr size_t kInKept = 16 * kInBurst;  // lines waiting for the world's next step, a full server's players
 
 // Leaving lines. A game client sends at most 8 a second (after 4 at once), shared between the mods that are sending: the
 // game's own limit on chat is not known, and players type beside it. A server writes to its players directly.
 inline constexpr uint32_t kClientBurst = 4, kClientPerSecond = 8;
 inline constexpr uint32_t kServerBurst = 64, kServerPerSecond = 64;
-inline constexpr size_t kClientWaiting = kMaxParts, kServerWaiting = 1024;  // lines one mod may have waiting
+inline constexpr size_t kClientWaiting = kMaxParts;  // lines one mod may have waiting
+inline constexpr size_t kServerWaiting = 2048;       // ... on a server: the longest message to 64 players fits
 
 inline constexpr uint64_t kEchoMs = 60000;   // how long a sent line is remembered, to know it when it comes back
 inline constexpr size_t kEchoKept = 512;
@@ -212,8 +214,8 @@ public:
             return false;
         }
         if (at == partial_.size()) {
-            if (count_of(sender) >= kOpenPerSender) erase(oldest(sender, true));
-            if (partial_.size() >= kOpenInAll) erase(oldest(0, false));
+            if (count_of(sender) >= kOpenPerSender) erase(oldest(sender));
+            if (partial_.size() >= kOpenInAll) erase(crowded());
             Partial p;
             p.sender = sender;
             p.channel = std::string(line.channel);
@@ -291,11 +293,19 @@ private:
         return static_cast<size_t>(
             std::count_if(partial_.begin(), partial_.end(), [&](const Partial& p) { return p.sender == sender; }));
     }
-    size_t oldest(uint64_t sender, bool only) const {
+    size_t oldest(uint64_t sender) const {
         size_t at = partial_.size();
         for (size_t i = 0; i < partial_.size(); ++i)
-            if ((!only || partial_[i].sender == sender) && (at == partial_.size() || partial_[i].touched < partial_[at].touched))
-                at = i;
+            if (partial_[i].sender == sender && (at == partial_.size() || partial_[i].touched < partial_[at].touched)) at = i;
+        return at;
+    }
+    // The oldest half message of whoever holds the most: many open ones never push out another sender's only one.
+    size_t crowded() const {
+        size_t at = partial_.size(), most = 0;
+        for (size_t i = 0; i < partial_.size(); ++i) {
+            const size_t n = count_of(partial_[i].sender);
+            if (n > most || (n == most && partial_[i].touched < partial_[at].touched)) most = n, at = i;
+        }
         return at;
     }
     void erase(size_t i) {
@@ -305,6 +315,43 @@ private:
     }
     std::vector<Partial> partial_;
     uint64_t dropped_ = 0;
+};
+
+// Which senders of half messages have left, for a side that knows players only by the world's list of them. A sender that
+// list never had has not left (it may know them under another account): their halves go by the idle limit.
+class Present {
+public:
+    void heard(uint32_t connection, uint64_t account) {
+        for (Sender& s : senders_) {
+            if (s.connection != connection) continue;
+            if (s.account != account) s = Sender{connection, account, false};
+            return;
+        }
+        senders_.push_back(Sender{connection, account, false});
+    }
+    // here(account): the world's list has them now. The connections that list had before and has no more.
+    template <class Here>
+    std::vector<uint32_t> left(Here here) {
+        std::vector<uint32_t> gone;
+        for (size_t i = senders_.size(); i-- > 0;) {
+            if (here(senders_[i].account)) {
+                senders_[i].seen = true;
+            } else if (senders_[i].seen) {
+                gone.push_back(senders_[i].connection);
+                senders_.erase(senders_.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+        return gone;
+    }
+    void clear() { senders_.clear(); }
+
+private:
+    struct Sender {
+        uint32_t connection;
+        uint64_t account;
+        bool seen;
+    };
+    std::vector<Sender> senders_;
 };
 
 // A token bucket in thousandths, so a millisecond clock is enough.
@@ -340,6 +387,30 @@ public:
 
 private:
     std::vector<std::pair<uint64_t, Bucket>> senders_;
+};
+
+// Lines that arrived, waiting for the world's next step. A world can stand still for seconds while lines keep coming: one
+// sender holds at most a burst of them, so a flood never takes the others' room.
+struct In {
+    uint32_t connection = 0;
+    uint64_t account = 0;
+    std::string text;
+};
+class Inbox {
+public:
+    // False: dropped, no room for this sender.
+    bool push(In in) {
+        const auto held = std::count_if(lines_.begin(), lines_.end(), [&](const In& i) { return i.connection == in.connection; });
+        if (lines_.size() >= kInKept || static_cast<size_t>(held) >= kInBurst) return false;
+        lines_.push_back(std::move(in));
+        return true;
+    }
+    std::vector<In> take() { return std::exchange(lines_, {}); }
+    void clear() { lines_.clear(); }
+    size_t size() const { return lines_.size(); }
+
+private:
+    std::vector<In> lines_;
 };
 
 // Lines waiting to leave: each owner has its own lane, the lanes take turns, and the whole queue keeps one pace.
@@ -413,7 +484,7 @@ public:
     }
     // True once per add().
     bool take(std::string_view line, uint64_t now) {
-        while (!lines_.empty() && now - lines_.front().second > kEchoMs) lines_.pop_front();
+        while (!lines_.empty() && now > lines_.front().second && now - lines_.front().second > kEchoMs) lines_.pop_front();
         for (auto it = lines_.begin(); it != lines_.end(); ++it) {
             if (it->first != line) continue;
             lines_.erase(it);
