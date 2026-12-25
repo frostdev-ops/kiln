@@ -27,7 +27,7 @@ namespace {
 
 constexpr uint32_t kKinds = KILN_WORLD_KINDS;
 constexpr uint16_t kForcedBit = 0x8000;      // player 16's bit: no lab has a 16th player
-constexpr uint32_t kMaxForcedSteps = 3000;   // about two minutes at 24.5 Hz: forced windows stay bounded
+constexpr uint32_t kMaxForcedSteps = 3000;   // 50 s at 60 Hz, two minutes at an empty server's 24.5: forced windows stay bounded
 constexpr uint32_t kEntryName = 0x10;        // {char*, u64}; world/programs.names says the same when it resolves
 constexpr uint32_t kEntryUpdate = 0x28;      // what ProgramRunner calls for every slice (types/ProgramRunner)
 constexpr uint32_t kMaxName = 120;

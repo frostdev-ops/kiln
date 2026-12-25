@@ -205,9 +205,9 @@ internal static class CameraWire
 
     /// <summary>True when the body ends at <paramref name="end"/>, or only kiln.net's zero padding follows it. The game
     /// transport pads every frame with zeros to a multiple of 4 bytes (native/services/net/game.cpp send: the game's bit
-    /// writers flush 32-bit words), and Kiln.Network's Data frame header is 8 bytes, so a joined peer's body arrives with up
-    /// to 3 zero bytes after its end whenever its length is not a multiple of 4 (a fragmented body arrives exact; the lab
-    /// transport and the hosting loopback pad nothing). Anything else after the end, more than 3 bytes, or a zero byte
+    /// writers flush 32-bit words), and Kiln.Network's Data frame header is 8 bytes, so a peer's body arrives with up to 3
+    /// zero bytes after its end whenever its length is not a multiple of 4, in a world the player hosts too (a fragmented
+    /// body arrives exact; only the lab transport pads nothing). Anything else after the end, more than 3 bytes, or a zero byte
     /// that leaves the length unaligned is refused, as kiln.markers' wire does since 0.2.0-dev.31.12.</summary>
     internal static bool EndsAt(ReadOnlySpan<byte> s, int end)
     {

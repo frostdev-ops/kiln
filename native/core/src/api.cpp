@@ -483,6 +483,11 @@ constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 // kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
 // (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
 constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model";
+// kiln-visuals takes what Kiln.Visuals says of the player character's own bones: clips, turns and sizes
+// (abi/services/kiln_bone_layer.h, since 0.2.0-dev.33.34).
+constexpr std::string_view kBoneLayerService = "kiln.internal.bone_layer";
+// kiln-visuals makes, fills and draws the extra poses of mods' own bones (abi/services/kiln_own_bones.h, since 0.2.0-dev.33.34).
+constexpr std::string_view kOwnBonesService = "kiln.internal.own_bones";
 // kiln-players tells Kiln.Network what the server holds in a player's step, for that player's own game
 // (services/players/step_holds_link.h, since 1.0): without it a joined player's game never hears of those holds.
 constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_link";
@@ -502,7 +507,8 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
-        sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService)
+        sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
+        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

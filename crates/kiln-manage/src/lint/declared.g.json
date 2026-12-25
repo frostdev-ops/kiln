@@ -1,6 +1,26 @@
 {
  "generated": "tools/registrygen/declared_gen.py from schema/registry/kiln/*.json",
  "registries": {
+  "kiln:bodyPlaces": {
+   "backend": "binder",
+   "fields": {
+    "game": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "readOnly": true,
+     "type": "bool"
+    },
+    "parts": {
+     "applies": "now",
+     "joinedClient": "serverOnly",
+     "max": 65535,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
   "kiln:clearance": {
    "backend": "binder",
    "fields": {

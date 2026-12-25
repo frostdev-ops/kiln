@@ -430,7 +430,7 @@ static void declarations_over_time() {
 static void kiln_schemas(const char* dir) {
     if (!dir) return;
     const char* names[] = {"rarityRolls", "lootTables", "itemCosts", "playerRules", "modValues", "toolFamilies", "clearance", "stationMenus",
-                           "gemSockets"};
+                           "gemSockets", "bodyPlaces"};
     for (const char* n : names) {
         const std::string path = std::string(dir) + "/" + n + ".json";
         std::ifstream f(path);
@@ -1359,6 +1359,19 @@ static void kiln_fed_registries(const char* dir) {
     CHECK(!h.provide("kiln:itemCosts", "kiln", true, json::parse(R"({"mod-a:wolf/1.revive": {"item": "game:x", "count": 1}})"), &why),
           "a slash is no pet id");
     CHECK(!h.provide("kiln:clearance", "kiln", true, json::parse(R"({"game:x": {"source": "file"}})"), &why), "only the schema's three sources");
+
+    // kiln:bodyPlaces (Kiln.Blocks' BodyPlaceRegistry): the declaration has the game's 15 slots, Kiln adds the mods' places
+    Host places;
+    std::ifstream pf(std::string(dir) + "/bodyPlaces.json");
+    std::stringstream ps;
+    ps << pf.rdbuf();
+    std::vector<std::string> perrs;
+    CHECK(!ps.str().empty() && places.declare_text(ps.str(), "kiln", "kiln:schema/registry/kiln/bodyPlaces.json", 0, true, builtin(), &perrs), "bodyPlaces");
+    CHECK(places.provide("kiln:bodyPlaces", "kiln", true, json::parse(R"({"mymod:ears": {"game": false, "parts": 2}})"), &why),
+          ("Kiln.Blocks' body places: " + why).c_str());
+    BaseModel slots;
+    places.base_into(&slots);
+    CHECK(slots.registries["kiln:bodyPlaces"].size() == 16, "the game's 15 slots and the mod's place");
 
     Schema schema = builtin();
     h.merge_into(&schema);

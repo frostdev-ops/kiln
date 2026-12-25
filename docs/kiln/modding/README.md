@@ -49,6 +49,8 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 | [controlled-creatures.md](controlled-creatures.md) | Controlled creatures, scripted ground/flight movement, named attachment points, visual bounds, gaits, and ride seats |
 | [ui-blocks.md](ui-blocks.md) | Windows, HUD lines and key bindings as blocks, in C# or JSON: rows on your config and a few game values, buttons that run a command, set a value, cast an ability or open a window; server validation and the client checklist; `mods/samples/UiBlocks` |
 | [character-overlay.md](character-overlay.md) | A mod's own image over a whole character, body, armour and everything worn: blood, mud, ash, snow, coming in by strength (since 1.0); `mods/samples/OverlaySample` |
+| [player-body.md](player-body.md) | The player's body, one page to start from (since 0.2.0-dev.33.34): what you want to do (add a part, hide a region, bones of your own, clips, proportions) and what to use for it; who sees it, what is saved, what a mod needs |
+| [character-bones.md](character-bones.md) | Bones of a mod's own on the player, swinging or animated; clips and code turns over the player's own bones (`boneSets`, `boneClips`, `CharacterBones`) |
 | [cosmetics.md](cosmetics.md) | Pieces for the vanity slots on models of your own: skinned or on one joint, both bodies from one file, `kiln skeleton player` |
 | [model-presentation.md](model-presentation.md) | Model particles (since 0.2.0-dev.33.3): a game model as a VFX particle that spins, drifts and circles |
 | [impact.md](impact.md) | Impact programs: tools/impact (dis/asm/lint/clone/cook), Kiln natives, packaging into kiln.assets |

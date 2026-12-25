@@ -354,7 +354,11 @@ fn a_server_without_the_interpreter_starts_as_before() {
         r.unwrap();
         assert_eq!(seen.asked, 1);
         assert!(seen.notes.is_empty() && progress.is_empty(), "{setting:?}: {:?} {progress:?}", seen.notes);
-        assert_eq!(snapshot(&s.root), before, "{setting:?}: nothing written");
+        // a server that runs EML mods through ShroudForge is locked while the start looks after their folders (33.31): the
+        // empty lock file stays, and nothing else
+        let mut after = snapshot(&s.root);
+        after.retain(|path, _| before.contains_key(path) || !(path.ends_with("kiln/state/") || path.ends_with("kiln/state/server-library.lock")));
+        assert_eq!(after, before, "{setting:?}: nothing written");
         assert_eq!(inspections(&s.dir), inspected);
     }
 }
@@ -398,7 +402,6 @@ fn the_foreground_runner_writes_the_profile_again_before_wine() {
         wine: kiln_manage::wine::WineSpec::Path(bin.join("wine")),
         query_port: 15637,
         backup_dir: s.root.join("backups"),
-        require_ntsync: false,
         stop_timeout: std::time::Duration::from_secs(5),
         kiln: kiln_manage::server::instance::Kiln {
             source: s.root.join("src"),

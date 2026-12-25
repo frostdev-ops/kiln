@@ -54,6 +54,7 @@ native/services/items/storage.cpp	symbol_lookup 1
 native/services/items/wear.cpp	symbol_lookup 1
 native/services/net/net.cpp	symbol_lookup 2
 native/services/net/steam_messages.cpp	fn_cast 10
+native/services/nightlight/nightlight.cpp	raw_hook 1, symbol_lookup 1
 native/services/npcspeech/npcspeech.cpp	symbol_lookup 2
 native/services/players/action_holds.cpp	fn_cast 1, raw_hook 5, symbol_lookup 1
 native/services/players/player_input.cpp	raw_hook 1, symbol_lookup 1
@@ -105,7 +106,11 @@ native/services/vfx/expand.cpp	symbol_lookup 1
 native/services/vfx/expand_runtime.cpp	raw_hook 1, symbol_lookup 2
 native/services/vfx/texture_pool_hook.cpp	raw_hook 1, symbol_lookup 2
 native/services/visuals/body_masks.cpp	raw_hook 2, symbol_lookup 2
+native/services/visuals/body_places.cpp	symbol_lookup 12
+native/services/visuals/body_regions.cpp	symbol_lookup 3
+native/services/visuals/bone_layer.cpp	fn_cast 1, raw_hook 1, symbol_lookup 3
 native/services/visuals/creature_model.cpp	symbol_lookup 1
+native/services/visuals/own_pose.cpp	symbol_lookup 1
 native/services/world/area.cpp	symbol_lookup 2
 native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1

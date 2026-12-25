@@ -403,6 +403,32 @@ def winding_check(tri):
     return agree / total if total else None
 
 
+def faces_away(tri):
+    """Game space: the fraction of triangles that point away from their vertex normals and have no front twin. A twin has the same three
+    positions the other way round and points with its normals: a hair or a leaf whose back is lit like its front."""
+    def turned(a, b, c):  # the same triangle, the same way round, always written alike
+        return min((a, b, c), (b, c, a), (c, a, b))
+    away, front, total = [], set(), 0
+    for s in tri.submeshes:
+        P, N, I = s["positions"], s.get("normals"), s["indices"]
+        if not N:
+            continue
+        for i0, i1, i2 in zip(I[0::3], I[1::3], I[2::3]):
+            a, b, c = tuple(P[i0][:3]), tuple(P[i1][:3]), tuple(P[i2][:3])
+            ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+            vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+            fx, fy, fz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+            if fx == 0 and fy == 0 and fz == 0:
+                continue
+            n0, n1, n2 = N[i0], N[i1], N[i2]
+            total += 1
+            if (fx * sum((n0[0], n1[0], n2[0])) + fy * sum((n0[1], n1[1], n2[1])) + fz * sum((n0[2], n1[2], n2[2]))) > 0:
+                away.append(turned(a, c, b))
+            else:
+                front.add(turned(a, b, c))
+    return sum(1 for f in away if f not in front) / total if total else None
+
+
 def to_rh(tri):
     """Left-handed game space -> right-handed (glTF/OBJ): x -> -x, tangent w -> -w; indices unchanged."""
     out = Tris()

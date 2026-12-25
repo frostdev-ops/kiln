@@ -1,0 +1,244 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/bone-layer.json",
+  "comment": "kiln.visuals bone layer and body proportions (client only, 0.2.0-dev.33.34): the graph instance's fields, the pose stack, the hierarchy, the render scene's poses and the program that turns a pose's local joints into model matrices. Every offset is captured from the instruction that uses it.",
+  "symbols": {
+    "anim/PoseStackTop": {
+      "comment": "Leaf that gives the arrays of a pose stack's top frame (27410447 0x93e370): depth 0 reads static tables (the rest pose), else buffer + (depth - 1) x frame size with turns at 0, places at 16n, sizes at 32n (n = joints).",
+      "find": [
+        {
+          "pattern": "4C 8B C1 4C 8B CA 48 8B 4A ?? 48 85 C9 75 ?? 48 8D 05 ?? ?? ?? ?? 49 89 00 48 8D 05 ?? ?? ?? ?? 49 C7 40 08 00 01 00 00"
+        }
+      ]
+    },
+    "@anim/PoseStackTop.depth": {
+      "comment": "The depth field, tested for 0 first.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackTop",
+            "size": 24
+          },
+          "pattern": "48 8B 4A {anim/stack.depth:d8} 48 85 C9 75"
+        }
+      ]
+    },
+    "@anim/PoseStackTop.fields": {
+      "comment": "The top frame: joints, frame size and buffer.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackTop",
+            "size": 160
+          },
+          "pattern": "49 8B 41 {anim/stack.joints:d8} 48 8D 51 FF 49 0F AF 51 {anim/stack.frame:d8} 49 03 51 {anim/stack.buffer:d8} 49 89 10"
+        }
+      ]
+    },
+    "@anim/Evaluator.two_pass": {
+      "comment": "The evaluator: an instance whose graph has a second (post process) root is evaluated twice; the first run stops here unless it is a state the events need (instance + two_pass).",
+      "find": [
+        {
+          "pattern": "80 BF {anim/instance.two_pass:d32} 00 48 8B 87 ?? ?? ?? ?? 48 89 87 ?? ?? ?? ?? 74 ?? 80 BF ?? ?? ?? ?? 03 74 ?? 45 84 FF"
+        }
+      ]
+    },
+    "@anim/Evaluator.force": {
+      "comment": "The evaluator clears the instance's 'evaluate even when nothing changed' byte as it starts.",
+      "find": [
+        {
+          "pattern": "C6 87 {anim/instance.force:d32} 00 E8 ?? ?? ?? ?? 4C 8B 6D ?? 33 D2 4D 85 ED 0F B6 C3"
+        }
+      ]
+    },
+    "anim/PoseMatrices": {
+      "comment": "void (model matrices span*, local joints span*, hierarchy*) (27410447 0x173dd0): the model matrix of every joint of the hierarchy, parents first, rows = the joint's X, Y, Z axes then its place. kiln.visuals scales the axis rows after it.",
+      "find": [
+        {
+          "pattern": "48 8B C4 57 48 81 EC 90 00 00 00 45 33 D2 4D 8B D8 48 8B FA 45 39 50 ??"
+        }
+      ]
+    },
+    "@anim/PoseMatrices.count": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseMatrices",
+            "size": 48
+          },
+          "pattern": "45 39 50 {anim/hierarchy.count:d8} 0F 86"
+        }
+      ]
+    },
+    "@anim/PoseMatrices.parents": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseMatrices",
+            "size": 1280
+          },
+          "pattern": "49 63 43 {anim/hierarchy.parents:d8} 85 C0 75 04 33 C0"
+        }
+      ]
+    },
+    "anim/PoseSubmit": {
+      "comment": "The engine's submit of a pose's local joints (27410447 0x114920, scene, handle, span): how a pose handle names a pose record, and where the record's joints are.",
+      "find": [
+        {
+          "pattern": "85 D2 0F 84 ?? ?? ?? ?? 48 89 74 24 20 41 56 48 83 EC 30 48 8B F1 44 0F B7 CA 48 8B 89 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@anim/PoseSubmit.shards": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSubmit",
+            "size": 160
+          },
+          "pattern": "48 8B 89 {anim/scene.shard_shift:d32} 45 8B D1 49 D3 EA 4D 8B F0 48 8B 8E {anim/scene.slot_mask:d32} 49 23 C9 4C 3B 96 {anim/scene.shard_count:d32} 0F 83 ?? ?? ?? ?? 48 8B 86 {anim/scene.shards:d32} 49 C1 E2 {anim/scene.shard_size_shift:d8} 4A 3B 4C 10 {anim/scene.shard_slots:d8}"
+        }
+      ]
+    },
+    "@anim/PoseSubmit.slot": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSubmit",
+            "size": 192
+          },
+          "pattern": "4E 8B 44 10 {anim/scene.shard_entries:d8} 48 69 C9 {anim/scene.entry_stride:d32} C1 EA 10"
+        }
+      ]
+    },
+    "@anim/PoseSubmit.record": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSubmit",
+            "size": 192
+          },
+          "pattern": "49 8D 40 {anim/scene.entry_pose:d8} 33 FF"
+        }
+      ]
+    },
+    "@anim/PoseSubmit.count": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSubmit",
+            "size": 256
+          },
+          "pattern": "44 8B 47 {anim/pose.count:d8} 44 3B C2"
+        }
+      ]
+    },
+    "@anim/PoseSubmit.start": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSubmit",
+            "size": 320
+          },
+          "pattern": "8B 47 {anim/pose.start:d8} 4D 8B 36"
+        }
+      ]
+    },
+    "@anim/PoseSubmit.locals": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSubmit",
+            "size": 384
+          },
+          "pattern": "48 03 9E {anim/scene.locals:d32} 48 8B CB"
+        }
+      ]
+    },
+    "@anim/PoseUpdate.matrices": {
+      "comment": "The per-pose update (27410447 0xfa430) takes the record's model matrices from the store before it makes them with anim/PoseMatrices.",
+      "find": [
+        {
+          "pattern": "48 8B 9D {anim/scene.matrices:d32} 48 89 74 24 68 8B 72 ??"
+        }
+      ]
+    },
+    "anim/GraphInstance": {
+      "comment": "void* (animation graph system, graph handle) (27410447 0x941920): the graph instance of a handle, or null when its generation is past. The system is what the program client_update_animation_graph_2 takes as its AnimationGraphSystem. It takes the system's lock, so the bone layer calls it instead of reading the table. The game has two copies of the function one after the other; this is the second, matched across the end of the first so it matches once.",
+      "find": [
+        {
+          "pattern": "48 8B 46 ?? 44 8B C3 41 81 E0 FF FF FF 00 C1 EB 18 FF CB 42 0F B6 0C 00 B8 81 80 80 80 F7 E1 C1 EA 07 69 C2 FF 00 00 00 2B C8 3B D9 74 04 33 C0 EB 0B 49 69 C0 ?? ?? ?? ?? 48 03 46 ?? 48 85 FF 74 03 F0 FF 0F 48 8B 7C 24 30 48 8B 5C 24 38 48 83 C4 20 5E C3 CC CC CC CC CC 48 89 5C 24 10 56 48 83 EC 20 8B DA",
+          "offset": 90
+        }
+      ]
+    },
+    "@anim/PoseSubmitThunk": {
+      "comment": "The engine's submit on a RenderScene (27410447 0xf8480: the scene's pose store, then anim/PoseSubmit). The thunks around it differ in nothing but their targets, so it is matched together with the thunk after it and the start of the function after that, which reads the same member.",
+      "find": [
+        {
+          "pattern": "48 8B 89 {anim/render_scene.poses:d32} E9 {anim/PoseSubmit:rel32} CC CC CC CC 48 8B 89 {anim/render_scene.poses:d32} E9 ?? ?? ?? ?? CC CC CC CC 85 D2 74 ?? 44 89 4C 24 20 48 83 EC 48 48 8B 89 {anim/render_scene.poses:d32} 48 83 B9"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.bone_layer": {
+      "comment": "Clips and turns by code on the player character's own bones (kiln.visuals bone_layer.cpp).",
+      "symbols": [
+        "anim/GraphPoseReady",
+        "anim/PoseStackTop",
+        "@anim/PoseStackTop.depth",
+        "@anim/PoseStackTop.fields",
+        "anim/GraphInstance",
+        "@anim/Evaluator.two_pass",
+        "@anim/Evaluator.force",
+        "anim/PoseMatrices",
+        "@anim/PoseMatrices.count",
+        "@anim/PoseMatrices.parents"
+      ],
+      "constants": [
+        "anim/stack.depth",
+        "anim/stack.joints",
+        "anim/stack.frame",
+        "anim/stack.buffer",
+        "anim/instance.two_pass",
+        "anim/instance.force",
+        "anim/hierarchy.count",
+        "anim/hierarchy.parents"
+      ]
+    },
+    "visuals.body_proportions": {
+      "comment": "Lengths and thicknesses of the player character's bones (thickness: the model matrices of a pose after anim/PoseMatrices).",
+      "symbols": [
+        "anim/PoseMatrices",
+        "anim/PoseSubmit",
+        "@anim/PoseSubmit.shards",
+        "@anim/PoseSubmit.slot",
+        "@anim/PoseSubmit.record",
+        "@anim/PoseSubmit.count",
+        "@anim/PoseSubmit.start",
+        "@anim/PoseSubmit.locals",
+        "@anim/PoseSubmitThunk",
+        "@anim/PoseUpdate.matrices"
+      ],
+      "constants": [
+        "anim/scene.shard_shift",
+        "anim/scene.slot_mask",
+        "anim/scene.shard_count",
+        "anim/scene.shards",
+        "anim/scene.shard_size_shift",
+        "anim/scene.shard_slots",
+        "anim/scene.shard_entries",
+        "anim/scene.entry_stride",
+        "anim/scene.entry_pose",
+        "anim/pose.count",
+        "anim/pose.start",
+        "anim/scene.locals",
+        "anim/render_scene.poses",
+        "anim/scene.matrices"
+      ]
+    }
+  }
+}

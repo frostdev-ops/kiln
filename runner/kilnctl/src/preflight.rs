@@ -3,9 +3,7 @@
 use crate::config::{self, Instance};
 use crate::util::{self, human_size};
 use crate::{kiln, procs, server, wine};
-use std::fs::OpenOptions;
-#[cfg(unix)]
-use std::os::unix::fs::FileTypeExt;
+use kiln_manage::wine_sync;
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,20 +45,6 @@ pub fn print(checks: &[Check]) {
 
 pub fn failed(checks: &[Check]) -> bool {
     checks.iter().any(|c| c.level == Level::Fail)
-}
-
-/// Opens /dev/ntsync read-write (what Wine does) and closes it again.
-pub fn ntsync_check(path: &Path) -> Result<(), String> {
-    let md = std::fs::metadata(path).map_err(|e| format!("{} missing ({e}): needs kernel 6.14+ with CONFIG_NTSYNC (modprobe ntsync)", path.display()))?;
-    #[cfg(unix)]
-    if !md.file_type().is_char_device() {
-        return Err(format!("{} is not a character device", path.display()));
-    }
-    #[cfg(not(unix))]
-    let _ = md;
-    OpenOptions::new().read(true).write(true).open(path).map(drop).map_err(|e| {
-        format!("{} not usable ({e}): Wine needs read-write access (udev rule KERNEL==\"ntsync\", MODE=\"0666\")", path.display())
-    })
 }
 
 /// A prefix `kilnctl prefix` finished: registry, system32, the null graphics driver.
@@ -171,13 +155,12 @@ fn server_json_check(inst: &Instance, out: &mut Vec<Check>) {
 pub fn run(inst: &Instance) -> Vec<Check> {
     let mut out = vec![Check::ok("instance", format!("{} ({})", inst.name, inst.file.display()))];
     match wine::resolve(&inst.wine, &util::home()) {
-        Ok(r) => out.push(Check::ok("wine", format!("{} -> {}", r.label, r.wine.display()))),
+        Ok(r) => {
+            out.push(Check::ok("wine", format!("{} -> {}", r.label, r.wine.display())));
+            let sync = wine_sync::expected(&r, inst);
+            out.push(if sync.slow() { Check::warn("sync", sync.text()) } else { Check::ok("sync", sync.text()) });
+        }
         Err(e) => out.push(Check::fail("wine", format!("{e:#}"))),
-    }
-    match ntsync_check(Path::new("/dev/ntsync")) {
-        Ok(()) => out.push(Check::ok("ntsync", "/dev/ntsync present and opens read-write")),
-        Err(e) if inst.require_ntsync => out.push(Check::fail("ntsync", e)),
-        Err(e) => out.push(Check::warn("ntsync", format!("{e} (require_ntsync = false)"))),
     }
     let exe = exe_check(inst);
     let have_exe = exe.level == Level::Ok;
@@ -216,11 +199,5 @@ mod tests {
         let elsewhere = "[Software\\\\Other] 1\n\"Graphics\"=\"null\"\n[Software\\\\Wine\\\\Drivers] 1\n\"Audio\"=\"\"\n";
         assert!(!graphics_null(elsewhere));
         assert!(!graphics_null(""));
-    }
-
-    #[test]
-    fn ntsync_missing() {
-        assert!(ntsync_check(Path::new("/nonexistent/ntsync")).is_err());
-        assert!(ntsync_check(Path::new("/proc/self/status")).is_err()); // not a char device
     }
 }

@@ -20436,7 +20436,8 @@
           "symbol": "speed/GraphEval",
           "modes": [],
           "taps": [
-            "entry"
+            "entry",
+            "poseReady"
           ],
           "thread": "jobWorker",
           "params": [
@@ -20461,6 +20462,18 @@
               "writes": [
                 "deltaSeconds:f32@xmm3"
               ]
+            },
+            {
+              "name": "poseReady",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "instance:opaquePtr@rdi",
+                "poseStack:opaquePtr@rcx",
+                "graph:constOpaquePtr@r14",
+                "pass:u8@r15b"
+              ],
+              "writes": []
             }
           ],
           "capability": "combat.action_speed",

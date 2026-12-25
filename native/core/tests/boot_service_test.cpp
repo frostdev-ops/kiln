@@ -285,6 +285,8 @@ void reset_boot() {
         delete r;
     }
     g_self = 0;
+    g_reads = {};
+    g_files_view.release();
     g_exit_code = 0;
     g_late_hold = nullptr;
     g_stop = Stop{};
@@ -2415,6 +2417,178 @@ static void package_scan_case() {
     pass_line("PKG-BOOT-SCAN package manifests participate in the ordinary boot decision", f0);
 }
 
+// ---- the game's own files (boot_files_eml.h), kiln-eml's reader faked by its C table ----
+struct FakeFiles {
+    std::map<std::string, std::string> results;  // query -> the result; any other query is not found
+    std::string unavailable;                     // why a query of resource: is unavailable
+    int opens = 0, closes = 0, queries = 0;
+    bool refuse_open = false;
+    std::string game, stem, reply;
+} t_files;
+
+void* fake_files_open(const char* game, const char* stem, char* message, size_t capacity) {
+    ++t_files.opens;
+    t_files.game = game;
+    t_files.stem = stem;
+    std::snprintf(message, capacity, "%s",
+                  t_files.refuse_open ? "enshrouded_server.exe's type list could not be read: a new build" : "the installed files");
+    return t_files.refuse_open ? nullptr : &t_files;
+}
+int32_t fake_files_query(void*, const char* query, size_t n, const char** reply, size_t* reply_bytes, size_t* value_bytes) {
+    ++t_files.queries;
+    if (std::string_view(query, n).starts_with("resource:")) {
+        *reply = t_files.unavailable.data();
+        *reply_bytes = t_files.unavailable.size();
+        return 2;
+    }
+    const auto it = t_files.results.find(std::string(query, n));
+    t_files.reply = it == t_files.results.end() ? "not in the game's files" : it->second;
+    *reply = t_files.reply.data();
+    *reply_bytes = t_files.reply.size();
+    *value_bytes = it == t_files.results.end() ? 0 : it->second.size() - (it->second.find("\"value\":") + 8) - 1;
+    return it == t_files.results.end() ? 1 : 0;
+}
+uint64_t fake_files_held(void*) { return 3u << 20; }
+void fake_files_close(void*) { ++t_files.closes; }
+const KilnEmlBootFilesV1 kFakeFiles{sizeof(KilnEmlBootFilesV1), 1, &fake_files_open, &fake_files_query, &fake_files_held, &fake_files_close};
+const KilnEmlBootFilesV1* fake_files() { return &kFakeFiles; }
+const KilnEmlBootFilesV1* no_files() { return nullptr; }
+
+std::string result_of(const std::string& value) {
+    return R"({"resourceId":")" + kGuidItem + R"(","typeHash":"1a2b3c4d","part":0,"value":)" + value + "}";
+}
+
+bool logged(const std::string& part) {
+    for (const auto& line : t_log)
+        if (line.find(part) != std::string::npos) return true;
+    return false;
+}
+size_t times_logged(const std::string& part) {
+    size_t n = 0;
+    for (const auto& line : t_log) n += line.find(part) != std::string::npos;
+    return n;
+}
+
+void game_files_cases() {
+    const auto saved_exe = t_paths.exe, saved_data = t_paths.data;
+    const std::string saved_sha = t_image.sha256;
+    const int f0 = t_fail;
+    const std::string item = result_of(R"({"debugName":"From_Files"})");
+    KilnResult rc = KILN_OK;
+    auto commit = [] {
+        KilnBootCommitResultV1 c{};
+        c.size = sizeof c;
+        B.commit(kHost, 1, &c);
+    };
+    kiln::boot_svc::use_files_reader(&fake_files);
+
+    t_case = "game-files";
+    {  // no snapshot: the game's own files, opened by the first read and closed with the generation
+        const Snap s = make_snapshot("gf-none");  // the .kfc is there; no snapshot is written
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        const KilnOwner a = open_author();
+        CHECK(row_is(KILN_CAP_AVAILABLE, "reads the game's own files"));
+        CHECK(t_files.opens == 0 && t_files.queries == 0);  // nothing until a mod asks
+        CHECK(read_all(a, "item:From_Files", &rc) == item && rc == KILN_OK);
+        CHECK(t_files.opens == 1 && t_files.queries == 1);  // the size asked and the copy are one decode
+        CHECK(t_files.game == s.game.string() && t_files.stem == "enshrouded_server");
+        CHECK(read_all(a, "item:Nope", &rc).empty() && rc == KILN_ERR_NOT_FOUND);
+        CHECK(logged("boot: reading the game's data from its own files: the installed files"));
+        commit();
+        CHECK(t_files.closes == 1);
+        CHECK(times_logged("boot: OnBoot's game data came from the game's own files (the installed files; 3 MiB held): 1 read(s) answered, "
+                           "1 not found or unavailable") == 1);
+    }
+    {  // the snapshot is the first choice: the files are not opened
+        const Snap s = make_snapshot("gf-snapshot");
+        flush(s);
+        t_files = {};
+        const KilnOwner a = open_author();
+        CHECK(row_is(KILN_CAP_AVAILABLE, s.key));
+        CHECK(json::parse(read_all(a, "item:Test_Item_Logs", &rc), nullptr, false)["value"]["stackSize"] == 50 && rc == KILN_OK);
+        commit();
+        CHECK(t_files.opens == 0 && logged("boot: OnBoot's game data came from the boot snapshot " + s.key + ": 1 read(s) answered"));
+    }
+    {  // a damaged snapshot gives way to the files
+        const Snap s = make_snapshot("gf-damaged");
+        flush(s);
+        add_checksums(s);
+        write_text(s.dir / "items.data", s.data.at("items") + " ");
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        const KilnOwner a = open_author();
+        CHECK(row_is(KILN_CAP_AVAILABLE, "items.data does not match its checksum"));
+        CHECK(read_all(a, "item:From_Files", &rc) == item && rc == KILN_OK);
+        CHECK(logged("OnBoot reads the game's own files instead"));
+        commit();
+        CHECK(logged("boot: OnBoot's game data came from the game's own files"));
+    }
+    {  // the files cannot be read: said once, with what the mod gets
+        make_snapshot("gf-refused");
+        t_files = {};
+        t_files.refuse_open = true;
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:From_Files", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(read_all(a, "names:items", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(t_files.opens == 1 && t_files.queries == 0);
+        CHECK(times_logged("could not be read: enshrouded_server.exe's type list could not be read: a new build") == 1);
+        CHECK(logged("every OnBoot read of the game's data in this start answers Unavailable"));
+        CHECK(!logged("game data item:From_Files"));
+        commit();
+        CHECK(logged("came from the game's own files, which could not be read: 0 read(s) answered, 2 not found or unavailable"));
+    }
+    {  // a result over the limit, as the snapshot reader refuses it
+        make_snapshot("gf-limit");
+        t_files = {};
+        t_files.results["item:Huge"] = result_of("{\"x\":\"" + std::string(KILN_BOOT_RESULT_MAX, 'a') + "\"}");
+        t_files.results["names:items"] = result_of("{\"x\":\"" + std::string(KILN_BOOT_RESULT_MAX, 'a') + "\"}");
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:Huge", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(read_all(a, "names:items", &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(logged("game data item:Huge: the record is larger than one result may be"));
+        CHECK(logged("game data names:items: the list of names is larger than one result may be"));
+        commit();
+    }
+    {  // a long wait is said while it lasts; thousands of reads for one reason do not fill the log
+        make_snapshot("gf-slow");
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        t_files.unavailable = "enshrouded_server.kfc_resources changed while it was read";
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:From_Files", &rc) == item && !logged("so far"));
+        kiln::boot_svc::g_reads.ms = kiln::boot_svc::g_reads.say_at = 10000;  // as if it had taken the ten seconds
+        CHECK(read_all(a, "item:From_Files", &rc) == item && read_all(a, "item:From_Files", &rc) == item);
+        CHECK(times_logged("boot: OnBoot's reads of the game's data took 10 s so far (1 read(s), the last one of ") == 1);
+        CHECK(times_logged("so far") == 1 && kiln::boot_svc::g_reads.say_at == 20000);  // the next one at twice the time
+        const std::string query = "resource:" + std::string(kGuidItem) + "/1a2b3c4d/0";
+        for (int i = 0; i < 30; ++i) CHECK(read_all(a, query, &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(times_logged("changed while it was read") == 20 && times_logged("(more such reads are only counted)") == 1);
+        const KilnOwner b = 42;  // another mod's first one is still said
+        uint64_t gen = 0;
+        B.begin_owner(b, ks("b"), 1, &gen);
+        CHECK(read_all(b, query, &rc).empty() && times_logged("boot: b: game data resource:") == 1);
+        commit();
+        CHECK(logged("3 read(s) answered, 31 not found or unavailable"));
+    }
+    {  // no reader (kiln-eml not loaded), or no .kfc: unavailable as before, with both reasons
+        make_snapshot("gf-noreader");
+        kiln::boot_svc::use_files_reader(&no_files);
+        open_author();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "kiln boot-snapshot") && row_is(KILN_CAP_UNAVAILABLE, "kiln-eml.dll is not loaded"));
+        kiln::boot_svc::use_files_reader(&fake_files);
+        const Snap s = make_snapshot("gf-nokfc");
+        fs::remove(s.game / "enshrouded_server.kfc");
+        open_author();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "no .kfc beside the executable"));
+    }
+    kiln::boot_svc::use_files_reader(nullptr);
+    reset_boot();
+    t_paths.exe = saved_exe, t_paths.data = saved_data;
+    t_image.sha256 = saved_sha;
+    pass_line("BOOT-GAME-FILES (no snapshot: the game's own files; the snapshot first; a damaged one replaced; failures said)", f0);
+}
+
 int main(int argc, char** argv) {
     t_root = fs::path(argc > 1 ? argv[1] : ".") / "boot-service-test";
     fs::remove_all(t_root);
@@ -2447,6 +2621,7 @@ int main(int argc, char** argv) {
     buffer_cases();
     gamedata_cases();
     resource_list_cases();
+    game_files_cases();
     reset_boot();
     fs::remove_all(t_root);
     std::printf("BOOT SERVICE TESTS %d PASS %d FAIL\n", t_pass, t_fail);

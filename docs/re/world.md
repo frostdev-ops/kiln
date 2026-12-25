@@ -637,7 +637,7 @@ signatures, not new production sigdb entries.
 `weather/SampleAt`: S `0xa21940`, C `0xaaa4d0`, O `0xa16cc0`:
 `WeatherSample* f(WeatherSample* out, const WeatherSystem*, const WorldTransform*, int64_t now)`.
 Output is **four floats** at `+0/+4/+8/+0xc`, returned in RAX; argument 4 is a **64-bit time value in R9**, not a
-Time pointer. Systems VERIFY refuted the earlier prototype; chapter 06b now carries this correction. It is the eighth
+Time pointer. The four are the weights {clear, rain, snow, blizzard}, adding up to 1 ([wind.md](wind.md)). Systems VERIFY refuted the earlier prototype; chapter 06b now carries this correction. It is the eighth
 call in `fuel_setup` (S `0xf73e0`, C `0x3378e0`), fed by GetGameTime. `@weather/SampleAt.site` uniquely captures the
 callee on all three builds. No arbitrary-thread call or runtime weather-sampling proof was established here.
 Other current helper prototypes and Win64 lane/return-buffer evidence are in [hooks.md](hooks.md).

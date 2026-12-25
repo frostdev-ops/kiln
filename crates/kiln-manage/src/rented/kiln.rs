@@ -257,6 +257,7 @@ pub(super) fn plan_file(id: &str, layout: Layout, s: &mut Session, bundle: &Path
         notes,
         changes,
         base,
+        boot_old_kiln: None,
     };
     crate::util::write_json_atomic(&pd.join("plan.json"), &p)?;
     Ok(p)

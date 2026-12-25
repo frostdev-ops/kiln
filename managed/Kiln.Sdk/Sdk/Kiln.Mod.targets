@@ -324,6 +324,11 @@
   <UsingTask TaskName="Kiln.Sdk.KilnCookReports" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnCookMeshes" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
   <UsingTask TaskName="Kiln.Sdk.KilnCookMeshes" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnGameFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnGameFiles" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+  <PropertyGroup>
+    <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);KILN048</MSBuildWarningsNotAsErrors>
+  </PropertyGroup>
   <!-- dotnet build -t:KilnPack: a read-only .kiln (zip, manifest at root), plus a Nexus zip holding only that package.
        Build completes its bakes before _KilnModFiles enumerates the output, so generated blocks are packaged too. -->
   <Target Name="KilnPack" DependsOnTargets="Build;_KilnModFiles">
@@ -347,6 +352,8 @@
     <KilnCookReports Root="$(_KilnPackStage)" />
     <!-- Looks of one mesh name one blob (the cook). Where players cook on a Kiln older than 0.2.0-dev.33.28, the packed assets.json names one per model again. -->
     <KilnCookMeshes Root="$(_KilnPackStage)" />
+    <!-- Nothing a cook made from the game's own models goes out: error KILN047; a body left in a glTF: warning KILN048. -->
+    <KilnGameFiles Root="$(_KilnPackStage)" />
     <!-- Exclusions and generated output can change the package after compilation. Recheck the final files. -->
     <KilnLibraryPackage Condition="'$(_KilnLibraryGenerated)' != ''" Root="$(_KilnPackStage)" Source="$(KilnManifestSource)" />
     <MakeDir Directories="$(_KilnPackDir)" />

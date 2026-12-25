@@ -141,7 +141,7 @@
       "writes": [
         {
           "what": "Chooses whether a player child is carried: kiln.attachments' root and slot writes, the rider fall hold and bounded recovery run for an admitted rider only",
-          "at": "native/services/world/attachments.cpp:142-145"
+          "at": "native/services/world/attachments.cpp:143-146"
         },
         {
           "what": "In the step in which the game has teleported a seated player away, gives their seat's component a parent that no entity has, so the seat programs leave them at the target; the game's own return home is known by its countdown",

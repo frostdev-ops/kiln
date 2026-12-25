@@ -218,7 +218,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `combat.slotToWorld` | Animation Slot To World Transform | both | any | internal | call | `combat.melee_sampling` | `speed/SlotToWorld` | - |
 | `combat.castShape` | Collider System Cast Shape | both | jobWorker | internal | call, observe, before, after | `combat.melee_sampling` | `speed/CastShape` | - |
 | `combat.collisionBackend` | Is Jolt Collision Backend | both | any | internal | call | `combat.melee_sampling` | `speed/CollisionBackend` | - |
-| `combat.graphEval` | Animation Graph Evaluator | both | jobWorker | internal | taps only | `combat.action_speed` | `speed/GraphEval` | entry |
+| `combat.graphEval` | Animation Graph Evaluator | both | jobWorker | internal | taps only | `combat.action_speed` | `speed/GraphEval` | entry, poseReady |
 | `combat.pvpFactionOf` | Impact Native Faction Lookup | both | jobWorker | internal | call | `-` | `combat/pvp.FactionOf` | - |
 | `combat.isEnemyFaction` | Is Enemy Faction | both | any | service | call, observe, before, after, override | `combat.pvp` | `combat/pvp.IsEnemyFaction` | - |
 | `combat.isFriendFaction` | Is Friend Faction | both | any | service | call, observe, before, after, override | `combat.pvp` | `combat/pvp.IsFriendFaction` | - |
@@ -3053,6 +3053,7 @@ Animation graph evaluator job entry. Hooked via checked entry MidHook2 in action
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `entry` | `speed/GraphEval` | modify | yes | `combat.action_speed` | instance:opaquePtr (rcx), pass:u8 (r8b), deltaSeconds:f32 (xmm3) | deltaSeconds:f32 (xmm3) |
+| `poseReady` | `anim/GraphPoseReady` | observe (mutates memory) | yes | `visuals.bone_layer` | instance:opaquePtr (rdi), poseStack:opaquePtr (rcx), graph:constOpaquePtr (r14), pass:u8 (r15b) | - |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|

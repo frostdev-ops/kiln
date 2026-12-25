@@ -209,6 +209,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_body_physics.h `KilnBodyPhysicsApi.set_shapes` @8 `0.2.68` — Sets this owner's body physics rows for 'scope' (KILN_BODY_PHYSICS_SERVER or KILN_BODY_PHYSICS_CLIENT).
 - kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `0.2.68` — Removes every row owned by 'owner' in both scopes.
 
+## services/kiln_bone_layer.h — service `kiln.internal.bone_layer`
+### KilnBoneLayerApi — 56 bytes
+- kiln_bone_layer.h `KilnBoneLayerApi.clips` @8 `0.2.79` — The clips of all loaded mods.
+- kiln_bone_layer.h `KilnBoneLayerApi.playing` @16 `0.2.79` — The clips one character plays.
+- kiln_bone_layer.h `KilnBoneLayerApi.turns` @24 `0.2.79` — The bones turned by code on one character.
+- kiln_bone_layer.h `KilnBoneLayerApi.drawn` @32 `0.2.79` — One bone as it was drawn last.
+- kiln_bone_layer.h `KilnBoneLayerApi.proportions` @40 `0.2.79` — Every bone of one character that isn't the game's size.
+- kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
+
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
 - kiln_boot.h `KilnBootApiV1.status` @8 `0.2.3` — The boot phase.

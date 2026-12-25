@@ -58,6 +58,7 @@
     <ProjectReference Include="../../services/Kiln.Spawn/Kiln.Spawn.csproj" />
     <ProjectReference Include="../../services/Kiln.Taming/Kiln.Taming.csproj" />
     <ProjectReference Include="../../services/Kiln.Terrain/Kiln.Terrain.csproj" />
+    <ProjectReference Include="../../services/Kiln.Time/Kiln.Time.csproj" />
     <ProjectReference Include="../../services/Kiln.Ui/Kiln.Ui.csproj" />
     <ProjectReference Include="../../services/Kiln.Vfx/Kiln.Vfx.csproj" />
     <ProjectReference Include="../../services/Kiln.Visuals/Kiln.Visuals.csproj" />

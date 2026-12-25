@@ -115,7 +115,8 @@ void on_overlay_changed() {
     report_rows();
 }
 
-void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+// Not `owner_retiring`: in namespace kui that name is ui.h's, which knows nothing of scene surfaces.
+void KILN_CALL surface_owner_retiring(KilnOwner owner, void*) {
     std::lock_guard lk(g_mu);
     g_gone.insert(owner);
     g_core.owner_retired(owner);
@@ -568,7 +569,7 @@ void ready(const KilnApi* api, KilnOwner owner) {
     KilnHandle h = 0;
     if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&
         hooks->subscribe_owner_retiring)
-        hooks->subscribe_owner_retiring(owner, &owner_retiring, nullptr, &h);
+        hooks->subscribe_owner_retiring(owner, &surface_owner_retiring, nullptr, &h);
     if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(api->subscribe_world) && api->subscribe_world)
         api->subscribe_world(owner, &world_event, nullptr, &h);
     kui::vk::set_overlay_listener(&on_overlay_changed);

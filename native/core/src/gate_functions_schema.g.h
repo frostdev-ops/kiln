@@ -1342,6 +1342,7 @@ inline constexpr KilnSigArg kParams_Combat_CastShape[] = {
 
 inline constexpr TapDesc kTaps_Combat_GraphEval[] = {
     {"entry", "speed/GraphEval", "combat.action_speed", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RCX | KILN_GF_REG_R8 | KILN_GF_REG_XMM3, KILN_GF_REG_XMM3},
+    {"poseReady", "anim/GraphPoseReady", "visuals.bone_layer", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RDI | KILN_GF_REG_RCX | KILN_GF_REG_R14 | KILN_GF_REG_R15, 0ull},
 };
 
 inline constexpr CallDesc kCalls_Combat_GraphEval[] = {

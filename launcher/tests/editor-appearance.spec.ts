@@ -467,7 +467,7 @@ test("Voice: the clips are fetched ahead and play from object URLs (WebKitGTK pl
 });
 
 /** A SYNTHETIC character art index and mod looks (unit/char-index-fixture.ts), and a renderer that keeps every scene. */
-async function sceneRig(page: Page) {
+async function sceneRig(page: Page, looks: unknown = syntheticModLooks()) {
   await page.evaluate(async ({ index, mods }) => {
     const parts = await import(/* @vite-ignore */ "/src/editor/kiln/look-parts.js");
     parts.setLookData({ index, mods });
@@ -482,7 +482,7 @@ async function sceneRig(page: Page) {
         return { update: (s: unknown) => w.__scenes.push(s), dispose() {} };
       },
     });
-  }, { index: syntheticIndex(), mods: syntheticModLooks() });
+  }, { index: syntheticIndex(), mods: looks });
   type Part = { slot: string; item: number; source: string; model: { kind: string; key?: string; url?: string }; morphs: string[] };
   type M = { gender: string; preset: { n: number }; mask: string[]; parts: Part[]; colors: Record<string, { id: number; gradient?: string; source: string }> };
   const scene = () => page.evaluate(() => {
@@ -703,8 +703,10 @@ test("Body size: the height and width tiles write Shape, the factors they don't 
   await sizeTile(page, "height", 125).click();
   await sizeTile(page, "width", 115).click();
   expect((await model(page)).lookLayer.shape).toEqual({ Height: 1.25, Width: 1.15, Labels: null, Colliders: null, Step: 0.9, Camera: null });
-  await expect(page.getByRole("heading", { name: "Width (saved only)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Width", exact: true })).toBeVisible();
+  await expect(page.getByText("Players see the width with Kiln 0.2.0-dev.33.34 or newer; older ones see the height only. The preview here doesn't draw it.")).toBeVisible();
   await expect(sizeTile(page, "width", true)).toHaveText("115%");
+  await page.screenshot({ path: "test-results/editor-size.png" });
   await save(page).click();
   await expect(save(page)).toBeDisabled();
   const look = (await sidecarOf(page, "character1.ksd")).mods["kiln-looks"].look;
@@ -832,4 +834,105 @@ test("Deck: the mod look tiles and the part slots are pad focus stops and a pick
   await page.locator('.deck-editor [data-deck-id="look-size-height-110"]').click();
   const m = await model(page);
   expect(m.lookLayer).toMatchObject({ preset: MOD.preset, parts: { Hands: MOD.handsGltf }, shape: { Height: 1.1 } });
+});
+
+// ---------------------------------------------------------------- parts in mods' places (Kiln 0.2.0-dev.33.34)
+const PLACED = { fan: 0x7f00f001, frame: 0x7f00f002 } as const;
+const withPlaces = () => {
+  const looks = pickerModLooks() as any;
+  const one = (id: number, name: string, place: string, more: Record<string, unknown>) => ({ id: `0x${id.toString(16)}`, key: `character-looks:${name}`,
+    mod: "character-looks", place, enabled: true, preview: null, like: null, model: null, ...more });
+  looks.places = [{ key: "character-looks:Back", mod: "character-looks", name: "Back", description: null, unlock: null, enabled: true }];
+  looks.placed = [
+    one(PLACED.fan, "fan", "character-looks:Back", { displayName: "Feather fan", hiddenWith: ["Waist"], regions: ["character-looks:top"],
+      model: { gltf: "modded/looks/character-looks/models/fan.glb", morphs: [], attach: "Spine" } }),
+    one(PLACED.frame, "frame", "character-looks:Back", { displayName: "Frame", model: { gltf: "modded/looks/character-looks/models/frame.glb", morphs: [] } }),
+  ];
+  looks.regions = [{ key: "character-looks:Top", mod: "character-looks", name: "Top of the head", of: "Head", enabled: true }];
+  return looks;
+};
+const PLACE = "character-looks:Back";
+const placeTile = (page: Page, key: string) => page.locator(`[data-deck-id="look-place-${PLACE}-${key}"]`);
+
+test("A mod's place: a part and its colours are picked by picture, drawn, saved in the look layer and taken out again", async ({ page }) => {
+  await withModLooks(page, withPlaces());
+  await open(page, false, "kilnRuntime=0.2.0-dev.33.34");
+  const { partOf, off } = await sceneRig(page, withPlaces());
+  await tab(page).click();
+  await lookTab(page, "parts").click();
+  const group = page.locator(`[data-look-field="place-${PLACE}"]`);
+  await expect(group.locator("button")).toHaveCount(3);
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(placeTile(page, "none")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("look-place-colors")).toHaveCount(0);
+  await placeTile(page, PLACED.fan.toString(16)).click();
+  await expect(placeTile(page, PLACED.fan.toString(16))).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await partOf(`place:${PLACE}`))?.item).toBe(PLACED.fan);
+  expect((await model(page)).lookLayer.places).toEqual({ [PLACE]: { part: PLACED.fan, colors: null } });
+  // what the picture leaves in that the game takes away
+  await expect(page.getByTestId("look-regions")).toHaveText("The game also hides: Top of the head. This picture doesn't.");
+  await expect(page.getByTestId("look-gear")).toHaveText("Clothes and gear can hide this in the game.");
+  // a colour of its own for the first of the three; the others stay the character's
+  await page.locator(`[data-deck-id="look-place-${PLACE}-colour-1"]`).click();
+  await page.locator(`[data-deck-id="look-place-${PLACE}-b8432a"]`).click();
+  expect((await model(page)).lookLayer.places).toEqual({ [PLACE]: { part: PLACED.fan, colors: [0xb8432a, null, null] } });
+  await expect.poll(async () => (await partOf(`place:${PLACE}`) as any)?.tints?.[0]).toEqual([0xb8, 0x43, 0x2a]);
+  await page.screenshot({ path: "test-results/editor-places.png" });
+  await page.getByTestId("look-gear").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/editor-places-lines.png" });
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  expect((await sidecarOf(page, "character0.ksd")).mods["kiln-looks"].look.Places).toEqual({ [PLACE]: { part: PLACED.fan, colors: [0xb8432a, null, null] } });
+  // its card, on the tab of the mods' looks too
+  await lookTab(page, "mods").click();
+  await expect(page.getByTestId("look-layer-cards")).toContainText("Feather fan");
+  await lookTab(page, "parts").click();
+  await expect(page.getByTestId("look-layer-parts")).toContainText("Back");
+  await placeTile(page, "none").click();
+  await expect.poll(async () => await partOf(`place:${PLACE}`)).toBeUndefined();
+  expect((await model(page)).lookLayer).toBeNull();
+  await expect(page.getByTestId("look-regions")).toHaveCount(0);
+  await off();
+});
+
+test("Mods' places: a Kiln before 0.2.0-dev.33.34 gets none offered, only the version it needs", async ({ page }) => {
+  await withModLooks(page, withPlaces());
+  await open(page, false, "kilnRuntime=0.2.0-dev.33.33");
+  await tab(page).click();
+  await lookTab(page, "parts").click();
+  await expect(page.getByTestId("look-runtime-old")).toContainText("0.2.0-dev.33.34");
+  await expect(page.locator("[data-look-place]")).toHaveCount(0);
+  await expect(page.locator('.ke-lg[data-look-field="part-Head"]')).toBeVisible();
+});
+
+test("Deck: a place's parts and colours are pad focus stops and a pick works", async ({ page }) => {
+  await withModLooks(page, withPlaces());
+  await open(page, true, "kilnRuntime=0.2.0-dev.33.34");
+  await page.locator('[data-deck-id="ed-tab-look"]').click();
+  await page.locator('.deck-editor [data-deck-id="look-tab-parts"]').click();
+  const fan = placeTile(page, PLACED.fan.toString(16));
+  await fan.focus();
+  await page.keyboard.press("Enter");
+  await expect(fan).toHaveAttribute("aria-pressed", "true");
+  await page.locator(`.deck-editor [data-deck-id="look-place-${PLACE}-colour-2"]`).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator('.deck-editor input[type="color"]')).toHaveCount(0);
+  await page.locator(`.deck-editor [data-deck-id="look-place-${PLACE}-2f7ad1"]`).focus();
+  await page.keyboard.press("Enter");
+  expect((await model(page)).lookLayer.places).toEqual({ [PLACE]: { part: PLACED.fan, colors: [null, 0x2f7ad1, null] } });
+  await page.screenshot({ path: "test-results/editor-places-deck.png" });
+});
+
+test("A mod's hairstyle that hides a region of the body: one line says the picture keeps it", async ({ page }) => {
+  const looks = withPlaces();
+  looks.items.find((i: { key: string }) => i.key === "character-looks:braids").regions = ["character-looks:top"];
+  await withModLooks(page, looks);
+  await open(page, false, NEW_KILN);
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  await expect(page.getByTestId("look-regions")).toHaveCount(0);
+  await addTile(page, "character-looks:braids").click();
+  await expect(page.getByTestId("look-regions")).toHaveText("The game also hides: Top of the head. This picture doesn't.");
+  await show(page, "hair");
+  await expect(page.locator('.ke-le-panel [data-testid="look-regions"]')).toBeVisible();
 });

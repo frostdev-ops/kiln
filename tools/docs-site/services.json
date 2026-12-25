@@ -2110,6 +2110,10 @@
         {
           "name": "time.weather_choose",
           "members": 6
+        },
+        {
+          "name": "time.wind",
+          "members": 3
         }
       ],
       "samples": [
@@ -2268,7 +2272,8 @@
       "summary": "Play the game's VFX from code, on a position or attached to an entity and slot, and the server relay over the Kiln channel kiln:vfx",
       "guides": [
         "docs/kiln/services/vfx.md",
-        "docs/kiln/modding/vfx.md"
+        "docs/kiln/modding/vfx.md",
+        "docs/kiln/services/nightlight.md"
       ],
       "capabilities": [
         {

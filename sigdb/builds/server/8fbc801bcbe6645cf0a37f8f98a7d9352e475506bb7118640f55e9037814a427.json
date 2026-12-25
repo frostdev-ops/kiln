@@ -364,6 +364,7 @@
     "time.sync_probe": true,
     "time.weather": true,
     "time.weather_choose": true,
+    "time.wind": true,
     "tools.build_area": true,
     "tools.history": true,
     "tools.material_lookup": true,
@@ -2794,6 +2795,16 @@
     "time/gs.daytime_synced": "0x17c4",
     "time/gs.server_game": "0x1d8",
     "time/sg.daytime": "0x2d0",
+    "time/weather.inst_despawn": "0x38",
+    "time/weather.inst_mask": "0x60",
+    "time/weather.inst_page_count": "0x30",
+    "time/weather.inst_pages": "0x28",
+    "time/weather.inst_phenomenon": "0x1",
+    "time/weather.inst_rotation": "0x20",
+    "time/weather.inst_shift": "0x50",
+    "time/weather.inst_spawned": "0x30",
+    "time/weather.inst_speed": "0x28",
+    "time/weather.inst_stride": "0x48",
     "time/weather.layer_count": "0xd0",
     "time/weather.layer_cur": "0x10",
     "time/weather.layer_phenomenon": "0x8",
@@ -2806,6 +2817,8 @@
     "time/weather.res_layer_nothing": "0x18",
     "time/weather.res_layer_stride": "0xc8",
     "time/weather.res_layers": "0x5c",
+    "time/weather.res_phen_despawn_fade": "0x60",
+    "time/weather.res_phen_spawn_fade": "0x58",
     "time/weather.res_phenomena": "0x6c",
     "time/weather.res_phenomenon_stride": "0xb0",
     "tools/area.abandoned": "0x46",
@@ -3192,6 +3205,16 @@
       "features": {
         "visuals.body_colliders": "static"
       }
+    },
+    "bone-layer": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "anim/GraphPoseReady": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "build": {
       "level": "static",
@@ -7064,6 +7087,7 @@
         "@time.daytime_fields": "static",
         "@time.daytime_update": "static",
         "@time.server_info": "static",
+        "@time.weather_instances": "static",
         "@time.weather_layers": "static",
         "@time.weather_start": "static",
         "@time.weather_table": "static",
@@ -7098,6 +7122,16 @@
         "time/gs.daytime_synced": "static",
         "time/gs.server_game": "static",
         "time/sg.daytime": "static",
+        "time/weather.inst_despawn": "static",
+        "time/weather.inst_mask": "static",
+        "time/weather.inst_page_count": "static",
+        "time/weather.inst_pages": "static",
+        "time/weather.inst_phenomenon": "static",
+        "time/weather.inst_rotation": "static",
+        "time/weather.inst_shift": "static",
+        "time/weather.inst_spawned": "static",
+        "time/weather.inst_speed": "static",
+        "time/weather.inst_stride": "static",
         "time/weather.layer_count": "static",
         "time/weather.layer_cur": "static",
         "time/weather.layer_phenomenon": "static",
@@ -7110,6 +7144,8 @@
         "time/weather.res_layer_nothing": "static",
         "time/weather.res_layer_stride": "static",
         "time/weather.res_layers": "static",
+        "time/weather.res_phen_despawn_fade": "static",
+        "time/weather.res_phen_spawn_fade": "static",
         "time/weather.res_phenomena": "static",
         "time/weather.res_phenomenon_stride": "static"
       },
@@ -7120,6 +7156,7 @@
         "time.sync_probe": "static",
         "time.weather": "static",
         "time.weather_choose": "static",
+        "time.wind": "static",
         "weather.sample": "static"
       }
     },
@@ -7414,6 +7451,7 @@
         "@world/ProgramRunner.slice": "static",
         "@world/RegisterProgram.fields": "static",
         "@world/ResolveAccess.maps": "static",
+        "@world/ResolveActorCollider.submerge": "static",
         "@world/ResolveEvents.map": "static",
         "@world/ResolveSingletons.map": "static",
         "@world/WriteMark.bits": "static",
@@ -7495,6 +7533,7 @@
         "world/registry.singletons.keys": "static",
         "world/registry.singletons.values": "static",
         "world/registry.templates": "static",
+        "world/resolve.submerge": "static",
         "world/riderContact.found": "static",
         "world/riderContact.hits": "static",
         "world/singletons.count": "static",

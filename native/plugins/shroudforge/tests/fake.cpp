@@ -407,5 +407,20 @@ extern "C" __declspec(dllexport) void KfcRuntimeShutdown() {
         for (int i = 2; i >= 0; --i) if (handles[i]) { host.remove_hook(handles[i]); mark("removed"); }
 #endif
 }
+#if TEST_good_kfc
+// KILN_SF_GUARD_FAULTS: the runtime's guards took two faults, a read of its own (this DLL) and one in a function it called
+// (the exe): kiln.log gets a line each, once, and the mods loop runs on
+struct GuardFault { uint32_t size, code; uint64_t address, info[2]; uint32_t params; char guard[124]; };
+extern "C" __declspec(dllexport) bool __cdecl KfcRuntimeNextGuardFault(GuardFault* fault) {
+    static int given = 0;
+    if (!GetEnvironmentVariableW(L"KILN_SF_GUARD_FAULTS", nullptr, 0) || fault->size != sizeof(GuardFault) || given >= 2) return false;
+    const bool first = given++ == 0;
+    *fault = {sizeof(GuardFault), 0xC0000005, first ? reinterpret_cast<uint64_t>(&KfcRuntimeNextGuardFault)
+                                                    : reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr)) + 0x1000,
+              {first ? 0u : 1u, 0x2196303D000}, 2, {}};
+    std::snprintf(fault->guard, sizeof fault->guard, "%s", first ? "EcsImplementation::guarded_copy" : "WorldRuntime::safe_destroy");
+    return true;
+}
+#endif
 extern "C" __declspec(dllexport) void KfcRuntimeStatus(char* p, size_t n) { timing("status"); if (n) { p[0] = 'x'; if (n > 1) p[1] = 0; } }
 #endif

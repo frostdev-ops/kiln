@@ -1,0 +1,57 @@
+{
+ "format": 1,
+ "side": "client",
+ "comment": "The game's calls behind bones of mods' own (kiln.visuals own_pose.cpp, since 0.2.0-dev.33.34): the render scene's pose table (create, submit, release) and the animation graph's finished joints. All six are captured at the game's own call sites, the first three probes inside update_animation_graph_pose_2 (27410447 0x31fee0), the client program that makes every character's pose and submits its joints each step; kiln.visuals puts a stage after that program and makes the same calls for its extra poses. Identical on all six measured client builds (26430625, 27054636, 27063612, 27093864, 27234833, 27410447).",
+ "symbols": {
+  "@ownpose/GraphInstance.call": {
+   "comment": "The pose program's first step for a character: graph system (rcx) and the component's graph handle (edx) give the graph instance (27410447 0x31ffa0; NULL: skipped). ownpose/GraphInstance is void* (AnimationGraphSystem*, uint32 handle).",
+   "find": [
+    {
+     "pattern": "48 8B 4D ?? 8B D3 E8 {ownpose/GraphInstance:rel32} 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 4D ?? 48 8D 55 ?? 0F 10 41 08"
+    }
+   ]
+  },
+  "@ownpose/Create.call": {
+   "comment": "The pose program makes a character's pose when it has none (27410447 0x32009d): rcx = the RenderScene, rdx = the skeleton's 16-byte GUID, r8 = the cloth collider's (all zero: none); eax = the pose, 0 when refused. ownpose/Create is uint32 (RenderScene*, const Uuid*, const Uuid*).",
+   "find": [
+    {
+     "pattern": "44 8B C3 E8 ?? ?? ?? ?? 48 8B 4D ?? 4C 8D 45 ?? 48 8D 55 ?? 0F 10 00 0F 11 45 ?? E8 {ownpose/Create:rel32}"
+    }
+   ]
+  },
+  "@ownpose/Submit.call": {
+   "comment": "The end of the pose program's work for a character (27410447 0x320232): ownpose/GraphJoints (rcx = a span to fill: pointer and count of 48-byte joints; rdx = the graph instance), only when the pointer isn't null and ownpose/GraphReady (rcx = the instance) says so, then ownpose/Submit (rcx = the RenderScene, edx = the pose, r8 = the span). Submit ignores a count that isn't the pose skeleton's.",
+   "find": [
+    {
+     "pattern": "E8 {ownpose/GraphJoints:rel32} 48 83 7D ?? 00 74 ?? 48 8B CF E8 {ownpose/GraphReady:rel32} 84 C0 74 ?? 48 8B 4D ?? 4C 8D 45 ?? 8B D3 E8 {ownpose/Submit:rel32}"
+    }
+   ]
+  },
+  "@ownpose/Release.call": {
+   "comment": "The game gives a pose back (27410447, in the render system's 0x4507b0): when the handle at +0x24 isn't 0, rcx = the RenderScene, edx = the pose, and the handle is cleared. ownpose/Release is void (RenderScene*, uint32 pose); a stale handle does nothing (it carries a generation).",
+   "find": [
+    {
+     "pattern": "83 79 24 00 48 8B FA 48 8B D9 74 ?? 8B 51 24 48 8B 4F 18 E8 {ownpose/Release:rel32} C7 43 24 00 00 00 00"
+    }
+   ]
+  }
+ },
+ "features": {
+  "visuals.own_bones": {
+   "comment": "Bones of mods' own on the player character: an extra pose per character and bone set, made, filled and released with the game's calls in a stage on update_animation_graph_pose_2.",
+   "symbols": [
+    "@ownpose/GraphInstance.call",
+    "@ownpose/Create.call",
+    "@ownpose/Submit.call",
+    "@ownpose/Release.call",
+    "ownpose/GraphInstance",
+    "ownpose/Create",
+    "ownpose/GraphJoints",
+    "ownpose/GraphReady",
+    "ownpose/Submit",
+    "ownpose/Release"
+   ],
+   "constants": []
+  }
+ }
+}

@@ -313,6 +313,8 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
             "parents": list(target.parents) if target.parents is not None else None,
             "source": target.source,
         }
+        if target.bone_set is not None:  # a mod's bone set: the model's sidecar says which, its hash included
+            target_info["boneSet"] = target.bone_set
         if global_scale is None:
             if base_desc.get("hierarchy") == target.guid:
                 scale_info = ["base"]

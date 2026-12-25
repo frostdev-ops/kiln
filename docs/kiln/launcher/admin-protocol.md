@@ -431,7 +431,7 @@ Kilnwarden only: the Kiln Launcher does not show these; its `@kiln/admin-ui` pag
   half of each hit (the fraction carries to the next hit), ×0.5 twice as much. It applies in Kiln.Combat's
   `EntityHurtEvent`, after the game's armour, susceptibilities, block and crit, so weapons, spells, weak spots, AI
   attacks and Kiln.Combat hits all count; `kill` stays a kill. Kiln.Admin's handler names only these creatures, so
-  kiln.combat holds only their hits (and their own attacks) for one step (about 41 ms); the creature's health bar
+  kiln.combat holds only their hits (and their own attacks) for one step (17 ms at best); the creature's health bar
   shows the game's maximum. A server without Kiln.Combat's hits refuses a health factor (level and damage still
   work). Health and damage 1 mean the game's. The factors end when Kiln.Admin unloads (creatures `creature_spawn`
   keeps then take full damage).

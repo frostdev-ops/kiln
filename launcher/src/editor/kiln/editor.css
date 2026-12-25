@@ -323,6 +323,17 @@
 .ke-lt.swatch.foreign .ke-lt-sw { background: repeating-linear-gradient(45deg, #3a2c24 0 4px, #1a120e 4px 8px); }
 /* the lock inside the round tile's top right (at its 1 px corner the circle's clip cut it to a sliver of its shackle) */
 .ke-lt.swatch .ke-lt-lock { right: 7px; top: 7px; }
+/* a part in a mod's place: its three colour chips (a dashed ring: the character's own colour) and their palette */
+.ke-lt.swatch.chip.own:not(.on) { outline: 1.5px dashed var(--k-line-hot); outline-offset: -4px; }
+.ke-lt-num { position: absolute; right: 7px; bottom: 4px; font-size: 11px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.ke-lg.palette { gap: 8px; }
+.ke-lg.palette .ke-lt.swatch:not(.keep) { width: 40px; height: 40px; }
+.ke-lg.palette .ke-lt-sw { width: 28px; height: 28px; }
+.ke-lg.palette .ke-lt.swatch.keep { width: auto; white-space: nowrap; }
+.ke-lt.swatch.custom { background: conic-gradient(#c43b2e, #d9b13b, #4f9e47, #3b9ec4, #4b4fb8, #a14ab8, #c43b2e); }
+.ke-lt.swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ke-lt.swatch.custom:focus-within { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ke-add-by { font-size: 13px; font-weight: 400; color: var(--k-text-2); }
 /* voices: a wave each, the creator's number and the body it belongs to */
 .ke-lt.voice { width: 104px; height: 76px; gap: 6px; }
 .ke-lt-wave { width: 58px; height: 30px; fill: var(--k-ember-400); opacity: .85; }

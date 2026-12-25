@@ -114,7 +114,7 @@ def _say_steps(r):
         if s.get("skipped"):
             print(f"step {s['step']} {s['op']} {s['name']}: {s['skipped']}")
             continue
-        print(f"step {s['step']} {s['op']}: {s['guid']} {'ok' if s['ok'] else 'FAILED'}"
+        print(f"step {s['step']} {s['op']}: {s.get('guid') or s['name']} {'ok' if s['ok'] else 'FAILED'}"
               + ("" if s["ok"] else " " + json.dumps({c: v for c, v in s["checks"].items() if not v})))
 
 

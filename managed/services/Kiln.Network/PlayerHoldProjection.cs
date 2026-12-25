@@ -26,11 +26,9 @@ internal static unsafe class PlayerHoldProjection
     // A successful send queues a frame. Either end can still drop it before dispatch.
     internal const int RetryMs = 500;
 
-    internal static bool IsTransportPadding(int consumed, ReadOnlySpan<byte> rest)
-    {
-        if (rest.IsEmpty) return true;
-        return (consumed + rest.Length) % 4 == 0 && rest.Length <= 3 && rest.IndexOfAnyExcept((byte)0) < 0;
-    }
+    // Transport padding, and here only where it can be: it brings the message to a whole 4-byte word.
+    internal static bool IsTransportPadding(int consumed, ReadOnlySpan<byte> rest) =>
+        rest.IsEmpty || (consumed + rest.Length) % 4 == 0 && TransportPadding.Is(rest);
 
     // Masks the server's active hold bits to what a remote peer advertises. ClientRequired bits missing from the peer
     // mean the peer dropped a required gate (lostRequiredClientGate = true); ServerEnforceable bits not advertised by

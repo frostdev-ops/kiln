@@ -87,20 +87,28 @@ void reserve(const Candidate& candidate) {
         // server program, a server mod no client one, and a dedicated server no client world.
         uint32_t worlds = program.worlds;
         const char* dropped = nullptr;
-        if (!candidate.policy.server && (worlds & kWorldBitServer)) worlds &= ~kWorldBitServer, dropped = "a client mod has no server-world program";
+        // Bind and TryBind say it for the world it is dropped for, also when its other world keeps it (program_refusal).
+        auto drop = [&](uint32_t bits, const char* why) {
+            note_refusal(candidate.policy.id, program.key, worlds & bits, why);
+            dropped = why;
+        };
+        if (!candidate.policy.server && (worlds & kWorldBitServer)) {
+            drop(kWorldBitServer, "a client mod has no server-world program");
+            worlds &= ~kWorldBitServer;
+        }
         if (worlds & (kWorldBitClient | kWorldBitPrediction)) {
             const char* why = !candidate.policy.client ? "a server mod has no client-world program"
                               : !client_process() ? nullptr  // a dedicated server: no client world, nothing to say
                               : !programs_client_on() ? "world.programs.client is not available (kiln.log says why)" : "";
             if (!why || *why) {
+                if (why) drop(kWorldBitClient | kWorldBitPrediction, why);
                 worlds &= ~(kWorldBitClient | kWorldBitPrediction);
-                if (why) dropped = why;
             }
         }
         if (dropped) KW_W("managed program %s/%s: %s; %s", candidate.policy.id.c_str(), program.key.c_str(), dropped,
                           worlds ? "reserved for its other world only" : "not reserved");
         if (!worlds) continue;
-        const auto result = reserve_program_world(candidate.policy.id, program.key, &desc, worlds, program.worlds);
+        const auto result = reserve_boot_program(candidate.policy.id, program.key, &desc, worlds, program.worlds);
         if (result == KILN_OK) KW_I("managed program %s/%s reserved as %s%s", candidate.policy.id.c_str(), program.key.c_str(), name,
                                     worlds == kWorldBitServer ? "" : worlds == kWorldBitClient ? " (client world)"
                                     : worlds == kWorldBitPrediction ? " (prediction storage)" : " (server and client worlds)");
@@ -168,7 +176,11 @@ void boot_programs_init() {
     }
     for (size_t token : select_boot_candidates(policies,dropins)) {
         try { reserve(candidates[token]); }
-        catch (const std::exception& error) { KW_W("managed programs for %s refused: %s",candidates[token].policy.id.c_str(),error.what()); }
+        catch (const std::exception& error) {
+            KW_W("managed programs for %s refused: %s",candidates[token].policy.id.c_str(),error.what());
+            note_refusal(candidates[token].policy.id, "", kWorldBitServer | kWorldBitClient | kWorldBitPrediction,
+                         std::string("kiln.programs.json: ") + error.what());
+        }
         const auto& item = candidates[token];
         if (!item.policy.server) continue;  // a client mod: no server world, no tracked writes (as before 0.2.0-dev.29)
         if (!item.writes_error.empty()) writes_refuse_list(item.policy.id, item.writes_error);

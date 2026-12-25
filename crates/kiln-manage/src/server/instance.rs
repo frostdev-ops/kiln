@@ -638,8 +638,9 @@ struct Raw {
     #[serde(default = "d_port")]
     query_port: u16,
     backup_dir: Option<String>,
-    #[serde(default = "d_true")]
-    require_ntsync: bool,
+    /// Until 0.2.0-dev.33.33 it refused a start without /dev/ntsync. Files still have it; nothing reads it.
+    #[serde(default, rename = "require_ntsync")]
+    _require_ntsync: Option<bool>,
     #[serde(default = "d_stop")]
     stop_timeout: u64,
     #[serde(default)]
@@ -675,10 +676,6 @@ fn d_port() -> u16 {
     DEFAULT_PORT
 }
 #[cfg(feature = "server")]
-fn d_true() -> bool {
-    true
-}
-#[cfg(feature = "server")]
 fn d_stop() -> u64 {
     90
 }
@@ -705,7 +702,6 @@ pub struct Instance {
     pub wine: WineSpec,
     pub query_port: u16,
     pub backup_dir: PathBuf,
-    pub require_ntsync: bool,
     pub stop_timeout: Duration,
     pub kiln: Kiln,
     pub env: BTreeMap<String, String>,
@@ -860,7 +856,6 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
         wine: WineSpec::parse(&raw.wine, home)?,
         query_port: raw.query_port,
         backup_dir,
-        require_ntsync: raw.require_ntsync,
         stop_timeout: Duration::from_secs(raw.stop_timeout),
         kiln: Kiln {
             source, build,
@@ -991,8 +986,6 @@ wine = {wine}
 query_port = {port}
 # Timestamped savegame tars (kilnctl backup, kilnctl update)
 backup_dir = {backup}
-# Fail preflight when /dev/ntsync is missing or unusable
-require_ntsync = true
 # Seconds kilnctl stop waits for the server to save and exit
 stop_timeout = 90
 

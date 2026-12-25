@@ -155,6 +155,11 @@ class ConfigSyncTests(unittest.TestCase):
             self.assertIn('policy = "any"', text)
             self.assertIn("policy_explicit = true", text)
             self.assertIn('WINEDEBUG = "-all,+timestamp"', text)
+            self.assertNotIn("WINEFSYNC", text)  # kilnctl's own default
+
+            env["WINEFSYNC"] = "0"
+            text = config_sync.write_kilnctl_instance(query_port=15638, environ=env, wine_spec_file=wine_spec).read_text()
+            self.assertIn('WINEFSYNC = "0"', text.split("[env]")[1])
 
 
 if __name__ == "__main__":

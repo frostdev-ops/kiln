@@ -3,7 +3,7 @@ namespace Kiln;
 
 /// <summary>One server-world sim step.</summary>
 /// <remarks>
-/// A dedicated server steps its world about 24.5 times a second; a client-hosted world steps up to 60 times. Use
+/// A world steps up to 60 times a second, less on a slow machine; an empty dedicated server about 24.5 times. Use
 /// <see cref="ClockDelta"/> or <see cref="WallDelta"/> for time, never the number of steps.
 /// </remarks>
 public readonly struct TickInfo

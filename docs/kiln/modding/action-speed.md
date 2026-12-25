@@ -124,8 +124,9 @@ happen) and the animation's speed together, so the swing you see and the hit you
 draw and fire durations are divided too. A draw already in progress keeps its duration; the next draw uses the new value.
 
 ## Melee hits at high speed
-Above 2x a fast swing can pass through a target between two server ticks: at 10x a sword swing lasts about 68 ms, less
-than two 41 ms ticks, so the game's own collider sees it at only one or two poses. Since Kiln 0.2.0-dev.31.31 Kiln fills
+Above 2x a fast swing can pass through a target between two server ticks: at 10x a sword swing lasts about 68 ms, a
+few ticks of a dedicated server (17 ms at best, longer on a busy one), so the game's own collider sees it at only a few
+poses. Since Kiln 0.2.0-dev.31.31 Kiln fills
 the gap itself while a player's effective melee multiplier is above `ActionSpeed.MeleeSamplingAbove` (2.0): between two
 ticks it places the game's own box collider of the swing at up to ten poses along the blade's path (following the hand,
 so the blade sweeps its arc) and hands whatever it touches to the game's own impact before damage. Blocks, parries and

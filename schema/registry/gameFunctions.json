@@ -7641,6 +7641,37 @@
             }
           ],
           "notes": "Entry MidHook2 (install_checked when mid2_checked is available). Scales low float of xmm3 when r8b == 0 for bound animation graph instances."
+        },
+        {
+          "name": "poseReady",
+          "symbol": "anim/GraphPoseReady",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "visuals.bone_layer",
+          "reads": [
+            {
+              "name": "instance",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "poseStack",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "graph",
+              "reg": "r14",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "pass",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "notes": "Client. The finished pose, before the evaluator builds the attachment slots from it: kiln.visuals lays bone clips, turns by code and body proportions over the top frame of the pose stack (memory only, no register). Runs for every graph instance on job workers; returns after one table lookup for all others."
         }
       ],
       "calls": [

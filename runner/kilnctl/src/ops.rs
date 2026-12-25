@@ -434,9 +434,8 @@ pub fn status(inst: &Instance) -> Result<i32> {
         Some(p) => {
             let up = procs::uptime(p).map(human_duration).unwrap_or_else(|| "?".into());
             let bound = if procs::udp_inodes(inst.query_port).is_empty() { "not bound yet" } else { "bound" };
-            let ntsync = if procs::uses_ntsync(p) { "ntsync in use" } else { "no ntsync fd" };
-            println!("server    running, pid {p}, up {up}, world {}, UDP {} {bound}, {ntsync}",
-                state.unwrap_or_else(|| "?".into()), inst.query_port);
+            println!("server    running, pid {p}, up {up}, world {}, UDP {} {bound}", state.unwrap_or_else(|| "?".into()), inst.query_port);
+            println!("sync      {}", kiln_manage::wine_sync::running(p).text());
         }
         None => println!("server    stopped (UDP {}){}", inst.query_port, state.map(|s| format!(", last world state {s}")).unwrap_or_default()),
     }

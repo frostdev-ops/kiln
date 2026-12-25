@@ -559,6 +559,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         RoutineRegistry.Forget(Id);
         RarityRollRuntime.Forget(Id);
         ModLooks.Forget(Id);
+        BodyPlaceCatalog.Forget(Id);
         ItemUpgrades.Forget(Id);
         MoveApplications.Forget(Id);
         ToolWearRuntime.Forget(this);
@@ -569,6 +570,8 @@ internal sealed class ModBlocks(string id, ulong owner)
         FurnitureMotion.Forget(Id);
         StatusControls.Forget(Id);
         Volleys.Forget(Id);
+        BoneClipStates.Forget(Id);
+        BoneCatalog.Forget(Id);
         CharacterCatalog.UnregisterModParts(Id);
         VfxRaw.Clear();
         VfxRefused = null;

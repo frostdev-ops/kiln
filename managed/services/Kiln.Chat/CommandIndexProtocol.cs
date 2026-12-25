@@ -46,7 +46,7 @@ internal sealed record CommandIndexReply(uint Id, bool Truncated, string Prefix,
         var count = CommandIndexProtocol.Count(r.UInt16(), 512);
         var entries = new CommandIndexEntry[count];
         for (var i = 0; i < count; i++) entries[i] = CommandIndexProtocol.Read(ref r);
-        if (!r.End) throw new NetFormatException("command index trailing bytes");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("command index trailing bytes");
         return new(id, flags != 0, prefix, entries);
     }
 }

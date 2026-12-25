@@ -1,6 +1,84 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.34",
+      "date": "2026-12-25",
+      "title": "Mods change your character's body, and darker nights",
+      "summary": "Mods can add parts, bones, movements and new proportions to your character, make nights darker and read the game's data on rented servers. Several faults are repaired too.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Your character's body",
+          "text": "Mods can add body parts in new places, bones that swing, movements of their own, and longer, shorter, thicker or thinner limbs. Experimental.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Darker nights",
+          "text": "Mods can set how much light a night has. Torches, lanterns and spells should stay as bright as before.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Game data on rented servers",
+          "text": "Mods that read the game's data while the server starts work without any preparation.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Pet orders and pet lists",
+          "text": "Orders to a pet from your own game were refused, and a mod's pet list and taming progress often stayed empty.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The server's command list",
+          "text": "Players who joined a server often had no list of its commands.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Faster servers on Linux",
+          "text": "A dedicated server on Linux should run at close to full speed with players online on many more machines.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Wind and weather for mods",
+          "text": "Mods can ask how the clouds drift and what the weather is at a place.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Body parts follow your head",
+          "text": "Eyebrows, hair and heads from mods take the shape of your character's head.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "ShroudForge mods",
+          "text": "They no longer all switch off a few seconds after the start.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mounts in deep tar",
+          "text": "A mount no longer runs backwards because it bumps into its own rider.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.33",
       "date": "2026-12-25",
       "title": "Safer extra storage, and mods make changed copies of game data",
@@ -9516,7 +9594,7 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.34",
+      "version": "0.2.0-dev.33.35",
       "status": "next",
       "title": "Bug fixes",
       "summary": "The next patch: fixes from players' reports as each is reviewed.",

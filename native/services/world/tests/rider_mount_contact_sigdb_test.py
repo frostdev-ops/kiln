@@ -4,7 +4,8 @@
 
 python3 -I native/services/world/tests/rider_mount_contact_sigdb_test.py
 
-Each feature resolves from the executable's own bytes, each place is found exactly once, the second id's place lies in
+Each feature resolves from the executable's own bytes, each place is found exactly once, the movement step says which
+slot holds its ServerSubmerge, the second id's place lies in
 the movement step behind its choice, the hit list's count is where the sweep's frame has it, and the push's place
 follows its lookup of a found creature. It reads files only;
 nothing is launched or written. Without any game executable it is skipped; with them, every listed build must be there.
@@ -32,12 +33,14 @@ BUILDS = {
 FEATURES = ("world.rider_mount_ids", "world.rider_mount_sweep", "world.rider_mount_push")
 STEP, ID, SWEEP = "rules/ResolveActorCollider", "world/RiderContactId", "world/RiderContactSweep"
 PUSH = "world/RiderContactPush"
+# Not part of a feature (without it soft ground counts as firm), so it is asked for by name.
+SUBMERGE = "world/resolve.submerge"
 
 
 def needed(doc):
     """The definitions the features need, with the scopes they use and the symbols that capture their constants."""
     features = {f: doc["features"][f] for f in FEATURES}
-    constants = {c for f in features.values() for c in f["constants"]}
+    constants = {c for f in features.values() for c in f["constants"]} | {SUBMERGE}
     pending = [s for f in features.values() for s in f["symbols"]]
     pending += [n for n, d in doc["symbols"].items()
                 if any("{" + c + ":" in f["pattern"] for f in d.get("find", []) for c in constants)]
@@ -71,6 +74,8 @@ class RiderMountContactSigdb(unittest.TestCase):
                 self.assertEqual(104, constants["queries/hit.stride"]["value"])
                 self.assertEqual(4, constants["queries/hit.entity"]["value"])
                 self.assertEqual(0xBF8, constants["world/actor.state"]["value"])
+                # the slot of the movement step's ServerSubmerge, for the low seats in soft ground
+                self.assertEqual(0x48, constants.get(SUBMERGE, {}).get("value"), constants.get(SUBMERGE))
                 step, at = symbols[STEP]["rva"], symbols[ID]["rva"]
                 self.assertEqual(0x31D, at - step, "the second id's place in the movement step")
                 # behind the choice: the last instruction of the empty way is `mov ebx, [rip]`, then the two ways meet

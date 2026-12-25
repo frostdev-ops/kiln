@@ -177,7 +177,7 @@ public sealed class ModContext
     /// <summary>The mod's logger: lines go to <c>kiln.log</c> tagged with the mod's id.</summary>
     public Logger Log { get; }
 
-    /// <summary>Server-world tick events (24.5 Hz on a dedicated server).</summary>
+    /// <summary>Server-world tick events (up to 60 a second; about 24.5 on an empty dedicated server).</summary>
     public TickEvents Tick { get; }
 
     /// <summary>Lines of the game's own log, delivered on the tick thread.</summary>

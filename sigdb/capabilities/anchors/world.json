@@ -4,8 +4,8 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/world.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "docs/re/entity-lifetime.md:1": "# Entity lifetime: where",
-    "docs/re/rider-mount-contact.md:27-41": "## The push",
-    "docs/re/rider-mount-contact.md:44": "\nThe movement step (`rules/ResolveActorCollider`, one call per creature) sends the game's physics queries with two entity",
+    "docs/re/rider-mount-contact.md:50-64": "## The push",
+    "docs/re/rider-mount-contact.md:67": "\nThe movement step (`rules/ResolveActorCollider`, one call per creature) sends the game's physics queries with two entity",
     "docs/re/rider-realm.md:5-42": "Addresses below are RVAs",
     "docs/re/rider-realm.md:28-42": {"text": "## The recovery input", "offset": 1},
     "docs/re/rider-recovery.md:281": "What starts it, read",
@@ -220,11 +220,11 @@
     "sigdb/symbols/server.d/world.json:408": "\"world/RiderContactId\":",
     "sigdb/symbols/server.d/world.json:421": "\"world/RiderContactSweep\":",
     "sigdb/symbols/server.d/world.json:434": "\"world/RiderContactPush\":",
-    "sigdb/symbols/server.d/world.json:443": "\"world/InsideVoxelCollision\":",
-    "sigdb/symbols/server.d/world.json:563": "\"world.names\": {",
-    "sigdb/symbols/server.d/world.json:577": "\"world.names.singletons",
-    "sigdb/symbols/server.d/world.json:586": "\"world.names.events\":",
-    "sigdb/symbols/server.d/world.json:631": "\"world.find\": {",
-    "sigdb/symbols/server.d/world.json:663": "\"world.component_bits"
+    "sigdb/symbols/server.d/world.json:452": "\"world/InsideVoxelCollision\":",
+    "sigdb/symbols/server.d/world.json:575": "\"world.names\": {",
+    "sigdb/symbols/server.d/world.json:589": "\"world.names.singletons",
+    "sigdb/symbols/server.d/world.json:598": "\"world.names.events\":",
+    "sigdb/symbols/server.d/world.json:643": "\"world.find\": {",
+    "sigdb/symbols/server.d/world.json:675": "\"world.component_bits"
   }
 }

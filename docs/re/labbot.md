@@ -84,7 +84,9 @@ entity from the player template, user-group rights, saves, logout, removal).
 1. join (tick thread): picks the highest player slot and machine index no record, machine slot, published entry or bot
    uses, the machine index also one no bot held before in this server session (below, "A join after a bot left") and
    one the build's voxel store can replicate to (below, "The voxel store's 16 machines"); the handles are
-   `slot | 0x55 << 6` and `index | 0x55 << 7` (real ones count up from generation 1).
+   `slot | generation << 6` and `index | generation << 7` (real ones count up from generation 1; the bots' start at
+   0x55 and each join takes the next, `next_generation` in bot.h, so a bot that joins again in a slot is a new visit; before
+   0.2.0-dev.33.34 every join had generation 0x55).
 2. Every publish (session thread): the bot's entries go in (or come out after it left).
 3. After each `ServerReceive` (GameServer thread): `Bot::step` (bot.cpp): once the current buffer lists the bot and
    SyncSockets made its machine's sockets (the GameServer's socket set, `net/gs.sockets` `+net/sockets.machines`), the

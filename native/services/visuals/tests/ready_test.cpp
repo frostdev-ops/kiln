@@ -73,6 +73,8 @@ const std::string kRow = "visuals.creature_model", kDrawRow = "visuals.attachmen
 const std::string kMasksRow = "visuals.body_masks";
 constexpr uintptr_t kSelectModelAddr = 0xeb0d50, kSlotMaskAddr = 0xeacd00;
 bool g_body_masks = false;
+bool g_masks_feature = true;            // false: a game build whose sigdb feature is off
+int64_t g_masks_item_slot = 0x104;      // another value: a build whose ItemInfo moved away from what sigdb read
 std::atomic<std::thread::id> g_worker_tid{};
 std::atomic<int> g_worker_side_effects{0};
 struct RawHookRec {
@@ -424,6 +426,21 @@ constexpr size_t kHierarchyAt = 0x80, kJointsAt = 0x108, kModelBytes = 0x110;
 const Type kModelType{KILN_TYPE_STRUCT, kModelBytes, nullptr,
                       {{"boundingBox", {0x10, &kBox}}, {"materials", {0x5c, &kBlob}}, {"meshes", {0x6c, &kBlob}},
                        {"lods", {0x74, &kBlob}}, {"hierarchy", {kHierarchyAt, &kReference}}, {"jointCount", {kJointsAt, &kU16}}}};
+const Type kVisualEqEnum{KILN_TYPE_ENUM, 1, nullptr,
+                         {{"BodyPart_Head", {0, nullptr}}, {"BodyPart_Hair", {1, nullptr}},
+                          {"BodyPart_EyeBrow", {2, nullptr}}, {"BodyPart_Beard", {3, nullptr}},
+                          {"BodyPart_Feet", {14, nullptr}}}};
+const Type kEqData{KILN_TYPE_STRUCT, 0x500, nullptr,
+                   {{"slot", {0x04, &kU8}}, {"hideMask", {0x1c, &kU32}}, {"visualModels", {0x3bc, &kU32}}}};
+const Type kItemInfo{KILN_TYPE_STRUCT, 0x600, nullptr, {{"equipment", {0x100, &kEqData}}}};
+const Type kBlendFlags{KILN_TYPE_ENUM, 4, nullptr,
+                       {{"Female", {0, nullptr}}, {"Hat", {1, nullptr}}, {"Hood", {2, nullptr}},
+                        {"Jaw01", {3, nullptr}}, {"Jaw02", {4, nullptr}}, {"Jaw03", {5, nullptr}},
+                        {"Jaw04", {6, nullptr}}, {"Jaw05", {7, nullptr}}, {"Jaw06", {8, nullptr}},
+                        {"Jaw07", {9, nullptr}}, {"Jaw08", {10, nullptr}}, {"Jaw09", {11, nullptr}},
+                        {"Jaw10", {12, nullptr}}, {"Jaw11", {13, nullptr}}, {"Jaw12", {14, nullptr}},
+                        {"Jaw13", {15, nullptr}}, {"Jaw14", {16, nullptr}}, {"Jaw15", {17, nullptr}},
+                        {"Jaw16", {18, nullptr}}}};
 const Type* type_of(const KilnType* t) { return reinterpret_cast<const Type*>(t); }
 const KilnType* handle_of(const Type* t) { return reinterpret_cast<const KilnType*>(t); }
 KilnTypesApi g_types{};
@@ -461,6 +478,11 @@ void fake_data() {
         if (n == "keen::RenderModelLod") return handle_of(&kLod);
         if (n == "keen::AxisAlignedBox") return handle_of(&kBox);
         if (n == "keen::Vector3") return handle_of(&kVector);
+        if (g_body_masks) {
+            if (n == "keen::VisualEquippedItems") return handle_of(&kVisualEqEnum);
+            if (n == "keen::ItemInfo") return handle_of(&kItemInfo);
+            if (n == "keen::BlendShapeFlags") return handle_of(&kBlendFlags);
+        }
         return nullptr;
     };
     g_types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
@@ -536,6 +558,7 @@ const void* service(KilnStr key, uint32_t) {
     if (name == KILN_CLIENT_SERVICE) return &g_client;
     if (name == KILN_HOOKS_SERVICE && g_body_masks) return &g_hooks_api;
     if (name == KILN_ASSETS_SERVICE) return &g_assets;
+    if (name == KILN_HOOKS_SERVICE && g_body_masks) return &g_hooks_api;
     return nullptr;
 }
 
@@ -559,7 +582,7 @@ void start() {
         return (n == "qualified/visuals.creature_model" && g_qualified) || n == "qualified/visuals.attachment_draw" ||
                (n == "qualified/visuals.creature_model_loading" && g_model_calls) ||
                (n == "qualified/visuals.creature_model_static" && g_once_calls) ||
-               (n == "visuals.body_masks" && g_body_masks);
+               (n == "visuals.body_masks" && g_body_masks && g_masks_feature);
     };
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string, int64_t> values = {
@@ -575,7 +598,7 @@ void start() {
                 {"body_masks/vm.stride", 20}, {"body_masks/vm.model_off", 4}, {"body_masks/result.ok_off", 16},
             };
             if (const auto mit = mask_csts.find(text_of(name)); mit != mask_csts.end()) {
-                *out = mit->second;
+                *out = mit->first == "body_masks/item.slot" ? g_masks_item_slot : mit->second;
                 return KILN_OK;
             }
         }
@@ -1615,6 +1638,25 @@ void body_masks() {
         return KILN_ERR_UNAVAILABLE;
     };
 
+    // A build Kiln doesn't know (the feature off), or one whose items lie elsewhere: a reason in the row, and no hook, worn or not.
+    for (const bool known : {false, true}) {
+        g_masks_feature = known;
+        g_masks_item_slot = known ? 0x108 : 0x104;
+        start();
+        assert(is(kMasksRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+        KilnVisualOverride brow{};
+        brow.size = sizeof brow;
+        brow.entity_id = 42;
+        brow.slot = KILN_VISUAL_BODY_EYEBROW;
+        brow.mode = KILN_VISUAL_ITEM;
+        brow.item_id = 2001;
+        assert(g_visuals->set(kMod, &brow) == KILN_OK);
+        assert(g_raw_installs == 0 && g_raw_hooks.empty());
+        assert(g_visuals->clear_owner(kMod) == KILN_OK);
+        stop();
+    }
+    g_masks_item_slot = 0x104;
+
     start();
     // Ready on this build, but ZERO hooks installed until a custom hair or body-part item override exists!
     assert(on(kMasksRow));
@@ -1729,7 +1771,7 @@ int main(int argc, char** argv) {
                                                          {"once_early", &once_early}, {"once_full", &once_full},
                                                          {"once_returns", &once_returns}, {"once_bones", &once_bones},
                                                          {"once_crowd", &once_crowd}, {"once_slow", &once_slow},
-                                                         {"once_blind", &once_blind}};
+                                                         {"once_blind", &once_blind}, {"body_masks", &body_masks}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);

@@ -375,6 +375,63 @@ internal static unsafe class VisualsNative
         }
     }
 
+    // ---- since 0.2.0-dev.33.34: parts in mods' places (KilnVisualsPlaced*, kiln_visuals.h) ----
+
+    /// <summary>KilnVisualsPlacedModel (24 bytes): one variant of a part.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlacedModelData
+    {
+        public uint Fits;
+        public GuidBytes Model;
+        public uint BoneSet;
+    }
+
+    /// <summary>KilnVisualsPlacedPartDef (56 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlacedPartDefData
+    {
+        public uint Item, Place, HiddenWith, HiddenBy, HiddenFor, Flags, Hides, AddsFits;
+        public PlacedModelData* Models;
+        public uint ModelCount, RegionCount;
+        public GuidBytes* Regions;
+    }
+
+    /// <summary>KilnVisualsPlacedPart (24 bytes). The colours are the game's values (0xAABBGGRR).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlacedPartData
+    {
+        public uint Place, Item, Flags, Color0, Color1, Color2;
+    }
+
+    /// <summary>KilnVisualsPlacedPartState (32 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PlacedStateData
+    {
+        public uint Place, Item, State, BoneSet;
+        public GuidBytes Model;
+    }
+
+    /// <summary>The table with parts in mods' places (appended at 160 in 0.2.0-dev.33.34; the version stays 2).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TablePlaced
+    {
+        public TableCreatures Creatures;
+        public delegate* unmanaged[Cdecl]<ulong, PlacedPartDefData*, uint, uint, int> PlacedPartDefs;
+        public delegate* unmanaged[Cdecl]<ulong, uint, PlacedPartData*, uint, uint, GuidBytes*, uint, int> PlacedParts;
+        public delegate* unmanaged[Cdecl]<uint, PlacedStateData*, uint, uint*, int> PlacedPartState;
+    }
+
+    /// <summary>The table with parts in mods' places, or null when kiln.visuals is missing or older.</summary>
+    public static TablePlaced* TPlaced
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TablePlaced) &&
+                   ((TablePlaced*)t)->PlacedParts != null ? (TablePlaced*)t : null;
+        }
+    }
+
     public static TableVisibility* TVisibility
     {
         get

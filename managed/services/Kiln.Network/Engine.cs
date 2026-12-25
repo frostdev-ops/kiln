@@ -2050,7 +2050,7 @@ internal static partial class NetEngine
                     // 32-bit words): the last fragment may carry up to 3 zero bytes past the message's end. Seen with a
                     // real client; the lab transport does not pad.
                     var excess = part.Filled + chunk.Length - part.Buffer.Length;
-                    if (excess <= 3 && part.Received + 1 == count && chunk[^excess..].IndexOfAnyExcept((byte)0) < 0) chunk = chunk[..^excess];
+                    if (part.Received + 1 == count && TransportPadding.Is(chunk[^excess..])) chunk = chunk[..^excess];
                     else { p.Partial.Remove(seq); CountDrop(p, "fragment overflow"); return; }
                 }
                 // fragments arrive in order on a reliable channel; place them sequentially
@@ -2070,14 +2070,21 @@ internal static partial class NetEngine
             CountDrop(p, e.Message);
             return;
         }
-        if (body.Length > _config.MaxMessageBytes) { CountDrop(p, "message over the limit"); return; }
+        // A message of one frame still has the transport's padding on it (a fragmented one was cut above), so one of
+        // exactly a limit arrives up to 3 zero bytes over it.
+        var padding = type == Wire.Type.Data ? 3 : 0;
+        if (body.Length > _config.MaxMessageBytes + padding) { CountDrop(p, "message over the limit"); return; }
         var ch = ChannelForWire(p, chanId, dir);
         if (ch is null) return;  // a channel closed meanwhile
         p.MessagesIn++;
         p.BytesIn += body.Length;
         ch.MessagesIn++;
         ch.BytesIn += body.Length;
-        if (body.Length > ch.MaxMessageBytes) { CountDrop(p, $"message over {ch.Name}'s limit"); return; }
+        if (body.Length > ch.MaxMessageBytes)
+        {
+            if (padding == 0 || !TransportPadding.Is(body.AsSpan(ch.MaxMessageBytes))) { CountDrop(p, $"message over {ch.Name}'s limit"); return; }
+            body = body[..ch.MaxMessageBytes];  // the handler never sees more than the channel's limit
+        }
         Hand(ch, new NetContext(ch, p, dir), msgId, body, dir, p.Name);
     }
 

@@ -275,8 +275,8 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 /// LivingDamageEvent in one). Cancel it and the hit never happens (no health change, no reaction, no HitEvent);
 /// change <see cref="PendingHitEvent.Amount"/> to change the damage.</summary>
 /// <remarks>
-/// Game hits: while anything subscribes, Kiln holds every entity hit for one sim step (about 41 ms on a dedicated
-/// server) so the handlers run on the tick thread before it applies; with no subscriber hits are untouched.
+/// Game hits: while anything subscribes, Kiln holds every entity hit for one sim step (17 ms at 60 steps a
+/// second) so the handlers run on the tick thread before it applies; with no subscriber hits are untouched.
 /// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hits fire this synchronously inside the call (a hit with a damage kind,
 /// <see cref="Combat.DamageOfKind(EntityId, int, DamageType, EntityId, DamageOptions)"/>, is a game hit, held like the others). Hits that bypass the hit pipeline are not
 /// seen: fall damage has its own <see cref="EntityFallEvent"/>; drowning and other direct losses only
@@ -487,7 +487,7 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
 
 /// <summary>An entity is about to take fall damage (Forge: LivingFallEvent). The game's fall damage bypasses hits
 /// (fall_damage_infliction writes Health directly), so <see cref="EntityHurtEvent"/> never sees it. Kiln holds it for
-/// one step (about 41 ms on a dedicated server) while anything subscribes; the game then applies the decided damage.
+/// one step (17 ms at 60 steps a second) while anything subscribes; the game then applies the decided damage.
 /// Cancel: no damage and no hard-landing stagger. <see cref="Damage"/> is writable (0 = cancel).</summary>
 /// <remarks>Entities in god mode (<see cref="Combat.SetInvulnerable"/>) arrive canceled. The game computes the damage
 /// as a fraction of max health from the fall height between the entity's own start and lethal distances.</remarks>

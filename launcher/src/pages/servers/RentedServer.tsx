@@ -76,6 +76,11 @@ function PlanReview({ plan, onWrite, onCancel, busy }: { plan: RentedPlan; onWri
           ))}
         </ul>
         {!empty && <p className="k-hint">{t("servers.rented.plan.backup")}</p>}
+        {plan.bootOldKiln && (
+          <Banner tone="warn" title={t("servers.rented.plan.bootOldKilnTitle")}>
+            {t("servers.rented.plan.bootOldKiln", { mods: plan.bootOldKiln.mods.join(", "), kiln: plan.bootOldKiln.kiln, needs: plan.bootOldKiln.needs })}
+          </Banner>
+        )}
         {plan.notes.map((x, i) => <p key={i} className="k-hint">{x}</p>)}
         {stop && !empty && (
           <Toggle checked={stopped} onChange={setStopped} label={t("servers.rented.plan.stopped")} hint={t("servers.rented.plan.stoppedHint")} />

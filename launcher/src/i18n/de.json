@@ -4269,7 +4269,9 @@
         "stoppedHint": "Ein laufender Server hält diese Dateien offen: Stoppe ihn zuerst und starte ihn danach wieder.",
         "write": "Auf den Server schreiben",
         "written": "Auf den Server geschrieben",
-        "restartHost": "Starte den Server im Panel deines Hosters neu, um die Änderung zu laden."
+        "restartHost": "Starte den Server im Panel deines Hosters neu, um die Änderung zu laden.",
+        "bootOldKilnTitle": "Manche Mods brauchen auf diesem Server vielleicht ein neueres Kiln",
+        "bootOldKiln": "Diese Mods starten zusammen mit dem Server: {mods}. Falls sie dabei Spieldaten lesen, kann das Kiln dieses Servers ({kiln}) sie ihnen nicht geben, und Teile dieser Mods funktionieren vielleicht nicht. Aktualisiere Kiln auf dem Server auf {needs} oder neuer, vor oder nach dem Schreiben dieser Änderung."
       },
       "drop": {
         "title": "Mods zum Server hinzufügen",
@@ -9629,6 +9631,12 @@
       },
       "modPart": "Körperteil aus einem Mod",
       "partHidden": "Ausgeblendet",
+      "placeNone": "Nichts",
+      "colours": "Farben",
+      "colourOwn": "Die der Figur",
+      "colourAnother": "Andere Farbe",
+      "regionsHidden": "Im Spiel wird auch ausgeblendet: {names}. Dieses Bild zeigt das nicht.",
+      "gearHides": "Kleidung und Ausrüstung können das im Spiel verdecken.",
       "races": "Völker",
       "partGame": "Vom Spiel",
       "pending": "Starte das Spiel einmal, damit Kiln das Aussehen von {mods} lesen kann.",
@@ -9657,7 +9665,7 @@
       "gameSize": "Normale Größe",
       "height": "Größe",
       "width": "Breite",
-      "widthSaved": "Breite (nur gespeichert)",
+      "widthHelp": "Die Breite sehen Spieler mit Kiln {version} oder neuer; ältere sehen nur die Größe. Die Vorschau hier zeigt sie nicht.",
       "widthFollows": "Folgt der Größe",
       "play": "Stimme abspielen",
       "presetHint": "Eine Voreinstellung ändert alle Teile.",

@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "The finished pose of an animation graph instance (kiln.visuals bone layer, 0.2.0-dev.33.34; docs/re/character-editor-body.md). Shared with the client (same bytes on every measured server and client build). The client hooks it (combat.graphEval tap poseReady); the server declares it only.",
+  "symbols": {
+    "anim/GraphPoseReady": {
+      "comment": "Inside the graph evaluator (speed/GraphEval), after the root node has been evaluated and only when the caller wants attachment slots: the call that builds them from the top frame of the pose stack (27410447 0x935c61, server 27410843 0x76e321). rdi = the graph instance, rcx = its pose stack, r14 = the graph, r15 = the pass. The pose is finished and nothing has been built from it yet: the drawn joints are copied from the stack after the evaluator returns.",
+      "find": [
+        {
+          "pattern": "48 8D 87 ?? ?? ?? ?? 48 C7 44 24 28 24 00 00 00 48 89 44 24 20 48 8D 8F ?? ?? ?? ?? 49 8D 46 40 48 C7 44 24 38 24 00 00 00 48 8D 54 24 20 48 89 44 24 30 C6 44 24 40 01 E8 ?? ?? ?? ??",
+          "offset": 56
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {}
+}

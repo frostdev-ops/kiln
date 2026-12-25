@@ -150,4 +150,20 @@ inline std::string reason(const Failure& f) {
     return s;
 }
 
+// A fault one of the native runtime's own guards took (the fork's kiln/abi/guard_fault.h; 0.2.0-dev.33.34): the runtime's
+// call answered "no" and the runtime runs on. Inside kfc-runtime.dll it is a read or write of memory the game had given
+// back, which its search through the game's memory expects; anywhere else it is a game function the runtime had called.
+struct Survived {
+    bool own;  // the first kind: an information line, not a warning
+    std::string text;
+};
+inline Survived survived(const std::string& guard, const Fault& f, const Where& w) {
+    Survived s{w.module == "kfc-runtime.dll", {}};
+    s.text = s.own ? "ShroudForge's native runtime met memory that is no longer there and runs on: "
+                   : "a game function ShroudForge's native runtime called failed; the call that needed it got no result and "
+                     "the runtime runs on: ";
+    s.text += describe(f, w) + ", guarded by " + clean_step(guard) + " (said once per guard)";
+    return s;
+}
+
 }  // namespace ksf::update_failure

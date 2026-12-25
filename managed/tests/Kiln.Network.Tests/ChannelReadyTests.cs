@@ -29,9 +29,11 @@ public sealed partial class ChannelReadyTests : IDisposable
         public uint Peer = 0x80;
         public readonly ConcurrentQueue<(uint From, byte[] Frame)> Inbox = new();
         public readonly ConcurrentQueue<(uint To, byte[] Frame)> Sent = new();
+        public bool Pad;  // zeros to a multiple of 4, as the game's transport (native/services/net/session_io.cpp)
 
         public int Send(uint to, byte[] frame)
         {
+            if (Pad) Array.Resize(ref frame, (frame.Length + 3) & ~3);
             Sent.Enqueue((to, frame));
             if (to == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));
             else if (to == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));

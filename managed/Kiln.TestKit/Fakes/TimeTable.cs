@@ -267,7 +267,7 @@ internal sealed class TimeFake
 
     public static readonly string[] Features = [ReadFeature, SetFeature, ScaleFeature];
 
-    public static readonly string[] OfflineRows = ["time.weather", "time.weather_choose", "time.sync_probe"];
+    public static readonly string[] OfflineRows = ["time.weather", "time.weather_choose", "time.sync_probe", "time.wind"];
 
     public const double DayStart = 6, NightStart = 18;
 

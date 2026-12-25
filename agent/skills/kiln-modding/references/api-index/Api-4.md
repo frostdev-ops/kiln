@@ -21,7 +21,7 @@
 - `Messages { get; } -> ModMessages` — Inter-mod messages sent to this mod with `Mods.Send` (Forge's InterModComms).
 - `Scheduler { get; } -> Scheduler` — Run work on the tick thread from anywhere; await the next tick.
 - `Tasks { get; } -> KilnTasks` `0.2.10` — Run heavy work off the tick, on Kiln's own worker threads, attributed to this mod (`KilnTasks`).
-- `Tick { get; } -> TickEvents` — Server-world tick events (24.5 Hz on a dedicated server).
+- `Tick { get; } -> TickEvents` — Server-world tick events (up to 60 a second; about 24.5 on an empty dedicated server).
 
 ## ModDependency — A dependency declared in `kiln.mod.json`.
 - `ModDependency(string Id, string VersionRange, bool Optional)`

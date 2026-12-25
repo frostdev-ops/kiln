@@ -56,12 +56,24 @@ internal sealed class LookOverlayValue
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, uint>? Parts { get; set; }
 
+    /// <summary>The parts in mods' places, by the place's full name. Null when empty, and then not written, so an overlay
+    /// without places saves exactly as before. A place or part of a mod that isn't loaded stays and isn't drawn.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, LookPlaceValue>? Places { get; set; }
+
+    /// <summary>The regions hidden by code (<see cref="BodyRegions.Hide"/>), by their full names; null when none, and then not
+    /// written. Not part of a <see cref="CharacterLook"/>: a new look keeps them.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Regions { get; set; }
+
     // Leave data written by a newer editor intact. Unknown slots never become
     // drawable parts, and a deliberate preset replacement clears the old slots.
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 };
+    // Parts in mods' places and regions code hid count as parts here: a change made before the character's key arrived
+    // keeps them too (InitialLayer).
+    internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 } || Places is { Count: > 0 } || Regions is { Count: > 0 };
 
     // Kiln decides every staged hosted draft as a whole. The game's half shows only the
     // bases of the mod's content (a preset, a colour, a style) and is not another pick.
@@ -76,6 +88,8 @@ internal sealed class LookOverlayValue
         var copy = (LookOverlayValue)MemberwiseClone();
         copy.Shape = Shape?.Copy();
         copy.Extra = Extra is null ? null : new(Extra, StringComparer.Ordinal);
+        copy.Places = Places is { Count: > 0 } ? Places.ToDictionary(kv => kv.Key, kv => kv.Value.Copy(), StringComparer.Ordinal) : null;
+        copy.Regions = Regions is { Count: > 0 } ? [.. Regions] : null;
         copy.Parts = Parts is { Count: > 0 } ? NamedParts(Parts) : null;
         return copy;
     }
@@ -95,7 +109,8 @@ internal sealed class LookOverlayValue
         o is null ? IsEmpty
         : Body == o.Body && Preset == o.Preset && Voice == o.Voice && Hair == o.Hair && Beard == o.Beard && HairColor == o.HairColor &&
           BeardColor == o.BeardColor && Skin == o.Skin && EyeBrows == o.EyeBrows && Eyes == o.Eyes && SameParts(Parts, o.Parts) &&
-          ShapeOf() == o.ShapeOf() && SameExtra(o.Extra);
+          ShapeOf() == o.ShapeOf() && SameExtra(o.Extra) && SamePlaces(Places, o.Places) &&
+          (Regions ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(o.Regions ?? []);
 
     private bool SameExtra(Dictionary<string, JsonElement>? other)
     {
@@ -104,6 +119,10 @@ internal sealed class LookOverlayValue
         return other?.Count == Extra.Count &&
             Extra.All(kv => other.TryGetValue(kv.Key, out var value) && JsonElement.DeepEquals(kv.Value, value));
     }
+
+    /// <summary>The items in the body slots this Kiln knows.</summary>
+    internal IEnumerable<uint> KnownPartItems() =>
+        (Parts ?? []).Where(kv => TryParsePartKey(kv.Key, out _)).Select(kv => kv.Value);
 
     /// <summary>The shape the overlay holds (<see cref="BodyShape.Normal"/> without one, or with one that isn't valid).</summary>
     internal BodyShape ShapeOf() => Shape?.ToShape() ?? BodyShape.Normal;
@@ -136,8 +155,13 @@ internal sealed class LookOverlayValue
             foreach (var kv in Parts)
                 if (TryParsePartKey(kv.Key, out var slot)) parts[slot] = new LookItemRef(kv.Value);
         }
+        var places = new Dictionary<BodyPlaceRef, PlacedPart>();
+        foreach (var (place, v) in Places ?? [])
+            if (!string.IsNullOrEmpty(place) && v.Part != 0)
+                places[new BodyPlaceRef(place)] = new PlacedPart(new LookItemRef(v.Part), PlaceColors.From(v.Colors));
         return game with
         {
+            Places = places.Count > 0 ? places : game.Places,
             Body = Body is { } body ? (BodyType)body : game.Body,
             Preset = Preset != 0 ? new(Preset) : game.Preset,
             Voice = Voice != 0 ? new(Voice) : game.Voice,
@@ -169,6 +193,14 @@ internal sealed class LookOverlayValue
         return names;
     }
 
+    private static bool SamePlaces(Dictionary<string, LookPlaceValue>? a, Dictionary<string, LookPlaceValue>? b)
+    {
+        if ((a?.Count ?? 0) != (b?.Count ?? 0)) return false;
+        foreach (var (place, v) in a ?? [])
+            if (b is null || !b.TryGetValue(place, out var other) || !v.SameAs(other)) return false;
+        return true;
+    }
+
     private static bool SameParts(Dictionary<string, uint>? a, Dictionary<string, uint>? b)
     {
         var aEmpty = a is null || a.Count == 0;
@@ -182,6 +214,21 @@ internal sealed class LookOverlayValue
             if (!mapB.TryGetValue(s, out var bv) || bv != v) return false;
         return true;
     }
+}
+
+/// <summary>One place as the look overlay saves it: <c>{ "part": item, "colors": [0xRRGGBB or null, ...] }</c>.</summary>
+internal sealed class LookPlaceValue
+{
+    [System.Text.Json.Serialization.JsonPropertyName("part")]
+    public uint Part { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("colors")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public uint?[]? Colors { get; set; }
+
+    internal LookPlaceValue Copy() => new() { Part = Part, Colors = Colors is null ? null : [.. Colors] };
+
+    internal bool SameAs(LookPlaceValue o) => Part == o.Part && (Colors ?? []).SequenceEqual(o.Colors ?? []);
 }
 
 /// <summary>What Kiln's base layer draws in one body slot for a character's look overlay.</summary>
@@ -201,13 +248,21 @@ internal sealed class LookShapeValue
     public float? Colliders { get; set; }
     public float? Step { get; set; }
     public float? Camera { get; set; }
+    /// <summary>Since 0.2.0-dev.33.34. Not written without them, so a shape without proportions saves as before.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LookProportionsValue? Proportions { get; set; }
 
-    internal LookShapeValue Copy() => (LookShapeValue)MemberwiseClone();
+    internal LookShapeValue Copy()
+    {
+        var copy = (LookShapeValue)MemberwiseClone();
+        copy.Proportions = Proportions?.Copy();
+        return copy;
+    }
 
     internal static LookShapeValue? From(BodyShape shape) => shape.IsNormal ? null : new LookShapeValue
     {
         Height = shape.Height, Width = shape.Width, Labels = shape.Labels, Colliders = shape.Colliders, Step = shape.Step,
-        Camera = shape.Camera,
+        Camera = shape.Camera, Proportions = LookProportionsValue.From(shape.Proportions),
     };
 
     /// <summary>The shape; a saved factor that isn't finite and above 0 (an edited file) reads as the game's size there.</summary>
@@ -215,6 +270,7 @@ internal sealed class LookShapeValue
     {
         Height = BodyShape.Valid(Height) ? Height : 1f,
         Width = Opt(Width), Labels = Opt(Labels), Colliders = Opt(Colliders), Step = Opt(Step), Camera = Opt(Camera),
+        Proportions = Proportions?.ToProportions(),
     };
 
     private static float? Opt(float? v) => v is { } f && BodyShape.Valid(f) ? f : null;
@@ -266,6 +322,19 @@ internal interface IAppearanceHost
 
     /// <summary>A new server world (or none): every drawn shape goes.</summary>
     void ClearShapes();
+
+    /// <summary>Sends what the entity wears in mods' places and its hidden regions to Kiln clients, which draw it: the whole
+    /// list each time (null: none; also when the entity went).</summary>
+    void DrawPlaces(EntityId entity, PlacedDraw? draw) { }
+
+    /// <summary>A new server world (or none): every character's places go.</summary>
+    void ClearPlaces() { }
+
+    /// <summary>A game client that joined a server: it knows what the server sent, not the saved looks.</summary>
+    bool JoinedClient => false;
+
+    /// <summary>A process that draws the world (a joined client or a host).</summary>
+    bool IsClient => false;
 
     /// <summary>Applies or clears the entity's server-world body physics factors (colliders and step height).</summary>
     void ApplyPhysics(EntityId entity, BodyShape? shape);
@@ -426,6 +495,7 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         try
         {
             BodyShapeSync.Set(entity, shape);
+            ProportionSync.Set(entity, shape);   // its proportions and width (kiln:body-proportions)
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -437,7 +507,33 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
 
     private bool _shapeFaultLogged;
 
-    public void ClearShapes() => BodyShapeSync.ClearAll();
+    public void ClearShapes()
+    {
+        BodyShapeSync.ClearAll();
+        ProportionSync.ClearAll();
+    }
+
+    public void DrawPlaces(EntityId entity, PlacedDraw? draw)
+    {
+        try
+        {
+            BodyPartSync.Set(entity, draw);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            if (_placesFaultLogged) return;
+            _placesFaultLogged = true;
+            Log(LogLevel.Warn, $"the parts in mods' places can't be sent to Kiln clients ({e.Message}); players don't see them");
+        }
+    }
+
+    private bool _placesFaultLogged;
+
+    public void ClearPlaces() => BodyPartSync.ClearAll();
+
+    public bool JoinedClient => Client.Available && Client.IsClient && !Client.IsHosting;
+
+    public bool IsClient => Client.Available && Client.IsClient;
 
     public void ApplyPhysics(EntityId entity, BodyShape? shape)
     {
@@ -498,6 +594,9 @@ internal static class AppearanceRuntime
         {
             Body = draft.Body, Voice = draft.Voice, Preset = draft.Preset, NewProportions = draft.NewProportions,
         };
+
+    /// <summary>What Kiln sent for each character's places (under <see cref="Gate"/>).</summary>
+    private static readonly Dictionary<uint, PlacedDraw> DrawnPlaces = new();
 
     /// <summary>A player Kiln saw in game: the component as last seen (or written), its look and the overlay drawn.</summary>
     private sealed class Seen
@@ -631,6 +730,7 @@ internal static class AppearanceRuntime
             Observing.Clear();
             Writing.Clear();
             Deciding.Clear();
+            DrawnPlaces.Clear();
             _session = 0;
             _importedSub?.Dispose();
             _importedSub = null;
@@ -774,6 +874,18 @@ internal static class AppearanceRuntime
         return key.IsNone ? null : _host.LoadOverlay(key);
     }
 
+    /// <summary>The layer as <see cref="OverlayOf(EntityId, CharacterKey, ref CharacterLook)"/> reads it, for what is no
+    /// field of a look.</summary>
+    private static LookOverlayValue? OverlayOf(EntityId entity, CharacterKey key)
+    {
+        var unused = new CharacterLook();
+        return OverlayOf(entity, key, ref unused);
+    }
+
+    /// <summary>A copy of the regions code hid on the character (null: none).</summary>
+    private static List<string>? RegionsOf(EntityId entity, CharacterKey key) =>
+        OverlayOf(entity, key)?.Regions is { Count: > 0 } hidden ? [.. hidden] : null;
+
     internal static CharacterLook? GameLook(EntityId entity)
     {
         VisualsRuntime.RequireServerTick("Appearance.GameLook");
@@ -853,6 +965,8 @@ internal static class AppearanceRuntime
             if (parts.Count > 0) o.Parts = parts;
         }
         g = g.WithoutParts();
+        if (look.Places.Count > 0) o.Places = SavedPlaces(look.Places);
+        g = g.WithoutPlaces();
         return (g, o);
 
         static LookItemRef BaseStyle(LookItemRef style, LookItemRef current, LookItemRef? preset) =>
@@ -872,6 +986,10 @@ internal static class AppearanceRuntime
             return CharacterCatalog.IsGameColor(b) ? b : current;
         }
     }
+
+    private static Dictionary<string, LookPlaceValue> SavedPlaces(IReadOnlyDictionary<BodyPlaceRef, PlacedPart> places) =>
+        places.ToDictionary(kv => kv.Key.Key, kv => new LookPlaceValue { Part = kv.Value.Part.Value, Colors = PlaceColors.Saved(kv.Value.Colors) },
+            StringComparer.Ordinal);
 
     // ---- drawing the overlay ----
 
@@ -921,11 +1039,132 @@ internal static class AppearanceRuntime
             drawn[i] = want;
         }
         DrawPartsLocked(entity, overlay, drawnParts);
+        DrawPlacesLocked(entity, overlay);
         var shape = overlay?.ShapeOf() ?? BodyShape.Normal;
         if (shape == drawnShape) return;
         _host.DrawShape(entity, shape);
         _host.ApplyPhysics(entity, shape);
         drawnShape = shape;
+    }
+
+    /// <summary>Sends what differs from what Kiln sent for the character's places and hidden regions (under <see cref="Gate"/>).</summary>
+    private static void DrawPlacesLocked(EntityId entity, LookOverlayValue? overlay)
+    {
+        var want = PlacedDrawOf(overlay);
+        DrawnPlaces.TryGetValue(entity.Value, out var was);
+        if (PlacedDraws.Same(was, want)) return;
+        _host.DrawPlaces(entity, want);
+        if (want is null) DrawnPlaces.Remove(entity.Value);
+        else DrawnPlaces[entity.Value] = want;
+        if (BodyPlaceCatalog.CrowdOf(overlay) is { } crowd) _host.Log(LogLevel.Warn, crowd);
+    }
+
+    /// <summary>What is drawn for an overlay's places and regions: the parts whose place and block a loaded mod has, the
+    /// regions code hides, and those the parts in the game's 15 slots hide (a placed part's own are in its definition).</summary>
+    internal static PlacedDraw? PlacedDrawOf(LookOverlayValue? o)
+    {
+        if (o is null) return null;
+        var rows = new List<PlacedRow>();
+        foreach (var (place, v) in (o.Places ?? []).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            if (BodyPlaceCatalog.Place(place) is not null && BodyPlaceCatalog.PartByItem(v.Part) is not null)
+                rows.Add(PlaceColors.Row(BodyPlaceCatalog.NumberOf(place), v.Part, v.Colors));
+        var names = new List<string>(o.Regions ?? []);
+        foreach (var item in o.KnownPartItems().Append(o.Hair).Append(o.Beard))
+            if (item != 0 && BodyPlaceCatalog.PartByItem(item) is null) names.AddRange(BodyPlaceCatalog.RegionsOfItem(item).Regions);
+        var shapes = names.Select(n => BodyPlaceCatalog.Region(n)?.Shape).Where(g => g is not null).Select(g => g!.Value)
+            .Distinct().ToArray();
+        return rows.Count == 0 && shapes.Length == 0 ? null : new PlacedDraw(rows, shapes);
+    }
+
+    // ---- places and regions ----
+
+    internal static bool JoinedClient => _host.JoinedClient;
+
+    internal static bool IsClient => _host.IsClient;
+
+    /// <summary>BodyPlaces.Set and Clear: one place of the character's look (null: emptied). From a handler of the
+    /// character's own CharacterLookChanging: an edit of that change.</summary>
+    internal static bool SetPlace(EntityId entity, string place, PlacedPart? part, string api)
+    {
+        VisualsRuntime.RequireServerTick(api);
+        if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
+        CharacterLook Edit(CharacterLook l) => part is null ? l.WithoutPlace(place) : l.WithPlace(place, part);
+        if (Pending(entity) is { } pending)
+        {
+            pending.Look = Edit(pending.Look);
+            return !pending.Canceled;
+        }
+        if (Of(entity) is not { } current) return false;
+        return SetCore(entity, Edit(current), LookChangeSource.Mod);
+    }
+
+    /// <summary>BodyPlaces.ClearAll: every place of the character's look.</summary>
+    internal static bool ClearPlacesOf(EntityId entity, string api)
+    {
+        VisualsRuntime.RequireServerTick(api);
+        if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
+        if (Pending(entity) is { } pending)
+        {
+            pending.Look = pending.Look.WithoutPlaces();
+            return !pending.Canceled;
+        }
+        if (Of(entity) is not { } current) return false;
+        return SetCore(entity, current.WithoutPlaces(), LookChangeSource.Mod);
+    }
+
+    /// <summary>BodyRegions.Hide and Show: the regions code hides are Kiln's layer only, not a field of the look, so no look
+    /// event is raised.</summary>
+    internal static bool SetRegion(EntityId entity, string region, bool hide, string api)
+    {
+        VisualsRuntime.RequireServerTick(api);
+        if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
+        if (GameOf(ReadCurrent(entity, out var key)) is null) return false;
+        var overlay = OverlayOf(entity, key)?.Copy() ?? new LookOverlayValue();
+        var list = overlay.Regions ?? [];
+        if (list.Contains(region) == hide) return true;
+        if (hide) list.Add(region);
+        else list.Remove(region);
+        overlay.Regions = list.Count == 0 ? null : list;
+        var stored = overlay.IsEmpty ? null : overlay;
+        lock (Gate)
+        {
+            if (SeenPlayers.TryGetValue(entity.Value, out var s))
+            {
+                s.Overlay = stored;
+                if (!key.IsNone) _host.SaveOverlay(key, stored);
+                DrawLocked(entity, s);
+                return true;
+            }
+        }
+        if (!key.IsNone)
+        {
+            _host.SaveOverlay(key, stored);
+            return true;
+        }
+        lock (Gate)
+        {
+            if (!Others.TryGetValue(entity.Value, out var other)) other = new Other { Overlay = overlay };
+            other.Overlay = overlay;
+            DrawLocked(entity, stored, other);
+            if (stored is null) Others.Remove(entity.Value);
+            else Others[entity.Value] = other;
+        }
+        return true;
+    }
+
+    /// <summary>BodyRegions.HiddenOn on the server.</summary>
+    internal static IReadOnlyList<HiddenRegion> HiddenOn(EntityId entity)
+    {
+        VisualsRuntime.RequireServerTick("BodyRegions.HiddenOn");
+        if (GameOf(ReadCurrent(entity, out var key)) is null || OverlayOf(entity, key) is not { } o) return [];
+        var list = new List<HiddenRegion>((o.Regions ?? []).Select(r => new HiddenRegion(new BodyRegionRef(r), "code")));
+        var worn = (o.Places?.Values.Select(v => v.Part) ?? []).Concat(o.KnownPartItems()).Append(o.Hair).Append(o.Beard);
+        foreach (var item in worn.Where(i => i != 0))
+        {
+            var (by, regions) = BodyPlaceCatalog.RegionsOfItem(item);
+            list.AddRange(regions.Select(r => new HiddenRegion(new BodyRegionRef(r), by)));
+        }
+        return list;
     }
 
     // ---- writing ----
@@ -1000,6 +1239,7 @@ internal static class AppearanceRuntime
         {
             o.Preset = 0;
             o.Parts = null;
+            o.Places = null;
         }
         if (finalGame.Voice != heldGame.Voice) o.Voice = 0;
         if (finalGame.Hair != heldGame.Hair) o.Hair = 0;
@@ -1014,7 +1254,7 @@ internal static class AppearanceRuntime
         // hasn't changed. In particular, an omitted slot must go back to the base instead of being merged.
         if (draft.Preset != 0)
         {
-            o = new LookOverlayValue { Preset = draft.Preset, Shape = o.Shape };
+            o = new LookOverlayValue { Preset = draft.Preset, Shape = o.Shape, Regions = o.Regions };
         }
         if (draft.Body is { } body) o.Body = body;
         if (draft.Voice != 0) o.Voice = draft.Voice;
@@ -1031,6 +1271,8 @@ internal static class AppearanceRuntime
             foreach (var (k, v) in parts)
                 if (LookOverlayValue.TryParsePartKey(k, out var slot)) o.Parts[slot.ToString()] = v;
         }
+        foreach (var (place, v) in draft.Places ?? [])
+            (o.Places ??= new(StringComparer.Ordinal))[place] = v.Copy();
         if (draft.Shape is { } shape) o.Shape = shape.Copy();
         return o.Over(finalGame);
     }
@@ -1203,6 +1445,7 @@ internal static class AppearanceRuntime
     {
         var (newGame, overlay) = Split(look, game);
         target = newGame;
+        if (RegionsOf(entity, key) is { } hidden) overlay.Regions = hidden;   // not in a look
         var newBytes = (byte[])bytes.Clone();
         newGame.EncodeComponent(newBytes);
         SetupWrite? submitted = null;
@@ -1258,8 +1501,8 @@ internal static class AppearanceRuntime
                         // A tracked edit takes precedence when the write succeeds.
                         // An overlay edit already succeeded. Keep the fields it
                         // changed while the rest of the approved setup arrives.
-                        // Parts and the size are the layer's alone. Changing just those chooses no setup.
-                        var edits = look.WithoutParts() with { Shape = current.Shape } != current.WithoutParts();
+                        // Parts, places and the size are the layer's alone. Changing just those chooses no setup.
+                        var edits = look.WithoutParts().WithoutPlaces() with { Shape = current.Shape } != current.WithoutParts().WithoutPlaces();
                         if (submitted is not null)
                             submitted.EditedDraft = edits && !slotEdit ? priorDraft with { Target = newGame } :
                                 submitted.DraftFrom(priorDraft).EditSlots(current, look, newGame, CharacterLook.DecodeComponent(bytes)).Holding(look, newGame);
@@ -1346,8 +1589,10 @@ internal static class AppearanceRuntime
                 Others.Clear();
                 Reload.Clear();
                 Writing.Clear();
+                DrawnPlaces.Clear();
                 _session = serverSession;
                 _host.ClearShapes();   // the shapes drawn for the last world's characters
+                _host.ClearPlaces();   // and what they wore in mods' places
                 _host.ClearPhysics();  // and the server-world collider/step rows for the last world
             }
         }
@@ -1361,7 +1606,7 @@ internal static class AppearanceRuntime
         CharacterEditorRuntime.BeforeAppearance();
 
         // mods' look content changed (a mod reloaded): what Kiln draws follows it
-        var version = ModLooks.Version;
+        var version = ModLooks.Version + BodyPlaceCatalog.Version;
         if (version != Volatile.Read(ref _drawnVersion))
         {
             lock (Gate)
@@ -1395,6 +1640,7 @@ internal static class AppearanceRuntime
                         _host.DrawShape(goneId, null);
                         _host.ApplyPhysics(goneId, null);
                     }
+                    DrawPlacesLocked(new EntityId(id), null);
                     Writing.Remove(id);
                 }
             if (Others.Count > 0) others = [.. Others.Keys];
@@ -1414,6 +1660,7 @@ internal static class AppearanceRuntime
                         _host.DrawShape(goneId, null);
                         _host.ApplyPhysics(goneId, null);
                     }
+                    DrawPlacesLocked(new EntityId(id), null);
                     Writing.Remove(id);
                 }
             }
@@ -1580,9 +1827,13 @@ internal static class AppearanceRuntime
         var wanted = JoinUnlocked(p, game, overlay, look);
         // a mod's preset the bytes hold and the layer doesn't (picked in a Kiln client's creator) gives its own parts, as
         // WithPreset does, unless the layer has parts of its own; a refused one is already the base
-        if (overlay is not { Preset: not 0 } && overlay?.Parts is not { Count: > 0 } && wanted.Preset == game.Preset
-            && ModLooks.Preset(game.Preset.Value) is not null && CharacterCatalog.Preset(game.Preset) is { Parts.Count: > 0 } made)
-            wanted = wanted with { Parts = made.Parts };
+        if (overlay is not { Preset: not 0 } && wanted.Preset == game.Preset && ModLooks.Preset(game.Preset.Value) is not null
+            && CharacterCatalog.Preset(game.Preset) is { } made)
+        {
+            if (overlay?.Parts is not { Count: > 0 } && made.Parts.Count > 0) wanted = wanted with { Parts = made.Parts };
+            if (overlay?.Places is not { Count: > 0 } && CharacterLook.PresetPlaces(game.Preset) is { Count: > 0 } places)
+                wanted = wanted with { Places = places };
+        }
         var incoming = HoldsModContent(game) ? wanted : null;
         var write = wanted != look || incoming is not null;
         // Cancel drops handler edits. The allowed incoming preset still comes with its own parts.
@@ -1633,6 +1884,16 @@ internal static class AppearanceRuntime
     // A split before the key arrived may already have replaced the raw preset with its base.
     // A carried preset (even one with all its parts cleared) or carried part list wins.
     private static LookOverlayValue? InitialLayer(CharacterLook game, LookOverlayValue? pending, LookOverlayValue? carried)
+    {
+        var layer = InitialLook(game, pending, carried);
+        // Regions code hid are no part of a look (Split drops them): what was hidden before the key arrived stays hidden.
+        if (pending?.Regions is not { Count: > 0 } hidden) return layer;
+        var both = layer?.Copy() ?? new LookOverlayValue();
+        both.Regions = [.. (carried?.Regions ?? []).Union(hidden, StringComparer.Ordinal)];
+        return both;
+    }
+
+    private static LookOverlayValue? InitialLook(CharacterLook game, LookOverlayValue? pending, LookOverlayValue? carried)
     {
         if (pending is not { HasPresetOrParts: true } || carried is { Preset: not 0 })
             return carried;
@@ -1751,6 +2012,7 @@ internal static class AppearanceRuntime
             {
                 overlay.Preset = 0;
                 overlay.Parts = null;   // a new preset at the barber replaces the character's body
+                overlay.Places = null;
             }
             if (game.Voice != s.Game.Voice) overlay.Voice = 0;
             if (game.Hair != s.Game.Hair) overlay.Hair = 0;
@@ -1762,9 +2024,15 @@ internal static class AppearanceRuntime
             if (game.Eyes != s.Game.Eyes) overlay.Eyes = 0;
             if (overlay.IsEmpty) overlay = null;
         }
-        // a mod's preset the barber put in the game's bytes gives its own parts, as WithPreset does (the game's give none)
-        if (game.Preset != s.Game.Preset && CharacterCatalog.Preset(game.Preset) is { Parts.Count: > 0 } picked)
-            (overlay ??= new LookOverlayValue()).Parts = picked.Parts.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value.Value, StringComparer.OrdinalIgnoreCase);
+        // a mod's preset the barber put in the game's bytes gives its own parts and places, as WithPreset does (the game's
+        // give none)
+        if (game.Preset != s.Game.Preset && CharacterCatalog.Preset(game.Preset) is { } picked)
+        {
+            if (picked.Parts.Count > 0)
+                (overlay ??= new LookOverlayValue()).Parts = picked.Parts.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value.Value, StringComparer.OrdinalIgnoreCase);
+            if (CharacterLook.PresetPlaces(game.Preset) is { Count: > 0 } places)
+                (overlay ??= new LookOverlayValue()).Places = SavedPlaces(places);
+        }
         var look = overlay is { } o ? o.Over(game) : game;
         // A mod's content the barber put in the game's bytes (Kiln clients list mods' hairstyles and beards): its unlock rule
         // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
@@ -1801,7 +2069,8 @@ internal static class AppearanceRuntime
                 }
                 // The game preset already landed. Keep the handler's part edits
                 // even if the game cannot write another field of the same look.
-                else if (!needsSplit && (ev.Look.Parts.Count != 0 || wanted.Parts.Count != 0)) incoming = wanted;
+                else if (!needsSplit && (ev.Look.Parts.Count != 0 || wanted.Parts.Count != 0 ||
+                    ev.Look.Places.Count != 0 || wanted.Places.Count != 0)) incoming = wanted;
                 wanted = ev.Look;
                 write = true;
             }
@@ -1855,7 +2124,7 @@ internal static class AppearanceRuntime
     {
         // a preset put back takes its parts back too: the character keeps the body it had
         if (game.Preset != oldGame.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
-            (look, game) = (look with { Preset = old.Preset, Parts = old.Parts }, game with { Preset = oldGame.Preset });
+            (look, game) = (look with { Preset = old.Preset, Parts = old.Parts, Places = old.Places }, game with { Preset = oldGame.Preset });
         if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock))
             (look, game) = (look with { Hair = old.Hair }, game with { Hair = oldGame.Hair });
         if (look.Beard != old.Beard && Refuses(ModLooks.Style(look.Beard.Value)?.Unlock))

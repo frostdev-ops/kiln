@@ -110,7 +110,8 @@ internal static class PetCommandCodec
     public static PetCommand? Read(ReadOnlySpan<byte> data, out string? error)
     {
         error = null;
-        if (data.Length != CommandBytes) { error = data.Length > CommandBytes ? "oversized" : "truncated"; return null; }
+        if (data.Length < CommandBytes) { error = "truncated"; return null; }
+        if (!TransportPadding.Is(data[CommandBytes..])) { error = "oversized"; return null; }
         if (data[0] != PetViewCodec.Protocol) { error = "protocol"; return null; }
         var op = new Guid(data.Slice(1, 16));
         var pet = new Guid(data.Slice(17, 16));
@@ -151,13 +152,14 @@ internal static class PetCommandCodec
     public static PetCommandAnswer? ReadAnswer(ReadOnlySpan<byte> data, out string? error)
     {
         error = null;
-        if (data.Length > MaxAnswerBytes) { error = "oversized"; return null; }
+        if (data.Length > MaxAnswerBytes + 3) { error = "oversized"; return null; }   // + 3: the transport's padding
         if (data.Length < 27) { error = "truncated"; return null; }
         if (data[0] != PetViewCodec.Protocol) { error = "protocol"; return null; }
         if (data[17] > 1) { error = "value out of range"; return null; }
         var n = data[26];
         if (n > MaxReasonBytes) { error = "reason too long"; return null; }
-        if (data.Length != 27 + n) { error = data.Length < 27 + n ? "truncated" : "trailing bytes"; return null; }
+        if (data.Length < 27 + n) { error = "truncated"; return null; }
+        if (!TransportPadding.Is(data[(27 + n)..])) { error = "trailing bytes"; return null; }
         var ok = data[17] == 1;
         var reason = n == 0 ? null : Encoding.UTF8.GetString(data.Slice(27, n));
         return new PetCommandAnswer(ok, reason, new Guid(data.Slice(1, 16)), BinaryPrimitives.ReadUInt64LittleEndian(data[18..]));

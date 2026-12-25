@@ -29,7 +29,8 @@ DIVISOR = 511000.0  # a packed component is code * extentRestPosition / 511000 (
 MAX_PALETTE = 256  # the render skin's indices and ChainData.joints are u8
 RIGID_TOLERANCE = 1e-4  # a bind matrix's rotation part is orthonormal to this, its determinant +1
 MAX_REACH = 32.7675  # metres: ceil(2000 L) has to fit the u16 extentMaxAllowedDist
-# Fixed v1 tuning (docs/kiln/modding/models.md#physics, from the game's own chains); stiffness, bend, damping, mass and radius come from the request.
+# Fixed v1 tuning (docs/kiln/modding/models.md#physics, from the game's own chains); stiffness, bend, damping, mass and radius come from the request,
+# and so do gravityScale, angleLimitCos, motionRadius and linearInertia* when the request gives them (_tune).
 CONFIG = {"stretchLimit": 1.0, "friction": 0.1, "linearInertiaHorizontal": round(0.2 * 65535 / 2), "linearInertiaVertical": round(0.2 * 65535 / 2),
           "angularInertia": 0.2, "centrifugalInertia": 0.2, "dragCoefficient": 0.0, "restCurvatureScale": 0.0, "compressionLimit": 0.7,
           "motionRadius": [1.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0], "bendStiffnessTipScale": 255, "gravityScale": 100, "angleLimitCos": [0] * 7}
@@ -258,6 +259,18 @@ def _matrix43(m):
             "pos": {a: float(m[ai][3]) for ai, a in enumerate("xyz")}}
 
 
+def _tune(cfg, c):
+    """The four fields a chain may give, over CONFIG's values."""
+    if c.gravity_scale is not None:
+        cfg["gravityScale"] = round_away(100 * c.gravity_scale)
+    if c.angle_limit is not None:  # the cosine of the angle, -1..1 as 0..65535: the same at every link
+        cfg["angleLimitCos"] = [round_away((math.cos(math.radians(c.angle_limit)) + 1) * 65535 / 2)] * len(cfg["angleLimitCos"])
+    if c.reach is not None:
+        cfg["motionRadius"] = list(c.reach) + [c.reach[-1]] * (len(cfg["motionRadius"]) - len(c.reach))
+    if c.inertia is not None:
+        cfg["linearInertiaHorizontal"] = cfg["linearInertiaVertical"] = round_away(c.inertia * 65535 / 2)
+
+
 def chain_guid(mod, model, root, tip):
     """A chain's GUID: the mod's namespace, model-chain: and the canonical JSON of [model path, root joint, tip joint] (names as the glTF has them)."""
     from anicook.graphgen import derive
@@ -298,6 +311,7 @@ def chain_data(plan, target, model_index, mod, model):
         cfg = dict(CONFIG, stiffness=float(c.stiffness), bendStiffness=float(c.bend_stiffness), inverseMass=1.0 / c.particle_mass_kg, damping=float(c.damping),
                    restPosition=[pack(r, extent) for r in rest], extentRestPosition=extent, extentMaxAllowedDist=max_dist, particleRadius=radius,
                    count=len(path))
+        _tune(cfg, c)
         guid = chain_guid(mod, model, c.root_joint, c.tip_joint)
         out["chains2"].append({"propagateRotation": True, "gravity": GRAVITY, "config": cfg, "guid": guid, "colliderIndex": len(out["chains2"]),
                                "jointBeginIndex": begin, "jointEndIndex": begin + len(path)})

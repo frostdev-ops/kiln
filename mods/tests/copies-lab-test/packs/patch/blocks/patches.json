@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "resourcePatches": {
+    "drop": { "resource": "00645e44-6e5d-49f7-a153-2632a611d1f9", "type": "keen::ecs::DefaultInventoryResource",
+      "set": { "rootGroup.stacks[0].itemRef": "4fbf9866-7d39-4473-b3f1-b9d03a55ca83", "rootGroup.stacks[1].itemRef": "item:Material_T1_Metal_Scraps" } },
+    "wrongtype": { "resource": "00645e44-6e5d-49f7-a153-2632a611d1f9", "type": "keen::ecs::DefaultInventoryResource",
+      "set": { "rootGroup.stacks[2].itemRef": "8f86c68d-363a-4c6f-91c9-91c35056bbeb" } },
+    "sword": { "resource": "001be31d-2ef3-4281-be85-66c8db2b5e35", "type": "keen::ItemInfo",
+      "set": { "sequences[0].sequence": "c0b1e500-0000-4000-8000-0000000000d1", "perkReferences[0]": "08d96828-e115-44a2-8997-8d34bc1a39f7" } },
+    "workbench-sword": { "resource": "9c38c7f0-fd0a-41a6-b91e-9a16287b8f59", "type": "keen::RenderModel", "personal": true,
+      "set": { "materials[0].material": "39745562-5d58-4749-bc64-582e5630324a", "materials[0].renderEffectId": "Pbr", "materials[0].materialFlags": ["Foliage"] } }
+  }
+}

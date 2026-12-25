@@ -1126,7 +1126,9 @@ cooked it; ask for a newer Kiln in the manifest, and it is cooked again.
 ## Player states: states of your own in the player's graph
 
 This is about the player's **animation graph**. The game's own player states (gliding, sitting, ...) are something else:
-[player-states.md](player-states.md).
+[player-states.md](player-states.md). For a clip laid over some of the player's bones while the game's graph runs as it does
+(legs from your file under the game's aim and blows), or for bones of your own, see [character-bones.md](character-bones.md):
+it changes no graph.
 
 The player is animated by one graph of the game's: a set of state machines in which each state plays a clip, and the game
 moves to a state when a sequence (an attack, a guard, a cast) asks for it. A weapon of your own that swings, guards or casts in

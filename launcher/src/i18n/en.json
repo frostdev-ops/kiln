@@ -4486,7 +4486,9 @@
         "stoppedHint": "A running server holds these files open: stop it first, and start it again afterwards.",
         "write": "Write to the server",
         "written": "Written to the server",
-        "restartHost": "Restart the server from your host's panel to load the change."
+        "restartHost": "Restart the server from your host's panel to load the change.",
+        "bootOldKilnTitle": "Some mods may need a newer Kiln on this server",
+        "bootOldKiln": "These mods start together with the server: {mods}. If they read the game's data then, this server's Kiln ({kiln}) can't give it to them, and parts of them may not work. Update Kiln on the server to {needs} or newer, before or after writing this change."
       },
       "drop": {
         "title": "Add mods to the server",
@@ -9576,6 +9578,12 @@
       "modKinds": {"body": "A mod's body", "preset": "A mod's preset", "voice": "A mod's voice", "hair": "A mod's hairstyle", "beard": "A mod's beard", "hairColor": "A mod's hair colour", "beardColor": "A mod's beard colour", "skin": "A mod's skin colour", "eyeBrows": "A mod's eyebrow colour", "eyes": "A mod's eye colour"},
       "modPart": "A mod's body part",
       "partHidden": "Hidden",
+      "placeNone": "None",
+      "colours": "Colours",
+      "colourOwn": "Character's own",
+      "colourAnother": "Another colour",
+      "regionsHidden": "The game also hides: {names}. This picture doesn't.",
+      "gearHides": "Clothes and gear can hide this in the game.",
       "races": "Races",
       "partGame": "The game's",
       "pending": "Start the game once so Kiln can read the looks of {mods}.",
@@ -9588,7 +9596,7 @@
       "gameSize": "Normal size",
       "height": "Height",
       "width": "Width",
-      "widthSaved": "Width (saved only)",
+      "widthHelp": "Players see the width with Kiln {version} or newer; older ones see the height only. The preview here doesn't draw it.",
       "widthFollows": "Follows height",
       "play": "Play voice",
       "presetHint": "A preset sets every part.",

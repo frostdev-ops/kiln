@@ -177,6 +177,10 @@ public sealed class TablesTests
         ["P:Kiln.LocalNpcDialogue.Available"] = "kiln.knowledge's NPC dialogue entries are in the table (KnowledgeNative.NpcDialogue), no row lookup",
         ["P:Kiln.MapCustomPins.Available"] = "a client check (MapCustomPinStore.IsClient), no row lookup",
         ["P:Kiln.ComboHandover.Available"] = "a native status read (kiln.combat.speed's combo parts: the handover check and the wraps), no row lookup",
+        // 0.2.0-dev.33.34's night light: the client's two read kiln.nightlight's own status, the server's asks the channel or that status
+        ["P:Kiln.ClientNightLight.Available"] = "a native status read (kiln.nightlight's read: the night light found on this client build), no row lookup",
+        ["P:Kiln.ClientNightLight.FogGlowAvailable"] = "a native status read (kiln.nightlight's read: the fog glow found on this client build), no row lookup",
+        ["P:Kiln.NightLight.Available"] = "either the relay channel is open or this game draws it itself (ClientNightLight.Available), and not a joined client: no single row",
     };
 
     [Fact]

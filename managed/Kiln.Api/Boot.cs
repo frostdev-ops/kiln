@@ -68,6 +68,8 @@ public interface IReadOnlyGameData
     /// templates that have one (<c>names:templates/MiningNode</c>), and <c>names:resources/&lt;qualified type name&gt;</c> for every
     /// resource of a type (<c>names:resources/keen::SceneResource</c>: <c>{"names": [...], "resources": [{"resourceId", "part",
     /// "name"}, ...]}</c>; the result's TypeHash is the type's).</summary>
+    /// <remarks>The answers come from the boot snapshot made for this game build. Since 0.2.0-dev.33.34, where there is none
+    /// (a rented server), the same answers are read from the game's own files (not yet seen in a real game).</remarks>
     /// <exception cref="ArgumentException">The key is not one of the forms above.</exception>
     /// <exception cref="KilnUnavailableException"><c>mods.boot.game_data</c> is off.</exception>
     [BootThreadOnly, RequiresCapability("mods.boot.game_data")]

@@ -49,6 +49,9 @@ Other KILN codes:
   [services/systems.md](../services/systems.md#programs-of-your-own-systemsdefine)). **KILN045** (warning, since
   0.2.0-dev.33.27): a block names a compiled shader that is not in the mod folder ([shaders.md](shaders.md#when-it-isnt-used); a transparent
   material's: [materials.md](materials.md#its-shader)).
+  Since 0.2.0-dev.33.34 `kiln pack` looks at the files of the package: **KILN047** (error) is a file a cook made from the game's
+  own models (a `.region`, a bone set's `.skeleton`; keep `assets/cooked/**` in `KilnPackExclude`), and **KILN048** (warning) a
+  glTF that still holds `reference_body`, the game's body that `kiln skeleton player` puts in (delete it from the file).
 - **KILN190** to **KILN193**, **KILN198** are the game-id generator's notes (catalogs.md).
 - **KILN170** to **KILN174** are the `[ImpactNative]` generator's (Kiln.ImpactNatives, [impact.md](impact.md), since
   0.2.0-dev.29): see [below](#kiln170). **KILN036** (error) and **KILN037** (warning) come from its build task, which
@@ -531,7 +534,8 @@ GCHandle.Alloc(this);                     // KILN104 (no Free in the type)
 - `Process.WaitForExit`.
 
 **Why.**
-- The server steps its world about 24.5 times a second on that thread. While it waits, nothing steps.
+- The server steps its world on that thread, up to 60 times a second with players online (16.7 ms a step). While it
+  waits, nothing steps.
 - It deadlocks when the awaited work itself needs the tick thread: an `await` continuation of mod code, a
   `Scheduler.Post`, or a service task that completes "on the tick thread two steps later" (Spawn, Teleport,
   Combat.Damage). That work can never run.
@@ -1274,7 +1278,8 @@ nothing to act on.
 
 KILN121 knows `OnBoot`: `Mod.OnBoot` is marked `[RequiresCapability("mods.boot")]`, and an override has the rows of what
 it overrides, so `BootDefinitions.For(boot)` in `OnBoot` needs no check. `boot.GameData.Read` still asks for
-`mods.boot.game_data`, which is off where no snapshot of this game build was made.
+`mods.boot.game_data`, which is off where Kiln has no game data to give (no boot snapshot of this game build and, since
+0.2.0-dev.33.34, no way to read the game's files either).
 
 <a id="kiln170"></a><a id="kiln171"></a><a id="kiln172"></a><a id="kiln173"></a><a id="kiln174"></a>
 ## KILN170 to KILN174: an `[ImpactNative]` method the generator cannot make

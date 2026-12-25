@@ -122,12 +122,16 @@ internal sealed record PresetPartBinding(string Key, string? GameName, Action<Bo
 
 /// <summary>A mod's preset (CharacterPresetBlock): <paramref name="Look"/> is the look it gives (its own fields over its Base
 /// preset's, no parts), <paramref name="Parts"/> its own body parts, resolved when the block compiled (a mod's part or the
-/// game's; <see cref="LookItemRef.None"/> hides the slot; a slot left out is the base preset's). Never Hair or Beard.</summary>
+/// game's; <see cref="LookItemRef.None"/> hides the slot; a slot left out is the base preset's). Never Hair or Beard.
+/// <paramref name="Places"/> are the mods' places it fills: place (full name) to part (block key or short name).</summary>
 internal sealed record ModPreset(string Mod, string Block, uint Id, string Name, string? Group, CharacterPresetRef Base,
-    CharacterLook Look, IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock)
+    CharacterLook Look, IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock,
+    IReadOnlyDictionary<string, string>? Places = null)
 {
     // the registry's own copy, made with the entry: the catalog reads it later, whatever becomes of the dictionary given
     public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; private init; } = Snapshot(Parts);
+    public IReadOnlyDictionary<string, string>? Places { get; private init; } =
+        Places is null ? null : new Dictionary<string, string>(Places, StringComparer.Ordinal).AsReadOnly();
     internal IReadOnlyDictionary<BodyPartSlot, PresetPartBinding>? Bindings { get; init; }
 
     internal ModPreset Bind(BodyPartSlot slot, BodyPartInfo? part)
