@@ -228,6 +228,7 @@ pub fn env(inst: &Instance) -> Vec<(String, String)> {
         ("WINEPREFIX".into(), inst.prefix.display().to_string()),
         ("WINEDEBUG".into(), "-all".into()),
         ("WINEDLLOVERRIDES".into(), DLL_OVERRIDES.into()),
+        ("WINEFSYNC".into(), "1".into()),
         ("KILN_INSTANCE".into(), inst.name.clone()),
     ];
     for (k, val) in &inst.env {
