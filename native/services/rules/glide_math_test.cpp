@@ -687,6 +687,29 @@ int main() {
         plane_stick(pressed, &zero, nullptr, b);
         check(a[1] == 1.0f && b[1] == 1.0f, "stick: a build without one of the two offsets, the stick as pressed");
     }
+    {   // the same, read where the glide step finds it
+        StickPlaces at{0x20, 0x10, 0xf8, 0xe0};
+        uint8_t it[0x100]{}, input[0x40]{}, actor_input[0x40]{}, motion[0x100]{};
+        const uint8_t* m = motion;
+        const float pressed[2] = {0.25f, 1.0f};
+        std::memcpy(it + at.motion, &m, sizeof m);
+        std::memcpy(input + at.stick, pressed, sizeof pressed);
+        auto forward = [&](float move, uint8_t ready, const uint8_t* ai) {
+            std::memcpy(actor_input + 0x10, &move, sizeof move);
+            motion[0xe0] = ready;
+            float out[2] = {};
+            read_plane_stick(at, it, input, ai, out);
+            return out[0] == 0.25f ? out[1] : -100.0f;
+        };
+        check(forward(0, 0, actor_input) == 1.0f, "stick, read: a forward from before the glide that the game holds back");
+        check(forward(1, 1, actor_input) == 1.0f && forward(0, 1, actor_input) == 0.0f, "stick, read: a mod's hold centres it");
+        check(forward(0, 1, nullptr) == 1.0f, "stick, read: no ActorInput, as pressed");
+        m = nullptr;
+        std::memcpy(it + at.motion, &m, sizeof m);
+        check(forward(0, 1, actor_input) == 1.0f, "stick, read: no DynamicLocomotion, as pressed");
+        at.move_z = at.motion = at.dive_ready = -1;
+        check(forward(0, 1, actor_input) == 1.0f, "stick, read: a build without the offsets, as pressed");
+    }
     std::printf("glide math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;
 }
