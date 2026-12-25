@@ -8,8 +8,9 @@ namespace Kiln.Host;
 /// <summary>An immutable, validated zip snapshot. No open file, extraction, policy size caps or mod code. Until it is
 /// unpacked its bytes are outside the managed heap (<see cref="PackageMemory"/>), and never a mapped file: the launcher
 /// and authors replace a package while the game runs, which Windows refuses for a mapped one. Once unpacked
-/// (<see cref="ReadFrom"/>) the bytes go: every entry is read from its unpacked file, and a file that is not what the
-/// package held is an error that names it.</summary>
+/// (<see cref="ReadFrom"/>) the bytes go: every entry is read from its unpacked file. One that is lost, changed or locked
+/// there (a virus scanner, a cleaner) is read from the package's own file instead, which must still hold those very bytes
+/// (<see cref="FromSource"/>); otherwise it is an error that names it, never other data.</summary>
 internal sealed class ModPackage
 {
     /// <summary>An unpacked file up to this size, and every DLL, is checked against its digest at each open; a bigger one
@@ -20,6 +21,9 @@ internal sealed class ModPackage
     private string? _unpacked;              // then the folder the entries are read from
     private string? _source;                // the file it was read from, to unpack it again (Reread)
     private volatile bool _retired;         // this version is forgotten: its folder may be gone on purpose
+    private int _warned;                    // Warn was called: once for a package
+    /// <summary>Hears, once, that an unpacked file could not be used and the package's own file was read.</summary>
+    internal Action<string>? Warn { get; set; }
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private sealed record Entry(int Offset, int Compressed, long Size, ushort Method, uint Crc)
     {
@@ -83,6 +87,7 @@ internal sealed class ModPackage
         lock (_gate)
         {
             _unpacked = root;
+            _retired = false;  // unpacked once more after it was forgotten (a retry of the same candidate)
             _bytes.Dispose();
         }
     }
@@ -117,8 +122,8 @@ internal sealed class ModPackage
         var memory = InMemory(entry);
         using (var stream = memory ?? Unpacked(path, entry, digest: false)) stream.ReadExactly(bytes);
         // read whole, the digest costs little: every unpacked file is checked here, whatever its size
-        if (memory is null && !SHA256.HashData(bytes).AsSpan().SequenceEqual(entry.Digest)) throw Lost(path, "is not what the package holds");
-        return bytes;
+        return memory is not null || SHA256.HashData(bytes).AsSpan().SequenceEqual(entry.Digest) ? bytes
+            : Instead(path, entry, "is not what the package holds");
     }
 
     private Stream? InMemory(Entry entry)
@@ -154,13 +159,41 @@ internal sealed class ModPackage
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { why = "is missing"; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = "cannot be read (" + e.Message + ")"; }
         stream?.Dispose();
-        throw Lost(path, why);
+        return new MemoryStream(Instead(path, entry, why), writable: false);
+    }
+
+    /// <summary>What an unusable unpacked file should have held (<see cref="FromSource"/>), or the error that names it.</summary>
+    private byte[] Instead(string path, Entry entry, string why)
+    {
+        if (FromSource(entry) is not { } bytes) throw Lost(path, why);
+        if (Interlocked.Exchange(ref _warned, 1) == 0)
+            Warn?.Invoke($"{path} of the mod package {Path.GetFileName(_source)} {why} in {_unpacked}: it was read from the package itself. " +
+                "The next start unpacks the package again");
+        return bytes;
+    }
+
+    /// <summary>An entry's bytes from the file the package was read from, or null when it does not hold them any more (an
+    /// update, a removed mod). The digest decides, so another version of the package never answers.</summary>
+    private byte[]? FromSource(Entry entry)
+    {
+        if (_retired || _source is null || entry.Size > Array.MaxLength) return null;
+        try
+        {
+            using var file = new FileStream(_source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (file.Length != _bytes.Length) return null;
+            file.Position = entry.Offset;
+            using Stream data = entry.Method == 0 ? file : new DeflateStream(file, CompressionMode.Decompress);
+            var bytes = GC.AllocateUninitializedArray<byte>((int)entry.Size);
+            data.ReadExactly(bytes);
+            return SHA256.HashData(bytes).AsSpan().SequenceEqual(entry.Digest) ? bytes : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
     }
 
     // Not FileNotFoundException for a lost file: a mod takes that for a file its package never had.
     private IOException Lost(string path, string why) => new($"{path} of the mod package {Path.GetFileName(_source)} {why} " +
         $"in {_unpacked}. " + (_retired ? "This version of the mod is not loaded any more."
-            : "Restart the game or the server: Kiln unpacks the package again."));
+            : "The package file does not give it either (updated or removed). Restart the game or the server: Kiln unpacks the package again."));
 
     /// <summary>A stream over the bytes in memory. It holds them: <see cref="ReadFrom"/> frees them after the last one.</summary>
     private sealed class EntryStream : UnmanagedMemoryStream

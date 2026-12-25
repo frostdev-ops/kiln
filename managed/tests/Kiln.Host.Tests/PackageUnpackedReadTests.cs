@@ -8,8 +8,8 @@ using Xunit;
 
 namespace Kiln.Host.Tests;
 
-/// <summary>A package's bytes go once it is unpacked: everything reads the unpacked files, and a file that is not what the
-/// package held is an error that names it, never other data.</summary>
+/// <summary>A package's bytes go once it is unpacked: everything reads the unpacked files. One that is not what the package
+/// held is read from the package's own file, or is an error that names it when that is gone too: never other data.</summary>
 public sealed class PackageUnpackedReadTests : ModsFixture
 {
     private const int Big = 2 * 1024 * 1024;  // over the size whose digest is checked at each open
@@ -59,44 +59,99 @@ public sealed class PackageUnpackedReadTests : ModsFixture
         return (mods, host, mod.ModContext.Files, Unpacked(hash));
     }
 
-    [Fact]
-    public void A_changed_small_file_is_an_error_that_names_it()
+    /// <summary>The package's own file is away (removed, or a drive that is gone) while <paramref name="then"/> runs.</summary>
+    private void WithoutPackage(Action then)
     {
-        Pack();
-        var (mods, _, files, root) = Load();
-        using var disposing = mods;
-        Assert.Equal("one", files.ReadText("data/small.txt"));
-        Change(Path.Combine(root, "data", "small.txt"), "two"u8.ToArray());  // the same size
-        Assert.Contains("data/small.txt", Refused(() => files.Open("data/small.txt").Dispose()));
-        Assert.Contains("data/small.txt", Refused(() => files.ReadAllBytes("data/small.txt")));
-        Assert.Equal("one" + Text, files.ReadText("data/text.txt"));  // the others read on
+        var aside = Path.Combine(Root, "aside.kiln");
+        File.Move(Package, aside);
+        try { then(); }
+        finally { File.Move(aside, Package); }
     }
 
     [Fact]
-    public void A_big_file_of_another_size_is_an_error_that_names_it()
+    public void A_changed_small_file_is_read_from_the_package_or_an_error_that_names_it()
+    {
+        Pack();
+        var (mods, host, files, root) = Load();
+        using var disposing = mods;
+        Assert.Equal("one", files.ReadText("data/small.txt"));
+        Change(Path.Combine(root, "data", "small.txt"), "two"u8.ToArray());  // the same size
+        WithoutPackage(() =>
+        {
+            Assert.Contains("data/small.txt", Refused(() => files.Open("data/small.txt").Dispose()));
+            Assert.Contains("data/small.txt", Refused(() => files.ReadAllBytes("data/small.txt")));
+            Assert.Equal("one" + Text, files.ReadText("data/text.txt"));  // the others read on
+        });
+        Assert.False(host.Has("read from the package itself"), host.Dump());
+        Assert.Equal("one", files.ReadText("data/small.txt"));
+        Assert.True(host.Has("data/small.txt of the mod package hello.kiln is not what the package holds"), host.Dump());
+    }
+
+    [Fact]
+    public void A_big_file_of_another_size_is_read_from_the_package_or_an_error_that_names_it()
     {
         Pack();
         var (mods, _, files, root) = Load();
         using var disposing = mods;
         var big = Path.Combine(root, "data", "big.bin");
         Assert.Equal(Big, files.ReadAllBytes("data/big.bin").Length);
-        Change(big, new byte[Big - 1]);
-        Assert.Contains("data/big.bin", Refused(() => files.Open("data/big.bin").Dispose()));
-        Change(big, new byte[Big + 1]);
-        Assert.Contains("data/big.bin", Refused(() => files.Open("data/big.bin").Dispose()));
+        foreach (var size in new[] { Big - 1, Big + 1 })
+        {
+            Change(big, new byte[size]);
+            WithoutPackage(() => Assert.Contains("data/big.bin", Refused(() => files.Open("data/big.bin").Dispose())));
+            Assert.Equal(Enumerable.Repeat((byte)'o', Big), files.ReadAllBytes("data/big.bin"));
+        }
     }
 
     [Fact]
-    public void A_changed_dll_is_not_loaded_late()
+    public void A_changed_dll_is_never_loaded_late()
     {
         Pack();
         var (mods, _, _, root) = Load();
         using var disposing = mods;
         var dll = Path.Combine(root, "SampleLib.dll");
         var bytes = File.ReadAllBytes(dll);
-        bytes[^1] ^= 1;
-        Change(dll, bytes);
-        Assert.Contains("SampleLib.dll", Refused(() => mods.Find("hello")!.Context.LoadOwn("SampleLib")));
+        Change(dll, new byte[bytes.Length]);  // the same size, and no DLL
+        var context = mods.Find("hello")!.Context;
+        WithoutPackage(() => Assert.Contains("SampleLib.dll", Refused(() => context.LoadOwn("SampleLib"))));
+        Assert.Equal("SampleLib", context.LoadOwn("SampleLib")!.GetName().Name);  // the package's own
+    }
+
+    /// <summary>A virus scanner or a cleaner has the file for a while.</summary>
+    [Fact]
+    public void A_locked_file_is_read_from_the_package()
+    {
+        Pack();
+        var (mods, _, files, root) = Load();
+        using var disposing = mods;
+        using (new FileStream(Path.Combine(root, "data", "text.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal("one" + Text, files.ReadText("data/text.txt"));
+            WithoutPackage(() => Assert.Contains("cannot be read", Refused(() => files.Open("data/text.txt").Dispose())));
+        }
+        WithoutPackage(() => Assert.Equal("one" + Text, files.ReadText("data/text.txt")));
+    }
+
+    /// <summary>The folder is damaged and the player updated the mod: the file at the package's place is another one.</summary>
+    [Fact]
+    public void Another_version_of_the_package_never_answers_for_a_lost_file()
+    {
+        Pack();
+        var (mods, _, files, root) = Load();
+        using var disposing = mods;
+        ModPackageCache.Delete(root);
+        var whole = File.ReadAllBytes(Package);
+        Assert.Equal("one", files.ReadText("data/small.txt"));
+        Pack("two", "1.1.0");
+        Assert.Contains("data/small.txt", Refused(() => files.ReadAllBytes("data/small.txt")));
+        // another file of the same length, whose bytes at that place differ, or are no zip at all
+        var other = (byte[])whole.Clone();
+        for (var at = 0; at < other.Length; at++) other[at] ^= 0x55;
+        File.WriteAllBytes(Package, other);
+        foreach (var name in new[] { "data/small.txt", "data/text.txt", "data/big.bin", "SampleLib.dll" })
+            Assert.Contains(name, Refused(() => files.ReadAllBytes(name)));
+        File.WriteAllBytes(Package, whole);
+        Assert.Equal("one" + Text, files.ReadText("data/text.txt"));
     }
 
     [Fact]
@@ -109,21 +164,30 @@ public sealed class PackageUnpackedReadTests : ModsFixture
     }
 
     [Fact]
-    public void A_cleared_folder_is_an_error_and_the_next_start_unpacks_again()
+    public void A_cleared_folder_is_read_from_the_package_and_the_next_start_unpacks_again()
     {
         Pack();
-        var (mods, _, files, root) = Load();
+        var (mods, host, files, root) = Load();
         ModPackageCache.Delete(root);
         Assert.True(files.Exists("data/small.txt"));  // the package's own list, as before
-        var lost = Refused(() => files.ReadAllBytes("data/small.txt"));
-        Assert.Contains("data/small.txt", lost);
-        Assert.Contains("missing", lost);
-        Refused(() => files.Open("data/big.bin").Dispose());
-        Refused(() => mods.Find("hello")!.Context.LoadOwn("SampleLib"));
+        WithoutPackage(() =>
+        {
+            var lost = Refused(() => files.ReadAllBytes("data/small.txt"));
+            Assert.Contains("data/small.txt", lost);
+            Assert.Contains("missing", lost);
+            Refused(() => files.Open("data/big.bin").Dispose());
+            Refused(() => mods.Find("hello")!.Context.LoadOwn("SampleLib"));
+        });
+        Assert.Equal("one", files.ReadText("data/small.txt"));
+        Assert.Equal(Enumerable.Repeat((byte)'o', Big), files.ReadAllBytes("data/big.bin"));
+        Assert.Equal("SampleLib", mods.Find("hello")!.Context.LoadOwn("SampleLib")!.GetName().Name);
+        Assert.True(mods.ReloadCore("hello").Ok, host.Dump());
+        Assert.Single(host.Lines, l => l.Contains("read from the package itself"));  // said once
         mods.Dispose();
 
         var (again, _, fresh, _) = Load();
         using var disposing = again;
+        Assert.True(File.Exists(Path.Combine(root, "data", "small.txt")));
         Assert.Equal("one", fresh.ReadText("data/small.txt"));
     }
 
@@ -180,17 +244,12 @@ public sealed class PackageUnpackedReadTests : ModsFixture
         var mod = mods.Find("hello")!;
         Assert.Equal(HashOf(Package), mod.PackageHash);
         Assert.Equal("one", mod.ModContext.Files.ReadText("data/small.txt"));
-        Change(Path.Combine(root, "data", "small.txt"), "two"u8.ToArray());
-        Refused(() => mod.ModContext.Files.ReadAllBytes("data/small.txt"));
-        // and with its DLL changed the reload is refused: the running version stays
+        // with its DLL lost there the reload takes the package's own
         var dll = Path.Combine(root, "Hello.dll");
-        var bytes = File.ReadAllBytes(dll);
-        bytes[^1] ^= 1;
-        Change(dll, bytes);
-        var refused = mods.ReloadCore("hello");
-        Assert.False(refused.Ok);
-        Assert.Contains("Hello.dll", refused.Message);
-        Assert.Same(mod, mods.Find("hello"));
+        Change(dll, new byte[new FileInfo(dll).Length]);
+        result = mods.ReloadCore("hello");
+        Assert.True(result.Ok, result.Message + "\n" + host.Dump());
+        Assert.NotSame(mod, mods.Find("hello"));
     }
 
     // ---- the package itself ----
@@ -226,6 +285,9 @@ public sealed class PackageUnpackedReadTests : ModsFixture
             Assert.Equal(bytes, copy.ToArray());
         }
         using (var input = File.OpenRead(Package)) Assert.Same(package, ModPackage.Read(input, package));
+        // read whole, a big file is checked by its digest too
+        Change(Path.Combine(root, "data", "big.bin"), new byte[Big]);
+        Assert.Equal(expected["data/big.bin"], package.ReadBytes("data/big.bin"));
     }
 
     [Fact]

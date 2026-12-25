@@ -82,6 +82,7 @@ internal sealed partial class ModManager
             _packages.Leases[root] = ModPackageCache.Materialize(package, root);
             if (staging && _startComplete) (_provisionalRoots ??= new(StringComparer.Ordinal)).Add(root);
         }
+        package.Warn = why => _host.Log(LogLevel.Warn, why);
         package.ReadFrom(root);  // the unpacked files are what is read from now on; the package's bytes go
         if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
         {
