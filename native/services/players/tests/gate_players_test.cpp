@@ -5,8 +5,11 @@
 // owner's own layer put back at its removal, Kiln's rules, actions with receipts, the old APIs' notes and the creature
 // aliases. Run by native/services/players/tests/test-gate-players.sh (ASan/UBSan).
 #include "gate_players_fixture.h"
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <thread>
 #include "../step_holds.h"
 
 namespace {
@@ -3226,6 +3229,95 @@ void test_step_hook_fails() {
     check(!client.active(), "step, joined client: cleared");
 }
 
+// The root motion scale is lent to the game's place while its two readers run (ScaleLoans)
+void test_scale_loans() {
+    const sh::MotionScale off{0, {7.f, 8.f, 9.f}};  // not enabled: the numbers there mean nothing, and are kept
+    const sh::MotionScale lunge{1, {1.5f, 1.f, 1.5f}};  // the game's own event
+    const sh::Range two{2, 2}, most{-kInf, 1}, half{0.5f, kInf};
+    auto loans = std::make_unique<sh::ScaleLoans>();
+    sh::MotionScale place = off, put;
+    const auto lend = [&](const sh::ScaleHolds& holds) {
+        const bool write = loans->lend(3, place, holds, &put);
+        if (write) place = put;
+        return write;
+    };
+    const auto read = [&] {
+        const bool write = loans->read(3, place, &put);
+        if (write) place = put;
+        return write;
+    };
+    check(lend({&two, nullptr, &two}) && place.same({1, {2.f, 1.f, 2.f}}) && loans->out() == 1u << 2,
+          "scale: held on two axes, the third as the animation was made");
+    check(loans->game_number(3, place).same(off), "scale: the game's own number is known meanwhile");
+    check(!read() && place.same({1, {2.f, 1.f, 2.f}}), "scale: one reader is done, the other still reads the held number");
+    check(read() && place.same(off) && !loans->out(), "scale: both are done, the game's number is back to the bit");
+    check(!read() && place.same(off), "scale: nothing more to give back");
+
+    place = lunge;
+    check(lend({&most, &most, &most}) && place.same({1, {1.f, 1.f, 1.f}}), "scale: a most of 1 over the game's own 1.5");
+    read(), read();
+    check(place.same(lunge), "scale: the game's event stays as it wrote it");
+    check(!lend({&half, nullptr, &half}) && place.same(lunge) && !loans->out(), "scale: within the hold already, nothing is written");
+
+    // a reader did not run for the player in this step: the next one starts from the game's number, not from the held one
+    lend({&two, nullptr, &two}), read();
+    check(lend({&half, nullptr, &half}) && place.same(lunge) && !loans->out(), "scale: a loan left over is taken back first");
+    lend({&two, nullptr, &two}), read();
+    check(lend({}) && place.same(lunge) && !loans->out(), "scale: released, and what was left over goes");
+
+    // the place has something else than what was lent: that is the game's
+    lend({&two, nullptr, &two});
+    place = {1, {0.25f, 0.25f, 0.25f}};
+    read();
+    check(!read() && place.same({1, {0.25f, 0.25f, 0.25f}}) && !loans->out(), "scale: a number the game wrote meanwhile stays");
+    lend({&two, nullptr, &two}), read();
+    place = {};  // the entity number is another player's
+    check(lend({&two, nullptr, nullptr}) && place.same({1, {2.f, 1.f, 1.f}}), "scale: another player on that number starts from theirs");
+    read(), read();
+    check(place.same({}), "scale: and gets theirs back");
+
+    place = {1, {std::nanf(""), 1.f, 1.f}};
+    check(!lend({&two, nullptr, nullptr}) && std::isnan(place.value[0]) && !loans->out(), "scale: a number that is none is left alone");
+    check(!loans->lend(0, place, {&two, nullptr, nullptr}, &put) && !loans->lend(sh::kPlayers + 1, place, {&two, nullptr, nullptr}, &put) &&
+              !loans->read(0, place, &put) && !loans->out(),
+          "scale: only players");
+
+    // both readers at once, as the game's workers run them: one of them gives back, whichever is last
+    for (int round = 0; round < 200; ++round) {
+        sh::MotionScale shared = lunge, held;
+        if (loans->lend(3, shared, {&two, nullptr, &two}, &held)) shared = held;
+        std::atomic<int> gave{0};
+        const auto reader = [&] {
+            sh::MotionScale back;
+            if (loans->read(3, held, &back)) gave += back.same(lunge) ? 1 : 100;
+        };
+        std::thread one(reader), other(reader);
+        one.join(), other.join();
+        if (gave != 1 || loans->out()) return check(false, "scale: two readers at once: " + std::to_string(gave.load()));
+    }
+    check(true, "scale: two readers at once, one gives back");
+}
+
+// a place that works at first and is lost later (kiln.world took a stage out)
+void test_step_place_lost() {
+    FakeStep s;
+    auto fp = step_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m"), n = f.mod("n");
+    const Held fall = step_hold(f, m, "pendingFallDamage", KILN_GATE_MAX, 0);
+    const Held scale = step_hold(f, m, "rootMotionScale.x", KILN_GATE_PIN, 2);
+    f.tick();
+    check(fall.rc == KILN_OK && scale.rc == KILN_OK && s.holds.wants(sh::kAnimation), "lost: held at first");
+    s.holds.lost(sh::kAnimation);
+    s.broken = 1u << sh::kAnimation;
+    f.tick(), s.holds.publish();
+    check(!s.holds.wants(sh::kAnimation) && s.holds.wants(sh::kFall), "lost: only that place, and it is not claimed again");
+    const Held late = step_hold(f, n, "rootMotionScale.z", KILN_GATE_PIN, 2);
+    f.tick();
+    check(res(*f.g, late.ticket).outcome == KILN_GATE_REFUSED && has(res(*f.g, late.ticket).reason, "could not hook"),
+          std::string("lost: a new hold there is refused with the reason: ") + res(*f.g, late.ticket).reason);
+}
+
 int main() {
     test_keys();
     test_values();
@@ -3268,5 +3360,7 @@ int main() {
     test_step_only_fields();
     test_step_unavailable();
     test_step_hook_fails();
+    test_scale_loans();
+    test_step_place_lost();
     return finish("gate_players_test");
 }

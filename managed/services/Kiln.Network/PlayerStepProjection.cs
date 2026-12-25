@@ -4,10 +4,10 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 // What a server holds on a player inside the game's own step (playerState holds with cadence INLINE: stamina, mana,
-// velocity, the outside-world countdown, pending fall damage) goes to that player's game, which applies the same, so what
-// it predicts agrees with the server. A game without this channel (Kiln 33.x, no Kiln) gets nothing: the server holds it
-// there all the same. Each message is everything held on that player; the newest revision counts; it is repeated while
-// something is held, and forgotten when the repeats stop.
+// velocity, the outside-world countdown, pending fall damage, root motion scale) goes to that player's game, which applies
+// the same, so what it predicts agrees with the server. A game without this channel (Kiln 33.x, no Kiln) gets nothing: the
+// server holds it there all the same. Each message is everything held on that player; the newest revision counts; it is
+// repeated while something is held, and forgotten when the repeats stop.
 internal static unsafe class PlayerStepProjection
 {
     private const string Channel = "kiln:player-step";
