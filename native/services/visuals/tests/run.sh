@@ -64,6 +64,13 @@ for sanitizer in address,undefined thread; do
     "$out/creature-model-$sanitizer"
 done
 
+# Parts in mods' places (body_places_core.h): variants, the hidden rules, one step to the next, the references on models
+for sanitizer in address,undefined thread; do
+    "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize="$sanitizer" -pthread \
+        -I"$abi" -I"$here/.." "$here/body_places_test.cpp" -o "$out/body-places-$sanitizer"
+    "$out/body-places-$sanitizer"
+done
+
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-asan"
