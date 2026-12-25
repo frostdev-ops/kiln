@@ -18,6 +18,7 @@
 
 #include "../assets/cooktrust.h"
 #include "core.h"
+#include "model_missing.h"
 #include "model_particle_core.h"
 #include "services/kiln_caps.h"
 
@@ -38,6 +39,7 @@ Said g_carried_said;               // what the mods' files named when each was l
 Table g_learned;                   // what this session resolved (starts as the carried table; written when it differs from the file)
 Said g_learned_said;
 Table g_used;                      // what this start's cook drew for each key it asked
+std::set<kvb::Guid> g_missing;     // the models that were not there when the game's resources started
 Reader g_reader;
 std::shared_ptr<const Installed> g_installed;  // the mods' files, read at the first key asked
 std::optional<ka::CookTrust> g_trust;          // under g_read_mutex: kiln.assets' rule for cooked files, read with them
@@ -256,6 +258,7 @@ void KILN_CALL learn_tick(const KilnTickInfo*, void* user) {
                 const std::optional<kvb::Guid> says = g_installed ? g_installed->named(key) : std::nullopt;
                 const auto was = g_learned.find(key);
                 const bool moved = said_of(g_learned_said, key) != says;
+                a.late = a.known && g_missing.count(a.model) != 0;
                 if (was != g_learned.end() && was->second == a && !moved) continue;
                 const auto used = g_used.find(key);
                 const bool news = used == g_used.end() || !(used->second == a);
@@ -347,6 +350,7 @@ void load(const KilnApi* api, KilnOwner owner, Reader reader) {
     g_learned.clear();
     g_learned_said.clear();
     g_used.clear();
+    g_missing.clear();
     g_reader = std::move(reader);
     g_installed.reset();
     g_queue.reset();
@@ -430,12 +434,20 @@ void start(const KilnApi* api, KilnOwner owner) {
     }
 }
 
+std::set<kvb::Guid> gone(const std::set<kvb::Guid>& missing) {
+    std::lock_guard lock(g_mutex);
+    g_missing = missing;
+    return gone(&g_used, missing);
+}
+
 void forget() {
+    unserved();
     std::lock_guard lock(g_mutex);
     g_queue.reset();
     g_learned = g_carried;
     g_learned_said = g_carried_said;
     g_used.clear();
+    g_missing.clear();
     g_installed.reset();
     g_dirty = false;
     g_last_poll = 0;

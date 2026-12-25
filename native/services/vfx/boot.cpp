@@ -36,6 +36,7 @@
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
 #include "lookup.h"
+#include "model_missing.h"
 #include "model_particle.h"
 #include "resource_read.h"
 #include "services/kiln_assets.h"
@@ -882,9 +883,11 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             if (failures && !s.mod.empty())
                 failures->push_back({s.mod, "vfx", s.what, "kiln.assets refused the VFX resource " + s.what + "; see kiln.log"});
             if (boot) return false;  // ordinary on_ready keeps its per-VFX fallback
-        } else if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0) {
-            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
+            continue;
         }
+        kvx::mp::served(s.mod, s.what, s.guid, s.data);
+        if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0)
+            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
     }
     return true;
 }
@@ -1389,6 +1392,11 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         if (r.blocks.empty()) return;
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start
+        kvx::mp::check_served(api, self, [](const kvb::Guid& vfx, const Bytes& data) {  // an effect without a model nobody has
+            std::lock_guard lk(g_mu);
+            if (const auto it = g_built.find(vfx); it != g_built.end())
+                it->second.served = bytes_hash(data.data(), data.size()), it->second.served_size = static_cast<uint32_t>(data.size());
+        });
         g_late_done.store(false);
         if (r.mod_modules) KV_I("vfx: %u particle shader(s) of mods passed their checks and are served (kiln/config/vfx.json \"shaders\": false turns them off)", r.mod_modules);
         KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%s%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",

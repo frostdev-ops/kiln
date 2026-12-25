@@ -99,6 +99,19 @@ void table() {
         CHECK(!from_json(std::string(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":"x"}},"named":)") + named + "}",
                          h, &back, &why, &said_back) &&
               back.empty() && said_back.empty());
+    // "late": a model seen only after the game's resources started, which the check at that moment leaves in
+    Table late = t;
+    late["prop:late"] = Answer{true, guid(7), "", true};
+    CHECK(from_json(to_json(h, late, said), h, &back, &why, &said_back) && back == late && back.at("prop:late").late && said_back.size() == 1);
+    for (const char* list : {R"({})", R"(["item:0x0000abcd"])", R"(["prop:not_in_the_table"])", R"([1])"})
+        CHECK(!from_json(std::string(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":"x"}},"late":)") + list + "}",
+                         h, &back, &why, &said_back) &&
+              back.empty());
+    {
+        Table used{{"a", {true, guid(1), ""}}, {"b", {true, guid(2), "", true}}, {"c", {true, guid(3), ""}}, {"d", {false, {}, "x"}}};
+        CHECK((gone(&used, {guid(1), guid(2), guid(9)}) == std::set<kvb::Guid>{guid(1), guid(9)}));
+        CHECK(!used.at("a").known && used.at("a").why == kNoModel && used.at("b").known && used.at("c").known && used.at("d").why == "x");
+    }
     CHECK(!from_json(text, Header{"other", "client"}, &back, &why) && back.empty() && why.find("game build") != std::string::npos);
     CHECK(!from_json(text, Header{"5f0e", "server"}, &back, &why) && back.empty());
     CHECK(!from_json(text, Header{"", "client"}, &back, &why));
