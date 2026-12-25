@@ -20,6 +20,7 @@ kind = "bot"
 who = "Ada"
 do  = "own_game"
 
+# each change is saved before the stop: a stop drops the bots before the game's last save (gate-stop is about stops)
 [[step]]
 who      = "Ada"
 do       = "command"
@@ -47,7 +48,7 @@ as       = "opened"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "keep put 6 3, take 0 1, fill Material_T1_Wood_Logs 10, look"
+line     = "keep put 6 3, take 0 1, fill Material_T1_Wood_Logs 10, save, look"
 mod      = "gate-keeper"
 within_s = 60
 as       = "added"
@@ -72,7 +73,7 @@ as       = "back"
 [[step]]
 who      = "Ada"
 do       = "command"
-line     = "keep put 9 2, fill Material_T1_Metal_Scraps 4, look"
+line     = "keep put 9 2, fill Material_T1_Metal_Scraps 4, save, look"
 mod      = "gate-keeper"
 within_s = 60
 as       = "more"
