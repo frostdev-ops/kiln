@@ -190,6 +190,9 @@ struct Game {
     // the update counter the next reads of it move on by one, this many times
     const void* moving = nullptr;
     int moves = 0;
+    // an evaluation that begins right after this was read: it stamps the graph's root with the counter
+    const void* begins_after = nullptr;
+    uint8_t* root_state = nullptr;
     std::vector<std::string> logs, reports;
 };
 Game g;
@@ -277,6 +280,7 @@ void sigdb() {
         {"anim/select.value", 8},           {"anim/transition.count", 8},      {"anim/transition.stride", 0x28},
         {"anim/transition.order", 0x25},    {"anim/graph.root", 0x88},         {"anim/graph.nodes", 0x9c},
         {"anim/graph.node_count", 0xa0},    {"anim/node.type", 4},             {"anim/clipdef.duration", 0xc},
+        {"anim/node.stamp", 4},
         {"anim/clipdef.loop", 8},           {"anim/clipdef.loop_mode", 0x8e},  {"anim/select.inputs", 0xc},
     };
     for (const auto& [name, v] : values) g.constants[name] = v;
@@ -459,6 +463,7 @@ Creature spawn(uint32_t root, const std::vector<Def>& defs, uint32_t world = kSe
         put(in.values + 16 * at + 8, static_cast<uint16_t>(i));
         put(in.values + 16 * at + 0xc, static_cast<uint32_t>(i * kStateBytes));
         in.slot[node_id] = static_cast<uint32_t>(i);
+        put(in.states + i * kStateBytes + 4, 6u);  // evaluated when the counter stood at 6; it was counted after that
     }
     put(in.bits, bits);
 
@@ -845,6 +850,39 @@ void changed_while_read() {
     CHECK(ask().status == KILN_CLIP_TIME_INSIDE_STEP);
 }
 
+// An evaluation is counted when it is over, but stamps the root as it begins: until then the numbers are half old, half new.
+void while_it_is_evaluated() {
+    fresh();
+    Creature c = spawn(1, under_root({clip(2, 1.0f)}));
+    put(c.state(2) + 0x18, 0.25f);
+    put(c.state(1) + 4, 7u);  // begun, not counted yet
+    KilnCreatureClipTime t = ask();
+    CHECK(t.status == KILN_CLIP_TIME_INSIDE_STEP && t.share == 0 && t.length == 0 && t.node == 0 && t.flags == 0);
+    // what it reads half way may not even fit together: that is no broken graph, and nothing to log
+    put(c.def(2), 99u);
+    g.logs.clear();
+    CHECK(ask().status == KILN_CLIP_TIME_INSIDE_STEP && g.logs.empty());
+    put(c.def(2), 2u);
+    put(c.inst.at + 0x420, 8u);  // counted
+    CHECK(near(ask().share, 0.25f));
+
+    // it ends between the two tries
+    put(c.state(1) + 4, 8u);
+    g.moving = c.inst.at + 0x420;
+    g.moves = 1;
+    CHECK(near(ask().share, 0.25f));
+
+    // it begins while the numbers are read, right after the clip's time
+    g.begins_after = c.state(2) + 0x18;
+    g.root_state = c.state(1);
+    CHECK(ask().status == KILN_CLIP_TIME_INSIDE_STEP);
+
+    // a graph whose two passes are both counted
+    g.begins_after = nullptr;
+    put(c.inst.at + 0x420, 11u);
+    CHECK(near(ask().share, 0.25f));
+}
+
 void threads_and_sides() {
     fresh();
     Creature c = spawn(1, under_root({clip(2, 1.0f)}));
@@ -952,6 +990,11 @@ bool seh_read(const void* p, void* out, size_t n) {
         ++counter;
         std::memcpy(const_cast<void*>(p), &counter, 4);
     }
+    if (p == g.begins_after) {
+        uint32_t counter = 0;
+        std::memcpy(&counter, g.worlds[kServerWorld].instances + 0x420, 4);
+        put(g.root_state + 4, counter);
+    }
     return true;
 }
 bool seh_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out, uint32_t* size) {
@@ -1025,6 +1068,7 @@ int main() {
     what_is_not_there();
     records();
     changed_while_read();
+    while_it_is_evaluated();
     threads_and_sides();
     a_build_that_is_not_known();
     std::printf("anim_time: %d checks, %d failed\n", checks, failures);

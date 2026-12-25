@@ -44,7 +44,8 @@ struct Layout {
     // the instance's node map (at `nodes`), and its 16-byte values
     uint32_t map_bits = 0, map_cap = 0, map_keys = 0, map_values = 0, map_count = 0;
     uint32_t value_def = 0, value_state = 0;
-    // node states
+    // node states; `stamp`, in every one: the update counter when the node was last evaluated
+    uint32_t stamp = 0;
     uint32_t clip_time = 0, blend_share = 0, blend_weight = 0, blend_lower = 0, blend_upper = 0;
     uint32_t machine_current = 0, select_value = 0;
     uint32_t transitions = 0, transition_count = 0, transition_stride = 0, transition_order = 0;
@@ -173,6 +174,7 @@ struct Walk {
         Node found{};
         Step step = Step::Stop;
         bool fading = false;
+        uintptr_t top = 0;  // the state of the node it began at
     };
 
     // From `id` down to the clip or number blend that counts.
@@ -192,6 +194,7 @@ struct Walk {
             if (!id) return nothing();
             Node n;
             if (!node(id, &n)) return fail("node");
+            if (!i) end.top = n.state;
             if (wants_state && n.type != L.type_state) return fail("machine");
             wants_state = false;
             const Kind kind = L.kinds[n.type];
@@ -307,10 +310,13 @@ struct Walk {
         return a;
     }
 
-    Answer run() const {
+    // `*top`: the state of the graph's root, 0 when that was not found.
+    Answer run(uintptr_t* top) const {
         uint32_t root = 0;
+        *top = 0;
         if (!def_at(graph + L.root, &root)) return unreadable("root");
         const End end = down(root);
+        *top = end.top;
         if (end.status == KILN_CLIP_TIME_UNREADABLE) return unreadable(end.check);
         if (end.status != KILN_CLIP_TIME_KNOWN) return answer(end.status);
         Answer a = end.step == Step::Clip ? clip(end) : blend(end);
@@ -319,21 +325,27 @@ struct Walk {
     }
 };
 
-// Where the instance `handle` names is in its clip, by `graph` (its `size` bytes). Between two reads of the instance's
-// update counter the numbers belong together; a counter or a handle that changed in between gives one more try, then
-// INSIDE_STEP.
+// Where the instance `handle` names is in its clip, by `graph` (its `size` bytes).
+//
+// The numbers belong together when no evaluation ran while they were read. The game counts an evaluation when it is over,
+// and before it changes anything it stamps the root's state with the counter as it stands: a root stamped with the counter
+// of now is in the middle of one (or its last one broke off), and a counter that moved means one ended meanwhile. The root's
+// stamp is read after the numbers, so an evaluation that began before the last of them shows. Either way, and for a handle
+// that is another instance's by now, there is one more try, then INSIDE_STEP.
 template <class Read>
 Answer time_of(const Layout& L, const Read& read, uintptr_t sys, uint32_t handle, uintptr_t graph, size_t size) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         const uintptr_t instance = instance_of(read, sys, handle, L.sys_generations, L.sys_instances, L.stride);
         if (!instance) return unreadable("generation");
-        uint32_t before = 0, after = 0;
+        uint32_t before = 0, begun = 0, after = 0;
+        uintptr_t top = 0;
         if (!read(instance + L.updates, &before, sizeof before)) return unreadable("instance");
         if (!before) return answer(KILN_CLIP_TIME_NOT_RUN_YET);
-        const Answer a = Walk<Read>{L, read, instance, graph, size}.run();
-        if (read(instance + L.updates, &after, sizeof after) && after == before &&
+        const Answer a = Walk<Read>{L, read, instance, graph, size}.run(&top);
+        const bool stamped = top && read(top + L.stamp, &begun, sizeof begun);
+        if ((!stamped || begun != before) && read(instance + L.updates, &after, sizeof after) && after == before &&
             instance_of(read, sys, handle, L.sys_generations, L.sys_instances, L.stride) == instance)
-            return a;
+            return stamped || a.status != KILN_CLIP_TIME_KNOWN ? a : unreadable("root state");
     }
     return answer(KILN_CLIP_TIME_INSIDE_STEP);
 }

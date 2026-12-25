@@ -175,11 +175,11 @@
         "KilnCreaturesApi.graph_screen_time_get"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/anim-time.json:122-173",
-        "native/services/creatures/anim_time.cpp:70-158",
-        "native/services/creatures/anim_time.cpp:217-250",
-        "native/services/creatures/anim_time.h:178-240",
-        "native/services/creatures/anim_time.h:326-339",
+        "sigdb/symbols/server.d/anim-time.json:122-181",
+        "native/services/creatures/anim_time.cpp:71-160",
+        "native/services/creatures/anim_time.cpp:219-252",
+        "native/services/creatures/anim_time.h:180-243",
+        "native/services/creatures/anim_time.h:336-351",
         "native/services/creatures/record_read.h:37-59"
       ],
       "confidence": "checked",

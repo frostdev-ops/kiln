@@ -10,7 +10,8 @@
 //
 // Threads: the server's call on the tick thread, the screen's on the client world's thread, both between world steps: the
 // game evaluates graphs as jobs, and a world's step waits for them, so the numbers are whole there. Inside a program they
-// may be in the middle of being written: KILN_CLIP_TIME_INSIDE_STEP. For a player who plays alone or hosts those are two
+// may be in the middle of being written: KILN_CLIP_TIME_INSIDE_STEP. So it is in other code that stands on the thread while
+// the step runs (a handler of a game function): there the walk itself sees the running evaluation. For a player who plays alone or hosts those are two
 // threads, and the gate lets the game's entity map find through on the tick thread only, so both calls read the creature's
 // record themselves (record_read.h). The two lookups they do call (GetComponent, a component's number) may be called on any
 // thread.
@@ -81,7 +82,8 @@ const char* read_build(Build& b, std::string* why) {
         {"anim/sys.generations", &L.sys_generations}, {"anim/sys.instances", &L.sys_instances},
         {"anim/instance.stride", &L.stride},          {"anim/instance.states", &L.states},
         {"anim/instance.nodes", &L.nodes},            {"anim/instance.updates", &L.updates},
-        {"anim/instance.force_loop", &L.force_loop},  {"anim/map.bits", &L.map_bits},
+        {"anim/instance.force_loop", &L.force_loop},  {"anim/node.stamp", &L.stamp},
+        {"anim/map.bits", &L.map_bits},
         {"anim/map.cap", &L.map_cap},                 {"anim/map.keys", &L.map_keys},
         {"anim/map.values", &L.map_values},           {"anim/map.count", &L.map_count},
         {"anim/nodeval.def", &L.value_def},           {"anim/nodeval.state", &L.value_state},

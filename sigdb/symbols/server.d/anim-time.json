@@ -171,6 +171,14 @@
         }
       ]
     },
+    "@anim/PoseResult.stamp": {
+      "comment": "a node's evaluation stamps its state with the update counter before it changes anything else (here the pose result's, a graph's root; every other node type stores it in the same place)",
+      "find": [
+        {
+          "pattern": "F3 41 0F 11 00 49 8B 04 24 8B 90 {anim/instance.updates:d32} 41 89 50 {anim/node.stamp:d8} 49 8B D4 8B 4F ?? E8"
+        }
+      ]
+    },
     "@anim/Blend.items": {
       "comment": "a number blend stores the indices of the two items it mixes and the weight of the upper one in its state (-1: none)",
       "find": [
@@ -215,6 +223,7 @@
         "@anim/NodeFind.values",
         "@anim/ClipWrap",
         "@anim/GraphJob.updates",
+        "@anim/PoseResult.stamp",
         "@anim/Blend.items",
         "@anim/MixedLength.weight",
         "@anim/Machine.transitions",
@@ -222,6 +231,7 @@
       ],
       "constants": [
         "anim/node.type",
+        "anim/node.stamp",
         "anim/blend.share",
         "anim/clip.time",
         "anim/clipdef.duration",

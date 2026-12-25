@@ -33,7 +33,7 @@ FEATURE = "creatures.animation_time"
 SHARED = "@anim/LookupSlots"  # hit-shapes.json's: creatures.hit_shapes reads the same pool
 NEWEST = {"client": 27410447, "server": 27410843}
 OFFSETS = {
-    "anim/node.type": 4, "anim/blend.share": 0x8, "anim/clip.time": 0x18, "anim/clipdef.duration": 0xC,
+    "anim/node.type": 4, "anim/node.stamp": 4, "anim/blend.share": 0x8, "anim/clip.time": 0x18, "anim/clipdef.duration": 0xC,
     "anim/clipdef.loop": 0x8, "anim/clipdef.loop_mode": 0x8E, "anim/graph.root": 0x88, "anim/graph.nodes": 0x9C,
     "anim/graph.node_count": 0xA0, "anim/machine.current": 0x8, "anim/machine.transitions": 0xC,
     "anim/transition.count": 8, "anim/transition.stride": 0x28, "anim/transition.order": 0x25,

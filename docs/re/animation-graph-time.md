@@ -29,7 +29,7 @@ The handle is the u32 at `+0` of either component: 24 bits of index, 8 bits of g
 |---|---|
 | `+0x10` | base of the per-node state data |
 | `+0x1b8` / `+0x418` | simulation time now / at the last evaluation, ns. The step's delta is their difference |
-| `+0x420` | update counter; 0: never evaluated |
+| `+0x420` | update counter; 0: never evaluated. Moves by one **at the end** of an evaluation (S `0x76e4df`), see "While it is evaluated" |
 | `+0x480` / `+0x488` | ids of the nodes of the last update, and their count |
 | `+0x4b0` | map node id to entry (S `0x76f300` / C `0x936c40`): occupancy bits `+0x8`, capacity `+0x10` (power of two), keys `+0x28`, 16-byte values `+0x40`, count `+0x54`; linear probing from `id & (capacity - 1)` |
 | map value `+8` / `+0xc` | u16 index of the node's definition, u32 offset of its state |
@@ -73,6 +73,10 @@ The longest way in the player's graph (2,944 nodes) is 41 nodes.
 
 ## The states
 
+Every node's state begins the same: `+0` float, the time it has run; `+4` u32, the update counter when it was last evaluated.
+All 26 node evaluators on each side write that stamp before they change anything else (a pose result's: S `0x766076` /
+C `0x92d9b6`).
+
 | state | the time |
 |---|---|
 | `SampleAnimationClip` | `+0x18` float: seconds. Over the definition's `+0xc` (the clip's length) it is the share |
@@ -89,6 +93,23 @@ The longest way in the player's graph (2,944 nodes) is 41 nodes.
 - **A state's first step** reads 0.
 - **`syncStartTime`** on the target: neither pose moves during the fade (docs/re/models.md).
 
+## While it is evaluated
+
+An evaluation begins at the graph's root, whose stamp becomes the counter's value, and the counter moves when all is done. So for
+a root with stamp `s` and a counter `c`:
+
+- `s == c`: an evaluation is under way (or the last one broke off, which is not counted);
+- else: the numbers are the ones of the last whole evaluation. `c` is `s + 1`, or `s + 2` where both passes are counted.
+
+A graph with a post-process root (`+0x508`) is evaluated twice in a step, first from its root, then from `+0x8c`; unless `+0xfc4`
+is 3 only the second is counted, so between the two `s == c` as well. The second pass is a stage of the same system on both sides
+(S `0x7877d0`), and a clip only moves on when the counter has moved since its last evaluation, so a graph with that flag needs it
+to play at all.
+
+The way to the clip that counts is evaluated in every whole evaluation: a pose result, a state, a container and a layer's base
+are passed on without a condition (S `0x765fd0`, `0x767f10`, `0x768470`), and a transition evaluates its target from its first
+step (S `0x76e745`).
+
 ## What Kiln does with it
 
 `kiln.creatures` `graph_time_get` and `graph_screen_time_get`. No hook, no game call, nothing kept per creature: an entity's
@@ -98,7 +119,10 @@ handle, the graph's bytes by the GUID its template names, and guarded reads.
   instance, the map and the states come from `sigdb/symbols/server.d/anim-time.json` (feature `creatures.animation_time`, the
   same patterns for both sides); the definitions' from the game's reflection, held against what the code reads.
 - Every node is checked: the description's id must be the id asked for, a machine must lead to a state, indexes and pointers
-  stay inside the graph. The update counter is read before and after, and the handle's generation with it.
+  stay inside the graph. The update counter is read before and after, the root's stamp after the numbers, and the handle's
+  generation again: a running evaluation, or one that ended meanwhile, is "inside the step", never a half-read number.
+- The creature's record comes from the world's entity map by guarded reads (`record_read.h`), not by the game's own find: that
+  call is let through on the tick thread only, and a hosting player's screen world is stepped on another thread.
 - Where Kiln answers otherwise than the game's function: "nothing there" and "an empty pose" are both "no clip", not 0 and 1;
   a length of 0 is "no clip"; a blend whose "Advanced" item does not end in a clip has a share and no length.
 - A blend's length is the mixed one (below), not the one item `0x9390d0` gives.
@@ -107,5 +131,7 @@ handle, the graph's bytes by the GUID its template names, and guarded reads.
 
 1. The same offsets on older builds: the sigdb test says per build whether the read is on.
 2. Kiln's copy of the walk against the game's function, on graphs that run: a harness for it is written and not yet run.
-3. The read in a client's world (the same template, component and node map lookups as on a server) has not run on a client.
+3. The read in a client's world has not run on a client. By the code it is the same there: the entity map's find is the same
+   function (S `0x6541d0` / C `0x8500e0`), and `client_update_animation_graph_2` takes the graph's GUID from the same
+   template component (docs/re/character-editor-body.md 4.3).
 4. Whether a client leaves out graphs of creatures that are far away or hidden.
