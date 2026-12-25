@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -117,7 +118,12 @@ uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off) {
     };
     auto literal = [&](const char* name, float expected) {
         uintptr_t at = 0;
-        return symbol(name, &at) && literal_value(at, expected);
+        if (!symbol(name, &at)) return false;
+        if (literal_value(at, expected)) return true;
+        char line[192];
+        std::snprintf(line, sizeof line, "view ranges: %s is not %g in this game build, so its range stays the game's", name, expected);
+        kiln_rules_bridge::log(KILN_LOG_WARN, line);
+        return false;
     };
     uint32_t bits = 0;
     {
