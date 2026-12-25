@@ -29850,13 +29850,13 @@
       "displayName": "Render Instance Flag",
       "side": "client",
       "thread": "any",
-      "symbol": "render/InstanceFlag",
+      "symbol": "visuals/SetUnanimated",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
         "call"
       ],
-      "doc": "Sets the one-byte switch at 0x13c of a render instance. Watch out: what the switch does isn't known, so try it before you rely on it. Kiln's own way: Visuals.",
+      "doc": "Sets the one-byte switch at 0x13c of a render instance and marks the instance for upload. The game sets it once, on a model without an animation graph. Watch out: what it changes in the picture isn't measured, so try it before you rely on it. Kiln's own way: Visuals.",
       "params": [
         {
           "name": "scene",

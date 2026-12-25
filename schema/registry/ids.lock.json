@@ -40596,7 +40596,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/InstanceFlag",
+          "symbol": "visuals/SetUnanimated",
           "modes": [
             "call"
           ],
