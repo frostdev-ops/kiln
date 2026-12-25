@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: raw-function (non-function call-site anchors inside the catch handout: fishing/WaitForLootFishAddItemCall, fishing/WaitForLootFishCommit, fishing/WaitForLootFishCleanup; a mid-function hook, no game function to call)
 // gate: binder itemState (kiln.fishing: server-authoritative catch count factors, layered rules and cancelable
 // FishCaughtEvent; lazy mid-hook on WaitForLootFishAddItemCall)
 // kiln.fishing v1 (native/core/abi/services/kiln_fishing.h, since 1.0): published by kiln-items.dll next to kiln.items.
