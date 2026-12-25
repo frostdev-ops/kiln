@@ -103,6 +103,13 @@ struct Entity {
     // DamageMod attribute component: header(8) + DamageMod(+8) + Base(+12) + Mult(+16) + Adder(+20)
     uint8_t damage_comp[24] = {};
     uint8_t health_comp[16] = {};
+    // Movement attribute component: header(8) + 18 speeds (dataStorage; 3 = walk, 4 = run)
+    uint8_t movement_comp[80] = {};
+    float run_speed() const {
+        float v = 0;
+        std::memcpy(&v, movement_comp + 8 + 4 * 4, 4);
+        return v;
+    }
     // DynamicEnemyScaling component (resizable for shifted-offset tests)
     std::vector<uint8_t> scaling_comp;
     // Health and stamina state updated by enemy_scaling
@@ -372,6 +379,10 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (hash == H::Damage) {
         if (size) *size = sizeof(it->second.damage_comp);
         return it->second.damage_comp;
+    }
+    if (hash == H::Movement) {
+        if (size) *size = sizeof(it->second.movement_comp);
+        return it->second.movement_comp;
     }
     if (hash == H::Scaling) {
         if (size) *size = static_cast<uint32_t>(it->second.scaling_comp.size());
@@ -847,6 +858,27 @@ void test_a_component_without_template_settings_is_said_once() {
     CHECK(kcr::g_log.size() == 1);
 }
 
+// kiln.creature_control's flight limits: the run speed from before Kiln's first speed change, whatever the changes say.
+void test_the_run_speed_from_before_a_speed_change() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(70);
+    const float walk = 3, run = 9;
+    std::memcpy(e.movement_comp + 8 + 4 * 3, &walk, 4);
+    std::memcpy(e.movement_comp + 8 + 4 * 4, &run, 4);
+    float own = -1;
+    CHECK(!kcr::layers_own_run(70, &own));
+    KilnCreatureValue factor{};
+    factor.number = 0;  // held
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_SPEED, 0, &factor) == KILN_OK);
+    CHECK(e.run_speed() == 0 && kcr::layers_own_run(70, &own) && own == 9);
+    factor.number = 3;  // another mod, faster, on top
+    CHECK(kcr::layer_set(kVillagerOwner, 70, KILN_CF_SPEED, 0, &factor) == KILN_OK);
+    CHECK(e.run_speed() == 27 && kcr::layers_own_run(70, &own) && own == 9);
+    CHECK(kcr::layer_reset(kModOwner, 70, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(kcr::layer_reset(kVillagerOwner, 70, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(e.run_speed() == 9 && !kcr::layers_own_run(70, &own));
+}
+
 }  // namespace
 
 int main() {
@@ -858,6 +890,7 @@ int main() {
     test_shifted_reflection_offsets_and_fallback();
     test_noop_changes_keep_a_raised_max_health();
     test_a_component_without_template_settings_is_said_once();
+    test_the_run_speed_from_before_a_speed_change();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

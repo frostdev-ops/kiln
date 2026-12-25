@@ -1088,6 +1088,15 @@ void layers_info(KilnEntity e, KilnCreatureInfo* io) {
     }
 }
 
+bool layers_own_run(KilnEntity e, float* out) {
+    EntityState* st = state_of(e, false);
+    if (!st) return false;
+    const auto it = st->fields.find(key(KILN_CF_SPEED, 0));
+    if (it == st->fields.end()) return false;
+    *out = it->second.speed_orig[4];  // Movement's run slot
+    return true;
+}
+
 void layers_stats(uint32_t* entities, uint32_t* layers, uint32_t* copies, uint32_t* pending_free) {
     uint32_t l = 0, c = 0;
     for (auto& [id, st] : g_ents) {
