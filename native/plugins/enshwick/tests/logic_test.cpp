@@ -105,6 +105,23 @@ int main() {
         CHECK(read_loader_tag(read).empty());
     }
 
+    // the version the loader names when it starts, and whether it is older than another
+    CHECK(started_version("00:14:43.077Z info  [enshwick] Enshwick 1.0.0-alpha.14 starting on Wine 9.0, 16 logical processors") == "1.0.0-alpha.14");
+    CHECK(started_version("00:13:54.476Z info  [enshwick] Enshwick 1.0.0 (ABI 1.0) starting on Windows 11, 16 logical processors") == "1.0.0");
+    CHECK(started_version("info [enshwick] Enshwick fake starting on Wine").empty());
+    CHECK(started_version("info [enshwick] starting on Wine").empty() && started_version("Enshwick starting on Wine").empty());
+    CHECK(started_version("info [enshwick] Enshwick 1.0.0 is ready").empty() && started_version("").empty());
+    CHECK(older_version("1.0.0-alpha.14", "v1.0.0") && !older_version("v1.0.0", "1.0.0-alpha.14"));
+    CHECK(older_version("1.0.0-alpha.9", "1.0.0-alpha.14") && !older_version("1.0.0-alpha.14", "1.0.0-alpha.9"));
+    CHECK(older_version("1.0.0-alpha.17", "1.0.0-beta.1") && older_version("1.0.0-alpha", "1.0.0-alpha.1"));
+    CHECK(older_version("1.0.0", "1.0.1") && older_version("1.9.0", "1.10.0") && !older_version("2.0.0", "1.10.3"));
+    CHECK(!older_version("1.0.0", "v1.0.0") && !older_version("1.0.0-alpha.14", "1.0.0-alpha.14") && !older_version("1.0.0+a", "1.0.0"));
+    CHECK(!older_version("", "v1.0.0") && !older_version("1.0.0", "") && !older_version("main", "v1.0.0") && !older_version("1.0", "1.0.1"));
+    CHECK(older_own_loader_note("1.0.0-alpha.14", "v1.0.0", true).find("and Enshwick's powrprof.dll so that") != std::string::npos);
+    CHECK(older_own_loader_note("1.0.0-alpha.14", "v1.0.0", false).find("powrprof.dll") == std::string::npos);
+    CHECK(older_own_loader_note("1.0.0-alpha.14", "v1.0.0", false).find("DLL mods built for an alpha") != std::string::npos);
+    CHECK(older_own_loader_note("1.0.0", "v1.1.0", false).find("alpha") == std::string::npos);
+
     // step aside
     CHECK(step_aside_reason({}).empty());
     StepAsideFacts f;

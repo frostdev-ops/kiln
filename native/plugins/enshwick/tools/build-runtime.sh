@@ -128,8 +128,8 @@ print("\x1f".join(flags))
 PY
 )"
 export CARGO_ENCODED_RUSTFLAGS
-# The pinned source's rust-toolchain.toml names the compiler. RUSTUP_TOOLCHAIN (rented build machines export it) would
-# override that file, and Enshwick 1.0.0 needs a newer compiler than Kiln's own.
+# The pinned source's rust-toolchain.toml names the compiler. RUSTUP_TOOLCHAIN would override that file, and the release
+# build and the rented runners export it for Kiln's own code; it is dropped here only, for this one build.
 (cd "$build_src" && unset RUSTUP_TOOLCHAIN && nice -n 10 "${CARGO[@]}" build --release --locked --target "$TARGET" "${PKGS[@]}")
 
 mkdir -p "$OUT"

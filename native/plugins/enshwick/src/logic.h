@@ -138,6 +138,80 @@ inline std::string read_loader_tag(Read&& read) {
     return {};
 }
 
+// The version in the loader's first log line ("... Enshwick 1.0.0-alpha.14 starting on ..."; since 1.0.0 with
+// " (ABI 1.0)" behind it, loader start/game.rs). Empty for any other line.
+inline std::string started_version(std::string_view line) {
+    constexpr std::string_view kName = "Enshwick ";
+    const size_t on = line.find(" starting on ");
+    const size_t at = on == std::string_view::npos ? on : line.rfind(kName, on);
+    if (at == std::string_view::npos || at + kName.size() > on) return {};
+    std::string_view v = line.substr(at + kName.size(), on - at - kName.size());
+    v = v.substr(0, v.find(' '));
+    return !v.empty() && v[0] >= '0' && v[0] <= '9' ? std::string(v) : std::string();
+}
+
+// Whether version `a` came before `b` (semver order, a leading "v" allowed: alpha.9 < alpha.14 < 1.0.0). False when
+// either is no version.
+inline bool older_version(std::string_view a, std::string_view b) {
+    struct Version {
+        std::vector<uint32_t> numbers;
+        std::vector<std::string_view> pre;
+    };
+    const auto number = [](std::string_view s, uint32_t* out) {
+        *out = 0;
+        for (char c : s) {
+            if (c < '0' || c > '9') return false;
+            *out = *out * 10 + static_cast<uint32_t>(c - '0');
+        }
+        return !s.empty() && s.size() < 10;
+    };
+    const auto split = [](std::string_view s) {
+        std::vector<std::string_view> out;
+        for (size_t dot; (dot = s.find('.')) != std::string_view::npos; s.remove_prefix(dot + 1)) out.push_back(s.substr(0, dot));
+        out.push_back(s);
+        return out;
+    };
+    const auto parse = [&](std::string_view s, Version* v) {
+        if (!s.empty() && s[0] == 'v') s.remove_prefix(1);
+        s = s.substr(0, s.find('+'));
+        const size_t dash = s.find('-');
+        for (const auto part : split(s.substr(0, dash))) {
+            uint32_t n;
+            if (!number(part, &n)) return false;
+            v->numbers.push_back(n);
+        }
+        if (dash != std::string_view::npos) v->pre = split(s.substr(dash + 1));
+        return v->numbers.size() == 3;
+    };
+    Version x, y;
+    if (!parse(a, &x) || !parse(b, &y)) return false;
+    if (x.numbers != y.numbers) return x.numbers < y.numbers;
+    if (x.pre.empty() || y.pre.empty()) return !x.pre.empty() && y.pre.empty();
+    for (size_t i = 0; i < std::min(x.pre.size(), y.pre.size()); ++i) {
+        uint32_t m, n;
+        const bool mn = number(x.pre[i], &m), nn = number(y.pre[i], &n);
+        if (mn && nn) {
+            if (m != n) return m < n;
+        } else if (mn != nn) {
+            return mn;
+        } else if (x.pre[i] != y.pre[i]) {
+            return x.pre[i] < y.pre[i];
+        }
+    }
+    return x.pre.size() < y.pre.size();
+}
+
+// The line kiln.log gets when the game folder's own Enshwick runs and is older than the one Kiln ships. `stub`: Enshwick's
+// powrprof.dll is there too; left behind alone it would still keep Kiln from starting Enshwick.
+inline std::string older_own_loader_note(std::string_view own, std::string_view shipped, bool stub) {
+    if (!shipped.empty() && shipped[0] == 'v') shipped.remove_prefix(1);
+    return "this game has its own Enshwick, " + std::string(own) + " (mods\\enshwick\\enshwick.dll). It is older than the " +
+           std::string(shipped) + " Kiln brings, and it is the one that runs, so mods made for a newer Enshwick may not "
+           "work. To change that, update it, or delete mods\\enshwick\\enshwick.dll" +
+           (stub ? " and Enshwick's powrprof.dll" : "") + " so that Kiln's runs" +
+           (own.find('-') != std::string_view::npos ? "; DLL mods built for an alpha then need a newer version too" : "");
+}
+
 // Why Kiln leaves Enshwick to its own stub. Empty: Kiln starts the loader.
 struct StepAsideFacts {
     bool stub_loaded = false;      // a powrprof.dll from the game folder with Enshwick's stub markers is loaded

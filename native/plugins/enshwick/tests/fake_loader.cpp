@@ -11,6 +11,12 @@
 #include <cstring>
 #include <string>
 
+#ifdef FAKE_ALPHA_START
+#define FAKE_VERSION "1.0.0-alpha.14"
+#else
+#define FAKE_VERSION "1.0.0 (ABI 1.0)"
+#endif
+
 static std::wstring game_dir() {
     wchar_t exe[MAX_PATH] = L"";
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -35,7 +41,7 @@ static void run_fake(const char* contract, uint32_t missing, uint32_t(__stdcall*
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        static_cast<LPCWSTR>(self_address), &me);
     GetModuleFileNameW(me, self, MAX_PATH);
-    std::fprintf(f, "INFO enshwick: Enshwick fake starting on Wine, %s missing=%u loader=%s\n", contract, missing,
+    std::fprintf(f, "INFO enshwick: Enshwick " FAKE_VERSION " starting on Wine, %s missing=%u loader=%s\n", contract, missing,
                  narrow(self).c_str());
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((game + L"\\mods\\*").c_str(), &fd);

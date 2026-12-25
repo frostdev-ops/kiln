@@ -1651,6 +1651,14 @@ void other_loaders_handles(uint32_t type) {
 
     check(remove(mod, ours) == KILN_OK && served_as(own) == "not available" && answers_key_of(own),
           "other loaders: a handle of Kiln's whose resource is gone is still Kiln's to refuse");
+    // The mod is loaded again: its resource gets a new handle, and the game may still hold the old one.
+    check(put(mod, ours, "KILN-AGAIN", KILN_ASSET_PUT_NEW) == KILN_OK, "other loaders: the same resource once more");
+    const uint32_t again = handle_of(ours);
+    check(again > own && served_as(again) == "KILN-AGAIN" && served_as(own) == "not available",
+          "other loaders: the new handle serves, the old one is still Kiln's to refuse");
+    op_revert_owner(mod);
+    check(served_as(again) == "not available" && answers_key_of(again) && served_as(kTheirs) == "passed on",
+          "other loaders: the handles of a mod that stopped stay Kiln's to refuse");
     g_game.erase(theirs);
 }
 }  // namespace hooked

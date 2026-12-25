@@ -777,7 +777,7 @@ class EnshwickPinTests(unittest.TestCase):
 
     def test_pin_is_a_full_commit(self):
         s = self.SCRIPT.read_text()
-        # any release tag (the pin moves with Enshwick's releases; 1.0.0 since dev.33.32), always with its full commit
+        # any release tag (the pin moves with Enshwick's releases; 1.0.0 since dev.33.33), always with its full commit
         self.assertRegex(s, r'\nTAG="v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?"\n')
         self.assertRegex(s, r'\nCOMMIT="[0-9a-f]{40}"\n')
 

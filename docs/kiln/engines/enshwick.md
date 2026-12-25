@@ -6,14 +6,21 @@ packs. You don't need Enshwick's `powrprof.dll`, and under Proton you don't need
 launch option.
 
 The plugin does not re-implement Enshwick. It **hosts Enshwick's own loader**, `enshwick.dll`, built from Enshwick's
-source at a pinned tag (`native/plugins/enshwick/tools/build-runtime.sh`, now `v1.0.0`, since 0.2.0-dev.33.32). The
+source at a pinned tag (`native/plugins/enshwick/tools/build-runtime.sh`, now `v1.0.0`, since 0.2.0-dev.33.33). The
 plugin starts the loader the way Enshwick's stub does. So every API a mod calls (the 234-entry host table, Luau, packs,
 settings, the join check) is Enshwick's own code, and a new Enshwick release is a rebuild, not a port.
 
-**Enshwick 1.0.0 restarted its mod interface at ABI 1.0.** A DLL mod built for an alpha release does not load: its
-author has to build it again. Luau mods and data packs carry no ABI. A game that has an older alpha in its own
-`mods/enshwick/` still runs that one (`"loader": "auto"`, below), and the alphas find fewer of the game's places on
-today's build.
+**Enshwick 1.0.0 restarted its mod interface at ABI 1.0.** A DLL mod built for an alpha release does not load. Only the
+mod's author can change that, by building it again for 1.0.0; a player installs the new version once there is one. The
+other mods keep running. Enshwick's log, and with it `kiln.log`, names the file: `<file> skipped: built for ABI major 11,
+and Enshwick 1.0.0 runs ABI 1.0: rebuild it for Enshwick 1.0.0 (E2001, see https://enshwick.com/errors/e2001/)`. The
+Mods screen in the game says that the mod was made for an older Enshwick. Luau mods and data packs carry no ABI.
+
+**A game with an older Enshwick of its own** in `mods/enshwick/` still runs that one (`"loader": "auto"`, below), and the
+alphas find fewer of the game's places on today's build. Since 0.2.0-dev.33.33 `kiln.log` then has one warning, `this
+game has its own Enshwick, 1.0.0-alpha.14 (mods\enshwick\enshwick.dll). It is older than the 1.0.0 Kiln brings ...`, with
+what to do about it: update it, or delete that file (and Enshwick's `powrprof.dll`, if it is there) so that Kiln's runs.
+Either way, DLL mods built for an alpha then need a newer version too. With `"loader": "game"` the line does not come.
 
 ## Install a mod
 
@@ -74,7 +81,8 @@ default that happens in Kiln's early plugin phase (`kiln_plugin_early`), before 
    Since dev.22 Kiln still copies the profile's new entries into `mods/` (staged, one rename), so Enshwick's loader
    runs them, from the next start at the latest; it never refreshes or removes a copy the running loader may hold.
    `enshwick.json` lists each profile entry as `own-loader` or `not-loaded` (a warning in kiln.log)
-   ([README.md](README.md#the-profiles-mods-while-the-own-loader-runs)).
+   ([README.md](README.md#the-profiles-mods-while-the-own-loader-runs)). For up to a minute Kiln also reads the version
+   that loader names in its log, for `loaderVersion` and the warning about an older one (above).
 2. Otherwise **take the stub's claim**, so a stub that starts later (for example one chained by another tool) stays
    idle. That is the stub's own rule for two copies.
 3. Sync the profile into `mods/` (above).
@@ -86,7 +94,8 @@ default that happens in Kiln's early plugin phase (`kiln_plugin_early`), before 
 
 Enshwick's log stays `<game>/logs/enshwick_<date and time>.log`. For a minute after the start, Kiln copies its key lines into
 `kiln/logs/kiln.log` as `[enshwick:log] ...`. `kiln/state/enshwick.json` holds the plugin's status, the loader path and
-version, the `release` answer and one line per mod folder (form, origin, action).
+version (`loaderVersion`: of the loader Kiln ships from its tag file, of the game's own from its log), the `release`
+answer and one line per mod folder (form, origin, action).
 
 The version of the loader Kiln ships is the first line of `kiln/plugins/enshwick/enshwick.tag` (the tag, then the
 commit, written by `build-runtime.sh`). Before 0.2.0-dev.32.18 this file was `enshwick-version.txt`. A G-Portal
@@ -164,7 +173,7 @@ log, gameplay event delivery and the server-info send) and chains over them.
 | Main menu "Mods" button, Enshwick's own UI and net channel | Enshwick's own; Kiln's UI and network services don't use the same widgets or message ids. |
 | **Pacing sites** (event loop wait, server loop wait, task workers; `kiln.pacing`) | Kiln puts a hook in a site when its first handler registers (the first server step) or, for worker caps, at boot from `kiln-pacing.json`. With the default `"start": "early"` Enshwick's hook is already there and Kiln's goes over it: both run (lab: with Enshwick's optimizer mod sleeping through the short waits the loop made about 500 waits a second instead of 150,000, its own log kept counting `exact waits 140/s`, and a Kiln mod's handlers saw every wait and changed the server wait). A site Kiln hooked **first** (`"start": "ready"` with a worker cap in `kiln-pacing.json`) is a site Enshwick no longer finds: its pacing feature reports those places missing and its mods get "not found". Nothing crashes. |
 | Gameplay rules on one system (both change building cost, loot, rates) | Both apply. Kiln's conflict registry (universal-loader 3.6) is planned to name such pairs. |
-| **Resource lookups** (`assets.resourceByKey`, `resourceData`, `resourceKeyOf`) | Both hook them, and each numbers the resources it adds or replaces: Kiln from `0x70000000`, Enshwick with the top bit set. Since 0.2.0-dev.33.32 Kiln answers only for numbers it gave out (and for resources a Kiln mod overrides) and passes every other one on. Before that it answered "not available" for all of Enshwick's: a server with Enshwick mods crashed while loading the world, stood still in the load, or had no recipes. |
+| **Resource lookups** (`assets.resourceByKey`, `resourceData`, `resourceKeyOf`) | Both hook them, and each numbers the resources it adds or replaces: Kiln from `0x70000000`, Enshwick with the top bit set. Since 0.2.0-dev.33.33 Kiln answers only for numbers it gave out (and for resources a Kiln mod overrides) and passes every other one on. Before that it answered "not available" for all of Enshwick's: a server with Enshwick mods that change game data could crash while loading the world, stand still in the load, or have no recipes. |
 
 ## What Enshwick 1.0.0 changes for Kiln
 
@@ -172,14 +181,14 @@ Read from the source between `v1.0.0-alpha.14` and `v1.0.0` (2026-12-21):
 
 - The loader's start is `enshwick_start_v3` and takes no stub number (since alpha.15). kiln-enshwick calls it, and
   still calls `enshwick_start` for an alpha in the game's own `mods/enshwick/`.
-- The mod interface restarts at ABI 1.0. DLL mods built for alphas are refused and must be rebuilt. The host table has
-  234 entries (alpha.14: 199): 59 names are new and 24 are gone.
+- The mod interface restarts at ABI 1.0. DLL mods built for alphas are refused until their authors build them again. The
+  host table has 234 entries (alpha.14: 199): 59 names are new and 24 are gone.
 - It finds all 609 of the game's places on the server build of 2026-12-24 (Steam build 27410843). alpha.14 finds 524
   and leaves 56 out, with the features that need them.
 - Its log file is `logs/enshwick_<date and time>.log`.
 - It needs Rust 1.100.1 to build. `build-runtime.sh` uses the compiler the tag's own `rust-toolchain.toml` names.
 
-## What labs showed (since 0.2.0-dev.33.32)
+## What labs showed (since 0.2.0-dev.33.33)
 
 Dedicated lab servers (Steam build 27410843, Wine 9.0) with example mods from Enshwick's source in `mods/`:
 
@@ -259,8 +268,9 @@ The hosted evidence in this table tests Enshwick; it does not verify the C# equi
 
 ## Known differences
 
-- Enshwick 1.0.0 logs `unofficial build` (E1011) and marks it on its Mods screen for the loader Kiln ships: Kiln builds
-  it from source, so it carries no Enshwick release signature. Mods run the same.
+- Enshwick 1.0.0 logs `unofficial build` (E1011) and marks it on its Mods screen when Kiln starts it. It looks for its
+  own `powrprof.dll` and `mods/enshwick/enshwick.dll` in the game's folder, each with its release signature beside it,
+  and Kiln puts neither there; the loader Kiln ships is also built from source and unsigned. Mods run the same.
 - With Kiln's bundled loader, `mods.lock` records `loader_sha256 = ""`. The loader hashes only
   `mods/enshwick/enshwick.dll`, and the field only feeds the lock's change list, not the join check. With
   `"loader": "game"` (or the game's copy present) it is filled as usual.
@@ -289,7 +299,7 @@ need a Kiln change for Enshwick.
 - The same build produces `bin/enshwick-tests/enshwick-contract-test.exe`: run under Wine/Windows to check ABI
   canaries, initialization faults, receipts, marker spoofing, player additions, rollback, refresh and removal.
 - `KILN_OUT=<out> native/build.sh kiln-enshwick compathost`, then `KILN_OUT=<out> python3
-  native/plugins/enshwick/tests/run.py`: 20 Wine scenarios with a stand-in loader (both starts). Set `ENSHWICK_REAL=<enshwick.dll>`
+  native/plugins/enshwick/tests/run.py`: 21 Wine scenarios with a stand-in loader (both starts). Set `ENSHWICK_REAL=<enshwick.dll>`
   to add one that starts the real loader.
 - Lab: deploy Kiln with `tools/deploy-server.sh` (it ships `kiln/plugins/enshwick/` when the runtime was built), put
   a data pack or Luau mod into `<server>/mods/`, start, and read `kiln/logs/kiln.log` and `logs/enshwick_*.log`.
