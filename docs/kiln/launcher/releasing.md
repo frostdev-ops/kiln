@@ -354,6 +354,13 @@ dev.17: 380 files, 117 MB unpacked, 50 MB zipped; unzipped, it equals `kilnctl b
 (only the receipt and the empty standard folders, which Kiln makes at boot, differ).
 SHA256SUMS lists every file, nexus/ included; README.txt's file list leaves nexus/ out (it describes what GitHub and
 frostdev.io get). The Nexus build is never signed for the updater and has no manifest.
+
+**The setups store the runtime.** The Kiln runtime in a Windows setup is a zip already. The setup keeps it as it is and
+compresses the other files (LZMA, file by file) instead of running LZMA over everything: packing took 64 s instead of
+162 s for 0.2.0-dev.33.32, and the setup grew by 2.4 %. Tauri has no setting for this;
+`tools/launcher/nsis-store-runtime/makensis` changes the script Tauri wrote and stops when a new Tauri writes it another
+way. `KILN_SETUP_STORE_RUNTIME=0`: as before. Test: `python3 -I tools/release/test_setup_store.py`.
+
 THIRD-PARTY-NOTICES.txt comes from the build: the Rust crates of the launcher, kilnctl and kiln (cargo metadata, both
 platforms), the npm production dependencies of the launcher and the VS Code extension, the NuGet packages of the
 shipped projects, `native/third_party`, the fonts, `licenses/`, the .NET runtime's notices, and the system libraries

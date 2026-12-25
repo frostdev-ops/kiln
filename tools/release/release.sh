@@ -118,6 +118,8 @@
 #   launcher/dist-windows); KILN_RELEASE_SERIAL_LAUNCHERS=1 runs them one after the other.
 # The direct Linux launcher is compiled once: its AppImage is only packed again when the notices are complete.
 #   KILN_LAUNCHER_COMPILE_ONCE=0 compiles it again there, as before.
+# The Windows setups store the runtime zip as it is; KILN_SETUP_STORE_RUNTIME=0 compresses it a second time, as before
+#   (tools/launcher/build-windows.sh; the setup is then about 2.5 % smaller and takes about 100 s longer to pack).
 # NuGet: the builds restore into a private package cache, $work/nuget-packages (KILN_RELEASE_NUGET_PACKAGES), never
 #   ~/.nuget/packages: a trial run of a version leaves no kiln.* packages of it behind for later local builds.
 # One run at a time per work folder and per KILN_GLIBC_DIR (lib/run-locks.sh): each run holds <work>/.release.lock and

@@ -18,6 +18,8 @@
 #   and current Windows 10 ship WebView2). --selftest builds with skip, so the Wine run downloads nothing.
 # Needs: cargo-xwin (MSVC CRT/SDK cache in ~/.cache/cargo-xwin), clang/lld, makensis + Tauri's NSIS bundle
 # (~/.cache/tauri/NSIS; Tauri downloads it on first use).
+# KILN_SETUP_STORE_RUNTIME=0: the setup compresses the runtime zip again, as before. Otherwise it is stored as it is
+#   (nsis-store-runtime/makensis): about 100 s less packing, a setup about 2.5 % larger.
 # --selftest: afterwards installs the setup into a scratch Wine prefix ($KILN_OUT/wine-pfx) on a private Xvfb display
 #   (nothing appears on the desktop), runs `kiln-launcher.exe --selftest --out` there and prints the result. The
 #   WebView2 UI does not run under Wine; the selftest covers the Rust side.
@@ -82,6 +84,9 @@ if [[ -z ${NSIS_PATH:-} && ! -d /usr/share/nsis/Plugins/x86-unicode ]] && makens
   for d in "$nsis_root/share/nsis" "$nsis_root"; do
     if [[ -d $d/Plugins/x86-unicode ]]; then export NSIS_PATH=$d; echo "NSIS plugins: $d"; break; fi
   done
+fi
+if [[ $runtime != none && ${KILN_SETUP_STORE_RUNTIME:-} != 0 ]] && KILN_MAKENSIS=$(command -v makensis); then
+  export KILN_MAKENSIS PATH="$here/nsis-store-runtime:$PATH"
 fi
 bun x tauri build "${profile[@]}" --runner cargo-xwin --target "$target" --bundles nsis --config "$config" "${extra[@]}" "${runner_args[@]}"
 out=$KILN_OUT/bundles/$variant
