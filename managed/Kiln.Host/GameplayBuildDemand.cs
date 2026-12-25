@@ -68,10 +68,10 @@ internal static class GameplayBuildDemand
                     var name = Path.GetFileName(dll);
                     if (name.StartsWith("Kiln.", StringComparison.Ordinal) && File.Exists(Path.Combine(shared, name))) continue;
                     try { pass.References(dll); }
-                    catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException) { }
+                    catch (Exception) { }
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception) { }  // only a head start: nothing here may keep a mod or the server from starting
         }
     }
 
@@ -115,20 +115,25 @@ internal static class GameplayBuildDemand
             _cache.Values.Where(v => v is not null).SelectMany(v => v!).Distinct(StringComparer.Ordinal).ToArray();
         private static string[] ReadReferences(MetadataReader metadata) => metadata.AssemblyReferences
             .Select(h=>metadata.GetString(metadata.GetAssemblyReference(h).Name)).ToArray();
-        // The calls whose first use Kiln prepares for at the server's start, by the names the assembly refers to.
+        // The calls whose first use Kiln prepares for at the server's start, by the names the assembly refers to. A row an
+        // obfuscator broke ends the look: the demand above comes from the references alone and must not change with it.
         private void NoteCalls(MetadataReader metadata)
         {
-            foreach (var handle in metadata.MemberReferences)
+            try
             {
-                var member = metadata.GetMemberReference(handle);
-                if (member.Parent.Kind != HandleKind.TypeReference) continue;
-                var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
-                if (!metadata.StringComparer.Equals(type.Namespace, "Kiln")) continue;
-                if (metadata.StringComparer.Equals(type.Name, "RideSeats") && metadata.StringComparer.Equals(member.Name, "Board"))
-                    BoardsRiders = true;
-                else if (metadata.StringComparer.Equals(type.Name, "Terrain") && metadata.StringComparer.Equals(member.Name, "Damage"))
-                    DamagesTerrain = true;
+                foreach (var handle in metadata.MemberReferences)
+                {
+                    var member = metadata.GetMemberReference(handle);
+                    if (member.Parent.Kind != HandleKind.TypeReference) continue;
+                    var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+                    if (!metadata.StringComparer.Equals(type.Namespace, "Kiln")) continue;
+                    if (metadata.StringComparer.Equals(type.Name, "RideSeats") && metadata.StringComparer.Equals(member.Name, "Board"))
+                        BoardsRiders = true;
+                    else if (metadata.StringComparer.Equals(type.Name, "Terrain") && metadata.StringComparer.Equals(member.Name, "Damage"))
+                        DamagesTerrain = true;
+                }
             }
+            catch (Exception) { }
         }
     }
 
@@ -220,9 +225,14 @@ internal sealed partial class ModManager
         _bootReferences = metadata.ReferencedNames();
         _host.Log(LogLevel.Info,$"gameplay pre-world demand: {metadata.AssembliesRead} assemblies read in {timer.Elapsed.TotalMilliseconds:F1} ms");
         // After the names and the line above: looking for first uses may read a helper more.
+        var read = metadata.AssembliesRead;
+        timer.Restart();
         GameplayBuildDemand.LookForFirstUses(admitted.Where(c => c.Manifest.HasCode)
             .Select(c => Path.Combine(c.Directory, c.Manifest.EntryAssembly)), metadata);
         if (metadata.BoardsRiders) GameplayBuildDemand.ExpectRiders(_host);
         Kiln.FirstUse.TerrainDamage = metadata.DamagesTerrain;  // read by Kiln.Abilities' start, before the mods load
+        if (metadata.BoardsRiders || metadata.DamagesTerrain || metadata.AssembliesRead != read)
+            _host.Log(LogLevel.Info, $"first uses to prepare at the start: RideSeats.Board {(metadata.BoardsRiders ? "yes" : "no")}, " +
+                $"Terrain.Damage {(metadata.DamagesTerrain ? "yes" : "no")} ({metadata.AssembliesRead - read} more assemblies read in {timer.Elapsed.TotalMilliseconds:F1} ms)");
     }
 }

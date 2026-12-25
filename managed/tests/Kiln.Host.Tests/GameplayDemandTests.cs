@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Kiln.Host;
@@ -192,6 +195,33 @@ public sealed unsafe class GameplayDemandTests : ModsFixture
             using var mods=NewManager(new FakeHost()); mods.PrepareGameplayHooks();
             Assert.Equal(digs, Kiln.FirstUse.TerrainDamage);
         } finally { Kiln.FirstUse.TerrainDamage = false; }
+    }
+
+    // An obfuscated mod can carry a member reference that points at no type. The names of what it references still read, so
+    // its demand is what they say, as before Kiln looked at the members.
+    [Theory]
+    [InlineData(true)]   // the entry assembly
+    [InlineData(false)]  // a helper of a mod that already needs every group: read only for the first uses
+    public void A_broken_member_reference_changes_neither_the_demand_nor_the_start(bool entry)
+    {
+        var host=new FakeHost(); _host=host; _groups=0;
+        var dir=WriteManifest("demand", """{"id":"demand","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Demand.dll","entryType":"Kiln.Host.Tests.GameplayDemandMod"}""");
+        if(!entry) SaveGameplayUser(Path.Combine(dir,"Demand.dll"));
+        var broken=Path.Combine(dir, entry ? "Demand.dll" : "Helper.dll"); SaveTerrainCaller(broken);
+        var image=File.ReadAllBytes(broken); int row;
+        using(var pe=new PEReader(new MemoryStream(image))) {
+            var metadata=pe.GetMetadataReader(); Assert.True(metadata.GetTableRowCount(TableIndex.MemberRef)>0);
+            row=pe.PEHeaders.MetadataStartOffset+metadata.GetTableMetadataOffset(TableIndex.MemberRef);
+        }
+        image[row]=0xF9; image[row+1]=0xFF;  // the row's parent: type reference 8191
+        File.WriteAllBytes(broken,image);
+        var table=(byte*)NativeMemory.AllocZeroed(144); *(uint*)table=144; *(uint*)(table+4)=1;
+        *(nint*)(table+136)=(nint)(delegate* unmanaged[Cdecl]<ulong,uint,int>)&RequestGroups;
+        host.Services["kiln.gameplay"]=(nint)table;
+        try {
+            using var mods=NewManager(host); mods.PrepareGameplayHooks();
+            Assert.Equal(entry ? 0u : 31u,_groups); Assert.False(host.Has("gameplay preflight"),host.Dump());
+        } finally { NativeMemory.Free(table); _host=null; Kiln.FirstUse.TerrainDamage = false; }
     }
 
     [Fact]
