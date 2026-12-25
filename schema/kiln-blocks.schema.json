@@ -182,7 +182,11 @@
     "scaledShapes": {"type": "object", "description": "The game's own shapes at 2, 3 or 4 times their size, each a hammer entry of its own: a table each game merges at its start, so needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/scaledShape"}},
     "hair": {"type": "object", "description": "Hair styles: worn looks on the head. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/hair"}},
     "beards": {"type": "object", "description": "Beards: worn looks on the jaw. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/beard"}},
-    "bodyParts": {"type": "object", "description": "Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPartBlock"}},
+    "bodyParts": {"type": "object", "description": "Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPartBlock"}},
+    "bodyPlaces": {"type": "object", "description": "Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34).", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPlace"}},
+    "bodyRegions": {"type": "object", "description": "Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyRegion"}},
+    "boneSets": {"type": "object", "description": "Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneSetBlock"}},
+    "boneClips": {"type": "object", "description": "Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/boneClipBlock"}},
     "lootTables": {"type": "object", "description": "Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/lootTable"}},
     "recipes": {"type": "object", "description": "Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"allOf": [{"$ref": "#/$defs/recipe"}, {"required": ["output"]}]}},
     "quests": {
@@ -288,6 +292,43 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "boneNames": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "boneSetBlock": {
+      "type": "object",
+      "required": ["model"],
+      "additionalProperties": false,
+      "description": "Bones of a mod's own on the player's skeleton, read from one glTF file made from kiln skeleton player. Since 0.2.0-dev.33.34.",
+      "properties": {
+        "name": {"type": "string", "description": "The set's name as players read it."},
+        "model": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file whose armature has the player's bones and the mod's."},
+        "swing": {"type": "array", "items": {"$ref": "#/$defs/modelChain"}, "description": "Lines of own bones the game swings by itself."},
+        "was": {"$ref": "#/$defs/name"}
+      }
+    },
+    "boneClipBlock": {
+      "type": "object",
+      "required": ["gltf"],
+      "additionalProperties": false,
+      "description": "A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Since 0.2.0-dev.33.34.",
+      "properties": {
+        "name": {"type": "string", "description": "The clip's name as players read it."},
+        "gltf": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file that holds the animation."},
+        "animation": {"type": "string", "description": "The animation's name in the file; left out when the file has one."},
+        "set": {"type": "string", "description": "The bone set whose own bones the clip may move, by block name."},
+        "while": {"type": "string", "description": "\"always\", or a player state or action: Kiln plays the clip while the player is in it."},
+        "bones": {
+          "description": "The bones the clip moves: a list, or each with a weight from 0 to 1. Left out: all the file moves.",
+          "anyOf": [{"$ref": "#/$defs/boneNames"}, {"type": "object", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}}]
+        },
+        "keepsDirection": {"$ref": "#/$defs/boneNames", "description": "Bones that keep the direction the game gave them."},
+        "loop": {"type": "boolean", "default": true},
+        "speed": {"type": "number", "minimum": 0, "default": 1},
+        "weight": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+        "fade": {"type": "number", "minimum": 0, "default": 0.2, "description": "Seconds it blends in and out."},
+        "order": {"type": "integer", "description": "A higher order lies over a lower one."},
+        "was": {"$ref": "#/$defs/name"}
+      }
+    },
     "animationFeet": {
       "type": "object",
       "required": [
@@ -1978,10 +2019,15 @@
         },
         "fits": { "$ref": "#/$defs/fits" },
         "hides": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "What is not drawn while this is worn. Nothing else is hidden." },
+        "hidesRegions": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "\\S" }, "uniqueItems": true, "description": "Regions of the body (bodyRegions) not drawn while this is worn on a body part, hair or a beard: a block of the mod that wrote the look by name, or \"mod-id:name\". Armor and cosmetics hide none. Since 0.2.0-dev.33.34." },
         "attach": {
           "type": "string",
-          "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ],
-          "description": "A rigid model: a mesh with no skin, on this slot or j<index>. Its origin is the joint."
+          "minLength": 1,
+          "description": "A rigid model: a mesh with no skin, on this slot or j<index>; with bones, also one of the bone set's bones by name. Its origin is the joint."
+        },
+        "bones": {
+          "type": "string",
+          "description": "The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34."
         },
         "lods": {
           "type": "array",
@@ -2001,6 +2047,8 @@
           "description": "A PNG in the mod's folder, or item:<name>. Default: like's icon, or the starter's, which is also what a player without the mod sees in place of a PNG (clients \"kiln\")."
         }
       },
+      "if": { "required": ["bones"] },
+      "else": { "properties": { "attach": { "anyOf": [ { "enum": ["Head", "Chest", "Pelvis", "FootL", "FootR", "HandL", "HandR", "HandPalmL", "HandPalmR", "KneeL", "KneeR", "ArmL", "Block"] }, { "pattern": "^[jJ][0-9]+$" } ] } } },
       "additionalProperties": false
     },
     "armorLook": {
@@ -2278,7 +2326,11 @@
         "stiffness": { "type": "number", "default": 10000, "description": "Known to work in [1, 1000000]; values outside warn." },
         "bendStiffness": { "type": "number", "default": 5, "description": "Known to work in [0, 1000000]; values outside warn." },
         "particleRadius": { "type": "number", "minimum": 0, "maximum": 65.535, "default": 0, "description": "Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn)." },
-        "colliders": { "type": "array", "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28." }
+        "colliders": { "type": "array", "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28." },
+        "gravityScale": { "type": "number", "minimum": 0, "maximum": 2.55, "default": 1, "description": "How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "reach": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 1, "maxItems": 7 }], "description": "Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." }
       }
     },
     "chainSphere": {
@@ -3085,10 +3137,11 @@
       "type": "object",
       "required": [
         "name",
-        "part",
         "look"
       ],
-      "description": "A custom humanoid body part on the existing player rig: a worn look targeting one of the 15 BodyPartSlot slots.",
+      "oneOf": [ { "required": ["part"] }, { "required": ["place"] } ],
+      "x-kiln-message": "a body part says where it goes: part (one of the game's 15 slots) or place (a place of a mod's), not both",
+      "description": "A custom humanoid body part on the existing player rig: a worn look in one of the 15 BodyPartSlot slots (part), or in a place of a mod's (place).",
       "properties": {
         "tweak": {
           "$ref": "#/$defs/tweak"
@@ -3103,12 +3156,58 @@
         "part": {
           "$ref": "#/$defs/bodyPartSlot"
         },
+        "place": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "The place it goes in (bodyPlaces): a block of this mod by name, or \"mod-id:name\". Since 0.2.0-dev.33.34." },
+        "hiddenWith": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "A part in a place: not drawn while the game hides any of these on the character." },
+        "hiddenBy": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "A part in a place: not drawn while any of these equipment slots draws something." },
+        "hiddenFor": { "anyOf": [ { "$ref": "#/$defs/anyFit" }, { "type": "array", "items": { "$ref": "#/$defs/anyFit" }, "uniqueItems": true } ], "description": "A part in a place: not drawn while any of these fits is raised (\"hood\")." },
+        "hideInFirstPerson": { "type": "boolean", "description": "A part in a place: not drawn on the player's own character in first person." },
+        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it)." },
         "look": {
           "$ref": "#/$defs/wornLookRef"
         },
         "was": {
           "$ref": "#/$defs/name"
         }
+      },
+      "additionalProperties": false
+    },
+    "anyFit": { "enum": ["female", "hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01", "jaw01", "jaw02", "jaw03", "jaw04", "jaw05", "jaw06", "jaw07", "jaw08", "jaw09", "jaw10", "jaw11", "jaw12", "jaw13", "jaw14", "jaw15", "jaw16"] },
+    "bodyPlace": {
+      "type": "object",
+      "required": ["name"],
+      "description": "A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "The place's name on pickers." },
+        "description": { "type": "string" },
+        "unlock": { "$ref": "#/$defs/lookUnlock" },
+        "was": { "$ref": "#/$defs/name" }
+      },
+      "additionalProperties": false
+    },
+    "bodyRegion": {
+      "type": "object",
+      "required": ["name", "of"],
+      "anyOf": [ { "required": ["volumes"] }, { "required": ["model"] }, { "required": ["bone"] } ],
+      "x-kiln-message": "a region says which part of the body it is: volumes, a closed mesh (model) or a bone",
+      "description": "A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "The region's name." },
+        "of": { "$ref": "#/$defs/bodyPartSlot", "description": "Which of the game's body parts it is on: every model of that slot gets it." },
+        "volumes": { "type": "array", "items": { "$ref": "#/$defs/regionVolume" }, "description": "Ellipsoids that hold the region." },
+        "model": { "type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "x-kiln-file": "mod", "description": "A closed mesh of the mod's own that holds the region, in the same space." },
+        "bone": { "type": "string", "minLength": 1, "description": "A joint of the player's skeleton: everything weighted at least half to it." },
+        "was": { "$ref": "#/$defs/name" }
+      },
+      "additionalProperties": false
+    },
+    "regionVolume": {
+      "type": "object",
+      "required": ["center", "radii"],
+      "description": "One ellipsoid of a body region.",
+      "properties": {
+        "center": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "The middle, in metres: x, y (up), z (forward)." },
+        "radii": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 3, "maxItems": 3, "description": "The half widths along x, y and z, in metres." },
+        "mirror": { "type": "boolean", "description": "Also the same volume on the other side of the body (x mirrored)." }
       },
       "additionalProperties": false
     },
@@ -6143,6 +6242,11 @@
           "description": "Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or \"none\" to hide the part. Use \"mod:name\" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic.",
           "propertyNames": { "enum": ["head", "neck", "collar", "chest", "waist", "crotch", "upperArms", "lowerArms", "hands", "upperLegs", "lowerLegs", "feet"] },
           "additionalProperties": { "$ref": "#/$defs/itemRef" }
+        },
+        "places": {
+          "type": "object",
+          "description": "Parts in mods' places, by place (a bodyPlaces block of this mod by name, or \"mod-id:name\"): the part's bodyParts block (this mod's by name, or \"mod-id:name\"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34.",
+          "additionalProperties": { "type": "string", "minLength": 1 }
         },
         "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers: a PNG in the mod's folder." },
         "unlock": { "$ref": "#/$defs/lookUnlock" },

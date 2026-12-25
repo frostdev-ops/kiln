@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace Kiln;
 
 /// <summary>A hair style: a <see cref="WornLook"/> on the head. A morph target named <c>Female</c> is its shape on a female head, <c>Hat</c> and <c>Hood</c> the cut the game
-/// raises under a hat or a hood, and (since 1.0) <c>Jaw01</c>..<c>Jaw16</c> its shape on each of the game's jaw shapes; <see cref="WornLook.Variants"/> take the same flags for whole models.
+/// raises under a hat or a hood, and (since 0.2.0-dev.33.34) <c>Jaw01</c>..<c>Jaw16</c> its shape on each of the game's jaw shapes; <see cref="WornLook.Variants"/> take the same flags for whole models.
 /// It is worn through <see cref="Barber.Wear(EntityId, BlockHandle)"/>.</summary>
 public sealed record HairBlock : IBlock, ITweakable
 {
@@ -116,7 +116,7 @@ internal static partial class Compiler
 
     private const Fit Jaws = Fit.Jaw01 | Fit.Jaw02 | Fit.Jaw03 | Fit.Jaw04 | Fit.Jaw05 | Fit.Jaw06 | Fit.Jaw07 | Fit.Jaw08 | Fit.Jaw09 | Fit.Jaw10 | Fit.Jaw11 | Fit.Jaw12 | Fit.Jaw13 | Fit.Jaw14 | Fit.Jaw15 | Fit.Jaw16;
 
-    // The flags a hair or a beard model is chosen by (docs/re/building.md 3.2; visuals.body_masks since 1.0):
+    // The flags a hair or a beard model is chosen by (docs/re/building.md 3.2; visuals.body_masks since 0.2.0-dev.33.34):
     // hair Female|Hat|Hood|Jaw01..16, a beard Female|Jaw01..16.
     private static Fit FitsOf(BodyLook kind) => kind == BodyLook.Hair ? Fit.Female | Fit.Hat | Fit.Hood | Jaws : Fit.Female | Jaws;
 
@@ -132,6 +132,7 @@ internal static partial class Compiler
         CheckWorn(ctx, look);
         if (look.Attach != null) throw new BlockError(ctx.Block, "look.attach", "hair and beards are skinned on the player's skeleton: weight the mesh to the head joint instead");
         if (look.Fits is { } raises && raises != Fit.None) throw new BlockError(ctx.Block, "look.fits", "hair and beards raise no flags: hats and hoods raise them for hair");
+        var regions = RegionsOf(ctx, look, owner, "look");
         var worn = new JsonObject();
         string? likeName = null;
         if (look.Like is { } like)
@@ -144,7 +145,7 @@ internal static partial class Compiler
         }
         if (look.Model is { } model)
         {
-            var m = WornModel(ctx, low, look, owner, model, "look.model", null, true);
+            var m = WornModel(ctx, low, look, owner, model, "look.model", null, true, gameSlot: true);
             worn["model"] = m;
             if (m.StartsWith("item:", StringComparison.Ordinal))
             {
@@ -161,14 +162,14 @@ internal static partial class Compiler
         var heard = FitsOf(kind);
         var variants = new List<(uint Mask, string Model)>();
         var files = new Dictionary<Fit, string>();
-        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false);
+        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false, gameSlot: true);
         foreach (var (fit, file) in look.Variants)
         {
             var p = $"look.variants[{FitConverter.Text(fit)}]";
             if (fit == Fit.None) throw new BlockError(ctx.Block, "look.variants", "a variant says which fit it is for: the plain case is model");
             if ((fit & ~heard) != 0) throw new BlockError(ctx.Block, p, $"{(kind == BodyLook.Hair ? "hair" : "a beard")} is never drawn for {string.Join(", ", FitNames(fit & ~heard))}, only for {string.Join(", ", FitNames(heard))}");
             if (files.ContainsKey(fit)) throw new BlockError(ctx.Block, p, "says the same as female");
-            files[fit] = WornModel(ctx, low, look, owner, file, p, null, false);
+            files[fit] = WornModel(ctx, low, look, owner, file, p, null, false, gameSlot: true);
         }
         if (files.Count > 0)
         {
@@ -191,6 +192,8 @@ internal static partial class Compiler
             worn["icon"] = icon;
             SetIcon(d, icon, "look.icon", owner);
         }
+        WriteWornBones(worn, look, owner);
+        if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
         low.Json["worn"] = worn;
         low.Json["bodyLook"] = kind == BodyLook.Hair ? "hair" : "beard";
         // the look layer's entry (char-3-looks): its colours, unlock rule and picture, and the game style the bytes keep
@@ -215,6 +218,11 @@ internal static partial class Compiler
         var baseStyle = likeName is null ? 0u : CharacterCatalog.GameStyleNamed(likeName)?.Value ?? 0u;
         var style = new ModStyle(ctx.Mod.Id, name, handle.Id, styleKind, baseStyle, colorIds, previewFile, unlock ?? LookUnlock.Always, display);
         low.AfterCommit(() => ModLooks.Register(style));
+        if (regions.Length > 0)
+        {
+            var (mod, item) = (ctx.Mod.Id, BlockIds.Fnv(d.Guid));
+            low.AfterCommit(() => BodyPlaceCatalog.RegisterSlotRegions(mod, name, item, regions));
+        }
         return handle;
     }
 }

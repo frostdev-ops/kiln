@@ -231,6 +231,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_net_holds.h `KilnNetHoldsApi.hold` @16 `0.2.44` — Holds 'entity' back from every player's game but the local machine's and those of 'seen_by' (player...
 - kiln_net_holds.h `KilnNetHoldsApi.release` @24 `0.2.44` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
 
+## services/kiln_nightlight.h — service `kiln.nightlight`
+### KilnNightLightApi — 24 bytes
+- kiln_nightlight.h `KilnNightLightApi.set` @8 `0.2.79` — The night to draw from now on, reached linearly over fade_seconds (0..3600, clamped). values NULL: the...
+- kiln_nightlight.h `KilnNightLightApi.status` @16 `0.2.79`
+
 ## services/kiln_npcai.h — service `kiln.npcai`
 ### KilnNpcAiApi — 120 bytes
 - kiln_npcai.h `KilnNpcAiApi.owner_open` @8 `0.2.0` — An owner for a mod's settings: the same name gives the same owner.
@@ -261,6 +266,17 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `0.2.33` — Any thread.
 - kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `0.2.33` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
 - kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
+
+## services/kiln_own_bones.h — service `kiln.internal.own_bones`
+### KilnOwnBonesApi — 72 bytes
+- kiln_own_bones.h `KilnOwnBonesApi.set_sets` @8 `0.2.79` — This owner's bone sets (count 0: none).
+- kiln_own_bones.h `KilnOwnBonesApi.set_clips` @16 `0.2.79` — This owner's clips, the same way.
+- kiln_own_bones.h `KilnOwnBonesApi.set_player_skeleton` @24 `0.2.79` — The parents of the player skeleton's 102 joints (0xffff: none), for where a bone is in the character.
+- kiln_own_bones.h `KilnOwnBonesApi.set_playing` @32 `0.2.79` — The clips this owner plays on one character (count 0: none).
+- kiln_own_bones.h `KilnOwnBonesApi.set_turns` @40 `0.2.79` — The bones this owner turns on one character (count 0: none).
+- kiln_own_bones.h `KilnOwnBonesApi.drawn` @48 `0.2.79` — Where a bone of one character's set is.
+- kiln_own_bones.h `KilnOwnBonesApi.clear_owner` @56 `0.2.79` — Forgets everything 'owner' gave.
+- kiln_own_bones.h `KilnOwnBonesApi.status` @64 `0.2.79`
 
 ## services/kiln_pacing.h — service `kiln.pacing`
 ### KilnPacingApi — 48 bytes

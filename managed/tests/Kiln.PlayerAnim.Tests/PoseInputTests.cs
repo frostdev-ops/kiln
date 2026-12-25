@@ -178,6 +178,39 @@ public sealed unsafe class PoseInputTests
     }, size: (uint)sizeof(Native.Table) - 3 * (uint)sizeof(nint));
 
     [Fact]
+    public void A_request_that_waits_for_an_action_of_the_games_says_so() => Run((kiln, mod) =>
+    {
+        const string waits = "the character is playing an action of the game's own; this starts when that ends";
+        (_active, _playing) = (new(999, 1, 6), true); // the game's own action
+        var (first, second) = kiln.As(mod, () =>
+            (PlayerAnimStates.RequestPose(Rider, "sway").Lease!, PlayerAnimStates.RequestPose(Rider, "fall").Lease!));
+        kiln.Step(3);
+        kiln.As(mod, () =>
+        {
+            Assert.Equal((AnimationPlaybackStatus.Waiting, waits), (first.Status, first.Reason));
+            // The other one waits for the first, not for the game.
+            Assert.Equal((AnimationPlaybackStatus.Waiting, (string?)null), (second.Status, second.Reason));
+        });
+
+        (_active, _playing) = (default, false);
+        kiln.Step(2);
+        kiln.As(mod, () => Assert.Equal((AnimationPlaybackStatus.Playing, (string?)null), (first.Status, first.Reason)));
+
+        _active = new(999, 2, 7); // the game cuts in while it plays, and it waits again
+        _playing = true;
+        kiln.Step(2);
+        kiln.As(mod, () => Assert.Equal((AnimationPlaybackStatus.Waiting, waits), (first.Status, first.Reason)));
+
+        kiln.As(mod, () =>
+        {
+            ActorAnimations.Release(first);
+            Assert.Equal((AnimationPlaybackStatus.Released, (string?)null), (first.Status, first.Reason));
+        });
+        kiln.Step();
+        kiln.As(mod, () => Assert.Equal((AnimationPlaybackStatus.Waiting, waits), (second.Status, second.Reason)));
+    });
+
+    [Fact]
     public void A_pose_that_plays_once_keeps_its_start_when_it_comes_back() => Run((kiln, mod) =>
     {
         _clock = 5_000_000_000;

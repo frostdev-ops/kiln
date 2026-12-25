@@ -46,7 +46,7 @@ internal sealed record CommandIndexReply(uint Id, bool Truncated, string Prefix,
         var count = CommandIndexProtocol.Count(r.UInt16(), 512);
         var entries = new CommandIndexEntry[count];
         for (var i = 0; i < count; i++) entries[i] = CommandIndexProtocol.Read(ref r);
-        if (!r.End) throw new NetFormatException("command index trailing bytes");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("command index trailing bytes");
         return new(id, flags != 0, prefix, entries);
     }
 }
@@ -85,7 +85,7 @@ internal sealed record CommandIndexSensitive(uint Id, string[] Names, bool Overf
             if (!Valid(names[i])) throw new NetFormatException("command sensitive name");
         }
         // up to 3 zero bytes of the game transport's frame padding (kiln:chatlines' rule), nothing else
-        if (r.Remaining > 3 || r.Rest().IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("command sensitive trailing bytes");
+        if (!TransportPadding.Is(r.Rest())) throw new NetFormatException("command sensitive trailing bytes");
         return new(id, names, (count & OverflowBit) != 0);
     }
 }

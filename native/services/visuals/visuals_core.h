@@ -249,6 +249,11 @@ struct EquipmentPending {
     EntityEffective ov{};
     uint32_t        orig_hide_mask = 0;
     uint32_t        orig_blend_mask = 0;
+    // What the character's parts in mods' places hide and raise (body_places.cpp); placed_only: they are all there is.
+    bool            placed_only = false;
+    uint32_t        placed_hides = 0;
+    uint32_t        placed_fits = 0;
+    uint32_t        placed_entity = 0;
 };
 
 // Kiln-owned copies of a real keen::ItemInfo with itemColorCombinationSetup replaced, one per (colour set, item registry),
@@ -353,6 +358,17 @@ public:
     void       get_counts(uint32_t* out_entities, uint32_t* out_entries) const;
     uint32_t   active_count() const { return active_count_.load(std::memory_order_acquire); }
 
+    // Parts in mods' places hide body parts and raise fits beside the overrides: asked per character in the resolve.
+    // Set once, before the hooks arm.
+    using PlacedMasksFn = bool (*)(uint32_t entity_id, uint32_t* hides, uint32_t* fits, void* user);
+    // `added` is told afterwards which of those slots only the parts hide: nothing the character wears does.
+    using PlacedAddedFn = void (*)(uint32_t entity_id, uint32_t slots, void* user);
+    void set_placed_masks(PlacedMasksFn fn, void* user, PlacedAddedFn added = nullptr) {
+        placed_masks_user_ = user;
+        placed_added_ = added;
+        placed_masks_.store(fn, std::memory_order_release);
+    }
+
     void       set_hook_status(bool eq_installed, bool glider_installed, const char* detail);
     KilnResult status(KilnVisualsStatus* out) const;
 
@@ -430,6 +446,9 @@ private:
     std::atomic<uint32_t>             body_color_entities_{0};
     std::atomic<uint32_t>             hair_color_entities_{0};
     std::atomic<uint32_t>             body_mask_entities_{0};
+    std::atomic<PlacedMasksFn>        placed_masks_{nullptr};
+    void*                             placed_masks_user_ = nullptr;
+    PlacedAddedFn                     placed_added_ = nullptr;
     mutable std::atomic<uintptr_t>    hazards_[kHazardSlots]{};
     mutable std::atomic<uint32_t>     hazard_cursor_{0};
 

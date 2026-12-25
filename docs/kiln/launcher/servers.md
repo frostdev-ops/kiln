@@ -101,7 +101,8 @@ use, read-only from Steam's files (never writes Steam's configuration or the pre
 - the launch options (`userdata/*/config/localconfig.vdf`): `VAR=value` words before `%command%` are the environment
   (`WINEDLLOVERRIDES` is added to Kiln's `mshtml=;dinput8=n,b`; `WINEPREFIX`, `DISPLAY`, `LD_PRELOAD` are left out),
   words after it are arguments, wrappers (`gamemoderun`) are left out; all noted in the console.
-The server then runs under `<build>/files/bin/wine` like a kilnctl instance; without `steam.exe` it loads the
+The server then runs under `<build>/files/bin/wine` like a kilnctl instance, with fsync as Proton's own script has it
+(since 0.2.0-dev.33.34; `PROTON_NO_FSYNC=1` or `WINEFSYNC=0` in the launch options turns it off); without `steam.exe` it loads the
 `steamclient64.dll` next to it, like a SteamCMD install. Valve's own Proton builds are made for Steam's runtime
 container; their wine is run directly too (works for GE-Proton; untested for Valve's).
 
@@ -739,6 +740,13 @@ uploaded under its own name inside `kiln/` or `mods/` (the journal's `Stored` st
 deleted under that name (`may_delete_stored`); never in the game folder itself. Engine mods
 whose server folder is elsewhere (EMF's `emf/mods`, Shrouded Engine Tweaks', GreenEye's, Shroudlink's, Ember's) are
 refused with the reason; place those by hand.
+
+**Mods that run at start** (`"boot": true`) on a rented server can read the game's data then. Nobody can run
+`kiln boot-snapshot` there, and a Kiln of 0.2.0-dev.33.34 or newer on the server needs no snapshot (it reads the game's
+own files; [../modding/boot-snapshot.md](../modding/boot-snapshot.md)). When a change puts such a mod on a server with an
+older Kiln and no snapshot in `kiln/data/boot-gamedata`, the plan warns, names the mods and the server's version, and can
+be written all the same (`Plan.bootOldKiln`). The manifest does not say whether a mod reads game data at start, so the
+warning says "if"; it is not shown when Kiln's version on the server is unknown.
 
 **How a change works** (no second copy of the Mods page's logic):
 1. A pull brings the mirror `<data>/servers/rented/<id>/mirror` to the host's state: `kiln/mods`, `kiln/native`,

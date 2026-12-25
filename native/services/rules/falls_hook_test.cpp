@@ -166,6 +166,9 @@ int main() {
     set_rule(3, nullptr);
     check(!kiln_rules_bridge::any_no_glider() && answer(1) == 0xabcd01,
           "the rule revoked: the exact count is 0 again, the game's answer (the next step opens the glider again)");
+    // A mod's glider hold (players.action_hold_glider) hooks the same instruction and also only says "no": a "no" it
+    // made stands with the rule in or out (input_callbacks_test.cpp has the hold's side).
+    check(answer(0) == 0xabcd00, "the rule gone: a \"no\" made before it stands");
     store(g_local, &noglider);
     local = 7;
     e = 7;

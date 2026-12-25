@@ -1,0 +1,10 @@
+{
+  "id": "saves-lab-test",
+  "name": "extra storage lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "SavesLabTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: a player's extra storage filled, set aside, released and counted across servers, saves and hard stops. Driven by drive.py beside it."
+}

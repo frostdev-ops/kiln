@@ -7,7 +7,8 @@ namespace Kiln;
 // ammunition; food, drinks, potions and bandages) remove nothing for an actor with KEEP_CONSUMABLES. KeepConsumables
 // needs at least one of the two hooks (the status says which). No managed event mints items. Where the hook is
 // not installed (unknown build, an older kiln.rules) the rule stays off and is listed in Denied, as before. The same
-// holds for character flight, glider steering, NoClip, NoGlider and FallSpeed, and the tool radii and MineAnyMaterial
+// holds for character flight, glider steering (its turn factor and held dive each on their own), NoClip, NoGlider and
+// FallSpeed, and the tool radii and MineAnyMaterial
 // (since 0.2.0-dev.32.16) (their hooks, this server's build).
 internal static class RulesCrafting
 {
@@ -37,6 +38,9 @@ internal static class RulesCrafting
         var noKeep = rules.KeepConsumables && (hooks & (RulesNative.HookConsume | RulesNative.HookConsumeBuff)) == 0;
         var noFly = rules.CharacterFlight != CharacterFlightMode.Off && (hooks & RulesNative.HookFlight) == 0;
         var noSteer = rules.GlideSteer is not null && (hooks & RulesNative.HookGlideSteer) == 0;
+        // the player's game is told what this server steers by: a value only their game has the hook for would part the two
+        var noTurn = !noSteer && rules.GlideSteer is { TurnFactor: { } turn } && turn != 1 && (hooks2 & RulesNative.Hook2GlideTurn) == 0;
+        var noDive = !noSteer && rules.GlideSteer is { DiveOnHeldForward: true } && (hooks2 & RulesNative.Hook2GlideDive) == 0;
         var noClip = rules.NoClip && (hooks & RulesNative.HookNoClip) == 0;
         var noGlider = rules.NoGlider && (hooks & RulesNative.HookNoGlider) == 0;
         var noFall = rules.FallSpeed != 1 && (hooks & RulesNative.HookFallSpeed) == 0;
@@ -53,13 +57,15 @@ internal static class RulesCrafting
         var noCollect = rules.LootReach?.Collects == true && !lootCollect;
         var noInstant = rules.InstantPickup && !lootInstant;
         if (!noCraft && !noKeep && !noFly && !noSteer && !noClip && !noGlider && !noFall && !noAltarPlacement && !noAltarRemoval &&
-            !noRadius && !noMineAny && !noAirJumps && !noUpdrafts && !noRoll && !noReach && !noCollect && !noInstant)
+            !noRadius && !noMineAny && !noAirJumps && !noUpdrafts && !noRoll && !noTurn && !noDive && !noReach && !noCollect && !noInstant)
             return rules;
         var denied = rules.Denied.ToList();
         if (noCraft) denied.Add("freeCraftingUnavailable");
         if (noKeep) denied.Add("keepConsumablesUnavailable");
         if (noFly) denied.Add("characterFlightUnavailable");
         if (noSteer) denied.Add("glideSteerUnavailable");  // GlideBoost then flies as before
+        if (noTurn) denied.Add("glideTurnUnavailable");  // the glider steers on, at the game's turn rate
+        if (noDive) denied.Add("glideDiveUnavailable");
         if (noClip) denied.Add("noClipUnavailable");
         if (noGlider) denied.Add("noGliderUnavailable");
         if (noFall) denied.Add("fallSpeedUnavailable");
@@ -83,7 +89,12 @@ internal static class RulesCrafting
             ActiveAltarPlacement = noAltarPlacement ? ActiveAltarPlacementRules.None : rules.ActiveAltarPlacement,
             IgnoreActiveAltarRemovalInhibitors = rules.IgnoreActiveAltarRemovalInhibitors && !noAltarRemoval,
             FreeCrafting = rules.FreeCrafting && !noCraft, KeepConsumables = rules.KeepConsumables && !noKeep,
-            CharacterFlight = noFly ? CharacterFlightMode.Off : rules.CharacterFlight, GlideSteer = noSteer ? null : rules.GlideSteer,
+            CharacterFlight = noFly ? CharacterFlightMode.Off : rules.CharacterFlight,
+            GlideSteer = noSteer ? null : noTurn || noDive ? rules.GlideSteer! with
+            {
+                TurnFactor = noTurn ? null : rules.GlideSteer.TurnFactor,
+                DiveOnHeldForward = rules.GlideSteer.DiveOnHeldForward && !noDive,
+            } : rules.GlideSteer,
             DigRadius = noRadius ? 1 : rules.DigRadius, RakeRadius = noRadius ? 1 : rules.RakeRadius,
             OvergrowthRadius = noRadius ? 1 : rules.OvergrowthRadius, DecayRadius = noRadius ? 1 : rules.DecayRadius,
             MineAnyMaterial = rules.MineAnyMaterial && !noMineAny,

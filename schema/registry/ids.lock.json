@@ -20471,7 +20471,8 @@
           "symbol": "speed/GraphEval",
           "modes": [],
           "taps": [
-            "entry"
+            "entry",
+            "poseReady"
           ],
           "thread": "jobWorker",
           "params": [
@@ -20496,11 +20497,24 @@
               "writes": [
                 "deltaSeconds:f32@xmm3"
               ]
+            },
+            {
+              "name": "poseReady",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "instance:opaquePtr@rdi",
+                "poseStack:opaquePtr@rcx",
+                "graph:constOpaquePtr@r14",
+                "pass:u8@r15b"
+              ],
+              "writes": []
             }
           ],
           "capability": "combat.action_speed",
           "tapCapabilities": [
-            "combat.action_speed"
+            "combat.action_speed",
+            "visuals.bone_layer"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -20508,6 +20522,11 @@
             {
               "symbol": "speed/GraphEval",
               "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "anim/GraphPoseReady",
+              "mutatesMemory": true,
               "order": null
             }
           ],
@@ -36666,7 +36685,7 @@
         },
         "characters.decodeEntity": {
           "id": 652,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "server",
           "stability": "internal",
@@ -36693,7 +36712,7 @@
         },
         "decisions.buildBlockLoop": {
           "id": 653,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36738,7 +36757,7 @@
         },
         "decisions.buildPropLoop": {
           "id": 654,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36782,7 +36801,7 @@
         },
         "decisions.buildCursorTransform": {
           "id": 655,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36808,7 +36827,7 @@
         },
         "render.allocateBindlessRange": {
           "id": 656,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -37249,7 +37268,7 @@
         },
         "markers.mapIconDraw": {
           "id": 674,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -37276,7 +37295,7 @@
         },
         "creatures.exportJoints": {
           "id": 676,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -41646,6 +41665,189 @@
           "callingConvention": "win64",
           "sret": false
         },
+        "world.travelChecks": {
+          "id": 900,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TravelGateRet",
+          "modes": [],
+          "taps": [
+            "gate",
+            "stateTest"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "gate",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "stateTest",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "mayStart:u8@al",
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": [
+                "mayStart:u8@al"
+              ]
+            }
+          ],
+          "capability": "world.travel_rules",
+          "tapCapabilities": [
+            "world.travel_rules",
+            "world.travel_rules.glide"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TravelGateRet",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelStateTest",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
+        },
+        "world.travelCasts": {
+          "id": 901,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TravelAsk",
+          "modes": [],
+          "taps": [
+            "ask",
+            "started",
+            "passEnd"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "ask",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "input:opaquePtr@rdi",
+                "control:opaquePtr@r13",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "started",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "input:opaquePtr@rdi",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "passEnd",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "world.travel_casts",
+          "tapCapabilities": [
+            "world.travel_casts",
+            "world.travel_casts",
+            "world.travel_casts"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TravelAsk",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelStarted",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelPassEnd",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
+        },
+        "world.teleportLanding": {
+          "id": 902,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TeleportApply",
+          "modes": [],
+          "taps": [
+            "hold"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "hold",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "programCtx:opaquePtr@rsi",
+                "frameBase:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": [
+                "nextIp:u64@rip"
+              ]
+            }
+          ],
+          "capability": "world.teleport_wait",
+          "tapCapabilities": [
+            "world.teleport_wait"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TeleportApplyHold",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
+        },
         "world.actorRotation": {
           "id": 1030,
           "since": "1.0.0",
@@ -43335,189 +43537,6 @@
               "symbol": "players/LocalTravelRefusal.TravelCheckCall"
             }
           ]
-        },
-        "world.travelChecks": {
-          "id": 900,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "world/TravelGateRet",
-          "modes": [],
-          "taps": [
-            "gate",
-            "stateTest"
-          ],
-          "thread": "jobWorker",
-          "params": [],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [
-            {
-              "name": "gate",
-              "mode": "observe",
-              "checked": true,
-              "reads": [
-                "frameBase:opaquePtr@rbp",
-                "programCtx:opaquePtr@rsi"
-              ],
-              "writes": []
-            },
-            {
-              "name": "stateTest",
-              "mode": "modify",
-              "checked": true,
-              "reads": [
-                "mayStart:u8@al",
-                "frameBase:opaquePtr@rbp",
-                "programCtx:opaquePtr@rsi"
-              ],
-              "writes": [
-                "mayStart:u8@al"
-              ]
-            }
-          ],
-          "capability": "world.travel_rules",
-          "tapCapabilities": [
-            "world.travel_rules",
-            "world.travel_rules.glide"
-          ],
-          "callingConvention": "win64",
-          "sret": false,
-          "tapOptions": [
-            {
-              "symbol": "world/TravelGateRet",
-              "mutatesMemory": true,
-              "order": null
-            },
-            {
-              "symbol": "world/TravelStateTest",
-              "mutatesMemory": false,
-              "order": null
-            }
-          ]
-        },
-        "world.travelCasts": {
-          "id": 901,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "world/TravelAsk",
-          "modes": [],
-          "taps": [
-            "ask",
-            "started",
-            "passEnd"
-          ],
-          "thread": "jobWorker",
-          "params": [],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [
-            {
-              "name": "ask",
-              "mode": "observe",
-              "checked": true,
-              "reads": [
-                "input:opaquePtr@rdi",
-                "control:opaquePtr@r13",
-                "programCtx:opaquePtr@rsi"
-              ],
-              "writes": []
-            },
-            {
-              "name": "started",
-              "mode": "observe",
-              "checked": true,
-              "reads": [
-                "input:opaquePtr@rdi",
-                "programCtx:opaquePtr@rsi"
-              ],
-              "writes": []
-            },
-            {
-              "name": "passEnd",
-              "mode": "observe",
-              "checked": true,
-              "reads": [
-                "frameBase:opaquePtr@rbp"
-              ],
-              "writes": []
-            }
-          ],
-          "capability": "world.travel_casts",
-          "tapCapabilities": [
-            "world.travel_casts",
-            "world.travel_casts",
-            "world.travel_casts"
-          ],
-          "callingConvention": "win64",
-          "sret": false,
-          "tapOptions": [
-            {
-              "symbol": "world/TravelAsk",
-              "mutatesMemory": true,
-              "order": null
-            },
-            {
-              "symbol": "world/TravelStarted",
-              "mutatesMemory": false,
-              "order": null
-            },
-            {
-              "symbol": "world/TravelPassEnd",
-              "mutatesMemory": true,
-              "order": null
-            }
-          ]
-        },
-        "world.teleportLanding": {
-          "id": 902,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "world/TeleportApply",
-          "modes": [],
-          "taps": [
-            "hold"
-          ],
-          "thread": "jobWorker",
-          "params": [],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [
-            {
-              "name": "hold",
-              "mode": "modify",
-              "checked": true,
-              "reads": [
-                "programCtx:opaquePtr@rsi",
-                "frameBase:opaquePtr@rbp",
-                "stack:opaquePtr@rsp"
-              ],
-              "writes": [
-                "nextIp:u64@rip"
-              ]
-            }
-          ],
-          "capability": "world.teleport_wait",
-          "tapCapabilities": [
-            "world.teleport_wait"
-          ],
-          "callingConvention": "win64",
-          "sret": false,
-          "tapOptions": [
-            {
-              "symbol": "world/TeleportApplyHold",
-              "mutatesMemory": false,
-              "order": null
-            }
-          ]
         }
       },
       "retired": {},
@@ -43939,6 +43958,83 @@
   },
   "retiredRegistries": {},
   "declared": {
+    "kiln:bodyPlaces": {
+      "version": "1.0.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        },
+        {
+          "version": "1.0.0",
+          "freeze": true
+        }
+      ],
+      "stability": "stable",
+      "frozen": "1.0.0",
+      "contract": {
+        "kind": "definitions",
+        "typeName": "KilnBodyPlace",
+        "declaredBy": "kiln",
+        "backend": "binder",
+        "side": "both",
+        "ids": {
+          "game": "game:<slot>: the BodyPartSlot's name in lower case (game:head, game:upperarms)",
+          "mod": "<mod>:<place>",
+          "rule": "A place's full name, as saved looks have it, in lower case."
+        },
+        "entry": {
+          "add": false,
+          "remove": false
+        },
+        "raw": "refused",
+        "entries": [
+          "game:beard",
+          "game:chest",
+          "game:collar",
+          "game:crotch",
+          "game:eyebrow",
+          "game:feet",
+          "game:hair",
+          "game:hands",
+          "game:head",
+          "game:lowerarms",
+          "game:lowerlegs",
+          "game:neck",
+          "game:upperarms",
+          "game:upperlegs",
+          "game:waist"
+        ],
+        "names": {
+          "types": {},
+          "enums": {},
+          "properties": {}
+        },
+        "editsPerCall": 4096,
+        "traits": []
+      },
+      "fields": {
+        "game": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "default": false
+        },
+        "parts": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 65535,
+          "default": 0
+        }
+      },
+      "retired": {}
+    },
     "kiln:clearance": {
       "version": "1.0.0",
       "since": "0.1.0",

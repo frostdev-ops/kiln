@@ -109,7 +109,7 @@ You need:
 |---|---|
 | `steamcmd` | downloads the server |
 | GE-Proton (in a Steam `compatibilitytools.d` folder) or your distro's wine | runs the server |
-| Linux 6.14 or newer, for `/dev/ntsync` | fast Wine sync; set `require_ntsync = false` in the instance file to run without |
+| Linux 5.16 or newer with GE-Proton, or Linux 6.14 or newer with `/dev/ntsync` | full speed with players online ([why](linux-server.md#install-and-prefix)); the server also starts without, and `kilnctl` warns that it will be slow |
 | `python3`, GNU `tar`, `systemctl` | used by some commands |
 
 From the release, put `kilnctl` in `~/.local/bin` (the systemd units expect it there; on GitHub the file is called

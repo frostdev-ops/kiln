@@ -245,7 +245,7 @@ internal static class TamingViewCodec
                     DisplayName = name, DisplayNameSource = source,
                 });
             }
-            if (!r.End) { error = "trailing bytes"; return null; }
+            if (!TransportPadding.Is(r.Rest)) { error = "trailing bytes"; return null; }
             return new TamingOwnerView(epoch, session, seq, list.AsReadOnly());
         }
         catch (FormatException e)
@@ -260,6 +260,7 @@ internal static class TamingViewCodec
         private readonly ReadOnlySpan<byte> _d = data;
         private int _p;
         public bool End => _p == _d.Length;
+        public ReadOnlySpan<byte> Rest => _d[_p..];
 
         public ReadOnlySpan<byte> Take(int n)
         {

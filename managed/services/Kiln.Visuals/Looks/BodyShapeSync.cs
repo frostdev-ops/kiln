@@ -252,6 +252,8 @@ internal static unsafe class BodyShapeSync
     {
         if (entity.IsNone) return;
         EnsureStarted();
+        // kiln:bodies carries the factors alone; the proportions go on kiln:body-proportions (ProportionSync.cs)
+        if (shape?.Proportions is not null) shape = shape with { Proportions = null };
         var normal = shape is null || shape.IsNormal;
         lock (Gate)
         {

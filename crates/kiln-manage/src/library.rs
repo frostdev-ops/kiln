@@ -479,6 +479,7 @@ const KILN_BUILTIN_RUNTIME_PLUGINS: &[&str] = &[
     "kiln-labbot.dll",
     "kiln-markers.dll",
     "kiln-net.dll",
+    "kiln-nightlight.dll",
     "kiln-npcai.dll",
     "kiln-npcspeech.dll",
     "kiln-pacing.dll",

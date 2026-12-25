@@ -40,6 +40,7 @@
 #include "game_functions/weather.g.h"
 #include "game_functions/world.g.h"
 #include "world_state.h"
+#include "wind.h"  // kiln.wind, a table of its own
 #endif
 #include "../client_reads_internal.h"
 #include "../owner_retire.h"
@@ -2326,6 +2327,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     start_world_state(api, owner);
     if (!kiln::retire::attach(api, owner, &on_owner_retiring))
         logf(KILN_LOG_WARN, "time: this core does not say when a mod goes; its holds stay until released or the world closes");
+    kiln::wind::start(api, owner);  // kiln.wind (the cloud drift, the weather at a place): on its own feature
 
     const uintptr_t set_fn = gf::time::setTimeOfDay::address();
     if (!feat("time.read") || !set_fn || !gf::time::getGameTime::is_resolved() ||

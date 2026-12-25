@@ -185,7 +185,7 @@ def cmd_morphs(a):
                     totals["deltas_different"] += 1
                     worst = max(worst, max(abs(p - q) for u, v in zip(ours, game) for p, q in zip(u, v)))
         totals["worst_abs_m"] = max(totals["worst_abs_m"], worst)
-        failed = [n for n, ok in report["checks"].items() if not ok and n != "winding_like_vanilla"]
+        failed = [n for n, ok in report["checks"].items() if not ok]
         if worst > 1e-6:
             fine = False
         if failed or report["problems"] or not fine:
@@ -242,7 +242,7 @@ def cmd_attach(a):
             for u, w in zip(mesh.decode_group(m, x)["positions"], mesh.decode_group(om, y)["positions"]):
                 worst = max(worst, math.dist(u, w))
         totals["worst_m"] = max(totals["worst_m"], worst)
-        failed = [n for n, ok in report["checks"].items() if not ok and n != "winding_like_vanilla"]  # some of the game's models have mixed winding
+        failed = [n for n, ok in report["checks"].items() if not ok]
         if c["skinningMap"] == [head] and worst < 1e-4 and not failed and not report["problems"]:
             totals["ok"] += 1
         else:

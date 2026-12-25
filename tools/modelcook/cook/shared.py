@@ -25,7 +25,7 @@ def mesh_key(base_dir, st, transparent=()):
     """What a model step's render data follows from, as a server knows it too (it makes none). transparent: which of its materials are the mod's
     transparent blocks (recipe._transparent): their surfaces have vertex data of another format."""
     files = tuple(os.path.normcase(os.path.abspath(base_dir / f)) for f in [st["gltf"], *st.get("lods", [])])
-    return files, st.get("skeleton"), str(st.get("attach")), transparent
+    return files, st.get("skeleton"), str(st.get("attach")), st.get("bones"), transparent
 
 
 def _named(have, want):

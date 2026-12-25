@@ -50,7 +50,9 @@ public sealed class CommandTests : IDisposable
         var good = PetCommandCodec.Write(new PetCommand(PetCommandKind.Stay, PetA));
         string? Why(byte[] b) { Assert.Null(PetCommandCodec.Read(b, out var e)); return e; }
         Assert.Equal("truncated", Why(good[..^1]));
-        Assert.Equal("oversized", Why([.. good, 0]));
+        // (a single zero byte is the transport's padding, not a longer command: the next test)
+        Assert.Equal("oversized", Why([.. good, 1]));
+        Assert.Equal("oversized", Why([.. good, 0, 0, 0, 0]));
         var b1 = good.ToArray(); b1[0] = 9;
         Assert.Equal("protocol", Why(b1));
         var b2 = good.ToArray(); b2.AsSpan(1, 16).Clear();
@@ -81,11 +83,33 @@ public sealed class CommandTests : IDisposable
         Assert.Equal("truncated", t);
         Assert.Null(PetCommandCodec.ReadAnswer([.. bytes, 1], out var tr));
         Assert.Equal("trailing bytes", tr);
+        Assert.Null(PetCommandCodec.ReadAnswer([.. bytes, 0, 0, 0, 0], out var four));
+        Assert.Equal("trailing bytes", four);
         var bad = bytes.ToArray(); bad[17] = 2;
         Assert.Null(PetCommandCodec.ReadAnswer(bad, out var r));
         Assert.Equal("value out of range", r);
-        Assert.Null(PetCommandCodec.ReadAnswer(new byte[PetCommandCodec.MaxAnswerBytes + 1], out var big));
+        // (up to 3 bytes over the largest answer can be padding)
+        Assert.Null(PetCommandCodec.ReadAnswer(new byte[PetCommandCodec.MaxAnswerBytes + 4], out var big));
         Assert.Equal("oversized", big);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void The_transport_s_padding_changes_neither_a_command_nor_its_answer(int zeros)
+    {
+        // kiln#448: the game's transport pads a one-frame message to a multiple of 4, so every player's 62-byte command
+        // arrived as 64 bytes and was refused every time
+        var command = new PetCommand(PetCommandKind.Attack, PetA) { Target = new EntityId(9) };
+        Assert.Equal(command, PetCommandCodec.Read([.. PetCommandCodec.Write(command), .. new byte[zeros]], out var why));
+        Assert.Null(why);
+        foreach (var answer in new[] { new PetCommandAnswer(true, null, Guid.NewGuid(), 7),
+                     new PetCommandAnswer(false, new string('x', PetCommandCodec.MaxReasonBytes), Guid.NewGuid(), 42) })  // the largest
+        {
+            Assert.Equal(answer, PetCommandCodec.ReadAnswer([.. PetCommandCodec.WriteAnswer(answer), .. new byte[zeros]], out why));
+            Assert.Null(why);
+        }
     }
 
     // ---- the server's side ----

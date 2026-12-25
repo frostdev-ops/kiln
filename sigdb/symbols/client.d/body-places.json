@@ -1,0 +1,173 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Parts in mods' places (kiln.visuals, since 0.2.0-dev.33.34): the instance calls the game's equipment worker makes for its own 24 slots, which Kiln makes for one more model per mod's place. Each call in body/EquipmentWorker goes to a thunk (rcx = [rcx + body/render.instances], then a jump to the renderer's function); Kiln calls the function with the scene renderer. The component layouts it reads are from kiln.types, not from here. Static reads only; identical call sites on every measured client (26430625, 27054636, 27063612, 27093864, 27234833, 27410447).",
+  "symbols": {
+    "@body/EquipmentWorker.bind": {
+      "comment": "A new instance (handle in r13d) is bound to the character's pose: (scene, span of handles, pose handle r8d). Return address 0x38e971 on 27410447.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "48 C7 45 ?? 01 00 00 00 48 8D 44 24 ?? 48 8B CB 48 89 45 ?? E8 {body/InstanceBindPoseThunk:rel32}"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.transform": {
+      "comment": "Every frame one of two calls with (scene, span of handles, span of transforms), by RenderTeleportCount.wasTeleported: the transform, or the teleport (which also drops the motion history).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "41 80 7A 01 00 48 8D 44 24 ?? 44 89 6C 24 ?? 48 8B CB 75 ?? 48 89 55 ?? 4C 8D 45 ?? 48 8D 55 ?? 48 C7 45 ?? 01 00 00 00 48 89 45 ?? 48 C7 45 ?? 01 00 00 00 E8 {body/InstanceSetTransformsThunk:rel32} EB ?? 48 89 55 ?? 4C 8D 45 ?? 48 8D 55 ?? 48 C7 45 ?? 01 00 00 00 48 89 45 ?? 48 C7 45 ?? 01 00 00 00 E8 {body/InstanceTeleportThunk:rel32}"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.blend": {
+      "comment": "The slot's blend shapes after ApplyBlendShapes: (scene, handle edx, span of {shape GUID, weight}, at most 4).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "4C 8D 45 ?? 49 8B 4D 00 8B D3 48 89 45 ?? 48 8B 85 ?? ?? ?? ?? 48 89 45 ?? E8 {body/InstanceSetBlendShapesThunk:rel32}"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.visible": {
+      "comment": "The last call per slot: (scene, span of handles, views 0xffffffff, visible r9b): false for a slot of the hide mask.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "44 0F B6 8D ?? ?? ?? ?? 48 8D 55 ?? 49 8B 4F ?? 41 B8 FF FF FF FF 89 85 ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 48 89 45 ?? 48 C7 45 ?? 01 00 00 00 E8 {body/InstanceSetVisibilityThunk:rel32}"
+        }
+      ]
+    },
+    "@body/InstanceBindPoseThunk.target": {
+      "comment": "27410447 0xf8420 -> 0x114220",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceBindPoseThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceBindPose:rel32}"
+        }
+      ]
+    },
+    "@body/InstanceSetTransformsThunk.target": {
+      "comment": "27410447 0xf75e0 -> 0x10ea40 (a stub that passes teleport = 0 on)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceSetTransformsThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceSetTransforms:rel32}"
+        }
+      ]
+    },
+    "@body/InstanceTeleportThunk.target": {
+      "comment": "27410447 0xf87f0 -> 0x115790",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceTeleportThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceTeleport:rel32}"
+        }
+      ]
+    },
+    "@body/InstanceSetBlendShapesThunk.target": {
+      "comment": "27410447 0xf8360 -> 0x113cc0",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceSetBlendShapesThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceSetBlendShapes:rel32}"
+        }
+      ]
+    },
+    "@body/InstanceSetBlendShapes": {
+      "comment": "The setter reads the instance's own list: the count (a byte) and the entries of 20 bytes {shape GUID, weight}; the instance comes from a lookup by handle (a leaf that only reads).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceSetBlendShapes",
+            "size": 128
+          },
+          "pattern": "49 83 78 08 04 49 8B F8 48 8B E9 0F 87 ?? ?? ?? ?? 41 B0 01 48 89 74 24 38 E8 {body/InstanceLookup:rel32} 48 8B F0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 47 08 0F B6 8E {body/instance.blend_count:d32} 48 3B C8 75 ?? 4C 8D 04 89 48 8D 04 80 49 C1 E0 02 48 C1 E0 02 4C 3B C0 75 ?? 48 8B 17 48 8D 8E {body/instance.blend_entries:d32} E8"
+        }
+      ]
+    },
+    "@body/InstanceSetVisibilityThunk.target": {
+      "comment": "27410447 0xf8e00 -> 0x100c20",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceSetVisibilityThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceSetVisibility:rel32}"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.body_places": {
+      "comment": "Kiln's own instances beside the equipment worker's: create, remove, bind, transform, teleport, colours, gradient and visibility, and a model reference held while the next model loads.",
+      "symbols": [
+        "body/EquipmentWorker",
+        "@body/EquipmentWorker.bind",
+        "@body/EquipmentWorker.transform",
+        "@body/EquipmentWorker.visible",
+        "@body/EquipmentWorker.params",
+        "@body/EquipmentWorker.gradient",
+        "@body/InstanceBindPoseThunk.target",
+        "@body/InstanceSetTransformsThunk.target",
+        "@body/InstanceTeleportThunk.target",
+        "@body/InstanceSetVisibilityThunk.target",
+        "@body/InstanceColorThunk.target",
+        "@body/InstanceGradientThunk.target",
+        "body/InstanceSetColor",
+        "body/InstanceSetGradient",
+        "visuals/CreateInstance",
+        "visuals/RemoveInstances",
+        "visuals/ModelCreate",
+        "visuals/ModelDestroy",
+        "visuals/AcquireModel",
+        "visuals/ReleaseModel"
+      ],
+      "constants": [
+        "body/render.instances",
+        "visuals/scene.models"
+      ]
+    },
+    "visuals.body_places_blend": {
+      "comment": "The blend shapes of an instance (hidden body regions).",
+      "symbols": [
+        "body/EquipmentWorker",
+        "@body/EquipmentWorker.blend",
+        "@body/InstanceSetBlendShapesThunk.target",
+        "@body/InstanceSetBlendShapes"
+      ],
+      "constants": [
+        "body/render.instances",
+        "body/instance.blend_count",
+        "body/instance.blend_entries"
+      ]
+    }
+  }
+}

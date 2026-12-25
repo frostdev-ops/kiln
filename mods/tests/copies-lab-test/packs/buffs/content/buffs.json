@@ -1,0 +1,8 @@
+{ "format": 1, "buffs": {
+  "add": [
+    { "guid": "c0b1e500-0000-4000-8000-00000000000a", "name": "CL_Buff_A", "base": "0x5f5d2f5c", "fields": { "impactValues.0x65d4559d": -0.2 } },
+    { "guid": "c0b1e500-0000-4000-8000-00000000000b", "name": "CL_Buff_B", "base": "0x5f5d2f5c", "fields": { "impactValues.0x65d4559d": -0.8 } },
+    { "guid": "c0b1e500-0000-4000-8000-00000000000c", "name": "CL_Buff_C", "base": "0x5f5d2f5c" }
+  ],
+  "0x5f5d2f5c": { "impactValues.0x65d4559d": -0.6 }
+} }

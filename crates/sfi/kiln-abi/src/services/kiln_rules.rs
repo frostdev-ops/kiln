@@ -28,10 +28,15 @@ pub const KILN_RULES_FLIGHT_POSE_SUPERMAN: i32 = 0;
 pub const KILN_RULES_FLY_ANYWHERE: i32 = 1;
 pub const KILN_RULES_FREE_CRAFTING: i32 = 512;
 pub const KILN_RULES_GLIDE_BOOST: i32 = 256;
+pub const KILN_RULES_GLIDE_DIVE_ON_HELD: i32 = 1;
+pub const KILN_RULES_GLIDE_PULL_UP_SET: i32 = 4;
 pub const KILN_RULES_GLIDE_STEER: i32 = 8192;
 pub const KILN_RULES_GLIDE_STRENGTH: i32 = 8388608;
+pub const KILN_RULES_GLIDE_TURN_SET: i32 = 2;
 pub const KILN_RULES_GLIDE_UNLIMITED: i32 = 128;
 pub const KILN_RULES_HOOK2_AIR_JUMPS: i32 = 1;
+pub const KILN_RULES_HOOK2_GLIDE_DIVE: i32 = 16;
+pub const KILN_RULES_HOOK2_GLIDE_TURN: i32 = 8;
 pub const KILN_RULES_HOOK2_LANDING_ROLL: i32 = 4;
 pub const KILN_RULES_HOOK2_UPDRAFTS: i32 = 2;
 pub const KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT: i32 = 16777216;
@@ -128,6 +133,8 @@ pub struct KilnRulesPlayer {
     pub glide_dive_thrust: f32,
     pub glide_dive_max: f32,
     pub glide_pull_up: f32,
+    pub glide_turn: f32,
+    pub glide_options: u32,
 }
 
 #[repr(C)]

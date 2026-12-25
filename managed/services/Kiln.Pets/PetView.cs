@@ -205,7 +205,7 @@ internal static class PetViewCodec
                 var id = new PetId(new Guid(r.Take(16)));
                 states[id] = (PetOrderState)r.U8();
             }
-            if (!r.End) { error = "trailing bytes"; return null; }
+            if (!TransportPadding.Is(r.Rest)) { error = "trailing bytes"; return null; }
             return new PetViewOrders(epoch, session, seq, states);
         }
         catch (FormatException e)
@@ -290,7 +290,7 @@ internal static class PetViewCodec
                     StateRevision = state, DurableRevision = durable, ShowBar = (flags & Bar) != 0, ShowMarker = (flags & Marker) != 0,
                 });
             }
-            if (!r.End) { error = "trailing bytes"; return null; }
+            if (!TransportPadding.Is(r.Rest)) { error = "trailing bytes"; return null; }
             return new PetOwnerView(epoch, session, seq, list.AsReadOnly());
         }
         catch (FormatException e)
@@ -305,6 +305,7 @@ internal static class PetViewCodec
         private readonly ReadOnlySpan<byte> _d = data;
         private int _p;
         public bool End => _p == _d.Length;
+        public ReadOnlySpan<byte> Rest => _d[_p..];
 
         public ReadOnlySpan<byte> Take(int n)
         {

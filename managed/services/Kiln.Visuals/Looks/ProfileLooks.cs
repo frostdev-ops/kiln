@@ -72,6 +72,7 @@ internal sealed class ProfileLooks : IServerCharacterLooks
         if (all || n.Eyes != null) o.Eyes = split.Eyes;
         // a preset: its own parts (Resolve's WithPreset, in the split) in place of the stored ones; the named ones are in it too
         if (all) o.Parts = split.Parts is { Count: > 0 } given ? new(given, StringComparer.OrdinalIgnoreCase) : null;
+        if (all) o.Places = split.Places;   // a preset's places replace what was in places
         if (n.Parts is { Count: > 0 } parts)
         {
             foreach (var slotName in parts.Keys)
@@ -104,13 +105,33 @@ internal sealed class ProfileLooks : IServerCharacterLooks
 
     public ShapeFactors? CaptureShape(CharacterKey key) =>
         AppearanceRuntime.CarriedShape(key) is { IsNormal: false } s
-            ? new ShapeFactors(s.Height, s.Width, s.Labels, s.Colliders, s.Step, s.Camera)
+            ? new ShapeFactors(s.Height, s.Width, s.Labels, s.Colliders, s.Step, s.Camera, FactorsOf(s.Proportions))
             : null;
+
+    public void ValidateShape(ShapeFactors shape)
+    {
+        try { _ = ShapeOf(shape); }
+        catch (ArgumentException e) { throw new InvalidDataException(e.Message); }
+    }
 
     internal static BodyShape ShapeOf(ShapeFactors f) => new()
     {
         Height = f.Height, Width = f.Width, Labels = f.Labels, Colliders = f.Colliders, Step = f.Step, Camera = f.Camera,
+        Proportions = f.Proportions is not { } p ? null : new BodyProportions
+        {
+            Head = SizeOf(p.Head), Neck = SizeOf(p.Neck), Torso = SizeOf(p.Torso), Arms = SizeOf(p.Arms),
+            Hands = SizeOf(p.Hands), Legs = SizeOf(p.Legs), Feet = SizeOf(p.Feet),
+            Bones = p.Bones?.ToDictionary(b => b.Key, b => SizeOf(b.Value)!, StringComparer.Ordinal)!,
+        },
     };
+
+    private static BoneSize? SizeOf(SizeFactors? f) => f is null ? null : new BoneSize(f.Length, f.Thickness);
+
+    private static SizeFactors? FactorsOf(BoneSize? s) => s is null ? null : new SizeFactors(s.Length, s.Thickness);
+
+    private static ProportionFactors? FactorsOf(BodyProportions? p) => p is null ? null : new ProportionFactors(
+        FactorsOf(p.Head), FactorsOf(p.Neck), FactorsOf(p.Torso), FactorsOf(p.Arms), FactorsOf(p.Hands), FactorsOf(p.Legs),
+        FactorsOf(p.Feet), p.Bones.Count == 0 ? null : p.Bones.ToDictionary(b => b.Key, b => FactorsOf(b.Value)!, StringComparer.Ordinal));
 
     internal static CharacterLook Resolve(AppearanceNames n, byte[]? current)
     {

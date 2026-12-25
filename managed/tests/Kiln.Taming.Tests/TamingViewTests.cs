@@ -40,6 +40,25 @@ public sealed class TamingViewTests
         Assert.Throws<ArgumentException>(() => TamingViewCodec.Write(v with { Attempts = [Sample(17)] }));
     }
 
+    [Theory]
+    [InlineData(TamingViewCodec.Protocol1)]
+    [InlineData(TamingViewCodec.Protocol2)]
+    public void The_transport_s_padding_does_not_change_a_view(byte protocol)
+    {
+        // kiln#448: the game's transport pads a one-frame message with zeros to a multiple of 4
+        var bytes = TamingViewCodec.Write(new TamingOwnerView(7, 0x1234, 9, [Sample()]), protocol);
+        for (var zeros = 1; zeros <= 3; zeros++)
+        {
+            var back = TamingViewCodec.Read([.. bytes, .. new byte[zeros]], out var why);
+            Assert.Null(why);
+            Assert.Equal(bytes, TamingViewCodec.Write(back!, protocol));
+        }
+        Assert.Null(TamingViewCodec.Read([.. bytes, 1], out var nonzero));
+        Assert.Equal("trailing bytes", nonzero);
+        Assert.Null(TamingViewCodec.Read([.. bytes, 0, 0, 0, 0], out var four));
+        Assert.Equal("trailing bytes", four);
+    }
+
     [Fact]
     public void A_mod_cannot_clear_costs_or_attempts_in_the_shared_owner_view()
     {

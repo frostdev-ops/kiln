@@ -7,8 +7,9 @@ The clock reads three counters and the frames-in-flight count on the game's grap
 device, whose renderer is the application's target renderer). Their offsets are captured where the game's own code
 uses them: BeginFrame raises the completed frame and stamps the slot it takes with the next frame, EndFrame stores the
 next frame as the submitted one and counts it on, the device's teardown drains 2 x frames-in-flight slots. The S5
-scope rule: every name the fragment adds is an input of render.gpu_frames only, and losing any of them holds exactly
-that feature (the character preview and every other feature keep their state).
+scope rule: every name the fragment adds is an input of render.gpu_frames only, but for the ones SHARERS names, and
+losing any of them holds exactly that feature and its sharers (the character preview and every other feature keep their
+state).
 
     KILN_GPU_FRAMES_CLIENT_EXES=<26430625 copy>:<27054636 copy>:<27063612 copy>:<27093864 copy> \\
         python3 -I -m unittest discover -s tools/sigport/tests -p test_gpu_frames.py
@@ -64,6 +65,15 @@ SHARED_SYMBOLS = ["preview/RecordFrame", "preview/RenderGraphOwner", "preview/Vu
 SHARED_CONSTANTS = ["preview/app.target_renderer", "preview/owner.device", "preview/device.backend"]
 SHARED_VALUES = {"preview/app.target_renderer": 0x5A0, "preview/owner.device": 8, "preview/device.backend": 0x278}
 OWN = ["@render/BeginFrame", "@render/EndFrame", "@render/DeviceDrain", "@render/RenderGraphOwner.field"]
+# names of the fragment another feature reads on purpose: kiln.ui.native_image takes the same way to the device
+# (native_images.cpp: renderer -> render-graph owner -> device) and needs the clock anyway, and so does 1.0's model
+# overlay (overlay_store.cpp)
+SHARERS = {"render/renderer.graph_owner": {"ui.native_images", "ui.model_overlay"}}
+
+
+def held_by(names):
+    """The features that fall when `names` are lost."""
+    return {FEATURE}.union(*(SHARERS.get(n, set()) for n in names))
 
 
 def clients():
@@ -130,16 +140,17 @@ class GpuFramesDefinitions(unittest.TestCase):
         for name, f in self.client["features"].items():
             if name == FEATURE:
                 continue
-            self.assertFalse(own_names & (set(f.get("symbols", [])) | set(f.get("constants", []))), name)
+            shared = {n for n, sharers in SHARERS.items() if name in sharers}
+            self.assertEqual(shared, own_names & (set(f.get("symbols", [])) | set(f.get("constants", []))), name)
 
     def test_a_lost_definition_holds_exactly_the_feature(self):
         # the names a lost definition takes with it (its captures, the constants that then miss a vote) are read by
-        # render.gpu_frames and by no other feature
+        # render.gpu_frames and its sharers, and by no other feature
         for name in OWN:
             syms, consts = captured_by(self.doc, name)
             lost = {name} | consts
             held = {f for f, d in self.client["features"].items() if lost & (set(d.get("symbols", [])) | set(d.get("constants", [])))}
-            self.assertEqual({FEATURE}, held, name)
+            self.assertEqual(held_by(lost), held, name)
 
     def test_the_character_preview_is_unchanged(self):
         preview = self.client["features"]["ui.character_preview_backend"]
@@ -160,6 +171,7 @@ class GpuFramesDefinitions(unittest.TestCase):
 class GpuFramesSignatures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.doc = json.loads(FRAGMENT.read_text())
         cls.clients = clients()
         cls.results = {}
 
@@ -257,7 +269,7 @@ class GpuFramesSignatures(unittest.TestCase):
             features = self.resolved(build, image, doc)[2]
             changed = {f for f in full if full[f] != features.get(f)}
             with self.subTest(lost=name):
-                self.assertEqual({FEATURE}, changed)
+                self.assertEqual(held_by(captured_by(self.doc, name)[1]), changed)
 
 
 if __name__ == "__main__":

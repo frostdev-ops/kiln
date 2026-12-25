@@ -57,16 +57,91 @@ fn is_server(pid: u32) -> bool {
     String::from_utf8_lossy(argv0).to_ascii_lowercase().ends_with("enshrouded_server.exe")
 }
 
+/// Started for the prefix `want` ([`canon`]).
+fn in_prefix(pid: u32, want: &Path) -> bool {
+    let Ok(env) = fs::read(format!("/proc/{pid}/environ")) else { return false };
+    parse_environ(&env, "WINEPREFIX").map(os_path).is_some_and(|p| canon(&p) == want && same_folder(pid, &p, want))
+}
+
+/// Whether `path` is the folder `ours` for `pid` too: a container's program can name the same path and mean its own.
+#[cfg(target_os = "linux")]
+fn same_folder(pid: u32, path: &Path, ours: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    match (id(&Path::new(&format!("/proc/{pid}/root")).join(path.strip_prefix("/").unwrap_or(path))), id(ours)) {
+        (Some(theirs), Some(ours)) => theirs == ours,
+        _ => true,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn same_folder(_pid: u32, _path: &Path, _ours: &Path) -> bool {
+    true
+}
+
+/// The value of `key` in the environment a process was started with.
+pub fn env_value(pid: u32, key: &str) -> Option<String> {
+    parse_environ(&fs::read(format!("/proc/{pid}/environ")).ok()?, key).map(|v| String::from_utf8_lossy(v).into_owned())
+}
+
+/// The `wineserver` a Wine program of this user joins in `prefix`, found as Wine finds it: the holder of the lock in
+/// `/tmp/.wine-<uid>/server-<device>-<inode>`. So it is never another prefix's (whatever the paths look like), another
+/// user's or, with a /tmp of its own, a container's.
+#[cfg(target_os = "linux")]
+pub fn wineserver(prefix: &Path) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let md = fs::metadata(prefix).ok()?;
+    // SAFETY: plain syscall.
+    let uid = unsafe { libc::getuid() };
+    lock_holder(fs::File::open(format!("/tmp/.wine-{uid}/server-{:x}-{:x}/lock", md.dev(), md.ino())).ok()?.as_raw_fd())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn wineserver(_prefix: &Path) -> Option<u32> {
+    None
+}
+
+/// Who holds the first byte of a file (Wine's lock).
+#[cfg(target_os = "linux")]
+fn lock_holder(fd: std::os::fd::RawFd) -> Option<u32> {
+    // SAFETY: an all-zero flock is valid, and F_GETLK only fills it in.
+    let (r, lock) = unsafe {
+        let mut l: libc::flock = std::mem::zeroed();
+        l.l_type = libc::F_WRLCK as libc::c_short;
+        l.l_whence = libc::SEEK_SET as libc::c_short;
+        l.l_len = 1;
+        (libc::fcntl(fd, libc::F_GETLK, &mut l), l)
+    };
+    (r == 0 && lock.l_type != libc::F_UNLCK as libc::c_short).then(|| u32::try_from(lock.l_pid).ok().filter(|p| *p != 0)).flatten()
+}
+
+/// Wine's own programs, which end with the last program a user started.
+const WINE_OWN: [&str; 11] = [
+    "wineserver", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "explorer.exe", "rpcss.exe", "tabtip.exe",
+    "conhost.exe", "lsass.exe", "start.exe",
+];
+
+/// The programs that keep the wineserver of `prefix` alive: `name (pid n)`, Wine's own left out.
+pub fn programs_in(prefix: &Path) -> Vec<String> {
+    let want = canon(prefix);
+    let mut v: Vec<(u32, String)> = pids()
+        .into_iter()
+        .filter(|&p| in_prefix(p, &want) && alive(p))
+        .filter_map(|p| Some((p, fs::read_to_string(format!("/proc/{p}/comm")).ok()?.trim_end().to_string())))
+        .filter(|(_, c)| !WINE_OWN.contains(&c.as_str()))
+        .collect();
+    v.sort();
+    v.into_iter().map(|(p, c)| format!("{c} (pid {p})")).collect()
+}
+
 /// Server processes running in `prefix`.
 pub fn find_servers(prefix: &Path) -> Vec<u32> {
     let want = canon(prefix);
     let mut v: Vec<u32> = pids()
         .into_iter()
         .filter(|&p| is_server(p))
-        .filter(|&p| {
-            let Ok(env) = fs::read(format!("/proc/{p}/environ")) else { return false };
-            parse_environ(&env, "WINEPREFIX").is_some_and(|v| canon(&os_path(v)) == want)
-        })
+        .filter(|&p| in_prefix(p, &want))
         .filter(|&p| alive(p))
         .collect();
     v.sort();
@@ -155,6 +230,23 @@ pub fn uses_ntsync(pid: u32) -> bool {
         .any(|fd| fs::read_link(fd.path()).is_ok_and(|l| l == Path::new("/dev/ntsync")))
 }
 
+/// Whether a program or a `wineserver` has the shared memory of Wine's fsync (`/dev/shm/wine-<prefix>-fsync`) mapped or
+/// open.
+pub fn uses_fsync(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/maps")).is_ok_and(|m| m.lines().any(names_fsync))
+        || fs::read_dir(format!("/proc/{pid}/fd"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|fd| fs::read_link(fd.path()).is_ok_and(|l| names_fsync(&l.to_string_lossy())))
+}
+
+/// A line of `maps`, or what an open file's link says.
+fn names_fsync(line: &str) -> bool {
+    let path = line.split_once('/').map(|(_, p)| p.strip_suffix(" (deleted)").unwrap_or(p));
+    path.and_then(|p| p.rsplit('/').next()).is_some_and(|n| n.starts_with("wine-") && n.ends_with("-fsync"))
+}
+
 /// Seconds since the process started.
 #[cfg(unix)]
 pub fn uptime(pid: u32) -> Option<Duration> {
@@ -170,4 +262,20 @@ pub fn uptime(pid: u32) -> Option<Duration> {
 #[cfg(not(unix))]
 pub fn uptime(_pid: u32) -> Option<Duration> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fsync_is_seen_in_the_maps_and_the_open_files() {
+        assert!(names_fsync("7f0a1000-7f0a2000 rw-s 00000000 00:1b 12 /dev/shm/wine-9a2f01-fsync"));
+        assert!(names_fsync("7f0a1000-7f0a2000 rw-s 00000000 00:1b 12 /dev/shm/wine-9a2f01-fsync (deleted)"));
+        assert!(names_fsync("/dev/shm/wine-9a2f01-fsync"));
+        assert!(!names_fsync("7f0a1000-7f0a2000 rw-s 00000000 00:1b 12 /dev/shm/wine-9a2f01-esync"));
+        assert!(!names_fsync("7f0a1000-7f0a2000 r-xp 00000000 08:01 12 /opt/wine/lib/ntdll.so"));
+        assert!(!names_fsync("7f0a1000-7f0a2000 rw-p 00000000 00:00 0"));
+        assert!(!names_fsync("socket:[12]"));
+    }
 }

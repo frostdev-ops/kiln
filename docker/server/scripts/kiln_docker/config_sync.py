@@ -513,13 +513,11 @@ def write_kilnctl_instance(
 
     wine = resolve_wine_spec(env, wine_spec_file)
     stop_timeout = env_int("STOP_TIMEOUT", 90, env, minimum=10, maximum=900)
+    # Only a kilnctl before 0.2.0-dev.33.34 (a pinned KILN_VERSION) reads require_ntsync; later ones take ntsync, else
+    # fsync, and `kilnctl run` prints which.
     ntsync_mode = env_str("REQUIRE_NTSYNC", "auto", env).strip().lower()
     if ntsync_mode == "auto":
         require_ntsync = check_ntsync_available(ntsync_dev)
-        if require_ntsync:
-            log_info("ntsync detected and writable (/dev/ntsync); enabling require_ntsync = true")
-        else:
-            log_warn("ntsync unavailable (/dev/ntsync not present or not RW); setting require_ntsync = false")
     elif ntsync_mode in ("true", "1", "yes", "on"):
         require_ntsync = True
     elif ntsync_mode in ("false", "0", "no", "off"):
@@ -564,6 +562,10 @@ def write_kilnctl_instance(
         f"WINEDEBUG = {_toml_str(wine_debug)}",
         'PROTON_DISABLE_LSTEAMCLIENT = "1"',
     ])
+    # kilnctl asks Wine for fsync itself; the container's own WINEFSYNC (0 turns it off) goes over that
+    fsync = env_str("WINEFSYNC", "", env).strip()
+    if fsync:
+        lines.append(f"WINEFSYNC = {_toml_str(fsync)}")
     if not kiln_enable:
         lines.append('KILN_DISABLE = "1"')
 

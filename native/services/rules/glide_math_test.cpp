@@ -654,6 +654,62 @@ int main() {
         check(same, "shape: the server and the player's prediction fly the same path, step for step");
         check(top > 80 && top <= 100.01f, "shape: a diveMaxSpeed over the plane's dive top is reached and held");
     }
+    {
+        // the stick of a boosted glider that is not steered, after the game's control program and a mod's Movement hold
+        struct Game {
+            uint8_t ready = 0;  // the stick has been let go once in this glide
+            float glide(float stick, bool hold) {  // one gliding step: what the plane pitches by
+                float move = hold ? 0.0f : stick;
+                if (!ready && move > 0.5f) move = std::min(move, 0.0f);  // the game: held since before the glide
+                else ready = 1;
+                const float pressed[2] = {0.5f, stick};
+                float out[2] = {};
+                plane_stick(pressed, &move, &ready, out);
+                return out[0] == 0.5f ? out[1] : -100.0f;
+            }
+        };
+        bool same = true;
+        for (float stick : {1.0f, 0.6f, 0.5f, 0.2f, 0.0f, -0.5f, -1.0f}) {
+            Game g;
+            for (int i = 0; i < 3; ++i) same = same && g.glide(stick, false) == stick;
+        }
+        check(same, "stick: no hold, the plane pitches by the stick as pressed, a forward held through the take-off too");
+        Game g;
+        check(g.glide(1.0f, false) == 1.0f && g.glide(1.0f, true) == 0.0f && g.glide(-1.0f, true) == 0.0f &&
+                  g.glide(0.6f, true) == 0.0f && g.glide(1.0f, false) == 1.0f,
+              "stick: a hold that begins and ends in the glide centres it for as long as it lasts");
+        Game h;
+        check(h.glide(1.0f, true) == 0.0f && h.glide(1.0f, false) == 1.0f, "stick: held from the take-off on, then let go");
+        const float pressed[2] = {0.5f, 1.0f}, zero = 0.0f;
+        const uint8_t ready = 1;
+        float a[2] = {}, b[2] = {};
+        plane_stick(pressed, nullptr, &ready, a);
+        plane_stick(pressed, &zero, nullptr, b);
+        check(a[1] == 1.0f && b[1] == 1.0f, "stick: a build without one of the two offsets, the stick as pressed");
+    }
+    {   // the same, read where the glide step finds it
+        StickPlaces at{0x20, 0x10, 0xf8, 0xe0};
+        uint8_t it[0x100]{}, input[0x40]{}, actor_input[0x40]{}, motion[0x100]{};
+        const uint8_t* m = motion;
+        const float pressed[2] = {0.25f, 1.0f};
+        std::memcpy(it + at.motion, &m, sizeof m);
+        std::memcpy(input + at.stick, pressed, sizeof pressed);
+        auto forward = [&](float move, uint8_t ready, const uint8_t* ai) {
+            std::memcpy(actor_input + 0x10, &move, sizeof move);
+            motion[0xe0] = ready;
+            float out[2] = {};
+            read_plane_stick(at, it, input, ai, out);
+            return out[0] == 0.25f ? out[1] : -100.0f;
+        };
+        check(forward(0, 0, actor_input) == 1.0f, "stick, read: a forward from before the glide that the game holds back");
+        check(forward(1, 1, actor_input) == 1.0f && forward(0, 1, actor_input) == 0.0f, "stick, read: a mod's hold centres it");
+        check(forward(0, 1, nullptr) == 1.0f, "stick, read: no ActorInput, as pressed");
+        m = nullptr;
+        std::memcpy(it + at.motion, &m, sizeof m);
+        check(forward(0, 1, actor_input) == 1.0f, "stick, read: no DynamicLocomotion, as pressed");
+        at.move_z = at.motion = at.dive_ready = -1;
+        check(forward(0, 1, actor_input) == 1.0f, "stick, read: a build without the offsets, as pressed");
+    }
     std::printf("glide math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -308,7 +308,9 @@ public override void OnLoad()
   (`schema/kiln-programs.schema.json`).
 - **Results.** `ProgramRegistration`: `Ok = false` with `"not reserved at boot: rebuild the mod and restart the server"`
   when kiln.world reserved nothing under the key for the mod (the file is missing, or the mod was loaded after the server
-  started), or with kiln.world's refusal (another binding holds it). `ArgumentException`: the struct has no `[Query]`,
+  started), or with kiln.world's refusal (another binding holds it; since 0.2.0-dev.33.34 also
+  `<key>: kiln.world refused it: <why>` for a declaration it did not accept or whose program the server world refused,
+  in place of the advice to rebuild). `ArgumentException`: the struct has no `[Query]`,
   the key or the options are not the `[Query]`'s. Before publishing a callback, Define reads the immutable declaration
   reserved at boot for `(mod id, key)` through `kiln.world.budget.program_reservation`. All 16 lists (including their
   name order, required/optional split, and With/Without/AnyOf), flags and interval must match exactly. Query programs

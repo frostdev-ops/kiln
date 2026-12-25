@@ -77,8 +77,9 @@ launch and No starts the game with Kiln idle. Dedicated servers warn in the cons
 `verified-only` keeps Kiln idle on unverified builds. Build-record holds apply in every policy.
 
 ## Tick model
-The dedicated server steps its server world (kind 0) every ~40.9 ms (24.5 Hz); the game's 60 Hz clock advances 2-3
-per step. Per step:
+The dedicated server steps its server world (kind 0) up to 60 times a second (every 16.7 ms) with players online, and
+every ~40.9 ms (24.5 Hz) when it is empty. The game's 60 Hz clock advances 1 per step at full speed, 2-3 on an empty
+server. Per step:
 - **Pre**: posted tasks, then Pre subscribers. No job of the world is running.
 - **step**: the original SimStep.
 - **Post** (only while someone subscribed): `WaitWorldJobs(world)`, then Post subscribers. The server's SimStep
@@ -200,6 +201,7 @@ in a new load context, after the mods that stay loaded (documented, and its refu
 | `boot` | refused, `RestartRequiredBoot: ...`: a mod with boot content in this process, and a mod (or one of its dependents) whose new version adds `boot`; both before anything unloads, so the running versions stay as they were. Boot content (`OnBoot`, `resourcePatches`, `baseRules`, `gearRules`) never changes without a restart |
 | data packs (`content/*.json`) | apply again, whole, from the new files or the previous version (services/content.md "When a reload fails partway"), in the place the mod had in the data-pack order at the start (0.2.0-dev.31.18; before, in its new place after the mods that stayed, so a field another mod's pack sets too could change winners until the next start): a field two mods' packs set goes to the same mod as at the start. An `unload` and a `load` put the mod back in that place too; a mod first loaded after the start comes after the others. A pack that throws leaves nothing of the mod's new version behind |
 | a data pack's `registry` section | composed again with the other mods', in the start's load order; an edit the start fixed waits for a restart (a restart field, a field the start never read, a section or entry operation added after the start): registry.json says `RestartRequired: ...` ([modding/registries](modding/registries/README.md#what-a-reload-changes)) |
+| `assets/assets.json` | not read again: what it registered at the start stays served, also after `unload`, and a change applies at the next start. What the mod's code registered through `Assets` comes off, and the new code registers its own ([mods of data only](modding/manifest.md#mods-of-data-only)) |
 | `blocks/*.json`, `quests/*.json` | apply again (Kiln.Blocks, Kiln.Quests) |
 | registry entry points (`[RegistryEntryPoints]`) | `HotReload` runs; `ModLoad` runs again when there is no `HotReload`; `WorldLoad` runs for the world that exists; `GameStart` does not run again: its edits stay as the start composed them, and when the reloaded code differs the reply says `RestartRequired: <id>'s OnRegistry runs at GameStart only ...` |
 | native mods (`native.json`, `kiln/native/<id>/`) | refused, `RestartRequired: <id> is a native mod ...`: kiln-core loads their DLLs at start and never unloads them |

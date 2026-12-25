@@ -26,8 +26,9 @@
 # the machine while it exists; made here for the build and removed at its end (one that is there already stays).
 # KILN_REMOTE_SIGN_NEW: runtime files (their paths in the runtime zip) that the last release did not have.
 # For a comparison build of an old release only, with keys made for the test: KILN_REMOTE_TEST=DIR (DIR/sign signs PE files,
-# DIR/updater.key), KILN_REMOTE_WORK=DIR (the --work path there), KILN_REMOTE_SITE_REV (the site's commit). Such a folder has
-# a TEST-SIGNED file beside it and no closing step runs.
+# DIR/updater.key), KILN_REMOTE_WORK=DIR (the --work path there), KILN_REMOTE_SITE_REV (the site's commit), KILN_RELEASE_OVERLAY
+# (release.sh: newer build scripts for that release's sources). Such a folder has a TEST-SIGNED file beside it and no closing
+# step runs.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -75,8 +76,8 @@ if [[ -z $test ]]; then
   other=$(git -C "$repo" diff --name-only "$full" HEAD -- . ':(exclude)tools/release' ':(exclude)docs/kiln/launcher/releasing.md')
   [[ -z $other ]] || die "this checkout has more than newer release tools on top of $commit: $(head -5 <<<"$other" | tr '\n' ' ')"
 fi
-key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign)
-if [[ -n $test ]]; then key=$test/updater.key signer=("$test/sign"); fi
+key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign) once=$here/authenticode.sh
+if [[ -n $test ]]; then key=$test/updater.key signer=("$test/sign") once=""; fi
 [[ -f $key && -f $key.password ]] || die "no updater key at $key (+ .password)"
 [[ -n $test ]] || "$here/authenticode.sh" available || die "no authenticode.env: a release's Windows files are signed"
 if ! python3 -I "$here/roadmap.py" check "$version" >/dev/null 2>&1; then
@@ -169,6 +170,8 @@ send_releases "$baseline" "$(dirname "$out")" "$base/$name" || die "cannot send 
 send --rsync-path="sudo mkdir -p /usr/share/licenses && sudo rsync" /usr/share/licenses/spdx "$host:/usr/share/licenses/"
 if [[ -d $KILN_GLIBC_DIR/home/.cache/tauri ]]; then send "$KILN_GLIBC_DIR/home/.cache/tauri" "$host:$rin/"; fi
 git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" astro.config.mjs src public/kiln/known-issues.json | on "tar -x -C '$rin/site'"
+overlay=""
+if [[ -n $test && -n ${KILN_RELEASE_OVERLAY:-} ]]; then overlay=$rin/overlay; send "$KILN_RELEASE_OVERLAY/" "$host:$overlay/"; fi
 image=$("$here/linux-build/image.sh")
 for i in "$image" kiln-osslsigncode:1; do
   if ! grep -qF "have image $i" "$r/prepare.log"; then
@@ -192,8 +195,12 @@ build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${
   printf '%s\n' "KILN_VM_WORK=$vm_work" "KILN_GLIBC_DIR=$KILN_GLIBC_DIR" ${build_dir:+"CARGO_BUILD_BUILD_DIR=$build_dir"} \
     "KILN_API_BASELINE=$base/$name/last/$(basename "$last")/sdk/$(basename "$baseline")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
+  [[ -z $overlay ]] || echo "KILN_RELEASE_OVERLAY=$overlay"
   echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
-  for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
+  # (the second and third line: the build's switches back to the way before, =0)
+  for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL \
+      KILN_ONE_SOLUTION KILN_LAUNCHER_COMPILE_ONCE KILN_SIGN_ONCE \
+      KILN_SETUP_STORE_RUNTIME KILN_DOCS_ONCE KILN_GATES_BACKGROUND; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
 } | on "cat >'$rin/env'"
 
 # ---------------------------------------------------------------- 3: the build there, the signatures here
@@ -215,7 +222,7 @@ json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": "$host"
   "name": "$rel", "build_id": "$build_id",
   "tmp": "$r/tmp", "log": "$r/signed.jsonl", "pid": $job, "last_runtime": "$last_runtime",
   "allow_new": "${KILN_REMOTE_SIGN_NEW:-}".split(),
-  "foreign_zips": ["$pyzip"],
+  "signer_once": ["$once", "sign-once"] if "$once" else None, "foreign_zips": ["$pyzip"],
   "foreign_dirs": ["$nsis/share/nsis/Plugins/x86-unicode", "$r/last"], "key": "$key", "tauri": ["$tauri"]},
   open(sys.argv[1], "w"), indent=1)
 PY

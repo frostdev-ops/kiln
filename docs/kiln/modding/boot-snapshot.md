@@ -5,6 +5,10 @@ resources are not in memory yet. What `boot.GameData.Read(...)` answers comes fr
 the game's own files before the start, once per game build. This page is about the snapshot: who makes it, where it
 lies, what it costs, and what a mod sees when it is not there.
 
+Since 0.2.0-dev.33.34 a start **without** a snapshot reads the game's own files instead
+([below](#without-a-snapshot-the-games-own-files)), so a server where nobody can run a tool needs nothing made for it.
+On an older Kiln the snapshot is the only source.
+
 ## Who makes it
 
 | Who | When | What you see |
@@ -27,8 +31,21 @@ The main Play action runs this step for the active profile, after refreshing tha
 server's modpack offer does the same for the modpack's profile its install made active. A single start with another
 profile ("play once", launch mode `once`) cooks nothing, but runs the same step for the mods of that start before the
 start writes its profile file (`kiln_manage::boot_snapshot::boot_mods_once`: the profile's enabled Kiln mods, and the
-Kiln drop-ins when that profile loads them). Launching through Steam uses only a snapshot already made; it does not run
-the producer (run `kiln boot-snapshot --game <dir>` once for that game build, or start the game through the launcher once).
+Kiln drop-ins when that profile loads them). Launching through Steam does not run the producer: it uses a snapshot
+already made, else the game's own files.
+
+### By hand, for a server you can only upload to
+
+A server with 0.2.0-dev.33.34 or newer needs none of this. For an older one, or to spare it the reading at each start:
+
+1. On your PC, have the dedicated server installed in the **same game build** as the rented one (Steam: Enshrouded Dedicated
+   Server). It needs no Kiln.
+2. Have `kiln` (a release's `sdk/` folder) and a Python for it. On Windows the easiest is python.org's embeddable 3.14 zip,
+   unzipped into a folder `python\` beside `kiln.exe`; or set `KILN_PYTHON` to a `python.exe`. Without either it takes the
+   `python` on `PATH`, which can be the Microsoft Store's.
+3. `kiln boot-snapshot --game "<your PC's server folder>"`. The last line names the folder it made: 11 files, about 300 MB.
+4. Upload that folder, with its name, into the host's `kiln/data/boot-gamedata/`, `index.json` last.
+5. Start the server: `kiln.log` says `boot: game-data snapshot <key> found`. After a game update the steps are due again.
 
 ## What it costs
 
@@ -137,20 +154,64 @@ after world load.
   read of that kind finds nothing. The launcher, `kiln boot-snapshot` and the deploy step each name such a kind in a
   warning.
 
-## When there is no snapshot
+## Without a snapshot: the game's own files
 
-On a start without a snapshot of the running game build (the tool could not run, it failed, or the game was started
-from Steam before a start through the launcher made one),
-`OnBoot` still runs, and:
+Since 0.2.0-dev.33.34. When there is no snapshot of the running game build (a rented server, where nobody can run
+`kiln boot-snapshot`; a start from Steam before the launcher made one; a tool that failed), or the one there does not
+match its checksums, kiln.boot reads what a mod asks for straight from the game's files: the executable's type
+reflection and the game's archive (the `.kfc.bak` pair where a loader patched the files). Nothing is written, nothing is
+prepared at start, and nothing is read until a mod asks; the start waits for the reads, as it waits for all of `OnBoot`.
+A player's game does the same as a server. **Not yet seen in a real game**: the reader's answers were compared with the
+snapshot's, outside the game.
 
-- the capability row `mods.boot.game_data` is **unavailable**, with the reason "no game-data snapshot for this game
-  build: start through the Kiln launcher, or run `kiln boot-snapshot --game <dir>`" and the test that failed (no
-  folder of this key, an unreadable `index.json`, a kind file missing);
-- `boot.GameData.Read(...)` throws `KilnUnavailableException("mods.boot.game_data")`.
+- **The answers are the snapshot's**: the same names, values, enum and flag names and lists, in the same order. Compared
+  with what Kiln's own snapshot reader answers, on one build of the dedicated server (every item, template, skill node and
+  material, every name list and 25 resources of each resource type: 18,651 answers) and on one of the game (a sample over
+  all 146 resource types: 4,843 answers): no difference.
+- **kiln.log** says once what was read, at the first query ("boot: reading the game's data from its own files: the
+  installed files (opened in 100 ms)"), and once at the end of `OnBoot` how many reads were answered and how long they
+  took. Reads that go on for ten seconds are said while they last ("OnBoot's reads of the game's data took 10 s so far").
+  When the files cannot be read it says why once, every read answers unavailable, and a mod does what it does then. Single
+  reads that answer unavailable have a line each, 20 at most for one mod; the rest are counted.
+- **Files that do not belong together are refused**, not guessed at: an archive in which a resource type has another
+  layout than in the executable (a server that is half updated), a resource file shorter than its index says (a copy or an
+  update that is not finished), and files another program changes while they are read. An archive of another build whose
+  layouts are all the executable's is read: the answers are that archive's values.
+- **A `.kfc.bak` counts** when it is of the installed build and is the original of the installed files. One that was made
+  from the installed files with changes in it (another loader's backup, taken too late) is left alone, and the installed
+  files are read.
+- **It needs kiln-eml.dll**, one of Kiln's plugins: with `"plugins"` off in kiln.json, or the file missing, there is
+  nothing to read the files with.
+- **One difference**: a `names:` list also holds a record that cannot be decoded (the snapshot leaves such a record out
+  and lists it under `skipped`). The compared build had none.
+
+What it costs, measured on the server build above (reader built for Linux, on a busy shared machine, held to 2 processor
+cores; time in the reader, a mod's own work not counted):
+
+| | time | process memory at its highest | read from the archive |
+|---|---|---|---|
+| opening | 0.15 s | 59 MiB | |
+| one read of each kind, a list and a resource (6 reads) | 0.3 s | 114 MiB | 14 MiB |
+| one mod that reads until its 16 MiB are used up (1,188 reads of all kinds) | 0.7 s | 136 MiB | 23 MiB |
+| all 18,651 reads of the comparison, more than one mod may read | 5.4 s | 208 MiB | 76 MiB |
+
+On the game's larger archive the sample of 4,843 reads took 268 MiB at its highest. The reader holds at most 160 MiB of
+the game's data, however much is asked for. From a slow disk add the time to read the executable and the archive's index
+(about 27 MB on the server, 45 MB in the game) and the archive column. The memory is let go when `OnBoot` is over. The
+first `names:templates/<component>` reads every template (about 25 ms) and keeps the lists of all components;
+`names:resources/<type>` reads that type's resources (about 0.1 s for the large ones).
+
+## When there is no game data
+
+The capability row `mods.boot.game_data` is **unavailable** when there is neither a usable snapshot nor a way to read the
+game's files (on a Kiln older than 0.2.0-dev.33.34: whenever there is no snapshot). Then `OnBoot` still runs, the row's
+reason says "no game-data snapshot for this game build: start through the Kiln launcher, or run
+`kiln boot-snapshot --game <dir>`" with what failed, and `boot.GameData.Read(...)` throws
+`KilnUnavailableException("mods.boot.game_data")`.
 
 A mod that can do without the game's data checks the row first (`Capabilities.Is("mods.boot.game_data")`;
-`Capabilities.Get(...)` gives the reason) and keeps its own defaults. The next Play through the launcher makes the
-snapshot (or run the command above), and from then on the reads work.
+`Capabilities.Get(...)` gives the reason) and keeps its own defaults. The row is available before any file is read, so a
+mod also handles a `Read` that answers unavailable.
 
 ## The command
 

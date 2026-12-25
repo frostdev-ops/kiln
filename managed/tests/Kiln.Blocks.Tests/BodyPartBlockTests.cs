@@ -105,7 +105,7 @@ public sealed class BodyPartBlockTests
             };
             Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad-chest", badChest));
 
-            // EyeBrow and other body slots accept Jaw01..16 variants (since 1.0), and emit materials in worn.
+            // EyeBrow and other body slots accept Jaw01..16 variants (since 0.2.0-dev.33.34), and emit materials in worn.
             var brow = new BodyPartBlock
             {
                 Name = "Jaw-Fitted Face",
@@ -180,6 +180,45 @@ public sealed class BodyPartBlockTests
             };
             var (_, hornsLow, _) = Compiler.Lower(mod, "horns", horns);
             Assert.Equal("BodyPart_EyeBrow", (string?)hornsLow.Json["items"]![0]?["fields"]?["equipment.slot"]);
+        }
+        finally
+        {
+            mod.Reset();
+        }
+    }
+
+    [Fact]
+    public void Variant_lists_without_new_jaw_shapes_are_the_ones_0_2_0_dev_33_33_built()
+    {
+        var mod = NewMod("bp-pin", "mod");
+        try
+        {
+            static string[] Entries(Lowered low) => low.Json["worn"]!["visualModels"]!.AsArray()
+                .Select(v => string.Join("+", v!["mask"]!.AsArray().Select(n => (string)n!)) + "=" + (string)v!["model"]!)
+                .ToArray();
+            static string Model(Lowered low, string mask) => Entries(low).First(e => e.StartsWith(mask + "=", StringComparison.Ordinal))[(mask.Length + 1)..];
+
+            var hair = Compiler.Lower(mod, "pin-hair", new HairBlock
+            {
+                Name = "Pin Hair",
+                Look = new WornLook { Model = "models/hair.glb", Female = "models/hair_f.glb", Variants = { [Fit.Hood] = "models/hair_hood.glb" } },
+            }).Low;
+            string f = Model(hair, "Female"), hood = Model(hair, "Hood");
+            Assert.Equal([$"Female={f}", $"Female+Hat={f}", $"Hood={hood}", $"Female+Hood={f}", $"Hat+Hood={hood}", $"Female+Hat+Hood={f}"], Entries(hair));
+
+            var beard = Compiler.Lower(mod, "pin-beard", new BeardBlock
+            {
+                Name = "Pin Beard",
+                Look = new WornLook { Model = "models/beard.glb", Female = "models/beard_f.glb", Variants = { [Fit.Jaw03] = "models/beard_j3.glb" } },
+            }).Low;
+            string bf = Model(beard, "Female"), j3 = Model(beard, "Jaw03");
+            var want = new List<string> { $"Female={bf}" };
+            for (var jaw = 1; jaw <= 16; jaw++)
+            {
+                if (jaw == 3) want.Add($"Jaw03={j3}");
+                want.Add($"Female+Jaw{jaw:00}={bf}");  // Female and Jaw03 name one flag each: the Female file wins the tie
+            }
+            Assert.Equal(want, Entries(beard));
         }
         finally
         {

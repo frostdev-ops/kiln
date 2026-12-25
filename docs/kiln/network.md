@@ -26,6 +26,7 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   explicit `Register<T>(id, encode, decode, handler)`, `RegisterJson<T>(JsonTypeInfo<T>)` (source-generated) or
   `RegisterJson<T>()` (reflection: keeps an unloaded mod in memory for a second or two after a hot reload, see the
   remark on that method), `OnRaw((ctx, id, bytes) => …)` for unregistered ids.
+- **A body can end in zeros your game never sent**, and your own format has to allow for it ("Padding" below).
 - `required: true` (default): a client without the channel (or with another version) counts as missing it in mod
   sync. A peer that lacks a channel never receives its messages; sends to it return false.
 - Keep the name within 128 bytes and the version within 64 (UTF-8): a longer one works only inside this game ("Limits").
@@ -48,6 +49,29 @@ ch.SendTo(player, msg); ch.SendTo(peer, msg); ch.SendToAll(msg, except: peer); c
   Kiln.Client; the server's record of the host's own game, machine slot 0). Before, a channel opened after the WELCOME
   reached the hosted server only once the server's channel table came back over the game's own connection, a frame
   the game's receive loop could free (EMBER: `SendToServer` false for 16 to 20 s after entering a hosted world).
+
+### Padding
+The game's transport pads every frame with zeros to a multiple of 4 bytes, and Kiln cuts that only from a message sent in
+several frames. A message of one frame reaches your `OnRaw` handler, your codec or your `INetMessage<T>` with up to 3 zero
+bytes after your content, on a server and in a world the player hosts. Only the lab transport does not pad, so a lab peer
+never shows it. `RegisterJson` cuts it itself.
+
+- Know where your content ends (a fixed size, a length or a count), and take up to 3 zero bytes after it as padding. Do
+  not ask for `r.End`, `r.Remaining == n` or `body.Length == n`: ask `r.Remaining >= n`, and after your content that
+  what is left is at most 3 bytes, all zero.
+- An optional last field (one added in a later version of your format): ask whether `r.Remaining` holds its size, not for
+  `!r.End`. A field of 3 bytes or less can still be read out of the padding, so let zero mean that it is not there, or
+  send a flag or a length before it.
+
+```csharp
+public static Move Decode(ref NetReader r)
+{
+    var move = new Move(r.Int32(), r.Single());
+    var rest = r.Rest();   // the transport's padding, if any
+    if (rest.Length > 3 || rest.IndexOfAnyExcept((byte)0) >= 0) throw new NetFormatException("trailing bytes");
+    return move;
+}
+```
 
 ## Peers and events
 - `Network.Peers` (server): every connected machine, Kiln or not. `NetPeer`: `Name`, `Player` (entity), `AccountId`,
@@ -801,7 +825,10 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   for a 33.x client says it once per player. Between two 1.0 sides the same pack goes in parts.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
-- Game frames are zero-padded to 4 bytes; Kiln trims the padding in fragments and JSON messages.
+- Game frames are zero-padded to 4 bytes. Kiln trims the padding in fragments and JSON messages; its own binary
+  channels allow up to 3 zero bytes after their content, and a mod's own format has to ("Padding" above). Since
+  0.2.0-dev.33.34 a one-frame message of exactly a size limit is no longer dropped for its padding, and the handler gets
+  it cut to the limit.
 - Frames up to kiln.net's `max_frame` (8000 bytes, under the game's 8192 per message on channel 12). Bigger messages
   are split into FRAGMENT frames and reassembled.
 - `maxMessageBytes` (default 256 KiB) is the largest message in either direction. A channel can set a smaller limit.

@@ -85,29 +85,36 @@ if ((build)); then
   if [[ -f $repo/native/plugins/emf/lua/CMakeLists.txt ]]; then
     "$repo/native/build.sh" emf-lua >/dev/null 2>&1 || warn "EMF Lua host failed to build; skipped"
   fi
-  dotnet build "$repo/managed/Kiln.Host/Kiln.Host.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null
-  for proj in "$repo"/managed/services/*/*.csproj; do  # service assemblies live next to Kiln.Api (shared by every mod)
-    [[ -f $proj ]] || continue
-    if [[ $(basename "$proj") == Kiln.Eml.csproj ]]; then
-      dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo \
-        || { echo "deploy: Kiln.Eml build failed" >&2; exit 1; }
-    else
-      dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null 2>&1 \
-        || warn "managed service $(basename "$proj" .csproj) failed to build; skipped"
+  # The managed parts: all of them as one solution (tools/package/one_solution.py); when that fails (or with
+  # KILN_ONE_SOLUTION=0) each project builds alone, as before, so one broken service only drops that service.
+  if ! python3 -I "$repo/tools/package/one_solution.py" deploy \
+      --to "$out/host" "$repo/managed/Kiln.Host/Kiln.Host.csproj" "$repo"/managed/services/*/*.csproj "$repo/managed/Kiln.Game/Kiln.Game.csproj" \
+      --to "$out/mods/hello" "$repo/mods/samples/Hello/Hello.csproj" >/dev/null; then
+    echo "deploy: building each managed project alone" >&2
+    dotnet build "$repo/managed/Kiln.Host/Kiln.Host.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null
+    for proj in "$repo"/managed/services/*/*.csproj; do  # service assemblies live next to Kiln.Api (shared by every mod)
+      [[ -f $proj ]] || continue
+      if [[ $(basename "$proj") == Kiln.Eml.csproj ]]; then
+        dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo \
+          || { echo "deploy: Kiln.Eml build failed" >&2; exit 1; }
+      else
+        dotnet build "$proj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null 2>&1 \
+          || warn "managed service $(basename "$proj" .csproj) failed to build; skipped"
+      fi
+    done
+    # generated game types (tools/typegen), shared like the services; the build needs python3. A missing Kiln.Game would
+    # leave every mod that uses it unloadable, so a failed build stops the deploy, with its error lines.
+    game_log=$out/deploy-kiln-game.log
+    if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >"$game_log" 2>&1; then
+      { grep -E '(^|: )error' "$game_log" | sort -u || tail -25 "$game_log"; } >&2
+      echo "deploy: Kiln.Game failed to build (log: $game_log)" >&2
+      exit 1
     fi
-  done
-  # generated game types (tools/typegen), shared like the services; the build needs python3. A missing Kiln.Game would
-  # leave every mod that uses it unloadable, so a failed build stops the deploy, with its error lines.
-  game_log=$out/deploy-kiln-game.log
-  if ! dotnet build "$repo/managed/Kiln.Game/Kiln.Game.csproj" -c Release -o "$out/host" --artifacts-path "$out/dotnet" -v q -nologo >"$game_log" 2>&1; then
-    { grep -E '(^|: )error' "$game_log" | sort -u || tail -25 "$game_log"; } >&2
-    echo "deploy: Kiln.Game failed to build (log: $game_log)" >&2
-    exit 1
+    dotnet build "$repo/mods/samples/Hello/Hello.csproj" -c Release -o "$out/mods/hello" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null \
+      || warn "Hello sample failed to build"
   fi
   # one Kiln.Game per verified game build: host/game/<side>-<sha12>/ (Kiln.Host picks the running exe's)
   "$repo/tools/typegen/build-game.sh" "$out/host" >/dev/null || { echo "deploy: tools/typegen/build-game.sh failed" >&2; exit 1; }
-  dotnet build "$repo/mods/samples/Hello/Hello.csproj" -c Release -o "$out/mods/hello" --artifacts-path "$out/dotnet" -v q -nologo >/dev/null \
-    || warn "Hello sample failed to build"
   if ((loader_samples)); then "$repo/mods/samples/build.sh" >/dev/null || warn "loader samples failed to build"; fi
   # kiln-eml, the GPL-3 EML plugin (gpl/kiln-eml, docs/kiln/eml.md): into bin/plugins like Kiln's own plugins
   if [[ -x $repo/gpl/kiln-eml/build.sh ]]; then "$repo/gpl/kiln-eml/build.sh" || { echo "deploy: kiln-eml build failed" >&2; exit 1; }; fi

@@ -2056,6 +2056,7 @@ interface RentedMockServer {
 const rentedMock = new Map<string, RentedMockServer>();
 const rentedWritten: Record<string, unknown>[] = [];
 let rentedKeyChanged = false;
+let rentedBootOld: Record<string, unknown> | null = null;
 const RENTED_FP = "SHA256:k1Ln+rEnTeD/mock7XfQ2cA3lD5wYp8sV0hN4oJ6bU";
 const rentedTrustFor = (spec: Record<string, unknown>, id: string | null) => {
   const pin = spec.pin as { fingerprint?: string } | null | undefined;
@@ -2078,6 +2079,7 @@ const rentedStatusOf = (id: string, r: RentedMockServer) => ({
 });
 const rentedPlanOf = (id: string, r: RentedMockServer, what: string, title: string, changes: Record<string, unknown>[], apply: () => void) => {
   const plan = { format: 1, id: hex(`${id}${now()}${Math.random()}`).slice(0, 8), server: id, created: now(), what, title, changes,
+    bootOldKiln: rentedBootOld,
     uploadBytes: changes.reduce((n, c) => n + (Number(c.bytes) || 0), 0), uploadFiles: changes.filter((c) => c.op === "add" || c.op === "replace").length,
     notes: changes.length ? ["Restart the server from your host's panel afterwards: the server reads its mods when it starts."] : ["Nothing changes: the server has this already."] };
   r.pending = plan;
@@ -5020,6 +5022,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   rented: {
     forgetSecret: (id: string) => { const r = rentedMock.get(id); if (r) r.secret = null; },
     changeKey: (on = true) => { rentedKeyChanged = on; },
+    /** The next plans carry the warning about boot mods and the server's older Kiln (null: none). */
+    bootOld: (w: Record<string, unknown> | null) => { rentedBootOld = w; },
     written: () => rentedWritten.map((w) => ({ ...w })),
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
     /** (0.2.0-dev.33.18) The mods on a rented server's host (as rented_status reads them), e.g. ones put there by hand. */

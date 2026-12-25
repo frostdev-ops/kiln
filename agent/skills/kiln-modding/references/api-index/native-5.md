@@ -287,7 +287,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_villager_guard.h `KilnVillagerGuardApi.status` @32 `0.2.30` — any thread.
 
 ## services/kiln_visuals.h — service `kiln.visuals`
-### KilnVisualsApi — 160 bytes
+### KilnVisualsApi — 184 bytes
 - kiln_visuals.h `KilnVisualsApi.set` @8 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.set_batch` @16 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.clear_slot` @24 `0.2.51`
@@ -307,6 +307,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.creature_models` @136 `0.2.74` — Appended at 136 (0.2.0-dev.33.28; check header.size >= 160).
 - kiln_visuals.h `KilnVisualsApi.creature_model_state` @144 `0.2.74` — Appended at 144.
 - kiln_visuals.h `KilnVisualsApi.model_guid` @152 `0.2.74` — Appended at 152.
+- kiln_visuals.h `KilnVisualsApi.placed_part_defs` @160 `0.2.79` — Appended at 160 (since 0.2.0-dev.33.34, experimental).
+- kiln_visuals.h `KilnVisualsApi.placed_parts` @168 `0.2.79` — The whole list of one character for this owner (entity_id as this game numbers it); 0 parts and 0 regions...
+- kiln_visuals.h `KilnVisualsApi.placed_part_state` @176 `0.2.79` — What the last drawn step found for each part of one character. *count: how many there are; fewer places in...
+
+## services/kiln_wind.h — service `kiln.wind`
+### KilnWindApi — 32 bytes
+- kiln_wind.h `KilnWindApi.drift` @8 `0.2.79` — The drift of the cloud layer over the whole world, as of the last weather update.
+- kiln_wind.h `KilnWindApi.weather_at` @16 `0.2.79` — The game's own weather sample at a world position (metres).
+- kiln_wind.h `KilnWindApi.wind_at` @24 `0.2.79` — Kiln's own wind at a position: the rule above.
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes
@@ -414,9 +423,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world_area.h `KilnWorldAreaApi.send_range` @64 `1.0.0` — Since 1.0; check header.size.
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
-### KilnWorldBudgetApi — 24 bytes
+### KilnWorldBudgetApi — 32 bytes
 - kiln_world_budget.h `KilnWorldBudgetApi.program_budget` @8 `0.2.4` — world_kind KILN_WORLD_SERVER or KILN_WORLD_CLIENT.
 - kiln_world_budget.h `KilnWorldBudgetApi.program_reservation` @16 `0.2.4` — Since dev.29: immutable boot declaration for (mod id, key), independent of any live world or binding.
+- kiln_world_budget.h `KilnWorldBudgetApi.program_refusal` @24 `0.2.79` — Since 0.2.0-dev.33.34: why kiln.world refused the declaration (mod id, key) of a mod's kiln.programs.json...
 
 ## services/kiln_world_relevance.h — service `kiln.world.relevance`
 ### KilnWorldRelevanceApi — 64 bytes

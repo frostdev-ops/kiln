@@ -154,7 +154,9 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
-    /// equal priorities keep the earliest live request. Native actions keep precedence. A creature on the ground stands still while the
+    /// equal priorities keep the earliest live request. Native actions keep precedence: a request waits while one runs or a
+    /// ranged weapon is not put away, <see cref="AnimationLease.Reason"/> says so, and a looping action of the game's holds it
+    /// for as long as it loops. A creature on the ground stands still while the
     /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
     /// <see cref="FindSequence"/> says whether the game serves the sequence before you ask. A late call (code of a mod that
     /// already unloaded: its own thread, a timer or an await that resumed after it) plays nothing and is refused (the mod has
@@ -203,6 +205,8 @@ public static unsafe partial class ActorAnimations
 
     private static PoseInputs? StartOnly(Guid sequence) =>
         TimedSequences.ContainsKey(PlayerAnimStates.IdOf(sequence)) ? new PoseInputs([], timed: true) : null;
+
+    private const string WaitsForTheGame = "the character is playing an action of the game's own; this starts when that ends";
 
     private static Guid SequenceGuid(string mod, string name) => PlayerAnimStates.GuidOf(mod, "actor-animation/" + name);
 
@@ -296,6 +300,10 @@ public static unsafe partial class ActorAnimations
             return;
         }
 
+        // Why a request waits is said anew in each step.
+        foreach (var request in layers.Requests)
+            if (request.Sequence != 0) request.Lease.Reason = null;
+
         var active = layers.Sequence;
         if (active is not null)
         {
@@ -381,7 +389,9 @@ public static unsafe partial class ActorAnimations
         }
 
         var next = Winner(layers, sequence: true);
-        if (next is null || frame.Playing != 0 || frame.Pending.Id != 0) return;
+        if (next is null) return;
+        if (frame.Playing != 0) next.Lease.Reason = WaitsForTheGame;
+        if (frame.Playing != 0 || frame.Pending.Id != 0) return;
         PlayerAnimNative.Ticket idle = default, queued;
         rc = table->SequenceChange(&target, next.Sequence, &idle, &queued);
         if (rc == StaleTarget && TryRefreshTarget(table, layers, ref target, ref rc))

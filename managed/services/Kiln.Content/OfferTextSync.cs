@@ -86,8 +86,7 @@ internal static unsafe class OfferTextSync
             {
                 throw new NetFormatException("invalid UTF-8 in offer-text snapshot");
             }
-            // Game transport may pad the body by up to three zero bytes.
-            if (!Valid(texts) || reader.Remaining > 3 || !reader.Rest().TrimEnd((byte)0).IsEmpty)
+            if (!Valid(texts) || !TransportPadding.Is(reader.Rest()))
                 throw new NetFormatException("invalid offer-text snapshot entries");
             return new Snapshot(epoch, revision, texts);
         }

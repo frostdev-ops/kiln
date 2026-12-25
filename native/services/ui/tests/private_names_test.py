@@ -9,6 +9,9 @@ It compiles without a word, and the private one stays empty: kiln-ui's start end
 render textures did not know the world they were made in. So: a name in a file's unnamed namespace must not also be a
 variable of an included header's namespace when the file has code in that namespace, where the header's name is found
 first. Use the shared one (`using kui::g_api;`) or another name.
+
+A callback too (a function handed over by its name): three files gave Kiln `&owner_retiring` of ui.h and not their own, so
+a mod's textures, faces and surfaces outlived it (from 0.2.0-dev.32.24 on).
 """
 import pathlib
 import re
@@ -20,7 +23,14 @@ NAMESPACE = re.compile(r"\bnamespace\s*([\w:]*)\s*$")
 TYPE = r"(?:(?:static|inline|constexpr|constinit|thread_local|const|volatile)\s+)*[\w:]+(?:<[^;{}]*>)?(?:\s*[*&]+\s*|\s+)(?:const\s+)?"
 PRIVATE = re.compile(r"\s*(?!(?:extern|using|typedef|return|friend|namespace|static_assert)\b)" + TYPE + r"(\w+)\s*(?:\[[^\]]*\]\s*)*[={;]")
 SHARED = re.compile(r"\s*(?:extern|inline)\s+" + TYPE + r"(\w+)\s*(?:\[[^\]]*\]\s*)*[={;]")
+CALL = r"(?:KILN_CALL|__fastcall|__stdcall|WINAPI|CALLBACK)\s+"  # handed over by its name alone: no argument tells them apart
+FUNCTION = re.compile(r"\s*(?!(?:using|typedef|return|friend|namespace|static_assert|template|else|new|delete)\b)" + TYPE + CALL + r"(\w+)\s*\((?!\s*\*)")
 UNNAMED = "<unnamed>"
+
+
+def name_in(line, variable):
+    m = variable.match(line) or FUNCTION.match(line)
+    return m[1] if m else None
 
 
 def lines_at_namespace_scope(text):
@@ -45,8 +55,8 @@ def lines_at_namespace_scope(text):
 
 def shared_names(header, cache):
     if header not in cache:
-        cache[header] = {m[1]: ns for _, line, ns in lines_at_namespace_scope(header.read_text(errors="replace"))
-                         if ns and UNNAMED not in ns and (m := SHARED.match(line))}
+        cache[header] = {name: ns for _, line, ns in lines_at_namespace_scope(header.read_text(errors="replace"))
+                         if ns and UNNAMED not in ns and (name := name_in(line, SHARED))}
     return cache[header]
 
 
@@ -63,17 +73,17 @@ def hidden(source, cache):
     opened = {ns for _, _, ns in lines}
     out = []
     for number, line, ns in lines:
-        m = PRIVATE.match(line)
-        if not m or m[1] not in shared or UNNAMED not in ns:
+        name = name_in(line, PRIVATE) if UNNAMED in ns else None
+        if not name or name not in shared:
             continue
-        outer, (theirs, header) = ns[:ns.index(UNNAMED)], shared[m[1]]
+        outer, (theirs, header) = ns[:ns.index(UNNAMED)], shared[name]
         if len(outer) < len(theirs) and theirs[:len(outer)] == outer and any(o[:len(theirs)] == theirs for o in opened):
-            out.append(f"{number}: its own {m[1]} stays unseen in namespace {'::'.join(theirs)}, where {m[1]} is {header}'s")
+            out.append(f"{number}: its own {name} stays unseen in namespace {'::'.join(theirs)}, where {name} is {header}'s")
     return out
 
 
 def self_test(tmp):
-    (tmp / "shared.h").write_text("namespace kui {\nextern const Api* g_api;\nextern int g_free;\nnamespace deep {\ninline int g_deep = 1;\n}\n}\n")
+    (tmp / "shared.h").write_text("namespace kui {\nextern const Api* g_api;\nextern int g_free;\nvoid KILN_CALL gone(int, void* user);\nnamespace deep {\ninline int g_deep = 1;\n}\n}\n")
     head = '#include "shared.h"\n'
     cases = {  # source -> how many it must find
         head + "namespace {\nconst Api* g_api = nullptr;\n}\nnamespace kui::part { void ready() {} \n int x;\n}\n": 1,
@@ -83,6 +93,9 @@ def self_test(tmp):
         head + "namespace kui {\nnamespace {\nint g_free = 0;\n}\nint x;\n}\n": 0,              # ambiguous: the compiler says so
         head + "namespace kui {\nnamespace {\nint g_deep = 0;\n}\nnamespace deep {\nint x;\n}\n}\n": 1,
         head + "namespace {\nvoid f() {\n    const Api* g_api = nullptr;\n}\n}\nnamespace kui {\nint x;\n}\n": 0,  # a local
+        head + "namespace {\nvoid KILN_CALL gone(int o, void*) {\n}\n}\nnamespace kui::part {\nvoid ready() { tell(&gone); }\nint x;\n}\n": 1,
+        head + "namespace {\nvoid KILN_CALL part_gone(int o, void*) {\n}\n}\nnamespace kui::part {\nint x;\n}\n": 0,
+        head + "namespace {\nvoid gone(float o) {\n}\n}\nnamespace kui::part {\nint x;\n}\n": 0,           # called: its arguments tell
         head + "// namespace {\nnamespace kui {\nconst char* s = \"namespace {\";\nint x;\n}\n": 0,
     }
     for i, (text, want) in enumerate(cases.items()):

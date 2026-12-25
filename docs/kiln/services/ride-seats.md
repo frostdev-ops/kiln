@@ -190,7 +190,9 @@ of `TakeOff` on. `Lift` needs the creature on the ground or in deep water and an
 
 **Speed.** A ridden creature moves exactly as fast as ordered, on the ground and in the air. Before 0.2.0-dev.33.28 the game pushed a
 creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
-up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
+up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it. Since 0.2.0-dev.33.34 Kiln
+also counts how deep a mount stands in soft ground before it lets the mount collide with its rider: before, a mount
+could run backwards in deep tar although its seat was high enough on firm ground (not yet seen in a real game).
 
 **Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll, and the rider turns with it. They follow a clip that
 leans only on a [seat with a `Slot`](#going-with-the-creatures-back-since-020-dev3328). The creature turns about its feet, or

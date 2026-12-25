@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (boot: finds kiln.eml.archive and kiln.eml.startup in Kiln's own kiln-eml.dll for boot_archive_eml.h; no game memory)
+// gate: binder definitions (boot: finds kiln.eml.archive, kiln.eml.startup and the game-files reader in Kiln's own kiln-eml.dll; no game memory)
 // kiln.boot's kiln-backend sources in kiln-core.dll (boot_archive_eml.h): whether this start runs the kiln backend
 // (kiln.launch), kiln.eml.archive from kiln-eml's early export, and the identity of the generation kiln-eml committed
-// for this launch. Handed to kiln.boot when the DLL loads.
+// for this launch. Handed to kiln.boot when the DLL loads, with kiln-eml's reader of the game's own files
+// (boot_files_eml.h), which every other start uses when it has no boot snapshot.
 //
 // Kiln-internal, with kiln.eml.archive and kiln.launch.
 //
@@ -19,6 +20,7 @@
 
 #include "../launch.h"
 #include "boot_archive_eml.h"
+#include "boot_files_eml.h"
 
 namespace kiln::boot_svc {
 namespace {
@@ -53,9 +55,18 @@ KilnResult published_identity(const boot_view::LaunchFacts& launch, KilnEmlArchi
     return boot_view::published_identity_of(get, launch, out, why);
 }
 
+// kiln-eml's reader of the game's own files, kiln.boot's base for a start without a boot snapshot.
+const KilnEmlBootFilesV1* files_table() {
+    const auto get = reinterpret_cast<KilnEmlBootFilesServiceFn>(eml_export(KILN_EML_BOOT_FILES_SERVICE_EXPORT));
+    return get ? get(KILN_EML_BOOT_FILES_VERSION) : nullptr;
+}
+
 const boot_view::CommittedSource kSource{&kiln_mode, &archive_table, &published_identity};
 struct Handed {
-    Handed() { use_committed_generation(&kSource); }
+    Handed() {
+        use_committed_generation(&kSource);
+        use_files_reader(&files_table);
+    }
 } const kHanded;  // when kiln-core.dll loads, before boot() runs
 
 }  // namespace

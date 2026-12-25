@@ -9,7 +9,8 @@ The keys are used here only and never sent. What is signed is a closed list, by 
   - Kiln's own files: soundcook's helper, kilnctl.exe, kiln.exe, the DLLs and programs the last release's runtime has at
     the same place (and the names in "allow_new"), the library checker's folder, the launcher, its setup and uninstaller;
   - other people's files that Tauri has signed too (Python, NSIS plugins): only when their bytes, without a signature, are
-    those of the copy on this PC.
+    those of the copy on this PC. "signer_once" signs these (authenticode.sh sign-once: once per version of theirs, then kept
+    on this PC); a kept file is only sent when it is the asked one, byte for byte but for its signature.
 Each file is signed a fixed number of times per run, a runtime file once whatever stage folder it is in. The names are judged
 before a byte is fetched, and what is checked and signed is the copy here. A file has to be a PE file. The updater key signs two
 files, once each per run, whose names this side makes itself (a test build's have VERSION-beta.N and are signed for
@@ -89,6 +90,8 @@ class Policy:
             return 2, "foreign", path
         if re.fullmatch(r"src/\.cache/python-win-x64/root/[A-Za-z0-9_-]+\.(dll|exe)", rel):
             return 2, "foreign", path
+        if re.fullmatch(r"signed-once/new/[A-Za-z0-9_-]+\.(dll|exe)", rel):
+            return 1, "foreign", path                             # release.sh's copies of both, asked for together
         return None
 
     def names(self, paths):
@@ -340,12 +343,15 @@ class Relay:
         numbers = [str(n) for n in range(len(paths))]
         self.m.fetch(req + "/files", numbers, os.path.join(d, "files"), PE_MAX)
         files, before = [os.path.join(d, "files", n) for n in numbers], []
+        others = {p: "" for p in paths if self.pol.limit(p)[1] == "foreign"}
         for p, f in zip(paths, files):
             data = open(f, "rb").read()
             why = self.pol.check(p, data)
             if why:
                 return why
             before.append(sha(data))
+            if p in others:
+                others[p] = sha(content(data))
         # jsign wants a name with an ending; the file's own, in a folder of its own
         named = []
         for n, p, f in zip(numbers, paths, files):
@@ -354,7 +360,8 @@ class Relay:
             os.makedirs(os.path.dirname(t))
             os.rename(f, t)
             named.append(t)
-        r = subprocess.run([*self.c["signer"], *named], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        signer = self.c.get("signer_once") if len(others) == len(paths) else None
+        r = subprocess.run([*(signer or self.c["signer"]), *named], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if r.returncode:  # the signer's own words stay here
             say(f"the signer: {r.stderr.decode(errors='replace').strip()[-600:]}")
             return "signing failed on the PC"
@@ -362,6 +369,8 @@ class Relay:
         for p, data in zip(paths, after):
             if not has_signature(data):
                 return f"{p}: no signature after signing"
+            if p in others and sha(content(data)) != others[p]:
+                return f"{p}: another file after signing"
         for p, t, f, b, data in zip(paths, named, files, before, after):
             self.pol.made[sha(data)] = p
             self.record(path=p, **{"in": b}, out=sha(data))

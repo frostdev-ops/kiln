@@ -322,6 +322,13 @@ def set_version(kfc_path, new):
     Path(kfc_path).write_bytes(bytes(b))
 
 
+def zstd_window(frame):
+    """The window size a zstd frame without a content size asks for (RFC 8878, 3.1.1.1.2)."""
+    assert frame[:4] == b"\x28\xb5\x2f\xfd" and not frame[4] & 0x20, "a frame with a window descriptor"
+    base = 1 << (10 + (frame[5] >> 3))
+    return base + base // 8 * (frame[5] & 7)
+
+
 def source_for(exe):
     """The CLI's own open_source, with the synthetic type graph in place of the executable's reflection."""
     return cli.open_source(exe, extract=lambda _exe: DUMP)
@@ -495,6 +502,57 @@ class ArchiveLimitTests(unittest.TestCase):
                 src.close()
             # Same bomb with an underreported size, through the fixed-buffer ctypes backend.
             self.test_underreported_frame_is_decoded_with_a_hard_output_limit()
+
+    def test_zstandard_package_reads_frames_with_the_games_window(self):
+        """An older Python with the optional package (kiln#445): the game's frames ask for a window of 4 MiB. The stand-in
+        keeps the package's rule (max_window_size is in bytes); with the package installed the real one is asked."""
+        import io
+        from compression import zstd
+        from kfc import archive
+        big = {zstd.CompressionParameter.window_log: 22, zstd.CompressionParameter.content_size_flag: 0}
+        src = source_for(self.exe)
+        try:
+            chunks = [(c[0], c[1], src.kfc._chunk(i)) for i, c in enumerate(src.kfc.chunks)]
+        finally:
+            src.close()
+        path = self.exe.with_suffix(".kfc")
+        b = bytearray(path.read_bytes())
+        at = 0x88 + struct.unpack_from("<I", b, 0x88)[0]
+        res = self.exe.with_suffix(".kfc_resources")
+        raw = bytearray(res.read_bytes())
+        for i, (off, stored, data) in enumerate(chunks):
+            c = zstd.ZstdCompressor(options=big)
+            frame = c.compress(data) + c.flush()
+            self.assertEqual(zstd_window(frame), 4 << 20)
+            self.assertLessEqual(len(frame), stored)
+            raw[off:off + len(frame)] = frame
+            struct.pack_into("<I", b, at + 20 * i + 8, len(frame))
+        path.write_bytes(b)
+        res.write_bytes(raw)
+
+        class StandIn:
+            class ZstdDecompressor:
+                def __init__(self, max_window_size=0):
+                    self.limit = max_window_size
+
+                def stream_reader(self, f, read_across_frames=False):
+                    frame = f.read()
+                    if zstd_window(frame) > self.limit:
+                        raise ValueError("Frame requires too much memory for decoding")
+                    return io.BytesIO(zstd.decompress(frame))
+
+        try:
+            import zstandard
+        except ImportError:
+            zstandard = StandIn
+        for package in {StandIn, zstandard}:
+            with self.subTest(package=package.__name__), mock.patch.object(archive, "_zstd", None), \
+                    mock.patch.object(archive, "_zstandard", package):
+                src = source_for(self.exe)
+                try:
+                    self.assertEqual(next(src.rows("items")).value(), EXPECTED_ITEM)
+                finally:
+                    src.close()
 
     def test_pe_image_extent_is_checked_before_mapping(self):
         raw = bytearray(256)

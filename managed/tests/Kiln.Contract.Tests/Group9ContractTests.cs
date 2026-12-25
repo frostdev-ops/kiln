@@ -203,7 +203,7 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
         Assert.True(ClientWeather.Available);
         Assert.True(ClientWeather.TryGetState(out var w));
         Assert.Equal(new LocalWeather(0.25f, 0.75f, 0, 0, 3), w);
-        Assert.Equal((LocalWeatherKind.Rain, 0.75f), (w.Kind, w.Strength));
+        Assert.Equal((PlaceWeatherKind.Rain, 0.75f), (w.Kind, w.Strength));
         Assert.Equal("Rain", w.DisplayName);
         Assert.Equal(w, ClientWeather.State);
         Assert.Null(ClientWeather.WhyNot());
@@ -211,9 +211,9 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
         Assert.True(Capabilities.Is("time.client_weather"), Capabilities.Why("time.client_weather"));
 
         // the largest share, the earlier one when two are equal
-        Assert.Equal(LocalWeatherKind.Clear, new LocalWeather(0.5f, 0.5f, 0, 0, 1).Kind);
-        Assert.Equal(LocalWeatherKind.Snow, new LocalWeather(0.2f, 0.1f, 0.4f, 0.3f, 1).Kind);
-        Assert.Equal((LocalWeatherKind.Blizzard, 0.7f), (new LocalWeather(0.3f, 0, 0, 0.7f, 1).Kind, new LocalWeather(0.3f, 0, 0, 0.7f, 1).Strength));
+        Assert.Equal(PlaceWeatherKind.Clear, new LocalWeather(0.5f, 0.5f, 0, 0, 1).Kind);
+        Assert.Equal(PlaceWeatherKind.Snow, new LocalWeather(0.2f, 0.1f, 0.4f, 0.3f, 1).Kind);
+        Assert.Equal((PlaceWeatherKind.Blizzard, 0.7f), (new LocalWeather(0.3f, 0, 0, 0.7f, 1).Kind, new LocalWeather(0.3f, 0, 0, 0.7f, 1).Strength));
     }
 
     [Fact]

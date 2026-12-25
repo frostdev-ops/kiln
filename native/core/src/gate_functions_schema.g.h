@@ -1342,6 +1342,7 @@ inline constexpr KilnSigArg kParams_Combat_CastShape[] = {
 
 inline constexpr TapDesc kTaps_Combat_GraphEval[] = {
     {"entry", "speed/GraphEval", "combat.action_speed", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RCX | KILN_GF_REG_R8 | KILN_GF_REG_XMM3, KILN_GF_REG_XMM3},
+    {"poseReady", "anim/GraphPoseReady", "visuals.bone_layer", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RDI | KILN_GF_REG_RCX | KILN_GF_REG_R14 | KILN_GF_REG_R15, 0ull},
 };
 
 inline constexpr CallDesc kCalls_Combat_GraphEval[] = {
@@ -5558,7 +5559,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"combat.slotToWorld", "Animation Slot To World Transform", "speed/SlotToWorld", "combat.melee_sampling", 0x003600b9u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"combat.castShape", "Collider System Cast Shape", "speed/CastShape", "combat.melee_sampling", 0x003600bau, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"combat.collisionBackend", "Is Jolt Collision Backend", "speed/CollisionBackend", "combat.melee_sampling", 0x003600bbu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 0u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
-    {"combat.graphEval", "Animation Graph Evaluator", "speed/GraphEval", "combat.action_speed", 0x003600bcu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 4u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Combat_GraphEval, 1u, nullptr, nullptr, 0, kCalls_Combat_GraphEval, 1u},
+    {"combat.graphEval", "Animation Graph Evaluator", "speed/GraphEval", "combat.action_speed", 0x003600bcu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 4u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Combat_GraphEval, 2u, nullptr, nullptr, 0, kCalls_Combat_GraphEval, 1u},
     {"combat.pvpFactionOf", "Impact Native Faction Lookup", "combat/pvp.FactionOf", "", 0x003600bdu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"combat.isEnemyFaction", "Is Enemy Faction", "combat/pvp.IsEnemyFaction", "combat.pvp", 0x003600beu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"combat.isFriendFaction", "Is Friend Faction", "combat/pvp.IsFriendFaction", "combat.pvp", 0x003600bfu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},

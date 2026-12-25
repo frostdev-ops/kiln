@@ -536,9 +536,21 @@ int main() {
                 if (steer_step(base, pitch, max, z, 0, 85, 5) != steer_step(base, pitch, max, z, 0, 85)) same = false;
             }
         check(same, "pull-up: a centred stick and a dive are as before");
-        for (const float bad : {0.0f, -1.0f, NAN, INFINITY})
+        for (const float bad : {NAN, INFINITY, -INFINITY})
             if (steer_step(g, 5 * kD, max, -1, 0, 85, bad) != steer_step(g, 5 * kD, max, -1, 0, 85)) same = false;
-        check(same, "pull-up: 0, a negative or not a number is the game's rate");
+        check(same, "pull-up: what is no number is the game's rate");
+        bool held = true;
+        for (const float pitch : {-40 * kD, 5 * kD, 30 * kD})
+            for (const float z : {-1.0f, -0.5f})
+                if (steer_step(game_step(pitch, z, 0, rate, dt), pitch, max, z, 0, 85, 0) != 0.0f) held = false;
+        check(held, "pull-up 0: S neither raises the nose nor lets it sink");
+        check(near(steer_step(game_step(-50 * kD, -1, 0, rate, dt), -50 * kD, max, -1, 0, 30, 0), max),
+              "pull-up 0: a nose above a lowered limit still comes back to it");
+        check(near(steer_step(g, 5 * kD, max, -1, 0, 85, -1), max) && near(steer_step(g, 5 * kD, max, -0.5f, 0, 85, -2), max),
+              "pull-up below 0: S lowers the nose, by the stick's share");
+        check(near(79.5f * kD + steer_step(game_step(79.5f * kD, -1, 0, rate, dt), 79.5f * kD, max, -1, 0, 85, -1e30f), 80 * kD) &&
+                  steer_step(game_step(82 * kD, -1, 0, rate, dt), 82 * kD, max, -1, 0, 85, -1) == 0.0f,
+              "pull-up below 0: never past the game's own lowest pitch");
         check(steer_step(g, 5 * kD, max, -1, 1, 85, 3) == g, "pull-up: another input mode keeps the game's step");
     }
     std::printf("glide steer math: %d PASS, %d FAIL\n", g_pass, g_fail);

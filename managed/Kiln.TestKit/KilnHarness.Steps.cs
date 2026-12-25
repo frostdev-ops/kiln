@@ -57,7 +57,7 @@ public sealed partial class KilnHarness
     /// like), Kiln's service tick, each mod's scheduled work, inter-mod messages, game-log lines and <c>Tick.Pre</c>, then
     /// <c>Tick.Post</c> when a mod listens there.
     /// </summary>
-    /// <remarks>Time is virtual: steps never sleep. <see cref="TickInfo"/> advances like a dedicated server's (24.5 steps a
+    /// <remarks>Time is virtual: steps never sleep. <see cref="TickInfo"/> advances like an empty dedicated server's (24.5 steps a
     /// second: <see cref="KilnHarnessOptions.WallDeltaMs"/> each, the 60 Hz game clock by 2 or 3); the fault policy's
     /// window counts the same time. A mod that reads <see cref="Environment.TickCount64"/>, <see cref="DateTime.UtcNow"/> or
     /// a <see cref="System.Diagnostics.Stopwatch"/> sees real time, which barely moves across many steps; file watchers and

@@ -552,8 +552,8 @@ clients over `Kiln.Network` (or use `Ui.DamageNumbers` for client floating damag
 
 **Timing cost of hurt/heal handlers.** Game hits are produced and applied inside the same sim step on worker threads,
 where mod code cannot run. While anything subscribes to `EntityHurtEvent` or `EntityHealEvent`, kiln.combat therefore
-holds every entity hit for one step: it applies about 41 ms later than vanilla on a dedicated server (one step on a
-listen server). Without subscribers hits are untouched. **With entity filters (dev.27)** only the hits that name a
+holds every entity hit for one step: it applies one step later than vanilla (17 ms at 60 steps a second, longer on
+a slow or empty server). Without subscribers hits are untouched. **With entity filters (dev.27)** only the hits that name a
 watched entity wait: when every hurt, heal and knockback handler subscribed with `Events.On<T>(handler,
 EventFilter.ForEntity(...))`, kiln.combat holds a hit only if its target, root target, source or root source is one of
 the watched entities, and every other hit applies at once, untouched (`hold_filter`, appended to the table; capability
@@ -1240,7 +1240,8 @@ N far from the hand, N over the step budget, N stream full; N faults`. A reason 
 real game**: the program order it relies on (the collider runs before the slots program in a step) is static evidence.
 
 Lab evidence (CATT beta.6 with its own sampler, dedicated server, bots): sword hits per swing 0.94 at 1x, 0.19-0.64 at
-3x, 0.22 at 10x (a 10x swing lasts 68 ms, under two 41 ms server ticks); axe hits 0.94-0.98 at every speed. At 10x,
+3x, 0.22 at 10x (a 10x swing lasts 68 ms, under two of that
+server's 41 ms ticks); axe hits 0.94-0.98 at every speed. At 10x,
 4 bots for 150 s gave memory errors and frame spikes up to 1.28 s that 1x did not (bots never acknowledge
 replication, so part of it may be the bots). Values above about 3-5x on busy dedicated servers are untested.
 

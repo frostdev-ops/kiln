@@ -4145,7 +4145,9 @@
         "stoppedHint": "Un serveur en marche garde ces fichiers ouverts : arrêtez-le d'abord, puis redémarrez-le ensuite.",
         "write": "Écrire sur le serveur",
         "written": "Écrit sur le serveur",
-        "restartHost": "Redémarrez le serveur depuis le panneau de votre hébergeur pour charger le changement."
+        "restartHost": "Redémarrez le serveur depuis le panneau de votre hébergeur pour charger le changement.",
+        "bootOldKilnTitle": "Certains mods ont peut-être besoin d'un Kiln plus récent sur ce serveur",
+        "bootOldKiln": "Ces mods démarrent en même temps que le serveur : {mods}. S'ils lisent alors les données du jeu, le Kiln de ce serveur ({kiln}) ne peut pas les leur fournir, et certaines parties de ces mods risquent de ne pas fonctionner. Mettez Kiln à jour sur le serveur vers {needs} ou plus récent, avant ou après l'écriture de ce changement."
       },
       "drop": {
         "title": "Ajouter des mods au serveur",
@@ -9513,6 +9515,12 @@
       },
       "modPart": "Partie du corps d'un mod",
       "partHidden": "Masquée",
+      "placeNone": "Rien",
+      "colours": "Couleurs",
+      "colourOwn": "Celle du personnage",
+      "colourAnother": "Autre couleur",
+      "regionsHidden": "Le jeu masque aussi : {names}. Pas cette image.",
+      "gearHides": "Les vêtements et l'équipement peuvent le masquer en jeu.",
       "races": "Races",
       "partGame": "Celle du jeu",
       "pending": "Lancez le jeu une fois pour que Kiln lise les apparences de {mods}.",
@@ -9541,7 +9549,7 @@
       "gameSize": "Taille normale",
       "height": "Hauteur",
       "width": "Largeur",
-      "widthSaved": "Largeur (enregistrée uniquement)",
+      "widthHelp": "La largeur se voit avec Kiln {version} ou plus récent ; les versions plus anciennes ne montrent que la taille. L'aperçu ici ne l'affiche pas.",
       "widthFollows": "Suit la hauteur",
       "play": "Écouter la voix",
       "presetHint": "Une présélection change toutes les parties.",

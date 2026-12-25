@@ -1,0 +1,573 @@
+// SPDX-License-Identifier: MIT
+// Parts in mods' places on the player character and hidden regions of the body (0.2.0-dev.33.34, experimental KILNX037):
+// BodyPlaces and BodyRegions on the server (saved in the look layer, drawn, look events, presets) and on a joined client
+// (what the server sent, TryOn). The blocks that make places are tested in Kiln.Blocks.Tests.
+using System.Text.Json;
+using Kiln;
+using Xunit;
+
+namespace VisualsTests;
+
+#pragma warning disable KILNX037 // experimental body place APIs under test
+
+[Collection("VisualsRuntime")]
+public sealed class BodyPlacesTests : IDisposable
+{
+    private sealed class FakeLookHost : IAppearanceHost
+    {
+        public readonly List<EntityId> PlayerList = [];
+        public readonly Dictionary<uint, byte[]> Setups = new();
+        public readonly Dictionary<uint, CharacterKey> Keys = new();
+        public readonly Dictionary<CharacterKey, LookOverlayValue> Store = new();
+        public readonly List<(uint Entity, PlacedDraw? Draw)> Places = [];
+        public readonly List<string> Logs = [];
+        public bool Joined;
+
+        public IReadOnlyList<EntityId> Players => PlayerList;
+        public bool Exists(EntityId entity) => Setups.ContainsKey(entity.Value);
+        public byte[]? ReadSetup(EntityId entity) => Setups.TryGetValue(entity.Value, out var b) ? (byte[])b.Clone() : null;
+
+        public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
+        {
+            if (!Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
+            Setups[entity.Value] = (byte[])setup.Clone();
+            return Task.FromResult(true);
+        }
+
+        public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => (KeyOf(entity), 1);
+        public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
+
+        public void SaveOverlay(CharacterKey character, LookOverlayValue? value)
+        {
+            if (value is null || value.IsEmpty) Store.Remove(character);
+            else Store[character] = value.Copy();
+        }
+
+        public void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry) { }
+        public void DrawShape(EntityId entity, BodyShape? shape) { }
+        public void ClearShapes() { }
+        public void ApplyPhysics(EntityId entity, BodyShape? shape) { }
+        public void ClearPhysics() { }
+        public Action<EntityId, PlacedDraw?>? OnPlaces;
+        public void DrawPlaces(EntityId entity, PlacedDraw? draw)
+        {
+            Places.Add((entity.Value, draw));
+            OnPlaces?.Invoke(entity, draw);
+        }
+        public bool JoinedClient => Joined;
+        public bool IsClient => Joined;
+        public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
+    }
+
+    /// <summary>The network and native's table behind the real BodyPartSync.</summary>
+    private sealed class FakePartHost : IBodyPartHost
+    {
+        public bool IsServer { get; init; }
+        public bool IsClient { get; init; }
+        public uint ClientWorldSession { get; init; }
+        public int MaxMessageBytes => BodyPartWire.MaxMessageBytes;
+        public readonly List<(ushort Message, byte[] Body)> Sent = [];
+        public readonly List<(ushort Message, byte[] Body)> ToPeer = [];
+        public readonly Dictionary<uint, PlacedDraw> Table = [];
+        public void Broadcast(ushort message, byte[] body) => Sent.Add((message, body));
+        public void Send(object peer, ushort message, byte[] body) => ToPeer.Add((message, body));
+        public PlacedPartState State(uint entity, uint place) => PlacedPartState.NoPose;
+        public void Log(LogLevel level, string text) { }
+
+        public bool Native(uint entity, PlacedDraw? draw)
+        {
+            if (draw is null) Table.Remove(entity);
+            else Table[entity] = draw;
+            return true;
+        }
+    }
+
+    private readonly VisualsRuntimeTests.MockVisualsHost _visuals = new();
+    private readonly FakeLookHost _host = new();
+    private readonly List<CharacterLookChangingEvent> _changing = [];
+    private readonly List<BodyPartsShownEvent> _shown = [];
+    private readonly List<IDisposable> _subs = [];
+    private readonly Action<IReadOnlyList<PlacedPartDef>> _oldPublish = BodyPlaceCatalog.Publish;
+    private readonly Action<uint, PlacedDraw?>? _oldWrite = BodyPlacesClient.Write;
+    private readonly List<(uint Entity, PlacedDraw? Draw)> _written = [];
+    private Action<CharacterLookChangingEvent>? _handler;
+
+    private static readonly EntityId P = new(10);
+    private static readonly CharacterKey Key = new(7, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"));
+    private static readonly Color Copper = new(0xb8, 0x73, 0x33);
+    private static readonly Guid EarShape = Guid.Parse("11111111-2222-3333-4444-555555555555");
+    private const uint Pack = 0x51a0d001, Cape = 0x51a0d002, Ears = 0x51a0d003;
+
+    public BodyPlacesTests()
+    {
+        CharacterCatalog.ResetForTests();
+        ModLooks.ResetForTests();
+        BodyPlaceCatalog.ResetForTests();
+        BodyPlaceCatalog.Publish = _ => { };
+        BodyPlacesClient.Reset();
+        VisualsRuntime.Reset(_visuals);
+        VisualsRuntime.TickThreadCheckOverride = () => true;
+        VisualsRuntime.CallerOwnerOverride = () => 100;
+        AppearanceRuntime.Reset(_host);
+        _subs.Add(Events.On<CharacterLookChangingEvent>(e =>
+        {
+            _changing.Add(e);
+            _handler?.Invoke(e);
+        }));
+        _subs.Add(Events.On<BodyPartsShownEvent>(_shown.Add));
+
+        Place("back");
+        Place("head-top");
+        Part("pack", Pack, "back");
+        Part("cape", Cape, "back");
+        Part("ears", Ears, "head-top", "m:human-ears");
+        BodyPlaceCatalog.Register(new ModRegion("m", "human-ears", "m:human-ears", "Ears", BodyPartSlot.Head, EarShape));
+    }
+
+    public void Dispose()
+    {
+        foreach (var s in _subs) s.Dispose();
+        AppearanceRuntime.Reset();
+        VisualsRuntime.Reset();
+        BodyPlacesClient.Reset();
+        BodyPlacesClient.Write = _oldWrite;
+        BodyPlaceCatalog.ResetForTests();
+        BodyPlaceCatalog.Publish = _oldPublish;
+        ModLooks.ResetForTests();
+        CharacterCatalog.ResetForTests();
+    }
+
+    private static void Place(string name) =>
+        Assert.True(BodyPlaceCatalog.TryRegister(new ModPlace("m", name, $"m:{name}", name, null, LookUnlock.Always), out _));
+
+    private static void Part(string name, uint item, string place, params string[] regions) =>
+        BodyPlaceCatalog.Register(new ModPlacedPart("m", name, item, $"m:{place}", name,
+            new PlacedPartDef(item, BodyPlaceCatalog.NumberOf($"m:{place}"), 0, 0, 0, 0, 0, 0, [new(0, Guid.Empty, 0)], []), regions));
+
+    private static uint Number(string place) => BodyPlaceCatalog.NumberOf($"m:{place}");
+
+    private static CharacterPresetInfo Preset(int i = 0) => CharacterCatalog.Presets
+        .Where(p => p.Offered && CharacterCatalog.IsGameStyle(p.Hair) && CharacterCatalog.IsGameStyle(p.Beard)).ElementAt(i);
+
+    private void Spawn(EntityId e, CharacterLook look)
+    {
+        var b = new byte[CharacterLook.ComponentSize];
+        look.EncodeComponent(b);
+        _host.Setups[e.Value] = b;
+        _host.PlayerList.Add(e);
+        _host.Keys[e.Value] = Key;
+    }
+
+    private void Join()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        _host.Places.Clear();
+    }
+
+    private PlacedDraw? LastDraw => _host.Places[^1].Draw;
+
+    [Fact]
+    public void Set_Of_and_Clear_save_the_place_and_draw_it()
+    {
+        Join();
+        Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack), new PartColors { Main = Copper }));
+
+        var (place, worn) = Assert.Single(BodyPlaces.Of(P));
+        Assert.Equal(("m:back", Pack, Copper), (place.Key, worn.Part.Value, worn.Colors!.Main!.Value));
+        var saved = _host.Store[Key].Places!["m:back"];
+        Assert.Equal((Pack, 0xb87333u), (saved.Part, saved.Colors![0]!.Value));
+        Assert.Equal(new PlacedRow(Number("back"), Pack, 1, 0xb87333, 0, 0), Assert.Single(LastDraw!.Parts));
+        Assert.Single(_changing);
+
+        // one part per place: the last one wins; a short name of a part is taken
+        Assert.True(BodyPlaces.Set(P, "back", "cape"));
+        Assert.Equal(Cape, Assert.Single(BodyPlaces.Of(P)).Value.Part.Value);
+
+        Assert.True(BodyPlaces.Set(P, "m:head-top", new LookItemRef(Ears)));
+        Assert.True(BodyPlaces.Clear(P, "m:back"));
+        Assert.Equal("m:head-top", Assert.Single(BodyPlaces.Of(P)).Key.Key);
+        Assert.True(BodyPlaces.ClearAll(P));
+        Assert.Empty(BodyPlaces.Of(P));
+        Assert.Null(LastDraw);
+        Assert.False(_host.Store.ContainsKey(Key));
+    }
+
+    [Fact]
+    public void An_unknown_place_or_part_is_an_argument_error()
+    {
+        Join();
+        Assert.Throws<ArgumentException>(() => BodyPlaces.Set(P, "m:nowhere", new LookItemRef(Pack)));
+        Assert.Throws<ArgumentException>(() => BodyPlaces.Set(P, "m:back", new LookItemRef(0x999)));
+        Assert.Throws<ArgumentException>(() => BodyPlaces.Set(P, "m:back", "no-such-part"));
+        Assert.Empty(_changing);
+    }
+
+    [Fact]
+    public void A_handler_sees_the_places_edits_them_or_cancels()
+    {
+        Join();
+        _handler = e => e.Look = e.Look.WithPlace("m:head-top", new PlacedPart(new LookItemRef(Ears)));
+        Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack)));
+        Assert.Equal(Pack, Assert.Single(_changing).Look.Place("m:back")!.Part.Value);
+        Assert.Equal([Pack, Ears], BodyPlaces.Of(P).Values.Select(v => v.Part.Value).Order());
+
+        _handler = e => e.Cancel();
+        Assert.False(BodyPlaces.Set(P, "m:back", new LookItemRef(Cape)));
+        Assert.Equal(Pack, BodyPlaces.Of(P)["m:back"].Part.Value);
+        _handler = null;
+    }
+
+    [Fact]
+    public void A_preset_clears_the_places()
+    {
+        Join();
+        BodyPlaces.Set(P, "m:back", new LookItemRef(Pack));
+        Assert.True(Appearance.Set(P, Appearance.Of(P)!.WithPreset(Preset(1).Id)));
+        Assert.Empty(BodyPlaces.Of(P));
+        Assert.Null(LastDraw);
+    }
+
+    [Fact]
+    public void An_entry_of_a_mod_that_is_not_loaded_is_not_drawn_and_survives_a_save()
+    {
+        _host.Store[Key] = new LookOverlayValue { Places = new(StringComparer.Ordinal) { ["gone:tail"] = new LookPlaceValue { Part = 0x77 } } };
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.Null(_host.Places.LastOrDefault().Draw);
+
+        Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack)));
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { Skin = CharacterCatalog.SkinColors[^1].Id }));
+        Assert.Equal(["gone:tail", "m:back"], _host.Store[Key].Places!.Keys.Order());
+        Assert.Equal(Pack, Assert.Single(LastDraw!.Parts).Item);
+    }
+
+    [Fact]
+    public void A_look_layer_without_places_is_byte_for_byte_what_it_was()
+    {
+        // what 0.2.0-dev.33.33 writes, field for field
+        const string before = """{"Body":null,"Preset":0,"Voice":0,"Hair":5,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":0,"EyeBrows":0,"Eyes":0}""";
+        Assert.Equal(before, JsonSerializer.Serialize(new LookOverlayValue { Hair = 5 }));
+        Assert.Equal(before, JsonSerializer.Serialize(new LookOverlayValue { Hair = 5 }.Copy()));
+        var full = new LookOverlayValue
+        {
+            Hair = 5,
+            Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Pack, Colors = [0xff0000u, null, null] } },
+            Regions = ["m:human-ears"],
+        };
+        var back = JsonSerializer.Deserialize<LookOverlayValue>(JsonSerializer.Serialize(full))!;
+        Assert.True(back.SameAs(full));
+        Assert.Contains("\"Places\":{\"m:back\":{\"part\":", JsonSerializer.Serialize(full));
+        Assert.False(back.SameAs(new LookOverlayValue { Hair = 5 }));
+    }
+
+    [Fact]
+    public void Code_hides_and_shows_a_region_and_a_worn_part_hides_its_own()
+    {
+        Join();
+        Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal([EarShape], LastDraw!.Regions);
+        var hidden = Assert.Single(BodyRegions.HiddenOn(P));
+        Assert.Equal(("m:human-ears", "code"), (hidden.Region.Key, hidden.By));
+        Assert.Empty(_changing);   // not a field of the look
+
+        // a change of the look keeps what code hides
+        Assert.True(BodyPlaces.Set(P, "m:head-top", new LookItemRef(Ears)));
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal(["code", "m:ears"], BodyRegions.HiddenOn(P).Select(h => h.By).Order());
+
+        Assert.True(BodyRegions.Show(P, "m:human-ears"));
+        Assert.Null(_host.Store[Key].Regions);
+        // the placed part's own regions are in its definition, not in the list
+        Assert.Empty(LastDraw!.Regions);
+        Assert.Equal("m:ears", Assert.Single(BodyRegions.HiddenOn(P)).By);
+        Assert.Throws<ArgumentException>(() => BodyRegions.Hide(P, "m:nothing"));
+    }
+
+    [Fact]
+    public void Saved_regions_and_places_survive_a_change_made_before_the_characters_key_arrived()
+    {
+        _host.Store[Key] = new LookOverlayValue
+        {
+            Regions = ["m:human-ears"],
+            Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Cape } },
+        };
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, LookItemRef.None, "BodyParts.Wear"));   // before the key
+
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal(Cape, _host.Store[Key].Places!["m:back"].Part);
+        Assert.Equal(0u, _host.Store[Key].Parts!["Feet"]);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+        Assert.Equal([EarShape], LastDraw!.Regions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_region_hidden_before_the_key_arrived_stays_hidden(bool edited)
+    {
+        _host.Store[Key] = new LookOverlayValue { Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Cape } } };
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+
+        if (edited) _handler = e => e.Look = e.Look.WithPlace("m:back", new PlacedPart(new LookItemRef(Pack)));
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal(edited ? Pack : Cape, _host.Store[Key].Places!["m:back"].Part);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_region_hidden_by_a_handler_of_a_look_change_stays_hidden(bool barber)
+    {
+        Join();
+        _handler = _ => BodyRegions.Hide(P, "m:human-ears");
+        if (barber)
+        {
+            var b = new byte[CharacterLook.ComponentSize];
+            (Preset().Look with { Skin = CharacterCatalog.SkinColors[^1].Id }).EncodeComponent(b);
+            _host.Setups[P.Value] = b;
+        }
+        else
+        {
+            // another copy of the character's data arrived from their game
+            _host.Store[Key] = new LookOverlayValue { Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Cape } } };
+            AppearanceRuntime.OnImported(Key);
+        }
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        Assert.Single(_changing);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        if (!barber) Assert.Equal(Cape, _host.Store[Key].Places!["m:back"].Part);
+    }
+
+    private const uint Raced = 0x51a0e001;
+
+    private static void RacePreset(LookUnlock? unlock = null)
+    {
+        var basePreset = Preset();
+        ModLooks.Register(new ModPreset("m", "raced", Raced, "Raced", null, basePreset.Id, basePreset.Look with { Preset = new(Raced) },
+            new Dictionary<BodyPartSlot, LookItemRef>(), null, null, unlock ?? LookUnlock.Always,
+            new Dictionary<string, string> { ["m:back"] = "m:cape" }));
+    }
+
+    [Fact]
+    public void A_mods_preset_in_the_games_bytes_gives_its_places_once_at_the_join()
+    {
+        RacePreset();
+        Spawn(P, Preset().Look with { Preset = new(Raced) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Cape, _host.Store[Key].Places!["m:back"].Part);
+        Assert.Equal(Raced, _host.Store[Key].Preset);
+
+        // taken off, it stays off at the next join, and when the mod is gone the pick stays saved
+        Assert.True(BodyPlaces.Clear(P, "m:back"));
+        _host.PlayerList.Clear();
+        AppearanceRuntime.Pump(1);
+        ModLooks.ResetForTests();
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(BodyPlaces.Of(P));
+        Assert.Null(_host.Store[Key].Places);
+        Assert.Equal(Raced, _host.Store[Key].Preset);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_mods_preset_picked_at_the_barber_gives_its_places_and_a_refused_one_keeps_the_old(bool allowed)
+    {
+        RacePreset(allowed ? null : LookUnlock.When(_ => false));
+        Join();
+        Assert.True(BodyPlaces.Set(P, "m:head-top", new LookItemRef(Ears)));
+        Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+        var b = new byte[CharacterLook.ComponentSize];
+        (Preset().Look with { Preset = new(Raced) }).EncodeComponent(b);
+        _host.Setups[P.Value] = b;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        var worn = Assert.Single(_host.Store[Key].Places!);
+        Assert.Equal(allowed ? ("m:back", Cape) : ("m:head-top", Ears), (worn.Key, worn.Value.Part));
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+    }
+
+    [Fact]
+    public void More_hidden_regions_of_one_slot_than_the_game_can_hide_are_named_once()
+    {
+        Join();
+        for (var i = 1; i <= 5; i++)
+            BodyPlaceCatalog.Register(new ModRegion("m", $"r{i}", $"m:r{i}", $"R{i}", BodyPartSlot.Head,
+                new Guid(i, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)));
+        BodyPlaceCatalog.Register(new ModRegion("m", "arm", "m:arm", "Arm", BodyPartSlot.Hands, new Guid(9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)));
+        foreach (var r in new[] { "r1", "r2", "r3", "arm", "r4" }) Assert.True(BodyRegions.Hide(P, $"m:{r}"));
+        Assert.DoesNotContain(_host.Logs, l => l.Contains("at most"));   // four of the head, one of another slot
+
+        Assert.True(BodyRegions.Hide(P, "m:r5"));
+        var said = Assert.Single(_host.Logs, l => l.Contains("at most"));
+        Assert.StartsWith("Warn", said);
+        Assert.Contains("5 regions of the body's Head", said);
+        Assert.Contains("m:r5 (code)", said);
+        Assert.DoesNotContain("m:arm", said);
+        Assert.Equal(6, LastDraw!.Regions.Count);   // nothing is left out: the player's game takes the first it has room for
+
+        BodyRegions.Show(P, "m:r5");
+        BodyRegions.Hide(P, "m:r5");
+        Assert.Single(_host.Logs, l => l.Contains("at most"));
+    }
+
+    [Fact]
+    public void A_part_native_cannot_hold_stays_out_and_the_others_are_still_handed_over()
+    {
+        IReadOnlyList<PlacedPartDef> given = [];
+        BodyPlaceCatalog.Publish = d => given = d;
+        BodyPlaceCatalog.Register(new ModPlacedPart("m", "huge", 0x51a0d00f, "m:back", "Huge",
+            new PlacedPartDef(0x51a0d00f, Number("back"), 0, 0, 0, 0, 0, 0,
+                [.. Enumerable.Range(0, BodyPlaceCatalog.MaxModels + 1).Select(i => new PlacedModelDef((uint)i, Guid.Empty, 0))], []), []));
+        Assert.Equal([Pack, Cape, Ears], given.Select(d => d.Item));
+        BodyPlaceCatalog.Forget("m");
+        Assert.Empty(given);
+    }
+
+    [Fact]
+    public void Two_mods_with_one_short_name_have_two_places_and_the_short_name_means_neither()
+    {
+        Assert.True(BodyPlaceCatalog.TryRegister(new ModPlace("n", "back", "n:back", "Their Back", null, LookUnlock.Always), out _));
+        Assert.Equal(["m:back", "n:back"], BodyPlaces.All.Where(p => p.Place.Key.EndsWith(":back")).Select(p => p.Place.Key));
+        Assert.Null(BodyPlaces.Find("back"));
+        Assert.Equal("Their Back", BodyPlaces.Find("n:back")!.DisplayName);
+        Assert.Equal(["m:cape", "m:pack"], BodyPlaces.PartsFor("m:back").Select(p => p.BlockKey).Order());
+        Assert.Empty(BodyPlaces.PartsFor("n:back"));
+
+        Join();
+        Assert.Throws<ArgumentException>(() => BodyPlaces.Set(P, "back", new LookItemRef(Pack)));
+        Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack)));
+        // the other mod goes: this one's place, and what is worn there, stay
+        BodyPlaceCatalog.Forget("n");
+        Assert.Equal("m:back", BodyPlaces.Find("back")!.Place.Key);
+        Assert.Equal(Pack, Assert.Single(BodyPlaces.Of(P)).Value.Part.Value);
+    }
+
+    // The real look side, the real channel frames and the real client side, one after the other (they are statics of one
+    // process): what the server's API sets is what the other PC writes into its native table and reads back.
+    [Fact]
+    public void What_the_server_sets_is_what_another_players_game_draws()
+    {
+        var net = new FakePartHost { IsServer = true };
+        BodyPartSync.Reset(net);
+        try
+        {
+            _host.OnPlaces = BodyPartSync.Set;
+            Join();
+            Assert.Empty(net.Sent);   // a character that wears nothing there costs no message
+            Assert.True(BodyPlaces.Set(P, "m:back", new LookItemRef(Pack), new PartColors { Main = Copper }));
+            Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+            var draw = LastDraw!;
+            BodyPartSync.SendSnapshot("late");
+            var frames = net.Sent.ToList();
+            var late = Assert.Single(net.ToPeer);
+            _host.PlayerList.Clear();   // the player leaves
+            _host.Setups.Clear();
+            AppearanceRuntime.Pump(1);
+            var gone = Assert.Single(net.Sent.Skip(frames.Count));
+            Assert.Empty(BodyPartSync.Held);
+
+            List<(ushort Message, byte[] Body)>[] ways = [frames, [(late.Message, late.Body)]];
+            foreach (var how in ways)
+            {
+                var pc = new FakePartHost { IsClient = true, ClientWorldSession = 1 };
+                BodyPartSync.Reset(pc);
+                BodyPlacesClient.Reset();
+                _host.Joined = true;
+                foreach (var (message, body) in how) Assert.True(BodyPartSync.OnFrame(true, message, body));
+                Assert.True(PlacedDraws.Same(draw, pc.Table[P.Value]));
+                var worn = Assert.Single(BodyPlaces.Of(P));
+                Assert.Equal(("m:back", Pack, Copper), (worn.Key.Key, worn.Value.Part.Value, worn.Value.Colors!.Main!.Value));
+                Assert.Equal("m:human-ears", Assert.Single(BodyRegions.HiddenOn(P)).Region.Key);
+                Assert.True(BodyPartSync.OnFrame(true, gone.Message, gone.Body));
+                Assert.Empty(pc.Table);
+                Assert.Empty(BodyPlaces.Of(P));
+            }
+        }
+        finally
+        {
+            _host.OnPlaces = null;
+            BodyPartSync.Reset();
+        }
+    }
+
+    [Fact]
+    public void A_slot_part_that_hides_a_region_puts_its_shape_in_the_list()
+    {
+        const uint head = 0x51a0e001;
+        BodyPlaceCatalog.RegisterSlotRegions("m", "bare-head", head, ["m:human-ears"]);
+        Join();
+        Assert.True(BodyParts.Wear(P, BodyPartSlot.Head, new LookItemRef(head)));
+        Assert.Equal([EarShape], LastDraw!.Regions);
+    }
+
+    [Fact]
+    public void A_joined_client_reads_what_the_server_sent_and_tries_parts_on_over_it()
+    {
+        _host.Joined = true;
+        BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
+        var sent = new PlacedDraw([new PlacedRow(Number("back"), Pack, 0, 0, 0, 0)], []);
+        Assert.Same(sent, BodyPlacesClient.Received(P.Value, sent));
+        Assert.Equal(Pack, BodyPlaces.Of(P)["m:back"].Part.Value);
+        Assert.False(Assert.Single(_shown).TryOn);
+
+        Assert.True(BodyPlaces.TryOn(P, "m:head-top", new LookItemRef(Ears)));
+        Assert.Equal([Pack, Ears], _written[^1].Draw!.Parts.Select(r => r.Item).Order());
+        Assert.Equal((true, "m:human-ears"), (_shown[^1].TryOn, Assert.Single(_shown[^1].HiddenRegions).Key));
+        // TryOn is not what the character wears
+        Assert.Equal(["m:back"], BodyPlaces.Of(P).Keys.Select(k => k.Key));
+
+        Assert.True(BodyPlaces.TryOn(P, "m:back", null));
+        Assert.Equal(Ears, Assert.Single(_written[^1].Draw!.Parts).Item);
+        var tried = BodyPlaces.TriedOn(P);
+        Assert.Equal((2, Ears), (tried.Count, tried["m:head-top"]!.Part.Value));
+        Assert.Null(tried["m:back"]);
+        BodyPlaces.EndTryOn(P);
+        Assert.Empty(BodyPlaces.TriedOn(P));
+        Assert.Equal(Pack, Assert.Single(_written[^1].Draw!.Parts).Item);
+        Assert.False(_shown[^1].TryOn);
+    }
+
+    [Fact]
+    public void TryOn_is_a_clients_and_false_without_a_drawing_side()
+    {
+        Join();
+        Assert.False(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack)));
+        _host.Joined = true;
+        BodyPlacesClient.Write = null;
+        Assert.False(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack)));
+        Assert.Equal(PlacedPartState.Unavailable, BodyPlaces.StateOf(P, "m:back"));
+    }
+
+    [Fact]
+    public void The_catalogue_lists_places_with_their_parts_and_forgets_a_mods()
+    {
+        Assert.Equal(["m:back", "m:head-top"], BodyPlaces.All.Select(p => p.Place.Key));
+        Assert.Equal(["m:cape", "m:pack"], BodyPlaces.PartsFor("m:back").Select(p => p.BlockKey).Order());
+        Assert.Equal("m:pack", BodyPlaces.FindPart("pack")!.BlockKey);
+        Assert.Equal("m:back", BodyPlaces.FindPart("m:pack")!.Place.Key);
+        BodyPlaceCatalog.Forget("m");
+        Assert.Empty(BodyPlaces.All);
+        Assert.Null(BodyPlaces.Find("back"));
+        Assert.Empty(BodyRegions.All);
+    }
+}

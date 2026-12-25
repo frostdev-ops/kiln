@@ -103,6 +103,15 @@ using KfcVoid = void(__cdecl*)();
 using KfcStatusFn = void(__cdecl*)(char*, size_t);
 // the fork's optional step export (kiln/abi/update_step.h): what its update was doing, read after a failed turn
 using UpdateStep = size_t(__cdecl*)(char*, size_t);
+// the fork's optional export for the faults kfc-runtime.dll's own guards took (kiln/abi/guard_fault.h, the same struct)
+struct KfcGuardFault {
+    uint32_t size, code;
+    uint64_t address, info[2];
+    uint32_t params;
+    char guard[124];
+};
+static_assert(sizeof(KfcGuardFault) == 160);  // kiln-game-value: not a game value: the fork's own struct
+using KfcNextGuardFault = bool(__cdecl*)(KfcGuardFault*);
 // the fork's restore-only entry (kiln/abi/restore_clean.h)
 using RestoreClean = int32_t(__cdecl*)(const wchar_t* game, char* reason, size_t reason_size);
 // the fork's optional startup progress export (kiln/abi/prepare_ahead.h)
@@ -117,6 +126,7 @@ DestroyRuntime g_destroy = nullptr;
 UpdateStep g_update_step = nullptr;
 KfcVoid g_kfc_tick = nullptr, g_kfc_shutdown = nullptr;
 KfcStatusFn g_kfc_status = nullptr;
+KfcNextGuardFault g_kfc_guard_fault = nullptr;
 
 HANDLE g_stop = nullptr;
 HANDLE g_worker = nullptr;
@@ -583,6 +593,24 @@ std::string update_step() {
     return update_failure::clean_step(text);
 }
 
+// The faults kfc-runtime.dll's own guards took since the last turn, a line each (the runtime gives every guard's first
+// one, once). Nothing new: one call that reads a number.
+void report_guard_faults() {
+    KfcGuardFault taken{sizeof(KfcGuardFault)};
+    bool more = false;
+    while (g_kfc_guard_fault && invoke(g_kfc_guard_fault, &more, &taken) && more) {
+        taken.guard[sizeof taken.guard - 1] = 0;
+        update_failure::Fault fault;
+        fault.code = taken.code;
+        fault.address = taken.address;
+        fault.params = taken.params;
+        fault.info[0] = taken.info[0];
+        fault.info[1] = taken.info[1];
+        const auto line = update_failure::survived(taken.guard, fault, where_of(taken.address));
+        logf(line.own ? KILN_LOG_INFO : KILN_LOG_WARN, "%s", line.text.c_str());
+    }
+}
+
 // A failed turn of the mods loop, in kiln.log and shroudforge.json: which call, how, where, and when (update_failure.h).
 void report_update_failure(const update_failure::Failure& f) {
     namespace uf = update_failure;
@@ -693,6 +721,7 @@ void run_loop() {
         } else {
             update_ok = true;
         }
+        report_guard_faults();
         if (!update_ok) {
             // the writer thread stops first, so ShroudForge's own last lines (a runtime that logs its panic) reach
             // kiln.log before this one; then which call failed, how and where
@@ -1832,6 +1861,7 @@ void KILN_CALL on_ready(void*) {
         g_kfc_tick = reinterpret_cast<KfcVoid>(GetProcAddress(g_kfc, "KfcRuntimeTick"));
         g_kfc_shutdown = reinterpret_cast<KfcVoid>(GetProcAddress(g_kfc, "KfcRuntimeShutdown"));
         g_kfc_status = reinterpret_cast<KfcStatusFn>(GetProcAddress(g_kfc, "KfcRuntimeStatus"));
+        g_kfc_guard_fault = reinterpret_cast<KfcNextGuardFault>(GetProcAddress(g_kfc, "KfcRuntimeNextGuardFault"));  // optional
         uint32_t v = 0;
         if (abi) invoke(abi, &v);
         set_status("nativeAbi", v);

@@ -59,7 +59,9 @@ The patches collector refuses mods with resource patches in a start where the ga
 
 **The base view.** OnBoot's game-data reads go through one reader interface, `native/core/src/services/boot_archive_view.h`
 (a base view: one query's decoded value, one resource's bytes, and a digest that names the data it serves); kiln.boot's
-default is the boot snapshot. The patches collector can check its resource patches against such a view as well
+default is the boot snapshot. Without a snapshot of this game build, or with one that does not match its checksums, it is
+the game's own files, decoded by kiln-eml when a mod asks (`boot_files_eml.h`, since 0.2.0-dev.33.34; read only:
+[../modding/boot-gamedata.md](../modding/boot-gamedata.md#without-a-snapshot-the-games-files)). The patches collector can check its resource patches against such a view as well
 (`native/services/content/gamedata_bootview.h`): when a start has a view of its game data that is newer than the boot
 snapshot, a patch whose resource, list index, variant or optional member, template component or `copyComponents` source
 that data has not got can be refused before the start, as any other refusal of the collector, and the plan keeps the
@@ -210,7 +212,9 @@ handles, which no runtime unload clears: `Blocks.Find` and a block's reference b
   `entry_error` with a malformed file, a malformed entry and an unreadable file, required (the start stops naming the
   entry, nothing published) and optional (the entry skipped, the rest published); `stop_start`: without a generation,
   inside a prepare, after the publication, refused while a world is present or after one ran, a faulting or blocked
-  `before_exit`, a throwing writer, two callers).
+  `before_exit`, a throwing writer, two callers; `BOOT-GAME-FILES`: the game's own files in place of a missing or damaged
+  snapshot, against a fake reader). The reader itself: `cargo test -p kiln-eml --lib boot_files` against the producer's
+  answers (`tools/bootsnap/tests/test_boot_files_answers.py` keeps that fixture current).
 - Host: `native/core/tests/test-stop-facts.sh` (the facts a stop writes boot.json from, under the thread sanitizer,
   while boot() changes and publishes them; `test-stop-facts.sh old` runs the round-2 pattern, a pointer to the live
   facts, which the sanitizer flags).

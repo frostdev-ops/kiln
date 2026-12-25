@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Cosmetics: what the game's five vanity slots show instead of the armour under them. C# records, and the same shape in blocks/*.json ("cosmetics", and "wornLooks" for a look of its own).
 // A WornLook is a part: armor can wear one as well. docs/kiln/modding/cosmetics.md.
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -88,7 +89,7 @@ public enum Fit : uint
     Hat = 1u << 1,
     /// <summary>Raised by a head piece: hair changes to its cut under a hood.</summary>
     Hood = 1u << 2,
-    /// <summary>The face's jaw shape, one of sixteen, raised by the character's head: beards, eyebrows, hair and other humanoid body parts follow it with a morph target or a variant of that name (since 1.0 on non-beard body slots).</summary>
+    /// <summary>The face's jaw shape, one of sixteen, raised by the character's head: beards, eyebrows, hair and other humanoid body parts follow it with a morph target or a variant of that name (since 0.2.0-dev.33.34 on non-beard body slots).</summary>
     Jaw01 = 1u << 3,
     /// <summary>The face's jaw shape 2 of sixteen, raised by the character's head, as <see cref="Jaw01"/>.</summary>
     Jaw02 = 1u << 4,
@@ -178,7 +179,7 @@ public sealed record WornLook : IBlock
     public string? Female { get; init; }
 
     /// <summary>Whole models for what the character wears or is: <c>[Fit.Shield] = "models/coat-shield.glb"</c>, <c>[Fit.Female | Fit.Tight] = …</c>. The most specific one that applies is drawn, and
-    /// <see cref="Model"/> otherwise. Which flags a slot looks at is the game's: armour head and feet only <see cref="Fit.Female"/>; body parts also <c>Jaw01</c>..<c>Jaw16</c> (since 1.0).</summary>
+    /// <see cref="Model"/> otherwise. Which flags a slot looks at is the game's: armour head and feet only <see cref="Fit.Female"/>; body parts also <c>Jaw01</c>..<c>Jaw16</c> (since 0.2.0-dev.33.34).</summary>
     [JsonConverter(typeof(FitVariantsConverter))]
     public IDictionary<Fit, string> Variants { get; init; } = new Dictionary<Fit, string>();
 
@@ -186,12 +187,23 @@ public sealed record WornLook : IBlock
     [JsonConverter(typeof(FitsConverter))]
     public Fit? Fits { get; init; }
 
-    /// <summary>What is not drawn while this is worn. Nothing else is hidden: a chest piece that covers the chest has to say so.</summary>
+    /// <summary>What is not drawn while this is worn. Nothing else is hidden: a chest piece that covers the chest has to say so. A part in a place (<see cref="BodyPartBlock.Place"/>) hides them while it is there: not while its model loads or something worn covers it.</summary>
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? Hides { get; init; }
 
     /// <summary>A rigid model: a mesh with no skin, on this slot (<see cref="WornAttach"/>) or <c>j&lt;index&gt;</c>. Its origin is the joint, so it needs no armature.</summary>
     public string? Attach { get; init; }
+
+    /// <summary>The bone set of a mod this model is weighted to, by its block name (<c>boneSets</c>). Null: the player's bones only. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public string? Bones { get; init; }
+
+    /// <summary>Regions of the game's own body (<see cref="BodyRegionBlock"/>) not drawn while this is worn on a body part,
+    /// in a place or in one of the game's slots, or as hair or a beard: <c>mod-id:name</c>, or the name of a block of the
+    /// mod that wrote the look. Armor and cosmetics don't hide regions. Since 0.2.0-dev.33.34 (experimental), not yet seen in a
+    /// real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public IReadOnlyList<string>? HidesRegions { get; init; }
 
     /// <summary>Coarser files of <see cref="Model"/>, from the next level on. One level is fine.</summary>
     public IReadOnlyList<string>? Lods { get; init; }
@@ -332,7 +344,7 @@ internal sealed class FitVariantsConverter : JsonConverter<IDictionary<Fit, stri
 // A set's slot: a name, or an object that is a worn look when it says what only a worn look says, or names a glTF; otherwise a look.
 internal sealed class ArmorLookConverter : JsonConverter<ArmorLook>
 {
-    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "attach", "lods", "pixelSizes", "materials"];
+    private static readonly string[] WornOnly = ["female", "variants", "fits", "hides", "hidesRegions", "attach", "bones", "lods", "pixelSizes", "materials"];
 
     public override ArmorLook? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {

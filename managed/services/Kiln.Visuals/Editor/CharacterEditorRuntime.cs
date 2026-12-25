@@ -1350,6 +1350,7 @@ internal static unsafe class CharacterEditorRuntime
         {
             o.Preset = 0;
             o.Parts = null;   // a new preset replaces the character's body, its custom parts too (as at the barber)
+            o.Places = null;
         }
         if (currentGame.Voice != s.Voice) o.Voice = 0;
         if (currentGame.Hair != s.Hair) o.Hair = 0;

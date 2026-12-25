@@ -236,7 +236,11 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             ("crop", n => Compiler.Define(mod, n, new HairBlock { Name = "Crop", Look = new WornLook { Like = "VC_Hair_04_02_frenchcrop", Icon = "icons/crop.png" } }), "item:VC_Hair_04_02_frenchcrop"),
             ("trim", n => Compiler.Define(mod, n, new BeardBlock { Name = "Trim", Look = new WornLook { Like = "VC_Beard12_stubble", Icon = "icons/trim.png" } }), "item:VC_Beard12_stubble"),
             ("hands", n => Compiler.Define(mod, n, new BodyPartBlock { Name = "Hands", Part = BodyPartSlot.Hands, Look = new WornLook { Like = "VC_Body_Hands_Male_04_elder", Icon = "icons/trim.png" } }), "item:VC_Body_Hands_Male_04_elder"),
+            ("pack", n => Compiler.Define(mod, n, new BodyPartBlock { Name = "Pack", Place = "back", Look = new WornLook { Like = "VC_Hair_04_01_pixie", Icon = "icons/trim.png" } }), "item:VC_Hair_04_01_pixie"),
         ];
+        var publish = BodyPlaceCatalog.Publish;
+        BodyPlaceCatalog.Publish = _ => { };
+        Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
         foreach (var (name, define, under) in cases)
         {
             define(name);
@@ -244,6 +248,8 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             Assert.EndsWith(".png", IconSent($"{Id}.{name}"));
             Assert.Equal((name, under), (name, FallbackSent($"{Id}.{name}")));
         }
+        BodyPlaceCatalog.Forget(Id);
+        BodyPlaceCatalog.Publish = publish;
         // a prop's template needs kiln.gamedata to commit, which this harness does not fake
         var prop = Compiler.Lower(mod, "stool", new PropBlock { Name = "Stool", Visual = new VisualBlock { Like = "Prop_Decoration_Comfort1_T0_Table_Medium", Icon = "icons/stool.png" } });
         Assert.Equal(Full("icons/stool.png"), (string?)prop.Low.Json["itemParts"]?["icon"]);

@@ -28,6 +28,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 
 namespace kiln_glide {
 
@@ -98,6 +100,37 @@ inline float path_pitch(const Step& s) {
     if (a <= kLevelBand) return 0.0f;
     y = std::copysign((a - kLevelBand) / (1.0f - kLevelBand), y);
     return std::min(y, kMaxClimbPitch);
+}
+
+// The stick a boosted glider pitches by: PlayerInput's movement stick as pressed, centred while a mod holds Movement
+// (players.action_hold_movement). The hold clears the move the game's control program makes of the stick (`move_z`, its
+// forward axis in ActorInput) and leaves the stick itself. A move of 0 alone is no hold: the game also caps a forward
+// that was held when the glider opened at 0, until the stick has been let go once in this glide (`dive_ready`, the byte
+// of DynamicLocomotion that says so), and a boosted glider dives by that forward. While a hold is on, the game takes the
+// cleared move for a stick let go and sets dive_ready in the same step. Null where a build does not have the two: the
+// stick as pressed.
+inline void plane_stick(const float pressed[2], const float* move_z, const uint8_t* dive_ready, float out[2]) {
+    const bool held = move_z && dive_ready && *move_z == 0.0f && *dive_ready != 0;
+    out[0] = pressed[0];
+    out[1] = held ? 0.0f : pressed[1];
+}
+
+// Where plane_stick's values are; the last three are all known or all -1
+struct StickPlaces {
+    int64_t stick = -1;       // PlayerInput: fromClient.movementStick (float2, y forward)
+    int64_t move_z = -1;      // ActorInput: the forward axis of the move the control program made of it
+    int64_t motion = -1;      // the glide step's iterator: DynamicLocomotion*
+    int64_t dive_ready = -1;  // DynamicLocomotion: u8, 1 once the stick has been let go in this glide
+};
+// The stick for the plane's pitch, from the glide step's iterator, its PlayerInput and its ActorInput (null = none)
+inline void read_plane_stick(const StickPlaces& at, const uint8_t* it, const uint8_t* input, const uint8_t* actor_input,
+                             float out[2]) {
+    float pressed[2], move = 0.0f;
+    std::memcpy(pressed, input + at.stick, sizeof pressed);
+    const uint8_t* motion = nullptr;
+    if (actor_input && at.motion >= 0) std::memcpy(&motion, it + at.motion, sizeof motion);
+    if (motion) std::memcpy(&move, actor_input + at.move_z, sizeof move);
+    plane_stick(pressed, motion ? &move : nullptr, motion ? motion + at.dive_ready : nullptr, out);
 }
 
 // The path's pitch (sine) from the stick, ramped from the actual incoming velocity. A previous lift impulse cannot be

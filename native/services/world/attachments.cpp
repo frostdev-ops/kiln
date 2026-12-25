@@ -62,6 +62,7 @@ int64_t push_found = -1;                                    // the push rule's l
 // For the low seats (rider_pairs.h): where a body's upward scale lies in CurrentTransform, and in the
 // MovementColliderConfig of its movement step the two numbers that make the height of its collision shape.
 int64_t body_scale_at = -1, shape_height = -1, shape_step = -1;
+int64_t submerge_slot = -1, submerge_depth = -1;  // and the mount's depth in soft ground (rider_mount_contact.h)
 KilnHandle program = 0;
 int32_t root_slot = -1, point_slot = -1;
 uint64_t checked_world = 0;
@@ -542,7 +543,8 @@ void KILN_CALL pre(const KilnTickInfo* tick, void*) {
     pairs::publish(lifecycle.seated());
     if (pairs::any())
         mount_contact::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, L.actor_state, rider_hits,
-                                     hit_entity, hit_stride, push_found, shape_height, shape_step},
+                                     hit_entity, hit_stride, push_found, shape_height, shape_step, submerge_slot,
+                                     submerge_depth},
                            &contact_missing);
     publish_departures(tick->clock);
     std::lock_guard lock(work_mutex);
@@ -640,6 +642,8 @@ void shape_layout(const KilnTypesApi& types) {
         shape_step = step;
         body_scale_at = int64_t{transform} + scale + sizeof(float);  // the scale's y
     }
+    uint32_t depth = 0;
+    if (find_field(types, "keen::ecs::ServerSubmerge", "submergeDepth", sizeof(float), &depth)) submerge_depth = depth;
 }
 
 // Without it a rider who is teleported is put back on the seat, as in 33.27.
@@ -875,6 +879,7 @@ void attachments_ready() {
     hit_entity = constant("queries/hit.entity");
     hit_stride = constant("queries/hit.stride");
     push_found = constant("world/riderContact.found");
+    submerge_slot = constant("world/resolve.submerge");
     const auto* types = table<KilnTypesApi>(KILN_TYPES_SERVICE, KILN_TYPES_VERSION);
     if (!owners || !types || !F.programs || !F.queue || !F.write_other || !ecs_prod_available() || !root_layout(*types) ||
         !g_api->feature(ks("world.lifecycle")) || !g_api->feature(ks("tick.wait_jobs"))) {

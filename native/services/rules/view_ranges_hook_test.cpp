@@ -264,10 +264,12 @@ int main() {
              {"rules/client.NearExtraLiteral", KILN_RULES_HOOK_PLAYER_NEAR_EXTRA}}}) {
         wrong_literal = literal;
         installed.clear();
+        logs.clear();
         off.clear();
         rebuild_gf();
         check(kiln_rules_view_ranges::install(&api, 1, off) == (all_hooks & ~bit) && installed.size() == 3 && !off.empty(),
               std::string(literal) + ": a changed literal refuses only its own hook");
+        check(logs.size() == 1 && logs[0].find(literal) != std::string::npos, std::string(literal) + ": and the log says which and why");
     }
     store(g_local, nullptr);
     store(g_players[7], nullptr);

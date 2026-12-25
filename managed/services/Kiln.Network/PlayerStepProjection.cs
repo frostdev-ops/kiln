@@ -45,8 +45,7 @@ internal static unsafe class PlayerStepProjection
             var revision = r.UInt64();
             var values = new float[Slots * 2];
             for (var i = 0; i < values.Length; i++) values[i] = r.Single();
-            var bad = entity is < 1 or > 64 || revision == 0 || (mask & ~Known) != 0 || r.Remaining > PaddingBytes ||
-                r.Rest().IndexOfAnyExcept((byte)0) >= 0;
+            var bad = entity is < 1 or > 64 || revision == 0 || (mask & ~Known) != 0 || !TransportPadding.Is(r.Rest());
             for (var i = 0; i < Slots; i++)
             {
                 var (low, high) = (values[2 * i], values[2 * i + 1]);

@@ -190,6 +190,13 @@ public sealed record CharacterPresetBlock : IBlock
     [JsonConverter(typeof(PresetPartsConverter))]
     public IReadOnlyDictionary<BodyPart, ItemRef> Parts { get; init; } = new Dictionary<BodyPart, ItemRef>();
 
+    /// <summary>Parts in mods' places, by place: the place (a <see cref="BodyPlaceBlock"/> of this mod by its name, or
+    /// <c>mod-id:name</c>) and the part's block (a <see cref="BodyPartBlock"/> with a <see cref="BodyPartBlock.Place"/>, of
+    /// this mod by its name, or <c>mod-id:name</c>). A preset clears every place it doesn't name. Since 0.2.0-dev.33.34
+    /// (experimental), not yet seen in a real game.</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public IReadOnlyDictionary<BodyPlaceRef, string> Places { get; init; } = new Dictionary<BodyPlaceRef, string>();
+
     /// <summary>The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left
     /// out with an error). Shown where the mod's files are (a client with the mod); null: none.</summary>
     public string? Preview { get; init; }
@@ -314,6 +321,20 @@ internal static partial class Compiler
             partNames[part.ToString()] = value.Name;
             partItems[slot.ToString()] = $"0x{LookApi.Hex(value.Item.Value)}";
         }
+        var places = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (place, part) in p.Places ?? new Dictionary<BodyPlaceRef, string>())
+        {
+            var path = $"places.{place.Key}";
+            var written = part?.Trim() ?? "";
+            if (written.Length == 0) throw new BlockError(ctx.Block, path, "a part's block name is required");
+            if (!written.Contains(':'))
+            {
+                if (ctx.Find(written, path) is not BlockHandle<BodyPartBlock> { Block.Place: not null })
+                    throw new BlockError(ctx.Block, path, $"\"{written}\" is no part for a place of this mod: a bodyParts block with a place, or another mod's as \"mod-id:name\"");
+                written = $"{ctx.Mod.Id}:{written}";
+            }
+            places[PlaceOf(ctx, place, path)] = written;
+        }
         var preview = p.Preview is { } png ? BlockIcons.OptionalPng(ctx, png, "preview") : null;
         JsonElement? data;
         try { data = p.Data is null ? null : JsonSerializer.SerializeToElement(p.Data); }
@@ -333,8 +354,10 @@ internal static partial class Compiler
             ["preview"] = p.Preview,
             ["unlock"] = unlock.DisplayName,
         };
+        if (places.Count > 0)
+            low.Json["characterPreset"]!["places"] = new JsonObject(places.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
         var entry = new ModPreset(ctx.Mod.Id, name, handle.Id, p.Name, string.IsNullOrWhiteSpace(p.Group) ? null : p.Group.Trim(), basePreset.Id,
-            look, parts, preview, data, unlock) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly() };
+            look, parts, preview, data, unlock, places.Count > 0 ? places : null) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly() };
         low.AfterCommit(() => ModLooks.Register(entry));
         return handle;
     }

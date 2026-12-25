@@ -43,12 +43,9 @@ public static class CreativeTools
         bool gemSlot, SlotId? slot)
     {
         Game.AssertTickThread();
-        if (!Creative.IsOn(player)) return new(false, false, "Taking items needs creative mode (/creative).");
-        if (!ItemsReady()) return new(false, true, "This server's game build cannot give items (kiln.items).");
-        var info = Items.Get(item);
-        if (info is null) return new(false, true, $"No item {item} in this world's catalogue.");
-        if (ValidateGive(info, count, level, rarity) is { } error) return new(false, true, error);
-        if (ValidateExtras(info, upgrades, gemSlot, Items.GearOptionsAvailable) is { } extra) return new(false, true, extra);
+        if (GiveRefusal(player, item, count, level, rarity, upgrades, gemSlot, out var found) is { } refused)
+            return new(false, Creative.IsOn(player), refused);
+        var info = found!;
         if (slot is { } sl && ValidateSlot(BackpackSlots(player), sl, info) is { } slotError) return new(false, true, slotError);
         if (!Gives.TryEnter(player, Environment.TickCount64, out var ticket)) return new(false, true, "Wait for your previous take, then try again.");
         var name = NameOf(player);  // continuations without a mod scheduler may run off the tick thread
@@ -66,6 +63,23 @@ public static class CreativeTools
         }
         finally { Gives.Complete(player, ticket); }
     }
+
+    // What refuses a give before the game is asked for the item (null: nothing, and info is the item). Give answers it;
+    // /creative give fails with it before it says anything (kiln#449).
+    internal static string? GiveRefusal(EntityId player, ItemId item, int count, int? level, ItemRarity? rarity, int upgrades,
+        bool gemSlot, out ItemInfo? info)
+    {
+        info = null;
+        if (!Creative.IsOn(player)) return "Taking items needs creative mode (/creative).";
+        if (!GiveReady()) return "This server's game build cannot give items (kiln.items).";
+        info = GiveItem(item);
+        if (info is null) return $"No item {item} in this world's catalogue.";
+        return ValidateGive(info, count, level, rarity) ?? ValidateExtras(info, upgrades, gemSlot, Items.GearOptionsAvailable);
+    }
+
+    // GiveRefusal's two lookups (tests replace them)
+    internal static Func<bool> GiveReady = ItemsReady;
+    internal static Func<ItemId, ItemInfo?> GiveItem = static id => Items.Get(id);
 
     internal static CreativeResult GiveReply(ItemsResult result, string what) => result.Status switch
     {

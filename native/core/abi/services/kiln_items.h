@@ -11,8 +11,8 @@
  * and durability), a commit applies everything or a rollback undoes it. The transaction needs a ProgramContext and
  * other-entity accessors, so kiln.items runs it inside its own ECS system program ("kiln_items") during the sim step.
  * Requests are therefore asynchronous: submit on the tick thread (or any thread), the transaction runs in the next sim
- * step, and the callback comes on the tick thread in the Pre phase of the step after that (usually one step = ~41 ms
- * later on a dedicated server). Reads and the catalog are synchronous.
+ * step, and the callback comes on the tick thread in the Pre phase of the step after that (usually one step: 17 ms
+ * later at 60 steps a second). Reads and the catalog are synchronous.
  *
  * Threads
  *  - give / take / cancel / status / catalog functions: any thread.

@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1579,
-    "constants": 1598,
-    "features": 366
+    "symbols": 1587,
+    "constants": 1613,
+    "features": 369
   },
   "features": {
     "abilities.attributes": true,
@@ -316,8 +316,10 @@
     "rules.flight_ranged": true,
     "rules.fly": true,
     "rules.glide": true,
+    "rules.glide_dive": true,
     "rules.glide_steer": true,
     "rules.glide_stick": true,
+    "rules.glide_turn": true,
     "rules.glide_view": true,
     "rules.landing": true,
     "rules.landing_roll": true,
@@ -371,6 +373,7 @@
     "time.sync_probe": true,
     "time.weather": true,
     "time.weather_choose": true,
+    "time.wind": true,
     "tools.build_area": true,
     "tools.history": true,
     "tools.material_lookup": true,
@@ -442,6 +445,7 @@
     "abilities/TriggerSequence": "0x37850",
     "altar/WorkshopCheck": "0x8bedb",
     "anim/ExportJoints": "0x763ab0",
+    "anim/GraphPoseReady": "0x76e321",
     "anim/NodeFind": "0x76f300",
     "anim/NodeLookup": "0x772020",
     "anim/TimeWalk": "0x772250",
@@ -1139,12 +1143,15 @@
     "rules/FlightPoseState": "0x1dadcf",
     "rules/FlightRangedGate": "0x210e31",
     "rules/FlyGate": "0xcb2ae",
+    "rules/GlideDiveArm": "0xcf2dd",
+    "rules/GlideDiveEntityId": "0x65f510",
     "rules/GlideGravity": "0xa22e3",
     "rules/GlideStamina": "0xded2a",
     "rules/GlideSteer": "0x82831",
     "rules/GlideSteerEntityId": "0x65f510",
     "rules/GlideSteerInput": "0x824e6",
     "rules/GlideStep": "0x1d5510",
+    "rules/GlideTurnStep": "0x827de",
     "rules/GliderAllowed": "0xc93e5",
     "rules/InputStickRead": "0xcf279",
     "rules/InventoryPay": "0x19d040",
@@ -2605,6 +2612,7 @@
     "rules/glide.hits": "0x1d8",
     "rules/glide.velocity": "0x158",
     "rules/glide.xform": "0x20",
+    "rules/glide_dive.motion": "0x58",
     "rules/glider.pitch_speed": "0x4d8",
     "rules/glider.roll_speed": "0x4dc",
     "rules/glider.yaw_speed": "0x4d4",
@@ -2620,6 +2628,7 @@
     "rules/loco.dynloco": "0x90",
     "rules/loco.player_input": "0x50",
     "rules/loco.state": "0x59",
+    "rules/motion.glide_dive_ready": "0xe0",
     "rules/ranged.dynloco": "0x20",
     "rules/resolve.collider": "0xc0",
     "rules/resolve.dynloco": "0x90",
@@ -2844,6 +2853,16 @@
     "time/gs.daytime_synced": "0x17c4",
     "time/gs.server_game": "0x1d8",
     "time/sg.daytime": "0x2d0",
+    "time/weather.inst_despawn": "0x38",
+    "time/weather.inst_mask": "0x60",
+    "time/weather.inst_page_count": "0x30",
+    "time/weather.inst_pages": "0x28",
+    "time/weather.inst_phenomenon": "0x1",
+    "time/weather.inst_rotation": "0x20",
+    "time/weather.inst_shift": "0x50",
+    "time/weather.inst_spawned": "0x30",
+    "time/weather.inst_speed": "0x28",
+    "time/weather.inst_stride": "0x48",
     "time/weather.layer_count": "0xd0",
     "time/weather.layer_cur": "0x10",
     "time/weather.layer_phenomenon": "0x8",
@@ -2856,6 +2875,8 @@
     "time/weather.res_layer_nothing": "0x18",
     "time/weather.res_layer_stride": "0xc8",
     "time/weather.res_layers": "0x5c",
+    "time/weather.res_phen_despawn_fade": "0x60",
+    "time/weather.res_phen_spawn_fade": "0x58",
     "time/weather.res_phenomena": "0x6c",
     "time/weather.res_phenomenon_stride": "0xb0",
     "tools/area.abandoned": "0x46",
@@ -2976,6 +2997,7 @@
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
     "world/relmasks.pred_inv": "0x4",
+    "world/resolve.submerge": "0x48",
     "world/riderContact.found": "0x20",
     "world/riderContact.hits": "0x1c48",
     "world/scene_cell.size": "0x100",
@@ -3248,6 +3270,16 @@
       "features": {
         "visuals.body_colliders": "static"
       }
+    },
+    "bone-layer": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "anim/GraphPoseReady": "static"
+      },
+      "constants": {},
+      "features": {}
     },
     "build": {
       "level": "static",
@@ -6654,6 +6686,26 @@
         "rules.base_count": "static"
       }
     },
+    "rules-glide-input": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@rules/GlideDive.ctx": "static",
+        "@rules/GlideDive.flag": "static",
+        "rules/GlideDiveArm": "static",
+        "rules/GlideDiveEntityId": "static",
+        "rules/GlideTurnStep": "static"
+      },
+      "constants": {
+        "rules/glide_dive.motion": "static",
+        "rules/motion.glide_dive_ready": "static"
+      },
+      "features": {
+        "rules.glide_dive": "static",
+        "rules.glide_turn": "static"
+      }
+    },
     "rules-roll": {
       "level": "static",
       "date": "2026-12-25",
@@ -7197,6 +7249,7 @@
         "@time.daytime_fields": "static",
         "@time.daytime_update": "static",
         "@time.server_info": "static",
+        "@time.weather_instances": "static",
         "@time.weather_layers": "static",
         "@time.weather_start": "static",
         "@time.weather_table": "static",
@@ -7231,6 +7284,16 @@
         "time/gs.daytime_synced": "static",
         "time/gs.server_game": "static",
         "time/sg.daytime": "static",
+        "time/weather.inst_despawn": "static",
+        "time/weather.inst_mask": "static",
+        "time/weather.inst_page_count": "static",
+        "time/weather.inst_pages": "static",
+        "time/weather.inst_phenomenon": "static",
+        "time/weather.inst_rotation": "static",
+        "time/weather.inst_shift": "static",
+        "time/weather.inst_spawned": "static",
+        "time/weather.inst_speed": "static",
+        "time/weather.inst_stride": "static",
         "time/weather.layer_count": "static",
         "time/weather.layer_cur": "static",
         "time/weather.layer_phenomenon": "static",
@@ -7243,6 +7306,8 @@
         "time/weather.res_layer_nothing": "static",
         "time/weather.res_layer_stride": "static",
         "time/weather.res_layers": "static",
+        "time/weather.res_phen_despawn_fade": "static",
+        "time/weather.res_phen_spawn_fade": "static",
         "time/weather.res_phenomena": "static",
         "time/weather.res_phenomenon_stride": "static"
       },
@@ -7253,6 +7318,7 @@
         "time.sync_probe": "static",
         "time.weather": "static",
         "time.weather_choose": "static",
+        "time.wind": "static",
         "weather.sample": "static"
       }
     },
@@ -7547,6 +7613,7 @@
         "@world/ProgramRunner.slice": "static",
         "@world/RegisterProgram.fields": "static",
         "@world/ResolveAccess.maps": "static",
+        "@world/ResolveActorCollider.submerge": "static",
         "@world/ResolveEvents.map": "static",
         "@world/ResolveSingletons.map": "static",
         "@world/WriteMark.bits": "static",
@@ -7628,6 +7695,7 @@
         "world/registry.singletons.keys": "static",
         "world/registry.singletons.values": "static",
         "world/registry.templates": "static",
+        "world/resolve.submerge": "static",
         "world/riderContact.found": "static",
         "world/riderContact.hits": "static",
         "world/singletons.count": "static",

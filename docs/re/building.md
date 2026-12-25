@@ -863,7 +863,7 @@ Kiln accepts those 11 as rigid models. The remaining 28 NPC templates lack `Rend
 so `create_entity` refuses them with `KILN_ERR_UNAVAILABLE`. Static evidence does not establish which models
 the game culls or how their dyes, hidden slots or changed gear look in a real preview.
 
-### 3.2.4 Body-slot head-shape masks (since 1.0, `visuals.body_masks`) **[dis]**
+### 3.2.4 Body-slot head-shape masks (since 0.2.0-dev.33.34, `visuals.body_masks`) **[dis]**
 
 Both world rendering (`body/EquipmentWorker`) and the in-game character preview (`preview/AppearancePrefix`, `preview/Update`) share two slot-mask helpers on all six measured client builds (26430625, 27054636, 27063612, 27093864, 27234833, 27410447):
 

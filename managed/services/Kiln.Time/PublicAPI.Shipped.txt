@@ -24,6 +24,17 @@ Kiln.ClientDayTime.Step.init -> void
 Kiln.ClientDayTime.TimeScale.get -> float
 Kiln.ClientDayTime.TimeScale.init -> void
 Kiln.ClientTime
+Kiln.CloudDrift
+Kiln.CloudDrift.CloudDrift() -> void
+Kiln.CloudDrift.CloudDrift(System.Numerics.Vector3 Direction, float Speed, float Heading) -> void
+Kiln.CloudDrift.Deconstruct(out System.Numerics.Vector3 Direction, out float Speed, out float Heading) -> void
+Kiln.CloudDrift.Direction.get -> System.Numerics.Vector3
+Kiln.CloudDrift.Direction.init -> void
+Kiln.CloudDrift.Equals(Kiln.CloudDrift other) -> bool
+Kiln.CloudDrift.Heading.get -> float
+Kiln.CloudDrift.Heading.init -> void
+Kiln.CloudDrift.Speed.get -> float
+Kiln.CloudDrift.Speed.init -> void
 Kiln.DayStartedEvent
 Kiln.DayStartedEvent.Hours.get -> double
 Kiln.DayStartedEvent.State.get -> Kiln.DayTimeState
@@ -61,9 +72,48 @@ Kiln.DayTimeState.WeatherAvailable.get -> bool
 Kiln.DayTimeState.WeatherAvailable.init -> void
 Kiln.DayTimeState.WeatherLayers.get -> int
 Kiln.DayTimeState.WeatherLayers.init -> void
+Kiln.KilnWind
+Kiln.KilnWind.Deconstruct(out float Strength, out Kiln.KilnWindForce Force, out System.Numerics.Vector3? Direction, out float? Heading) -> void
+Kiln.KilnWind.Direction.get -> System.Numerics.Vector3?
+Kiln.KilnWind.Direction.init -> void
+Kiln.KilnWind.DisplayName.get -> string!
+Kiln.KilnWind.Equals(Kiln.KilnWind other) -> bool
+Kiln.KilnWind.Force.get -> Kiln.KilnWindForce
+Kiln.KilnWind.Force.init -> void
+Kiln.KilnWind.Heading.get -> float?
+Kiln.KilnWind.Heading.init -> void
+Kiln.KilnWind.KilnWind() -> void
+Kiln.KilnWind.KilnWind(float Strength, Kiln.KilnWindForce Force, System.Numerics.Vector3? Direction, float? Heading) -> void
+Kiln.KilnWind.Strength.get -> float
+Kiln.KilnWind.Strength.init -> void
+Kiln.KilnWindForce
+Kiln.KilnWindForce.Breezy = 1 -> Kiln.KilnWindForce
+Kiln.KilnWindForce.Calm = 0 -> Kiln.KilnWindForce
+Kiln.KilnWindForce.Storm = 3 -> Kiln.KilnWindForce
+Kiln.KilnWindForce.Strong = 2 -> Kiln.KilnWindForce
 Kiln.NightStartedEvent
 Kiln.NightStartedEvent.Hours.get -> double
 Kiln.NightStartedEvent.State.get -> Kiln.DayTimeState
+Kiln.PlaceWeather
+Kiln.PlaceWeather.Blizzard.get -> float
+Kiln.PlaceWeather.Blizzard.init -> void
+Kiln.PlaceWeather.Clear.get -> float
+Kiln.PlaceWeather.Clear.init -> void
+Kiln.PlaceWeather.Deconstruct(out float Clear, out float Rain, out float Snow, out float Blizzard) -> void
+Kiln.PlaceWeather.DisplayName.get -> string!
+Kiln.PlaceWeather.Equals(Kiln.PlaceWeather other) -> bool
+Kiln.PlaceWeather.Kind.get -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeather.PlaceWeather() -> void
+Kiln.PlaceWeather.PlaceWeather(float Clear, float Rain, float Snow, float Blizzard) -> void
+Kiln.PlaceWeather.Rain.get -> float
+Kiln.PlaceWeather.Rain.init -> void
+Kiln.PlaceWeather.Snow.get -> float
+Kiln.PlaceWeather.Snow.init -> void
+Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Blizzard = 3 -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Clear = 0 -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Rain = 1 -> Kiln.PlaceWeatherKind
+Kiln.PlaceWeatherKind.Snow = 2 -> Kiln.PlaceWeatherKind
 Kiln.Time
 Kiln.TimeCycle
 Kiln.TimeCycle.Fast = 2 -> Kiln.TimeCycle
@@ -148,8 +198,11 @@ const Kiln.ClientTime.Capability = "time.client" -> string!
 const Kiln.WeatherPhenomenon.NothingName = "none" -> string!
 override Kiln.ClientDayTime.GetHashCode() -> int
 override Kiln.ClientDayTime.ToString() -> string!
+override Kiln.CloudDrift.GetHashCode() -> int
 override Kiln.DayTimeState.GetHashCode() -> int
 override Kiln.DayTimeState.ToString() -> string!
+override Kiln.KilnWind.GetHashCode() -> int
+override Kiln.PlaceWeather.GetHashCode() -> int
 override Kiln.TimeSetEvent.ToString() -> string!
 override Kiln.TimeSpeedChangedEvent.ToString() -> string!
 override Kiln.WeatherChangedEvent.ToString() -> string!
@@ -168,16 +221,24 @@ static Kiln.ClientTime.Available.get -> bool
 static Kiln.ClientTime.State.get -> Kiln.ClientDayTime
 static Kiln.ClientTime.TryGetState(out Kiln.ClientDayTime state) -> bool
 static Kiln.ClientTime.WhyNot() -> string?
+static Kiln.CloudDrift.operator !=(Kiln.CloudDrift left, Kiln.CloudDrift right) -> bool
+static Kiln.CloudDrift.operator ==(Kiln.CloudDrift left, Kiln.CloudDrift right) -> bool
 static Kiln.DayTimeState.operator !=(Kiln.DayTimeState left, Kiln.DayTimeState right) -> bool
 static Kiln.DayTimeState.operator ==(Kiln.DayTimeState left, Kiln.DayTimeState right) -> bool
+static Kiln.KilnWind.operator !=(Kiln.KilnWind left, Kiln.KilnWind right) -> bool
+static Kiln.KilnWind.operator ==(Kiln.KilnWind left, Kiln.KilnWind right) -> bool
+static Kiln.PlaceWeather.operator !=(Kiln.PlaceWeather left, Kiln.PlaceWeather right) -> bool
+static Kiln.PlaceWeather.operator ==(Kiln.PlaceWeather left, Kiln.PlaceWeather right) -> bool
 static Kiln.Time.Available.get -> bool
 static Kiln.Time.CanSetSpeed.get -> bool
+static Kiln.Time.CloudDrift.get -> Kiln.CloudDrift?
 static Kiln.Time.Cycle.get -> Kiln.TimeCycle
 static Kiln.Time.DayLength.get -> System.TimeSpan
 static Kiln.Time.FastSpeed(System.TimeSpan day, System.TimeSpan night) -> double
 static Kiln.Time.Format(double hours) -> string!
 static Kiln.Time.HeldSpeed.get -> double?
 static Kiln.Time.IsDay.get -> bool
+static Kiln.Time.KilnWindAt(Kiln.WorldPosition position) -> Kiln.KilnWind?
 static Kiln.Time.NightLength.get -> System.TimeSpan
 static Kiln.Time.OfDay.get -> double
 static Kiln.Time.OfDay.set -> void
@@ -195,8 +256,10 @@ static Kiln.Time.State.get -> Kiln.DayTimeState
 static Kiln.Time.TryGetState(out Kiln.DayTimeState state) -> bool
 static Kiln.Time.TryParse(string? text, out double hours) -> bool
 static Kiln.Time.Weather.get -> System.Collections.Generic.IReadOnlyList<Kiln.WeatherLayer!>!
+static Kiln.Time.WeatherAt(Kiln.WorldPosition position) -> Kiln.PlaceWeather?
 static Kiln.Time.WeatherChoiceAvailable.get -> bool
 static Kiln.Time.WeatherPhenomena.get -> System.Collections.Generic.IReadOnlyList<Kiln.WeatherPhenomenon!>!
+static Kiln.Time.WindAvailable.get -> bool
 static Kiln.WeatherLayer.operator !=(Kiln.WeatherLayer? left, Kiln.WeatherLayer? right) -> bool
 static Kiln.WeatherLayer.operator ==(Kiln.WeatherLayer? left, Kiln.WeatherLayer? right) -> bool
 static Kiln.WeatherPhenomenon.operator !=(Kiln.WeatherPhenomenon? left, Kiln.WeatherPhenomenon? right) -> bool
@@ -206,4 +269,10 @@ static Kiln.WeatherResult.operator ==(Kiln.WeatherResult? left, Kiln.WeatherResu
 static readonly Kiln.Time.FastCycle -> System.TimeSpan
 static readonly Kiln.Time.MaxWeatherDuration -> System.TimeSpan
 ~override Kiln.ClientDayTime.Equals(object obj) -> bool
+~override Kiln.CloudDrift.Equals(object obj) -> bool
+~override Kiln.CloudDrift.ToString() -> string
 ~override Kiln.DayTimeState.Equals(object obj) -> bool
+~override Kiln.KilnWind.Equals(object obj) -> bool
+~override Kiln.KilnWind.ToString() -> string
+~override Kiln.PlaceWeather.Equals(object obj) -> bool
+~override Kiln.PlaceWeather.ToString() -> string

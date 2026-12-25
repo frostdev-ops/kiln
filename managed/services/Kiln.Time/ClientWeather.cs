@@ -5,19 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>The four parts of the game's weather sample. Since 1.0.</summary>
-public enum LocalWeatherKind
-{
-    /// <summary>None of the other three.</summary>
-    Clear = 0,
-    /// <summary>Rain.</summary>
-    Rain = 1,
-    /// <summary>Snow: rain where it is cold.</summary>
-    Snow = 2,
-    /// <summary>A blizzard where it is cold.</summary>
-    Blizzard = 3,
-}
-
 /// <summary>What the game's client shows at the local player (<see cref="ClientWeather.State"/>): four shares of 0 to 1
 /// that add up to 1. Since 1.0.</summary>
 /// <param name="Clear">What is left when there is no rain, snow or blizzard. Clouds and fog are not part of the game's
@@ -30,15 +17,15 @@ public enum LocalWeatherKind
 public readonly record struct LocalWeather(float Clear, float Rain, float Snow, float Blizzard, uint Revision)
 {
     /// <summary>The largest of the four (the earlier one in this order when two are equal). Light rain under a mostly
-    /// clear share is <see cref="LocalWeatherKind.Clear"/>: ask <see cref="Rain"/> for "does it rain at all".</summary>
-    public LocalWeatherKind Kind
+    /// clear share is <see cref="PlaceWeatherKind.Clear"/>: ask <see cref="Rain"/> for "does it rain at all".</summary>
+    public PlaceWeatherKind Kind
     {
         get
         {
-            var (kind, best) = (LocalWeatherKind.Clear, Clear);
-            if (Rain > best) (kind, best) = (LocalWeatherKind.Rain, Rain);
-            if (Snow > best) (kind, best) = (LocalWeatherKind.Snow, Snow);
-            if (Blizzard > best) kind = LocalWeatherKind.Blizzard;
+            var (kind, best) = (PlaceWeatherKind.Clear, Clear);
+            if (Rain > best) (kind, best) = (PlaceWeatherKind.Rain, Rain);
+            if (Snow > best) (kind, best) = (PlaceWeatherKind.Snow, Snow);
+            if (Blizzard > best) kind = PlaceWeatherKind.Blizzard;
             return kind;
         }
     }
@@ -46,18 +33,18 @@ public readonly record struct LocalWeather(float Clear, float Rain, float Snow, 
     /// <summary>The share of <see cref="Kind"/>, 0 to 1.</summary>
     public float Strength => Kind switch
     {
-        LocalWeatherKind.Rain => Rain,
-        LocalWeatherKind.Snow => Snow,
-        LocalWeatherKind.Blizzard => Blizzard,
+        PlaceWeatherKind.Rain => Rain,
+        PlaceWeatherKind.Snow => Snow,
+        PlaceWeatherKind.Blizzard => Blizzard,
         _ => Clear,
     };
 
     /// <summary><see cref="Kind"/> in words, to show: "Clear", "Rain", "Snow" or "Blizzard"; never null.</summary>
     public string DisplayName => Kind switch
     {
-        LocalWeatherKind.Rain => "Rain",
-        LocalWeatherKind.Snow => "Snow",
-        LocalWeatherKind.Blizzard => "Blizzard",
+        PlaceWeatherKind.Rain => "Rain",
+        PlaceWeatherKind.Snow => "Snow",
+        PlaceWeatherKind.Blizzard => "Blizzard",
         _ => "Clear",
     };
 

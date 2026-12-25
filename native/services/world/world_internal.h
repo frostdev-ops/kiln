@@ -229,6 +229,12 @@ bool in_client_program();  // a Kiln client or prediction program's call runs on
 void programs_client_pre(const KilnTickInfo* tick);       // the client world's Pre (main thread)
 void programs_world_event(const KilnWorldEvent* event);   // a world starts or stops
 KilnResult reserve_program_world(const std::string& mod, const std::string& key, const KilnProgramDesc* desc, uint32_t worlds, uint32_t declared_worlds = 0);
+// kiln.world.budget's program_refusal: boot_programs.cpp reserves through reserve_boot_program, which keeps why it was
+// refused, and notes what it drops or cannot read itself (key "": the mod's whole kiln.programs.json). `worlds`:
+// kWorldBit*, the worlds it is refused for.
+KilnResult reserve_boot_program(const std::string& mod, const std::string& key, const KilnProgramDesc* desc, uint32_t worlds, uint32_t declared_worlds);
+void note_refusal(const std::string& mod, const std::string& key, uint32_t worlds, const std::string& why);
+KilnResult KILN_CALL program_refusal(KilnStr mod, KilnStr key, uint32_t kind, char* text, uint32_t capacity, uint32_t* out_size);
 KilnResult KILN_CALL register_program_world(KilnOwner owner, uint32_t kind, const KilnProgramDesc* desc, KilnHandle* out);
 KilnResult KILN_CALL program_world_state(KilnHandle program, uint32_t kind, int32_t* state, KilnStr* reason);
 KilnResult KILN_CALL bind_program_world(KilnOwner owner, KilnStr mod, KilnStr key, uint32_t kind, KilnProgramEachFn each,
