@@ -14,14 +14,16 @@ internal static unsafe class TravelNative
     public const int Ok = 0;
 
     // grants
-    public const uint FromShroud = 1u << 0, WhileFalling = 1u << 1, UnderWater = 1u << 2, WhileGliding = 1u << 3;
+    public const uint FromShroud = 1u << 0, WhileFalling = 1u << 1, UnderWater = 1u << 2, WhileGliding = 1u << 3,
+        WaitForGround = 1u << 4;
 
     // parts
-    public const uint GrantPart = 1u << 0, GlidePart = 1u << 1, CheckPart = 1u << 2, CastPart = 1u << 3;
+    public const uint GrantPart = 1u << 0, GlidePart = 1u << 1, CheckPart = 1u << 2, CastPart = 1u << 3, WaitPart = 1u << 4;
 
     // a cast's flags, and the request's
     public const uint CastFromGame = 1u << 0, CastHasTarget = 1u << 1, CastChanged = 1u << 2;
-    public const uint CastReplace = 1u << 0, CastRespectRules = 1u << 1, CastFindGround = 1u << 2, CastFaceYaw = 1u << 3;
+    public const uint CastReplace = 1u << 0, CastRespectRules = 1u << 1, CastFindGround = 1u << 2, CastFaceYaw = 1u << 3,
+        CastWaitForGround = 1u << 4, CastLandAnyway = 1u << 5;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Check  // 24 bytes
@@ -30,11 +32,12 @@ internal static unsafe class TravelNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct CastRequest  // 40 bytes
+    public struct CastRequest  // 48 bytes
     {
         public uint Size, Flags, Player;
         public float YawDeg;
         public WorldNative.Vec3 Target;
+        public uint WaitMs, Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]

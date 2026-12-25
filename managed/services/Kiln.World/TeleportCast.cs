@@ -50,6 +50,9 @@ public enum TeleportCastEnd
     /// <summary>It never started: the player already had a travel action running (see
     /// <see cref="TeleportCastOptions.Replace"/>).</summary>
     Busy = 10,
+    /// <summary>With <see cref="TeleportCastOptions.WaitForGround"/>: the destination did not load in time, and the
+    /// player stayed.</summary>
+    NotLoaded = 11,
 }
 
 /// <summary>Options for <see cref="Teleport.Cast"/>. Since 1.0.</summary>
@@ -72,6 +75,16 @@ public sealed record TeleportCastOptions
 
     /// <summary>Face this heading (degrees about +Y) on arrival; null keeps the one the game gives.</summary>
     public double? YawDegrees { get; init; }
+
+    /// <summary>After the travel action the player is moved only once the destination is loaded on the server. Without
+    /// <see cref="Teleport.CanWaitForGround"/> the cast is refused.</summary>
+    public bool WaitForGround { get; init; }
+
+    /// <summary>With <see cref="WaitForGround"/>: the longest wait, up to 60 s. Null: 10 s.</summary>
+    public TimeSpan? GroundWait { get; init; }
+
+    /// <summary>With <see cref="WaitForGround"/>: what happens when the destination has not loaded in time.</summary>
+    public TeleportGroundTimeout OnGroundTimeout { get; init; }
 }
 
 /// <summary>One travel action of one player: what the game does when a player travels from the map or an altar. Made by
@@ -336,16 +349,21 @@ internal static unsafe class TeleportCasts
             return No("travel actions don't work on this game build or in this Kiln (world.travel_casts)");
         Services.RequireTickThread("Teleport.Cast");
         if (player.IsNone) return No("no player");
+        var waitMs = o.WaitForGround ? Teleport.GroundWaitMs(o.GroundWait, "options") : 0;
         if (retired) return No(Unloaded);
+        if (o.WaitForGround && !Teleport.CanWaitForGround) return No(Teleport.NoGroundWait);
         Watch();
         TravelNative.CastRequest req = new()
         {
             Size = (uint)sizeof(TravelNative.CastRequest),
             Flags = (o.Replace ? TravelNative.CastReplace : 0) | (o.RespectTravelRules ? TravelNative.CastRespectRules : 0) |
-                    (o.FindGround ? TravelNative.CastFindGround : 0) | (o.YawDegrees.HasValue ? TravelNative.CastFaceYaw : 0),
+                    (o.FindGround ? TravelNative.CastFindGround : 0) | (o.YawDegrees.HasValue ? TravelNative.CastFaceYaw : 0) |
+                    (o.WaitForGround ? TravelNative.CastWaitForGround : 0) |
+                    (o.WaitForGround && o.OnGroundTimeout == TeleportGroundTimeout.Land ? TravelNative.CastLandAnyway : 0),
             Player = player.Value,
             YawDeg = (float)(o.YawDegrees ?? 0),
             Target = new WorldNative.Vec3 { X = target.X, Y = target.Y, Z = target.Z },
+            WaitMs = waitMs,
         };
         ulong id = 0;
         var rc = t->Cast(Services.CallerOwner, &req, &id);
