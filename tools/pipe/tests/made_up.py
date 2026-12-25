@@ -2,6 +2,7 @@
 """Shared by the tests: a made-up repository in a temporary folder, and the engine started on it as a person would."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,12 @@ class MadeUp(unittest.TestCase):
             os.chmod(full, mode or 0o755)
 
     def steps(self, text, settings='unnamed_paths = "off"'):
-        self.write("pipeline/steps.toml", f"schema = 1\n[settings]\n{settings}\n" + textwrap.dedent(text))
+        """Steps that say nothing else get little memory, so that several fit beside each other into the share that these tests have when they
+        are a step themselves; and a limit that ends a step which waits for something before the test gives up."""
+        def small(m):
+            return m[1] + "".join(f"{k} = {v}\n" for k, v in (("ram_gb", 0.25), ("limit_s", 50)) if not re.search(rf"(?m)^{k} ", m[2])) + m[2]
+        text = re.sub(r"(?m)^(\[step\..*\]\n)((?:[^\[\n].*\n|\n)*)", small, textwrap.dedent(text))
+        self.write("pipeline/steps.toml", f"schema = 1\n[settings]\n{settings}\n" + text)
 
     def commit(self, message="change"):
         self.git("add", "-A")

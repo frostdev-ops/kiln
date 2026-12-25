@@ -174,10 +174,10 @@ class Beside(SmallBuild):
                 now += {"start": 1, "end": -1}.get(e["ev"], 0)
                 most = max(most, now)
             return most, {e["cores"] for e in events(self) if e["ev"] == "start"}
-        self.assertEqual((4, {1}), overlap("", "--cores", "4", "--ram-gb", "8"))
-        self.assertEqual((2, {1}), overlap("", "--cores", "4", "--ram-gb", "4"))
-        self.assertEqual((1, {2}), overlap("cores = 8", "--cores", "2", "--ram-gb", "8"))
-        self.assertEqual((2, {2, 3}), overlap("cores = 3", "--cores", "4", "--ram-gb", "8"))
+        self.assertEqual((4, {1}), overlap("", "--cores", "4", "--ram-gb", "1"))
+        self.assertEqual((2, {1}), overlap("", "--cores", "4", "--ram-gb", "0.5"))
+        self.assertEqual((1, {2}), overlap("cores = 8", "--cores", "2", "--ram-gb", "1"))
+        self.assertEqual((2, {2, 3}), overlap("cores = 3", "--cores", "4", "--ram-gb", "1"))
 
     def test_the_longest_way_first(self):
         self.write("run/nap.sh", "#!/bin/sh\nsleep 0.05\n")
