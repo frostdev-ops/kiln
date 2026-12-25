@@ -1033,6 +1033,7 @@ bool ensure_ready() {
     env.symbol_at = &env_symbol_at;
     env.owner_name = &env_owner_name;
     env.owner_alive = &reg::owner_alive;  // a revoked owner's installs are refused (bugs-1206)
+    env.no_world = [] { return h_typed_install_ready() == 2; };
     env.image_lo = image().base;
     env.image_hi = image().base + image().size;
     env.game_dir = u8(paths().game);

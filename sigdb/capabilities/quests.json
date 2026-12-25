@@ -604,12 +604,12 @@
         {
           "symbol": "spawn/ActorSpawnEntity",
           "mode": "steer",
-          "at": "native/services/quests/summon_staff.cpp:100"
+          "at": "native/services/quests/summon_staff.cpp:106"
         },
         {
           "symbol": "survivors/StaffBed",
           "mode": "steer",
-          "at": "native/services/quests/summon_staff.cpp:104"
+          "at": "native/services/quests/summon_staff.cpp:110"
         }
       ],
       "writes": [
