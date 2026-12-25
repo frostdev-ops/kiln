@@ -1804,18 +1804,33 @@ void place_glide_input() {
     }
 }
 
-void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+// GlideSteer's hook (steer.cpp), the same way
+void place_steer() {
     if (kiln_rules_steer::tick() < 0) {
         g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? "off on this build: glider steering (hook failed)"
                                                       : g_detail + ", glider steering (hook failed)";
     }
+}
+
+// Every hook that waits for a rule set: one list for the server world's tick and a joined game's, whose prediction needs
+// each of them as well.
+void place_late_hooks() {
+    place_steer();
     place_falls();
     place_air();
     place_updraft();
     place_roll();
     place_glide_input();
+}
+
+kiln_rules_store::HookWatch g_hook_watch;  // tick thread (and boot)
+void drop_lost_hooks();
+
+void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+    place_late_hooks();
+    drop_lost_hooks();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
@@ -1826,13 +1841,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     KilnSessionInfo session{};
     session.size = sizeof session;
-    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) {
-        place_falls();
-        place_air();
-        place_updraft();
-        place_roll();
-        place_glide_input();
-    }
+    if (g_api->session && g_api->session(&session) == KILN_OK && session.state == KILN_SESSION_REMOTE) place_late_hooks();
 }
 
 kiln_rules_store::Store g_store;
@@ -1884,6 +1893,19 @@ bool can_hold_extra(KilnEntity entity) {
 }
 
 void sync_hooks_on_tick(KilnOwner) { sync_rule_hooks(); }
+
+// A hook that failed when it was placed is gone for good: every player's rules are put together without it now, and
+// Kiln.Rules hears of it (external_revision), so that the player's game leaves the value out as this server does.
+void drop_lost_hooks() {
+    const uint32_t hooks = g_hooks.load(std::memory_order_relaxed);
+    if (!g_hook_watch.lost(hooks, g_hooks2.load(std::memory_order_relaxed))) return;
+    bool need_sync = false;
+    {
+        std::lock_guard pub(g_publish_mu);
+        for (const auto& [e, snap] : g_store.hooks_lost(hooks)) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    }
+    if (need_sync) sync_rule_hooks();
+}
 
 void clear_all_world() {
     bool need_sync = false;
@@ -2648,6 +2670,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_ready = &on_ready;
     info->on_unload = &on_unload;
     install();
+    g_hook_watch.lost(g_hooks, g_hooks2);  // what there is to lose
     if (!kiln::retire::attach(api, owner, &on_owner_retiring))
         LOGW("kiln.hooks has no owner cleanup: revoked native rules owners stay until cleared");
     KilnHandle h = 0;

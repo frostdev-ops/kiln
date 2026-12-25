@@ -842,6 +842,28 @@ int main() {
                   eff.glide_coast == 8.0f && eff.glide_climb == 15.0f && eff.glide_steer_limit == 85.0f,
               "store: Gate glideBoost and glideSteer populate default parameters (15/35/0/8/15, 85 deg)");
 
+        // A hook that failed when it was placed: the rules are put together without it at once, and Kiln.Rules hears of it.
+        {
+            rs::HookWatch watch;
+            check(!watch.lost(0x3, 0x18) && !watch.lost(0x7, 0x18), "hook watch: the first look and a new hook are no loss");
+            check(watch.lost(0x7, 0x10) && !watch.lost(0x7, 0x10), "hook watch: a hook of the second word that is gone, told once");
+            check(watch.lost(0x5, 0x10), "hook watch: one of the first word");
+            rs::Store lost;
+            lost.set_enforce_hooks(true);
+            const uint64_t rev = lost.external_revision();
+            check(lost.hooks_lost(kAllHooks).empty() && lost.external_revision() == rev, "store: a lost hook nobody uses is no news");
+            KilnRulesPlayer steer = kDefault;
+            steer.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_UNLIMITED, steer.glide_turn = 2, steer.glide_steer_limit = 85;
+            lost.set_managed(1, &steer, KILN_RULES_CLIENT_ALL, kAllHooks);
+            const auto same = lost.hooks_lost(kAllHooks);  // a hook of the second word: the store's own rules stand
+            check(lost.external_revision() == rev + 1 && same.size() == 1 && same[0].second.glide_turn == 2,
+                  "store: Kiln.Rules hears of a lost hook while somebody has rules");
+            const auto without = lost.hooks_lost(kAllHooks & ~KILN_RULES_HOOK_GLIDE_STEER);
+            check(lost.external_revision() == rev + 2 && without.size() == 1 && without[0].first == 1 &&
+                      without[0].second.flags == KILN_RULES_GLIDE_UNLIMITED && without[0].second.glide_options == 0,
+                  "store: without the steering hook the snapshot no longer steers, and keeps the rest");
+        }
+
         // 4. Managed + Native (two owners) + Gate precedence and independent teardown.
         KilnRulesPlayer m = kDefault;
         m.flags = KILN_RULES_FLY_ANYWHERE | KILN_RULES_BUILD_OUTSIDE_BASES;

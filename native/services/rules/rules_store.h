@@ -377,6 +377,17 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
     return h;
 }
 
+// Whether a hook that was there at the last look is gone now (one that failed when it was placed). Both status words;
+// the first look only takes note, and a hook that is new is no reason to look again.
+struct HookWatch {
+    uint32_t hooks = 0, hooks2 = 0;
+    bool lost(uint32_t now, uint32_t now2) {
+        const bool gone = (hooks & ~now) != 0 || (hooks2 & ~now2) != 0;
+        hooks = now, hooks2 = now2;
+        return gone;
+    }
+};
+
 class Store {
 public:
     struct NativeLayer {
@@ -440,6 +451,19 @@ public:
         }
         sync_count_locked();
         if (ext_changed) ext_rev_.fetch_add(1, std::memory_order_release);
+        return updates;
+    }
+
+    // Hooks that were there are gone (HookWatch): recomputes every live entity without them and returns the list to publish.
+    // external_revision moves, so Kiln.Rules puts its players' rules together again at once and tells their games.
+    std::vector<std::pair<KilnEntity, KilnRulesPlayer>> hooks_lost(uint32_t hooks) {
+        std::lock_guard lk(mu_);
+        std::vector<std::pair<KilnEntity, KilnRulesPlayer>> updates;
+        for (auto& [entity, ent] : entries_) {
+            recompute(ent, hooks);
+            updates.emplace_back(entity, ent.hook_snapshot);
+        }
+        if (!updates.empty()) ext_rev_.fetch_add(1, std::memory_order_release);
         return updates;
     }
 
