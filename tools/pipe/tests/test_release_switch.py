@@ -148,7 +148,8 @@ class TheCatalogue(MadeUp):
     def test_every_check_of_this_file_is_asked_for(self):
         """check-rpm is not: only a stable release has an rpm, and pipe-checks.sh asks for it then."""
         asked = {self.graph.steps[s].entry for s in self.graph._names("release-checks")}
-        self.assertEqual({"check-rpm"}, set(self.graph.entries) - asked)
+        checks = {s.entry for s in self.graph.steps.values() if s.kind != "fetch"}
+        self.assertEqual({"check-rpm"}, checks - asked)
 
     def test_the_start_test_wants_only_the_folder_that_its_step_gives_it(self):
         """The step of the Nexus build has no linux/. The made-up distro ends the script before it needs Docker."""
