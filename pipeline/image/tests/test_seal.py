@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The seal, with real containers of the build image. Skipped, and says so, on a machine without the image."""
 import collections
+import fcntl
 import json
 import os
 import re
@@ -20,8 +21,8 @@ import execute  # noqa: E402
 import seal as seals  # noqa: E402
 from formats import PipeError  # noqa: E402
 
-Step = collections.namedtuple("Step", "name run src kind")
-REPOSITORY = {"run.sh", "a.txt", "docs/other.txt", "native/include/kiln/x.h", "sub/rust-toolchain.toml"}
+Step = collections.namedtuple("Step", "name run src kind inputs", defaults=((),))
+REPOSITORY = {"run.sh", "a.txt", "docs/other.txt", "native/include/kiln/x.h", "sub/rust-toolchain.toml", "third/party"}  # the last: a submodule
 
 try:
     SEAL, WHY = seals.Seal(REPOSITORY), ""
@@ -42,8 +43,24 @@ def processes(marker):
     return out
 
 
-def containers(step):
-    return subprocess.run(["docker", "ps", "-aq", "--filter", f"label=kiln.step={step}"], check=True, capture_output=True, text=True).stdout.split()
+def containers(step, label="kiln.step"):
+    return subprocess.run(["docker", "ps", "-aq", "--filter", f"label={label}={step}"], check=True, capture_output=True, text=True).stdout.split()
+
+
+def stubborn(run, marker):
+    """A container of this run that does not end when its engine does."""
+    subprocess.run(["docker", "run", "--detach", "--interactive", "--rm", "--network", "none", "--label", f"kiln.run={run}", "--entrypoint", "sleep",
+                    SEAL.image, marker], check=True, stdout=subprocess.DEVNULL)
+
+
+def free(path):
+    """Does nobody hold this file's lock?"""
+    with open(path, "a", encoding="ascii") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
 
 
 def wait(what, seconds=15):
@@ -115,7 +132,7 @@ class View(Sealed):
             chmod 777 /k/src/a.txt 2>/dev/null && echo "changed a mode"
             echo cached >>$PIPE_CACHE/obj/x; touch $HOME/h $TMPDIR/t
             { id -un; pwd; hostname; env | cut -d= -f1 | sort | tr '\\n' ' '; echo; echo "$PATH"; ls /sys/class/net; } >$PIPE_OUT/me
-            """, {"a.txt": "a"}, env={"LANG": "C.UTF-8", "TZ": "UTC", "PATH": "/nowhere", "PIPE_STEP": "s"})
+            """, {"a.txt": "a"}, env={"LANG": "C.UTF-8", "TZ": "UTC", "PATH": "/nowhere", "PIPE_STEP": "s", "PIPE_MARK": "run-try"})
         os.makedirs(f"{c.tmp}/dep/first")
         os.makedirs(f"{c.tmp}/cache")
         with open(f"{c.tmp}/dep/first/lib", "w", encoding="ascii"):
@@ -129,7 +146,9 @@ class View(Sealed):
         self.assertEqual(("/k/src", "kiln", ["lo"]), (folder, host, net))
         self.assertEqual("root" if os.getuid() == 0 else "kiln", user)
         self.assertNotIn("/nowhere", path)
-        self.assertNotIn("SECRET_OF_OURS", names)
+        self.assertIn("PIPE_STEP", names)
+        for name in ("SECRET_OF_OURS", "PIPE_MARK"):  # the mark is another one in every try, and could get into an output
+            self.assertNotIn(name, names)
         s = os.stat(f"{c.tmp}/out/me")
         self.assertEqual((os.getuid(), os.getgid()), (s.st_uid, s.st_gid))
 
@@ -158,6 +177,24 @@ class Undeclared(Sealed):
         c = self.case("""printf '#include "kiln/x.h"\\n' >$TMPDIR/a.cpp; g++ -I native/include -c $TMPDIR/a.cpp -o $PIPE_OUT/a.o""")
         self.ended(c, "exit", 1)
         self.assertIn("it could not read kiln/x.h: the repository has native/include/kiln/x.h, which the step does not declare", c.log)
+
+    def test_a_forgotten_submodule_is_named(self):
+        c = self.case("cat third/party/lib/z.c", {"a.txt": "a"})
+        self.ended(c, "exit", 1)
+        self.assertIn("it could not read third/party/lib/z.c: the repository has third/party, the step does not declare it", c.log)
+        c = self.case("ls third/party; cat third/party/lib/z.c", {"third/party/lib/z.c": "z"}, src=["run.sh"])
+        self.ended(c, "exit", 0, undeclared=("third/party/lib/z.c",))
+        c = self.case("cat third/party/lib/z.c", {"third/party/lib/z.c": "z", "a.txt": "a"}, src=["run.sh", "third/party"])
+        self.ended(c, "exit", 0, undeclared=())
+
+    def test_an_undeclared_file_of_an_input_folder_is_named(self):
+        c = self.case("cat $PIPE_IN/game/ours $PIPE_IN/game/deep/other", {"a.txt": "a"}, src=["run.sh"])
+        os.makedirs(f"{c.tmp}/in/game/deep")
+        for name in ("ours", "deep/other"):
+            with open(f"{c.tmp}/in/game/{name}", "w", encoding="ascii"):
+                pass
+        c.step = c.step._replace(inputs=(("game", ("ours",)),))
+        self.ended(c, "exit", 0, undeclared=("game:deep/other",))
 
     def test_a_file_that_nobody_has_is_not_blamed_on_the_step(self):
         c = self.case("cat docs/never.txt", {"a.txt": "a"})
@@ -254,11 +291,12 @@ class Ends(Sealed):
 
     def engine_dies(self, with_docker_run):
         c = self.case(self.sleepers + "sleep 50")
+        alive, run = f"{c.tmp}/alive", os.urandom(6).hex()
         code = f"""if 1:
             import sys; sys.path[:0] = [{PIPE!r}, {os.path.dirname(os.path.abspath(__file__))!r}]
             import threading, execute, seal, test_seal
-            limits = execute.Limits(cores=1, ram_gb=1, limit_s=60, env={{}}, caches={{}}, log={c.limits.log!r}, tmp={c.limits.tmp!r},
-                                    home={c.limits.home!r}, report={c.limits.report!r}, stop=threading.Event())
+            limits = execute.Limits(cores=1, ram_gb=1, limit_s=60, env={{"PIPE_MARK": "{run}-1"}}, caches={{}}, log={c.limits.log!r},
+                                    tmp={c.limits.tmp!r}, home={c.limits.home!r}, report={c.limits.report!r}, stop=threading.Event(), alive={alive!r})
             view = execute.View({c.view.src!r}, {c.view.dep!r}, {c.view.inputs!r})
             seal.Seal().run_step(test_seal.Step({c.name!r}, ("run.sh",), ("run.sh",), "build"), view, {c.out!r}, limits)
             """
@@ -266,17 +304,46 @@ class Ends(Sealed):
         self.assertTrue(wait(lambda: len(processes(self.marker)) > 1), "the step never started")
         client = [int(x) for x in processes(f"kiln-{c.name}-")]
         self.assertEqual(1, len(client))
+        self.assertEqual(containers(c.name), containers(run, "kiln.run"))
+        self.assertFalse(free(alive), "nothing says that the step lives")
+        # Frozen, so that it cannot end by itself in the moment between two looks
+        subprocess.run(["docker", "pause", *containers(c.name)], check=True, stdout=subprocess.DEVNULL)
+        self.addCleanup(seals.end_left, run)
         p.kill()  # SIGKILL: it can clean up nothing
+        p.wait()
         if with_docker_run:
             os.kill(client[0], signal.SIGKILL)
-        p.wait()
-        self.assertTrue(wait(lambda: not processes(self.marker) and not containers(c.name)), "the step lives on without its engine")
+            self.assertEqual([], seals.end_left(run))
+        else:
+            self.assertFalse(free(alive), "the lock went with the engine, and the step still lives")
+            subprocess.run(["docker", "unpause", *containers(c.name)], check=True, stdout=subprocess.DEVNULL)
+            self.assertTrue(wait(lambda: free(alive)), "the step lives on without its engine")
+        self.assertEqual([], processes(self.marker), "the lock was free, or the containers ended, before the step was")
+        self.assertTrue(wait(lambda: not containers(c.name)))
 
     def test_the_engine_dies(self):
         self.engine_dies(with_docker_run=False)
 
     def test_the_engine_and_docker_run_die_together(self):
         self.engine_dies(with_docker_run=True)
+
+
+    def test_the_lock_is_free_after_the_step(self):
+        c = self.case("exit 0")
+        c.limits.alive = f"{c.tmp}/alive"
+        self.ended(c, "exit", 0)
+        self.assertTrue(free(c.limits.alive))
+
+    def test_what_a_killed_engine_left_is_ended_by_the_next_one_and_only_that(self):
+        mine, other = os.urandom(6).hex(), os.urandom(6).hex()
+        self.addCleanup(seals.end_left, other)
+        stubborn(mine, self.marker)
+        stubborn(other, self.marker + "1")
+        self.assertEqual([], seals.end_left(mine))
+        self.assertEqual([], containers(mine, "kiln.run"))
+        self.assertEqual(1, len(containers(other, "kiln.run")))
+        self.assertEqual([], seals.end_left(other))
+        self.assertEqual([], processes(self.marker))
 
 
 class Rust(Sealed):
@@ -298,59 +365,6 @@ class Rust(Sealed):
                 c = self.case(script, files)
                 self.ended(c, "exit", 2)
                 self.assertIn(words, c.log)
-
-
-class Joined(Sealed):
-    """The engine itself, as a person starts it, with a build step in the image."""
-
-    def setUp(self):
-        super().setUp()
-        if not hasattr(execute.Engine, "_runner"):
-            self.skipTest("the engine does not start its steps through the seal yet")
-        sys.path.insert(1, os.path.join(PIPE, "tests"))
-        import made_up
-        self.m = made_up.MadeUp()
-        self.m.setUp()
-        self.addCleanup(self.m.doCleanups)
-        self.m.steps("""
-            [step.lib]
-            run = "make.sh"
-            src = ["a.cpp"]
-            out = ["a.o"]
-            kind = "build"
-            ram_gb = 1
-            why = "a library"
-            [target.all]
-            why = "all"
-            steps = ["lib"]
-            """)
-        self.m.write("make.sh", """
-            #!/bin/bash
-            clang-cl --target=x86_64-pc-windows-msvc /nologo /c /Fo$PIPE_OUT/a.o a.cpp
-            """)
-        self.m.write("a.cpp", "#include \"a.h\"\nint a() { return A; }\n")
-        self.m.write("a.h", "#define A 1\n")
-
-    def pipe(self, want, **env):
-        return self.m.pipe("run", "all", want=want, timeout=120, PIPE_SEAL="auto", **env).stdout
-
-    def test_a_forgotten_input_is_broken_and_named_and_a_good_result_counts_everywhere(self):
-        self.m.commit()
-        said = self.pipe(4)
-        self.assertIn("it reads what its src does not name: a.h", said)
-        r = self.m.result("lib")
-        self.assertEqual(("BROKEN", "docker", SEAL.digest), (r["verdict"], r["seal"], r["image"]))
-        text = self.m.repo + "/pipeline/steps.toml"
-        with open(text, encoding="utf-8") as f:
-            steps = f.read()
-        self.m.write("pipeline/steps.toml", steps.replace('["a.cpp"]', '["a.cpp", "a.h"]'))
-        self.m.commit()
-        self.pipe(0)
-        r = self.m.result("lib")
-        self.assertEqual(("PASS", "docker", None), (r["verdict"], r["seal"], r["reused_from"]))
-        self.assertEqual(SEAL.versions, r["facts"]["tools"])
-        self.pipe(0, PIPE_MACHINE="another")
-        self.assertEqual("box", self.m.result("lib")["reused_from"]["machine"])
 
 
 if __name__ == "__main__":

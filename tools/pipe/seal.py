@@ -4,6 +4,7 @@
     seal = Seal(tree.files)                          # once per run; raises PipeError if the image is not here
     ended = seal.run_step(step, view, out, limits)   # in the place of execute.run_step, for a step of which sealed(step) is true
     digest()                                         # "image" in the key of such a step; needs no Docker
+    end_left(mark)                                   # for who takes over a run: ends the containers that its killed engine left
 
 A file that a step reads and does not declare is not there, so the step fails. Its name is known in two ways: from the
 step's own words ("no such file"), which is a hint and goes into the log; and for certain when the engine runs the red step
@@ -13,6 +14,7 @@ Ended.undeclared.
 By hand, to look into a step: python3 tools/pipe/seal.py --help"""
 import argparse
 import collections
+import fcntl
 import functools
 import json
 import os
@@ -34,7 +36,7 @@ KILL_S = 60              # so long may Docker take to end a container
 NOT_THERE = re.compile(r"no such file|not found|cannot find|can't find|could not find|cannot open|can't open|could not open|couldn't read|"
                        r"couldn't open|does not exist|doesn't exist|unable to find", re.I)
 WORD = re.compile(r"[\w@+.\-/]*[\w@+\-]")
-OPENED = re.compile(r"(?:\) = \d+<|execve\(\")/k/src/([^>\"]+)[>\"]")
+OPENED = re.compile(r"(?:\) = \d+<|execve\(\")/k/(src|in)/([^>\"]+)[>\"]")
 
 
 def sealed(step):
@@ -60,6 +62,26 @@ def digest():
         raise PipeError(str(e)) from None
 
 
+def end_left(mark):
+    """Ends every container of a run whose engine was killed; mark: the run's, with which PIPE_MARK begins. Returns those it could not
+    end. They end by themselves too, when `docker run` goes; this is for the one that does not."""
+    until = time.monotonic() + KILL_S
+    while shutil.which("docker"):
+        left = subprocess.run(["docker", "ps", "--all", "--quiet", "--filter", f"label=kiln.run={mark}"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split()
+        if not left or time.monotonic() > until:
+            return left  # none either if Docker does not answer: then no step can be started, and Seal() says why
+        subprocess.run(["docker", "rm", "--force", *left], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return []
+
+
+def _entry(path, files):
+    """The path itself, or the folder above it that stands in files as one entry (a submodule), or ""."""
+    while path and path not in files:
+        path = path.rpartition("/")[0]
+    return path
+
+
 class Seal:
     def __init__(self, files=()):
         """files: every path of the repository, to tell a forgotten file from one that nobody has."""
@@ -79,13 +101,17 @@ class Seal:
         name = f"kiln-{re.sub('[^a-zA-Z0-9_.-]+', '-', step.name)[:60]}-{secrets.token_hex(6)}"
         end = f"{limits.tmp.rstrip('/')}.end"
         os.makedirs(end)
+        # Locked as long as the container may live: here, and by `docker run`, which outlives this program until the container has ended.
+        alive = os.open(limits.alive or os.devnull, os.O_RDWR | os.O_CREAT, 0o644)
         try:
+            if limits.alive:
+                fcntl.flock(alive, fcntl.LOCK_SH)
             with open(limits.log, "ab") as log:
                 start = log.tell()
-                ended = self._watch(self._command(name, step, view, out, limits, end, trace=whole), name, end, out, limits, log)
+                ended = self._watch(self._command(name, step, view, out, limits, end, trace=whole), name, end, out, limits, log, alive)
                 ended = self._read(ended, end, limits, start)
                 if whole:
-                    opened = self._opened(end) & undeclared
+                    opened = self._opened(end, step, view, undeclared)
                     if ended.why == "exit" and ended.exit == 0:
                         ended.undeclared = tuple(sorted(opened))
                     elif opened:
@@ -96,6 +122,7 @@ class Seal:
             self._facts(end, limits.report)
             return ended
         finally:
+            os.close(alive)
             shutil.rmtree(end, ignore_errors=True)
 
     # ------------------------------------------------------------ the container
@@ -107,12 +134,13 @@ class Seal:
         env = {**limits.env, "HOME": "/k/home", "TMPDIR": "/tmp", "PIPE_SRC": "/k/src", "PIPE_DEP": "/k/dep", "PIPE_IN": "/k/in",
                "PIPE_OUT": "/k/out", "PIPE_CACHE": "/k/cache", "PIPE_REPORT": "/k/end/report.json"}
         env.pop("PATH", None)  # the image's own
+        run = env.pop("PIPE_MARK", "").rpartition("-")[0]  # other in every try: it must not get into an output. The label carries it
         mounts = [(view.src, "/k/src", True), (view.dep, "/k/dep", True), (view.inputs, "/k/in", True), (out, "/k/out", False),
                   (limits.home, "/k/home", False), (limits.tmp, "/tmp", False), (end, "/k/end", False), (f"{end}/passwd", "/etc/passwd", True),
                   *((folder, f"/k/cache/{c}", False) for c, folder in limits.caches.items())]
         memory = f"{max(16, int(limits.ram_gb * 1024))}m"
-        cmd = ["docker", "run", "--rm", "--interactive", "--pull", "never", "--name", name, "--label", "kiln.step=" + step.name,
-               "--network", "bridge" if limits.net else "none", "--hostname", "kiln", "--log-driver", "none",
+        cmd = ["docker", "run", "--rm", "--interactive", "--pull", "never", "--name", name,
+               "--label", f"kiln.step={step.name}", "--label", f"kiln.run={run}", "--network", "bridge" if limits.net else "none", "--hostname", "kiln", "--log-driver", "none",
                "--cpus", str(min(limits.cores, os.cpu_count())), "--memory", memory, "--memory-swap", memory,
                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", f"{uid}:{gid}", "--workdir", "/k/src"]
         for source, to, readonly in mounts:
@@ -123,12 +151,12 @@ class Seal:
             cmd += ["--env", f"{k}={v}"]
         return [*cmd, self.image, *(["--trace"] if trace else []), f"/k/src/{step.run[0]}", *step.run[1:]]
 
-    def _watch(self, cmd, name, end, out, limits, log):
+    def _watch(self, cmd, name, end, out, limits, log, alive):
         """Runs the container to its end. Ended.why is "" if it ended by itself."""
         began, least = time.monotonic(), _free(out, limits.tmp)
         why, killed = "", 0.0
         # The container's first process ends when this pipe closes: with this program, however it dies.
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True)
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=log, stderr=log, pass_fds=(alive,), start_new_session=True)
         try:
             pause = 0.02
             while True:
@@ -194,13 +222,19 @@ class Seal:
     # ------------------------------------------------------------ what it read
 
     @staticmethod
-    def _opened(end):
-        """The files below /k/src that the step opened or started, from strace's lines."""
+    def _opened(end, step, view, undeclared):
+        """The files that the step opened or started and does not declare, from strace's lines; one of an input folder as NAME:path."""
         try:
             with open(f"{end}/trace.txt", encoding="utf-8", errors="replace") as f:
-                return {os.path.normpath(p) for line in f for p in OPENED.findall(line)}
+                found = {(where, os.path.normpath(p)) for line in f for where, p in OPENED.findall(line)}
         except FileNotFoundError:
             return set()
+        out = {p for where, p in found if where == "src" and _entry(p, undeclared) and not os.path.isdir(f"{view.src}/{p}")}
+        inputs = {name: set(paths) for name, paths in step.inputs}
+        for name, _, p in (p.partition("/") for where, p in found if where == "in"):
+            if p not in inputs.get(name, ()) and os.path.isfile(f"{view.inputs}/{name}/{p}"):
+                out.add(f"{name}:{p}")
+        return out
 
     def _hints(self, log, start, undeclared):
         """Lines of the log that miss a file which the repository has, in words: at most five."""
@@ -212,8 +246,9 @@ class Seal:
                 continue
             for word in WORD.findall(line):
                 path = os.path.normpath(word.removeprefix("/k/src/"))
-                if path in undeclared:
-                    hint = f"it could not read {path}: the repository has it, the step does not declare it"
+                entry = _entry(path, undeclared)
+                if entry:
+                    hint = f"it could not read {path}: the repository has {'it' if entry == path else entry}, the step does not declare it"
                 elif "." in path and not path.startswith(("/", ".")):  # an include or a path from another folder
                     found = [f for f in self.ends.get(path.rpartition("/")[2], ()) if f in undeclared and f.endswith("/" + path)]
                     if not found:
@@ -293,8 +328,10 @@ def by_hand(argv):
         a.error(f"{o.run[0]} is not a file of the repository {REPO}")
     rules = [graph.pattern(p) for p in o.src]
     src = sorted({script} | {f for f in files if any(r.fullmatch(f) for r in rules)})
-    step = collections.namedtuple("ByHand", "name run src kind")(f"hand-{os.path.basename(script)}", (script, *o.run[1:]), tuple(src), "build")
     pairs = {k: [x.partition("=")[::2] for x in getattr(o, k)] for k in ("dep", "input", "env")}
+    inputs = tuple((name, tuple(os.path.relpath(os.path.join(b, n), d) for b, _, names in os.walk(d) for n in names)) for name, d in pairs["input"])
+    step = collections.namedtuple("ByHand", "name run src inputs kind")(f"hand-{os.path.basename(script)}", (script, *o.run[1:]), tuple(src),
+                                                                        inputs, "build")
     seal = Seal(files)
     with tempfile.TemporaryDirectory(prefix="kiln-seal-", ignore_cleanup_errors=True) as tmp:
         for d in ("src", "dep", "in", "out", "tmp", "home"):

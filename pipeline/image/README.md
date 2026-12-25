@@ -66,10 +66,14 @@ files, so that is in the key too.
 Paths are the same on every machine, so a path in a binary is too. The **user's number** is not: write archives with
 `--owner=0 --group=0`. A file keeps the time of its checkout: do not let a time get into an output. **Windows Rust** programs differ
 from build to build unless they are linked with `/Brepro` and `pipeline/run/rust-link.py` (it says why); `known/rust-windows` shows how.
+`PIPE_MARK`, which is another one in every try, is therefore not in the step's environment.
 
 A step that reads a file it does not declare fails, and the log says which file the repository has. When the engine runs a red
 step once more with the whole repository in view, each file that it opens is noted by `strace`; if it is green then, the
-undeclared ones are the result's message.
+undeclared ones are the result's message: a file of an input folder as `NAME:path`, a file of a submodule with its own path (the step
+declares the submodule).
 
 When the step's own command ends, everything it started ends with the container. The same happens when it is stopped, runs into
-a limit, or the engine dies: the container's first process holds a pipe to the engine and ends when that closes.
+a limit, or the engine dies: the container's first process holds a pipe to the engine and ends when that closes. An engine that takes
+over the run waits for that (`Limits.alive` stays locked as long as the container lives) and ends what is left by its label:
+`docker ps -a --filter label=kiln.run=<mark>`.
