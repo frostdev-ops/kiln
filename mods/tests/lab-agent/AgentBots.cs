@@ -23,6 +23,7 @@ public sealed partial class LabBotTestMod
     }
 
     private readonly Dictionary<int, Watched> _watched = [];
+    private readonly HashSet<int> _left = [];  // LabBots.All goes on naming a bot that is gone
     private bool _joined;
 
     private void WatchBots()
@@ -36,20 +37,22 @@ public sealed partial class LabBotTestMod
         catch (KilnUnavailableException) { return; }  // no lab server: labbot-test's OnLoad logged it
         foreach (var b in bots)
         {
+            if (b.Ended)  // also one that never got into the world: a script waits for it
+            {
+                if (!_left.Add(b.Id)) continue;
+                _watched.Remove(b.Id);
+                _fighters.Remove(b.Id);
+                Raise("bot.left", new() { ["bot"] = b.Id, ["reason"] = b.Reason });
+                continue;
+            }
             if (b.InGame && !_watched.ContainsKey(b.Id))
             {
                 _watched[b.Id] = new Watched(b.Entity, _clock);
                 Raise("bot.spawned", new() { ["bot"] = b.Id, ["entity"] = b.Entity.Value, ["name"] = b.Name });
-                LabBots.SetReady(b.Id);
+                try { LabBots.SetReady(b.Id); }
+                catch (KilnUnavailableException e) { Fault("lab-agent", $"bot {b.Id} '{b.Name}' cannot be made ready to play: {e.Message}"); }
             }
-            if (!_watched.TryGetValue(b.Id, out var w)) continue;
-            if (b.Ended)
-            {
-                _watched.Remove(b.Id);
-                _fighters.Remove(b.Id);
-                Raise("bot.left", new() { ["bot"] = b.Id, ["reason"] = b.Reason });
-            }
-            else if (!w.Free && b.InGame) WatchScene(b, w);
+            if (b.InGame && _watched.TryGetValue(b.Id, out var w) && !w.Free) WatchScene(b, w);
         }
     }
 

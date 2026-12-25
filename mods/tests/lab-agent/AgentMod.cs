@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The lab agent: labbot-test (every op of its control channel) with events and facts. What happens on the server is one
 // line in kiln/data/lab-agent/events.jsonl at once, and a script waits for it over the channel instead of sleeping:
-//   events {since?, name?}       the events after number `since` (default 0), at most 500: {events, last}
+//   events {since?, name?}       the events after number `since` (default 0), at most 500: {events, last}; an error when
+//                                some of them are no longer kept (the last 18,000 are; events.jsonl has them all)
 //   wait {event, where?, count?, since?, within?}   answers as soon as `count` (1) events called `event` (or one of a list
 //                                of names), with the fields of `where`, came after number `since` (0): {events, last};
 //                                ok false and "timeout" true when they did not within `within` seconds (10, at most 40)
@@ -24,6 +25,7 @@ namespace LabBotTest;
 public sealed partial class LabBotTestMod
 {
     private const double LongestWait = 40;  // kiln.net forgets a lab peer that is silent for 60 s
+    private const int MostEvents = 500;     // in one answer: a message carries 256 KiB
 
     private EventLog _events = null!;
     private FileStream _file = null!;
@@ -35,12 +37,14 @@ public sealed partial class LabBotTestMod
     partial void MoreOnLoad()
     {
         // a lab without its events proves nothing: when the file cannot be written the mod fails to load, and says why
-        _file = new FileStream(Path.Combine(Context.DataDirectory, "events.jsonl"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        var path = Path.Combine(Context.DataDirectory, "events.jsonl");
+        var before = File.Exists(path) ? File.ReadLines(path).LongCount() : 0;
+        _file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
         _events = new EventLog(line =>
         {
             _file.Write(System.Text.Encoding.UTF8.GetBytes(line));
             _file.Flush();
-        }, () => DateTime.UtcNow);
+        }, () => DateTime.UtcNow, before);
         _bits = LoadBits();
         _hit = LoadHits();
         _choice = LoadChoice();
@@ -66,7 +70,11 @@ public sealed partial class LabBotTestMod
         Log.Info($"lab-agent: events go to {_file.Name}");
     }
 
-    public override void OnUnload() => _file.Dispose();
+    public override void OnUnload()
+    {
+        try { WatchFaults(); }  // those of the last half second
+        finally { _file.Dispose(); }
+    }
 
     private void Raise(string name, JsonObject? fields = null) => _events.Add(name, fields);
 
@@ -113,10 +121,13 @@ public sealed partial class LabBotTestMod
     private void AgentPost(in TickInfo tick)
     {
         _events.Step = tick.Step;
-        CountHits();
-        WatchBots();
-        if (tick.Step % 30 == 0) WatchFaults();
-        AnswerWaits(tick.WallDeltaMs / 1000);
+        try
+        {
+            if (tick.Step % 30 == 0) WatchFaults();
+            CountHits();
+            WatchBots();
+        }
+        finally { AnswerWaits(tick.WallDeltaMs / 1000); }  // whatever went wrong above: a script gets its answer
     }
 
     // Kiln counts a mod's exceptions; what Kiln itself logs as a fault is in kiln.log alone
@@ -126,6 +137,7 @@ public sealed partial class LabBotTestMod
         {
             var stats = mod.Stats;
             var known = _faults.GetValueOrDefault(mod.Id);
+            if (stats.Faults < known) known = 0;  // loaded again: Kiln counts anew
             if (stats.Faults > known) Fault(mod.Id, $"{stats.LastFaultMessage} ({stats.Faults - known} new)");
             _faults[mod.Id] = stats.Faults;
         }
@@ -140,7 +152,7 @@ public sealed partial class LabBotTestMod
             _waits.RemoveAt(i);
             answer["seq"] = seq;
             try { Send(peer, answer); }
-            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { Log.Info($"lab-agent: the script that waited is gone: {e.Message}"); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { Log.Info($"lab-agent: the answer to a wait did not go out (is its script gone?): {e.Message}"); }
         }
     }
 
@@ -172,9 +184,10 @@ public sealed partial class LabBotTestMod
 
     private JsonObject EventsSince(JsonObject rq)
     {
-        const int Most = 500;
         var name = (string?)rq["name"];
-        var since = rq["since"]?.GetValue<long>() ?? 0;
+        var since = Since(rq);
+        if (_events.Forgotten(since) is { } gone)
+            throw new ArgumentException($"events: those up to number {gone} are only in events.jsonl, ask for the ones since {gone} or later");
         var list = new JsonArray();
         foreach (var (n, e) in _events.After(since))
         {
@@ -183,10 +196,12 @@ public sealed partial class LabBotTestMod
             var copy = (JsonObject)e.DeepClone();
             copy["n"] = n;
             list.Add(copy);
-            if (list.Count == Most) break;
+            if (list.Count == MostEvents) break;
         }
         return new JsonObject { ["events"] = list, ["last"] = since };
     }
+
+    private long Since(JsonObject rq) => _events.Known(rq["since"]?.GetValue<long>() ?? 0);
 
     private JsonObject Wait(JsonObject rq, NetPeer sender, long seq)
     {
@@ -198,9 +213,9 @@ public sealed partial class LabBotTestMod
         };
         var count = rq["count"]?.GetValue<int>() ?? 1;
         var within = rq["within"]?.GetValue<double>() ?? 10;
-        if (count is < 1 or > 1000) throw new ArgumentException($"wait: count {count} is not 1 to 1000");
+        if (count is < 1 or > MostEvents) throw new ArgumentException($"wait: count {count} is not 1 to {MostEvents}");
         if (within is not (>= 0 and <= LongestWait)) throw new ArgumentException($"wait: within {within} is not 0 to {LongestWait} seconds (ask again for longer)");
-        var wait = new EventWait(names, rq["where"] as JsonObject, count, rq["since"]?.GetValue<long>() ?? 0, within);
+        var wait = new EventWait(names, rq["where"] as JsonObject, count, Since(rq), within);
         if (wait.Look(_events, 0) is { } now) return now;
         _waits.Add((sender, seq, wait));
         return new JsonObject { ["pending"] = true };

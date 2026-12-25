@@ -170,6 +170,7 @@ public sealed partial class LabBotTestMod
     private JsonObject Arm(JsonObject rq, NetPeer sender, long seq)
     {
         var b = InGame(rq);
+        if (_fighters.TryGetValue(b.Id, out var f) && f.Swinging) return Error($"arm: bot {b.Id} '{b.Name}' is still swinging: wait for its last swing.done");
         Later(sender, seq, async () =>
         {
             var item = await ItemOf(rq);

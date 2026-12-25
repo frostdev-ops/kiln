@@ -4,7 +4,7 @@ using System.Buffers.Binary;
 namespace LabBotTest;
 
 /// <summary>Where the game's <c>HitEvent</c> keeps what a lab reads, by field name on this build.</summary>
-internal sealed record HitLayout(int By, int Target, int Impact, int Health, int Stamina, int Flags, uint Blocked, uint Killing, uint Healing, uint NoCreature)
+internal sealed record HitLayout(int By, int Target, int Part, int Impact, int Health, int Stamina, int Flags, uint Blocked, uint Killing, uint Healing, uint NoCreature)
 {
     /// <param name="offsetOf">The offset of a <c>HitEvent</c> field (base classes included); null when it has none.</param>
     /// <param name="flagOf">The bit of a <c>HitEventFlags</c> name; null when it has none.</param>
@@ -12,7 +12,7 @@ internal sealed record HitLayout(int By, int Target, int Impact, int Health, int
     internal static HitLayout Of(Func<string, int?> offsetOf, Func<string, int?> flagOf)
     {
         var missing = new List<string>();
-        var layout = new HitLayout(Offset("rootSourceId"), Offset("rootTargetId"), Offset("impactId"), Offset("healthChange"), Offset("staminaChange"),
+        var layout = new HitLayout(Offset("rootSourceId"), Offset("rootTargetId"), Offset("targetId"), Offset("impactId"), Offset("healthChange"), Offset("staminaChange"),
             Offset("flags"), Flag("WasBlocked"), Flag("WasKillingBlow"), Flag("WasHealing"), Flag("WasTerrain") | Flag("WasBuilding"));
         return missing.Count == 0 ? layout
             : throw new InvalidOperationException($"this game build's HitEvent has no {string.Join(", ", missing)}: hits cannot be counted (compare the names in Hits.cs)");
@@ -43,7 +43,9 @@ internal readonly record struct Hit(uint By, uint Target, uint Impact, int Damag
     {
         var flags = U32(data, at.Flags);
         if ((flags & (at.Healing | at.NoCreature)) != 0) return null;
-        return new Hit(U32(data, at.By), U32(data, at.Target), U32(data, at.Impact), -(int)U32(data, at.Health), -(int)U32(data, at.Stamina),
+        // the creature, not its weak spot; a target that is no part of another may have no root
+        var target = U32(data, at.Target) is > 0 and var root ? root : U32(data, at.Part);
+        return new Hit(U32(data, at.By), target, U32(data, at.Impact), -(int)U32(data, at.Health), -(int)U32(data, at.Stamina),
             (flags & at.Blocked) != 0, (flags & at.Killing) != 0);
     }
 

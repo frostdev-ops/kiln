@@ -8,26 +8,33 @@ namespace LabBotTest;
 /// <summary>What happened on this server since it started, in order: one JSON object per event, with <c>event</c>,
 /// <c>step</c> and <c>utc</c> first. Every event is handed to <c>write</c> as one line at once (events.jsonl) and kept here
 /// for the scripts that wait for one. No game type is used here: Kiln.Network.Tests compiles this file.</summary>
-internal sealed partial class EventLog(Action<string> write, Func<DateTime> utcNow)
+/// <param name="write">Gets each line, with its line feed.</param>
+/// <param name="utcNow">The time now.</param>
+/// <param name="before">How many lines events.jsonl has already (the mod was loaded again): the numbers go on after them.</param>
+internal sealed partial class EventLog(Action<string> write, Func<DateTime> utcNow, long before = 0)
 {
     /// <summary>How many events a script can still ask for; the file has them all.</summary>
     internal const int Kept = 20000;
 
     private static readonly HashSet<string> OwnFields = ["event", "step", "utc", "n", "start", "who"];
     private readonly List<JsonObject> _events = [];
-    private long _gone;
+    private readonly long _first = before;
+    private long _gone = before;  // the events up to this number are only in the file
 
     /// <summary>The server step now.</summary>
     internal ulong Step { get; set; }
 
-    /// <summary>The number of the last event: the first is 1, as the line in events.jsonl.</summary>
+    /// <summary>The number of the last event: its line in events.jsonl, from 1.</summary>
     internal long Last => _gone + _events.Count;
+
+    /// <summary>The number up to which events after <paramref name="since"/> are no longer kept here; null when all are.</summary>
+    internal long? Forgotten(long since) => _gone > _first && since < _gone ? _gone : null;
 
     /// <summary>Notes an event; returns its number.</summary>
     /// <exception cref="ArgumentException">A name or field scenarios could not use.</exception>
     internal long Add(string name, JsonObject? fields = null)
     {
-        if (!Name().IsMatch(name))
+        if (!Name().IsMatch(name) && name is not ("mark" or "fault"))  // the agent's own two without a point (labs/EVENTS.md)
             throw new ArgumentException($"'{name}' is no event name: lower-case words with a point between them, such as 'part-moves.done'");
         var line = new JsonObject
         {
@@ -47,6 +54,11 @@ internal sealed partial class EventLog(Action<string> write, Func<DateTime> utcN
         }
         return Last;
     }
+
+    /// <summary>Refuses a number no event has had yet: a script that waits from there would wait for nothing.</summary>
+    /// <exception cref="ArgumentException"><paramref name="since"/> is after the last event.</exception>
+    internal long Known(long since) => since <= Last ? since
+        : throw new ArgumentException($"there is no event {since} yet, the last is {Last} (a number from before the server started again?)");
 
     /// <summary>The events after number <paramref name="since"/>, oldest first.</summary>
     internal IEnumerable<(long N, JsonObject Event)> After(long since)
@@ -101,7 +113,8 @@ internal sealed class EventWait(IReadOnlyList<string> names, JsonObject? where, 
         {
             ["ok"] = false, ["timeout"] = true, ["events"] = _found, ["last"] = since + _new,
             ["error"] = $"no {(count == 1 ? "" : $"{count} times ")}'{string.Join("' or '", names)}'{(where is { Count: > 0 } ? " with " + where.ToJsonString() : "")} within {within:0.#} s " +
-                        $"after event {since}: {_found.Count} of {count} came. The last events: {log.Tail(6)}",
+                        $"after event {since}: {_found.Count} of {count} came. The last events: {log.Tail(6)}" +
+                        (log.Forgotten(since) is { } gone ? $". Those up to event {gone} are only in events.jsonl" : ""),
         };
     }
 }

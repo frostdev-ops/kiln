@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using LabBotTest;
 using Xunit;
 
@@ -101,16 +103,16 @@ public sealed class LabAgentTests
     // ---- hits ----
 
     private static readonly HitLayout Layout = HitLayout.Of(
-        name => new Dictionary<string, int?> { ["rootSourceId"] = 0, ["rootTargetId"] = 4, ["impactId"] = 8, ["healthChange"] = 12, ["staminaChange"] = 16, ["flags"] = 20 }
+        name => new Dictionary<string, int?> { ["rootSourceId"] = 0, ["rootTargetId"] = 4, ["impactId"] = 8, ["healthChange"] = 12, ["staminaChange"] = 16, ["flags"] = 20, ["targetId"] = 24 }
             .GetValueOrDefault(name),
         name => new Dictionary<string, int?> { ["WasBlocked"] = 0, ["WasKillingBlow"] = 13, ["WasHealing"] = 14, ["WasTerrain"] = 15, ["WasBuilding"] = 16 }
             .GetValueOrDefault(name));
 
-    private static byte[] Record(uint by, uint target, uint impact, int health, uint flags = 0, int stamina = 0)
+    private static byte[] Record(uint by, uint target, uint impact, int health, uint flags = 0, int stamina = 0, uint part = 0)
     {
-        var data = new byte[24];
+        var data = new byte[28];
         var i = 0;
-        foreach (var v in new[] { by, target, impact, (uint)health, (uint)stamina, flags }) BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4 * i++), v);
+        foreach (var v in new[] { by, target, impact, (uint)health, (uint)stamina, flags, part }) BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4 * i++), v);
         return data;
     }
 
@@ -120,6 +122,13 @@ public sealed class LabAgentTests
         Assert.Equal(new Hit(16, 5021, 9, 31, 0, false, false), Hit.Read(Record(16, 5021, 9, -31), Layout));
         var guarded = Hit.Read(Record(5021, 16, 9, 0, flags: 1, stamina: -12), Layout)!.Value;
         Assert.True(guarded is { Blocked: true, Damage: 0, Stamina: 12 });
+    }
+
+    [Fact]
+    public void AHitCountsForTheCreatureAndForWhatItLandedOnWhenThatHasNoRoot()
+    {
+        Assert.Equal(5021u, Hit.Read(Record(16, 5021, 9, -31, part: 5030), Layout)!.Value.Target);
+        Assert.Equal(5030u, Hit.Read(Record(16, 0, 9, -31, part: 5030), Layout)!.Value.Target);
     }
 
     [Theory]
@@ -169,6 +178,20 @@ public sealed class LabAgentTests
         Assert.Empty(lines);
     }
 
+    // a refused name throws in the step that raises it, and five such steps end the mod
+    [Fact]
+    public void EveryEventTheAgentRaisesHasANameTheLogTakes()
+    {
+        var names = Directory.GetFiles(AgentSources(), "*.cs").SelectMany(f => Regex.Matches(File.ReadAllText(f), "Raise\\(\"([^\"]+)\"")).Select(m => m.Groups[1].Value).ToHashSet();
+        Assert.Superset(new HashSet<string> { "mark", "fault", "hit.done", "swing.done", "bot.left" }, names);
+        var (log, lines) = NewLog();
+        foreach (var name in names) log.Add(name);
+        Assert.Equal(names.Count, lines.Count);
+    }
+
+    private static string AgentSources([CallerFilePath] string self = "") =>
+        Path.Combine(Path.GetDirectoryName(self)!, "..", "..", "..", "mods", "tests", "lab-agent");
+
     [Fact]
     public void AWaitCountsWhatCameBeforeItWasAskedAndNothingOlder()
     {
@@ -216,6 +239,28 @@ public sealed class LabAgentTests
         Assert.Equal(EventLog.Kept + 1, lines.Count);
         Assert.Equal(EventLog.Kept / 10 + 1, log.After(0).First().N);
         Assert.Equal(EventLog.Kept + 1, log.After(EventLog.Kept).Single().N);
+        Assert.Equal(EventLog.Kept / 10, log.Forgotten(0));
+        Assert.Null(log.Forgotten(EventLog.Kept / 10));
+        var error = (string)new EventWait(["bot.spawned"], null, 1, since: 0, within: 0).Look(log, 0)!["error"]!;
+        Assert.Contains($"up to event {EventLog.Kept / 10} are only in events.jsonl", error);
+    }
+
+    [Fact]
+    public void ALogThatGoesOnInItsFileGoesOnCounting()
+    {
+        var log = new EventLog(_ => { }, () => default, before: 7);
+        Assert.Equal(8, log.Add("world.running"));
+        Assert.Equal(8, log.After(0).Single().N);
+        Assert.Null(log.Forgotten(0));  // nothing of this start is gone
+    }
+
+    [Fact]
+    public void ANumberNoEventHasHadYetIsRefused()
+    {
+        var (log, _) = NewLog();
+        log.Add("hit.done");
+        Assert.Equal(1, log.Known(1));
+        Assert.Contains("the last is 1", Assert.Throws<ArgumentException>(() => log.Known(2)).Message);
     }
 
     // ---- the action bar ----
