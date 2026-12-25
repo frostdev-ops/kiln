@@ -161,7 +161,9 @@ falls back to it). In this build:
 
 `Fight` and `Order` ask first: a style whose moves cannot play here (one refused above, or a start whose villager graph did
 not get the player's combat moves: `anim.villager_states`) is `NotCombatReady` with the reason, and nothing changes (a
-fighter keeps his fight). The villager graph holds every style whenever a body was made, so this build does not check a
+fighter keeps his fight). Since 0.2.0-dev.33.33 the graph judged is the one that villager uses (`Villager.AnimationGraph`: a data
+rule can point its template at another), and the reason names the state it does not enter. Where Kiln cannot tell which graph
+that is, or cannot read it, the order is taken and kiln.log says once what to look at. The villager graph holds every style whenever a body was made, so this build does not check a
 style against the `Styles` of the villager's own block.
 
 Since 1.0, a villager whose `NpcBlock` has `combat` and a `behaviour` with attacks or rules
@@ -210,7 +212,8 @@ A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom`
 range give his brain its own values back.
 
 The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
-pose of its own in this build (docs/re/villager-ranged.md §4).
+pose of its own in this build (docs/re/villager-ranged.md §4). Since 0.2.0-dev.33.33 a mod can add a state of its own for
+villagers ([animations.md](../modding/animations.md#for-villagers-too)).
 
 ### Choosing each attack
 
@@ -369,7 +372,7 @@ Kiln lets exactly one move him on a step:
 |---|---|---|---|
 | Civilian (no order, or a calm Watch) | runs | off (from his first step) | `Civilian`: no hit lands, no one targets him |
 | Fighting | skipped altogether | on, with the `Combat` feature, his order applied | `Fighting` (targetable or not) |
-| Downed | skipped (he lies where he fell, playing `SM_Main/Die_FullBody` then looping `SM_Die_Idle_Fullbody/Death_Loop` when kiln.playeranim serves the merged villager graph; without it he stays on his feet) | off (active path walker stopped) | `Downed` |
+| Downed | skipped (he lies where he fell, playing `SM_Main/Die_FullBody` then looping `SM_Die_Idle_Fullbody/Death_Loop` when the graph his template names enters them: Kiln's merged villager graph, or since 0.2.0-dev.33.33 another one a data rule put there; otherwise he stays on his feet) | off (active path walker stopped) | `Downed` |
 
 - **The enemy brain gate (kiln.creatures).** A villager's enemy brain is off unless an order turned it on, from his first
   enemy01 update: kiln.creatures puts a Before stage on the game's `enemy01` program in the server world (kiln.world's

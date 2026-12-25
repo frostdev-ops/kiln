@@ -11,8 +11,10 @@
 //  - Keeping: a press a subscriber kept is hidden from the game until that button's release: its bit is cleared, a kept
 //    trigger reads 0. The release is always handed over and keeps nothing.
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 
 namespace kui::pad {
 
@@ -63,8 +65,9 @@ struct Tracker {
         for (int pass = 0; pass < 3; ++pass)  // shoulders and triggers, stick clicks, other presses
             for (uint32_t i = 0; i < 18; ++i) {
                 const uint32_t bit = 1u << i;
-                if (!(changed & bit) || !(now & bit) || press_order(bit) != pass) continue;
-                if (fn(kVkFirst + i, true, mods_of(now & ~bit))) kept |= bit;
+                // a handler may poll this controller itself: a button that poll saw let go is over, and none is kept then
+                if (!(changed & bit) || !(now & bit) || !(prev & bit) || press_order(bit) != pass) continue;
+                if (fn(kVkFirst + i, true, mods_of(now & ~bit))) kept |= bit & prev;
             }
         return kept;
     }
@@ -72,21 +75,42 @@ struct Tracker {
 
 // XInput may poll one controller from several threads. Its edges and kept buttons belong to the controller,
 // not to a polling thread; serialize its synchronous consumption decisions as well as its state transitions.
+// A mod's press handler runs while the controller is held, and may itself wait for a thread that polls (for a lock of the
+// mod's own, or for another controller): so nobody waits longer than kSlotWait for a controller another thread has.
+// A handler that is only slow is waited for: no tap is lost and no press comes late. Only two threads that wait for each
+// other, or a handler still busy after that long, end the wait.
+constexpr std::chrono::milliseconds kSlotWait{100};
+
 class Controllers {
-    struct State { std::recursive_mutex mu; Tracker tracker; } states_[4];
+    struct State { std::recursive_timed_mutex mu; Tracker tracker; uint32_t steps = 0; } states_[4];
+    struct Stepping {
+        uint32_t& steps;
+        explicit Stepping(uint32_t& s) : steps(s) { ++steps; }
+        ~Stepping() { --steps; }
+    };
 public:
-    template <class Fn> uint32_t step(uint32_t user, uint32_t now, Fn&& fn) {
+    // The controller for a whole poll. It owns nothing when another thread still has it (take: after kSlotWait; try_take:
+    // at once). The thread that has it may take it again (a handler that polls its own controller). `user` < 4.
+    using Slot = std::unique_lock<std::recursive_timed_mutex>;
+    Slot take(uint32_t user) { return Slot(states_[user].mu, kSlotWait); }
+    Slot try_take(uint32_t user) { return Slot(states_[user].mu, std::try_to_lock); }
+    // A step of this controller is calling back: this poll comes from inside a handler. For the thread that has the slot.
+    bool stepping(uint32_t user) const { return states_[user].steps != 0; }
+    // No value: another thread has the controller, nothing was done.
+    template <class Fn> std::optional<uint32_t> step(uint32_t user, uint32_t now, Fn&& fn) {
         if (user >= 4) return 0;
+        const Slot mine = take(user);
+        if (!mine) return std::nullopt;
         auto& state = states_[user];
-        std::lock_guard lock(state.mu);
+        const Stepping calling(state.steps);
         return state.tracker.step(now, fn);
     }
-    template <class Fn> uint32_t disconnect(uint32_t user, Fn&& fn) { return step(user, 0, fn); }
+    template <class Fn> std::optional<uint32_t> disconnect(uint32_t user, Fn&& fn) { return step(user, 0, fn); }
+    // Does nothing when another thread has the controller.
     void reset(uint32_t user) {
         if (user >= 4) return;
-        auto& state = states_[user];
-        std::lock_guard lock(state.mu);
-        state.tracker = {};
+        const Slot mine = take(user);
+        if (mine) states_[user].tracker = {};
     }
 };
 

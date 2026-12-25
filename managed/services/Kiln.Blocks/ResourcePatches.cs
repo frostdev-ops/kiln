@@ -10,8 +10,8 @@ using System.Text.Json.Serialization;
 namespace Kiln;
 
 /// <summary>Fields of one game resource, set before the game reads it. Stage it in <see cref="Mod.OnBoot"/>:
-/// <c>BootDefinitions.For(boot).Define("more-altars", new ResourcePatchBlock { ... })</c>. Numbers, bools and enums
-/// only; lists are cleared, replaced or appended to, a template's components removed, added or copied from another
+/// <c>BootDefinitions.For(boot).Define("more-altars", new ResourcePatchBlock { ... })</c>. Fields set are numbers,
+/// bools, enums and, since 0.2.0-dev.33.33, references; lists are cleared, replaced or appended to, a template's components removed, added or copied from another
 /// template. Two mods that set one field are not combined: the later mod's boot content is refused. A patch is applied whole
 /// or not at all: when one of its changes cannot be written, none of them is kept and the fault names the patch.</summary>
 /// <example>
@@ -174,7 +174,8 @@ public sealed record ResourceListReplace
 [JsonConverter(typeof(ResourceValueJson))]
 public readonly record struct ResourceValue
 {
-    /// <summary>The plain value: a number, a bool, or an enum member's name. Null: a change of the game's value.</summary>
+    /// <summary>The plain value: a number, a bool, or a string (an enum member's name, or a reference's GUID, name or
+    /// <c>"none"</c>). Null: a change of the game's value.</summary>
     public object? Value { get; init; }
 
     /// <summary>The game's value is multiplied by this first.</summary>
@@ -203,7 +204,8 @@ public readonly record struct ResourceValue
     public static implicit operator ResourceValue(int value) => new() { Value = (long)value };
     /// <inheritdoc cref="op_Implicit(double)"/>
     public static implicit operator ResourceValue(bool value) => new() { Value = value };
-    /// <summary>The member, an enum, is set to the member named <paramref name="name"/>.</summary>
+    /// <summary>The member is set to <paramref name="name"/>: an enum member by its name or, since 0.2.0-dev.33.33, a reference
+    /// by its GUID, a name or <c>"none"</c> (docs/kiln/modding/resource-patches.md, References).</summary>
     public static implicit operator ResourceValue(string name) => new() { Value = name ?? throw new ArgumentNullException(nameof(name)) };
 
     /// <summary>The game's value, but at least <paramref name="min"/>.</summary>

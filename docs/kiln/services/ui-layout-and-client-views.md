@@ -118,14 +118,13 @@ These additions reuse existing services and need no new capability row.
 
 ## Not in this version
 
-**Q3: the joined client's players, knowledge and journal.** The planned `OtherPlayers`, `LocalKnowledge` and
-`LocalQuests` members of `Client` are not built. A joined client's character list needs the client's `BasicPlayerInfos` tied to the
-streamed `CharacterSetup` entities with the local player and NPC lookalikes excluded; its knowledge needs the local
-player's slice of the client's `G38Knowledge`; its journal is a view the game computes, not a registry
-([players.md](players.md#on-a-joined-client-what-else-is-there-020-dev3212)). None of these is proven for the client
-profiles, so Kiln does not offer them. Platform identifiers are left out by owner decision. What a joined client can read
-today: `ClientTime`, and streamed characters through
-`WorldConcurrent.Query(new EntityQuery(WorldKind.Client, "CharacterSetup", "RenderTransform"))` (no identity, no names).
+**Q3: a joined client's knowledge and journal.** The planned `LocalKnowledge` and `LocalQuests` members of `Client` are
+not built. The knowledge needs the local player's slice of the client's `G38Knowledge`; the journal is a view the game
+computes, not a registry. Neither is proven for the client profiles, so Kiln does not offer them. The players are there
+since 1.0, by other names than planned: `Client.TryGetCharacter` for the character this player plays and
+`Client.TryGetOtherPlayers` for the others, with character names and ids
+([players.md](players.md#on-a-joined-client-what-else-is-there-020-dev3212)). Platform identifiers are left out by owner
+decision.
 
 **Q5: marks on a crafting screen's recipe list.** The planned `MarkWhen` of `Ui.Crafting` is not built. The recipe list draws its entries
 as item icons, not item slots, so `Ui.Inventory.MarkWhen` does not reach them

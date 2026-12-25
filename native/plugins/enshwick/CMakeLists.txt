@@ -9,6 +9,11 @@ kiln_plugin(enshwick src/plugin.cpp)
 add_library(enshwick-fake-loader SHARED tests/fake_loader.cpp)
 set_target_properties(enshwick-fake-loader PROPERTIES OUTPUT_NAME enshwick
                       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/enshwick-tests")
+# the start contract of Enshwick up to 1.0.0-alpha.14, which a game's own copy of the loader may still have
+add_library(enshwick-fake-loader-alpha SHARED tests/fake_loader.cpp)
+target_compile_definitions(enshwick-fake-loader-alpha PRIVATE FAKE_ALPHA_START)
+set_target_properties(enshwick-fake-loader-alpha PROPERTIES OUTPUT_NAME enshwick_alpha
+                      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/enshwick-tests")
 add_library(enshwick-fake-mod SHARED tests/fake_mod.cpp)
 set_target_properties(enshwick-fake-mod PROPERTIES OUTPUT_NAME fakemod
                       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/enshwick-tests")
@@ -24,7 +29,7 @@ foreach(v STUB OTHER FORWARD CLAIM)
                           RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/enshwick-tests")
     list(APPEND ENSHWICK_FAKES enshwick-fake-${lv})
 endforeach()
-add_dependencies(kiln-enshwick enshwick-fake-loader enshwick-fake-mod ${ENSHWICK_FAKES})
+add_dependencies(kiln-enshwick enshwick-fake-loader enshwick-fake-loader-alpha enshwick-fake-mod ${ENSHWICK_FAKES})
 
 add_executable(enshwick-contract-test tests/contract_test.cpp)
 target_include_directories(enshwick-contract-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")

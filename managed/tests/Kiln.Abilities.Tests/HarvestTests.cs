@@ -219,28 +219,30 @@ public sealed class HarvestTests : IDisposable
     }
 
     [Fact]
-    public void A_node_that_keeps_its_yield_in_its_own_inventory_is_not_hit_harvested()
+    public void A_node_whose_inventory_is_not_filled_yet_is_hit_harvested_a_step_later()
     {
-        // the game's node program leaves such a node alone: nothing falls, whoever hits it
+        // the game's node program leaves such a node alone in the step it appears: nothing falls, whoever hits it
         _w.Holders.Add(Tree);
         foreach (var r in new[] { Harvesting.TargetOf(Tree), Harvesting.Hit(Tree, Player), Harvesting.HitWith(Tree, new HarvestHit()) })
             Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.OwnInventoryText), (r.Status, r.Reason));
-        _w.Offers.Add(Tree);  // hazelnuts, coffee: gathered with E
-        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.ByHandText),
+        _w.Offers.Add(Tree);  // hazelnuts, coffee: also gathered with E, but that is not why a hit pays nothing now
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.OwnInventoryText),
             (Harvesting.Hit(Tree, Player).Status, Harvesting.Hit(Tree, Player).Reason));
         Assert.Empty(_w.Hits);
         Assert.Empty(_w.Strikes);
+        _w.Holders.Remove(Tree);  // a step later the game has taken DefaultInventory off it
+        Assert.Equal(HarvestStatus.Ok, Harvesting.TargetOf(Tree).Status);
     }
 
     [Fact]
-    public void A_crops_stage_that_keeps_its_yield_in_its_own_inventory_is_not_hit_harvested()
+    public void A_crops_stage_whose_inventory_is_not_filled_yet_is_not_hit_harvested()
     {
         _w.Holders.Add(AloeStage);
         Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.OwnInventoryText),
             (Harvesting.TargetOf(Aloe).Status, Harvesting.TargetOf(Aloe).Reason));
         _w.Offers.Add(AloeStage);
         var r = Harvesting.Hit(Aloe, Player);
-        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.ByHandText), (r.Status, r.Reason));
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.OwnInventoryText), (r.Status, r.Reason));
         Assert.Empty(_w.Hits);
     }
 

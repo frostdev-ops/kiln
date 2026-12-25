@@ -394,6 +394,10 @@ extern std::atomic<uint16_t> g_container_index;  // Kiln's container index (the 
 extern std::wstring g_container_path;
 
 constexpr uint32_t kSynthBase = 0x70000000u;
+// One past the newest synthetic handle Kiln has given out (kSynthBase: none). Kiln answers lookups only for those: another
+// loader further down the chain numbers resources of its own (Enshwick's served handles have the top bit set).
+extern std::atomic<uint32_t> g_res_synth_end;
+inline bool own_synth(uint32_t h) { return h >= kSynthBase && h < g_res_synth_end.load(std::memory_order_acquire); }
 
 // The player's animation graph, reserved for kiln.playeranim (KILN_ASSET_PUT_PIN in kiln_assets.h): store.cpp refuses every other put.
 constexpr uint32_t kPlayerGraphType = 0xa345050eu;  // keen::anim_graph::runtime_graph::AnimationGraphResource2_0
@@ -488,8 +492,12 @@ void set_owner_names(OwnerNameFn fn);
 using ModGenerationFn = int (*)(const std::string& mod);  // a loaded mod's generation by its id (assets.cpp: its kiln.mod.json)
 void set_mod_generations(ModGenerationFn fn);
 uint32_t layer_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);
+int owner_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx);  // the same; -1: Kiln's own layer
+void store_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again);  // kiln_assets_internal.h composed_by
+uint32_t store_serves(KilnOwner owner, const KilnAssetKey* key);               // and serves
 std::string store_registry_json();
 std::string store_registry_entry(const std::string& asset_id);  // one entry's JSON, "" when it has no layer
+std::string store_registry_entry(const KilnAssetKey& key);         // the same for a resource's key (kiln_assets_internal.h)
 uint64_t store_registry_generation();                             // moves with every change of a layer
 namespace reg { struct Snapshot; }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)

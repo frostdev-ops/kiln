@@ -180,32 +180,38 @@ public static unsafe partial class World
     }
 
     /// <summary>Copies the first <c>sizeof(T)</c> bytes of the entity's template value of <paramref name="component"/>
-    /// (kiln.world's template_component, since 0.2.0-dev.32.9): the data its template gives every entity spawned from
-    /// it, what the game's programs read through a <c>tpl</c> slot. False when the entity has none, the type is smaller
-    /// than T, or kiln.world is older. Kiln.Game's per-build aliases read it where the game does
-    /// (docs/kiln/typegen.md §7).</summary>
+    /// (kiln.world's template_read, since 0.2.0-dev.33.33): the data its template gives every entity spawned from it,
+    /// what the game's programs read through a <c>tpl</c> slot. False when its template has none, the type is smaller
+    /// than T, or kiln.world is older. The copy is made in kiln.world, guarded: the game's pointer never comes here.
+    /// Kiln.Game's per-build aliases read it where the game does (docs/kiln/typegen.md §7).</summary>
     [TickThreadOnly]
     internal static bool TryReadTemplate<T>(EntityId entity, string component, out T value) where T : unmanaged
     {
         var t = Tick("World.TryReadTemplate");
         value = default;
-        if (entity.IsNone || t->Header.Size < sizeof(TemplateComponentTable)) return false;
-        var read = ((TemplateComponentTable*)t)->TemplateComponent;
-        uint size = 0;
-        var p = read == null ? null : read(entity.Value, ComponentHash(component), &size);
-        if (p == null || size < (uint)sizeof(T)) return false;
-        value = *(T*)p;
+        T read;
+        if (CopyTemplate(t, entity, component, &read, (uint)sizeof(T)) < (uint)sizeof(T)) return false;
+        value = read;
         return true;
     }
 
+    // The first `capacity` bytes of the template value into `into`; the size of all of it, or 0 when there is none.
+    private static uint CopyTemplate(WorldNative.Table* t, EntityId entity, string component, void* into, uint capacity)
+    {
+        if (entity.IsNone || t->Header.Size < sizeof(TemplateReadTable)) return 0;
+        var read = ((TemplateReadTable*)t)->TemplateRead;
+        uint size = 0;
+        return read != null && read(entity.Value, ComponentHash(component), into, capacity, &size) == 0 ? size : 0;
+    }
+
     /// <summary>kiln.world here reads template values (<see cref="TryReadTemplate{T}"/>, <see cref="ReadTemplateBytes"/>):
-    /// its table has template_component (since 0.2.0-dev.32.9). False without kiln.world. Any thread.</summary>
+    /// its table has template_read (since 0.2.0-dev.33.33). False without kiln.world. Any thread.</summary>
     internal static bool HasTemplateReads
     {
         get
         {
             var t = WorldNative.T;
-            return t != null && t->Header.Size >= sizeof(TemplateComponentTable) && ((TemplateComponentTable*)t)->TemplateComponent != null;
+            return t != null && t->Header.Size >= sizeof(TemplateReadTable) && ((TemplateReadTable*)t)->TemplateRead != null;
         }
     }
 
@@ -216,12 +222,16 @@ public static unsafe partial class World
     internal static byte[]? ReadTemplateBytes(EntityId entity, string component)
     {
         var t = Tick("World.ReadTemplateBytes");
-        if (entity.IsNone || t->Header.Size < sizeof(TemplateComponentTable)) return null;
-        var read = ((TemplateComponentTable*)t)->TemplateComponent;
-        uint size = 0;
-        var p = read == null ? null : read(entity.Value, ComponentHash(component), &size);
-        if (p == null || size == 0 || size > 1 << 16) return null;
-        return new ReadOnlySpan<byte>(p, (int)size).ToArray();
+        const int Most = 1 << 16;
+        Span<byte> small = stackalloc byte[512];  // larger than all but a few of the game's component types
+        fixed (byte* p = small)
+        {
+            var size = CopyTemplate(t, entity, component, p, (uint)small.Length);
+            if (size is 0 or > Most) return null;
+            if (size <= small.Length) return small[..(int)size].ToArray();
+            var bytes = new byte[size];
+            fixed (byte* q = bytes) return CopyTemplate(t, entity, component, q, size) == size ? bytes : null;
+        }
     }
 
     /// <summary>Copies <paramref name="value"/> into the entity's component at <paramref name="offset"/>, as a raw store:

@@ -211,6 +211,9 @@ struct State {
         bool readable = false;
     };
     std::map<uintptr_t, Refusal> refused;
+    // The last checked installation found a thread it could not check, after all its waits: the next ones try once each,
+    // until one can check every thread again (checked_retry_waits). Under mutex.
+    bool waited_in_vain = false;
     // The head cell and entry stub of a target whose detour failed, kept for the next new target (no arena leak).
     std::atomic<uintptr_t>* spare_head = nullptr;
     uint8_t* spare_stub = nullptr;
@@ -1024,8 +1027,8 @@ bool protected_refusal(uintptr_t addr, size_t n, const Place& where, Kind kind, 
 // g_mutex held. Finds or creates the target: entry stub, head cell, the one safetyhook inline detour. *refused_quietly
 // is set when the address was refused before with the same bytes (nothing allocated, nothing logged). A new target over
 // protected code is refused (`kind`, `owner` and its name `who` are the request's).
-Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, uint32_t* unchecked, Kind kind,
-                   KilnOwner owner, const std::string& who) {
+Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, uint32_t* unchecked, bool no_world,
+                   Kind kind, KilnOwner owner, const std::string& who) {
     State& s = S();
     if (auto it = s.by_addr.find(addr); it != s.by_addr.end()) return it->second;
     // Its first byte protected: refused before anything is allocated (the detour's whole extent is checked below, once
@@ -1156,7 +1159,34 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
         ~CodeAdmission() { if (!committed) code::registry().remove_locked(token); }
     } admission{code_token};
     FreezeReport rep;
-    if (enable_detour(*t, rep, unchecked)) {
+    uint32_t attempts = 1;
+    // A checked installation that a thread refused is tried again within a few milliseconds (hooks_patch_policy.h): each
+    // attempt lists and stops the threads anew, and nothing is stopped or written between two of them. This thread keeps
+    // the mutex and the code registry's lock meanwhile. The thread it waits for needs neither: once Windows refuses to stop
+    // a thread, that thread has left user code for good, and one inside the replaced bytes runs the game's code.
+    bool patched_meanwhile = false;  // by another module, during a wait: its jump would be lost under this one
+    const auto attempt = [&] {
+        rep = FreezeReport{};
+        *unchecked = 0;
+        uint8_t now[sizeof(PatchBytes::b)];
+        if (attempts > 1 && saved.size() <= sizeof now &&
+            (!read_guarded(addr, now, saved.size()) || std::memcmp(now, saved.data(), saved.size()) != 0)) {
+            patched_meanwhile = true;
+            *unchecked = 1;  // worth a later attempt: that one sees the other module's hook first
+            return false;
+        }
+        return enable_detour(*t, rep, unchecked);
+    };
+    const bool written = unchecked
+        ? checked_install(checked_retry_waits(no_world, s.waited_in_vain), attempt,
+                          [&] { return rep.unopened + rep.unstopped + rep.no_context + rep.in_range; },
+                          [](uint32_t ms) { Sleep(ms); }, attempts)
+        : enable_detour(*t, rep);
+    if (unchecked) s.waited_in_vain = rep.unopened + rep.unstopped + rep.no_context != 0;
+    if (written) {
+        if (attempts > 1)
+            KLOG_I("hooks: %s: checked installation written at attempt %u: before, a thread that was just ending or stood in "
+                   "the bytes to replace refused it", where.text.c_str(), attempts);
         KLOG_D("hooks: detour on %s written with %zu other thread(s) stopped (of %zu listed) for %.2f ms, %.2f ms to "
                "list and open them (%zu not openable, %zu moved out of the replaced bytes, %zu without a context, %zu "
                "ended, %zu not started yet)",
@@ -1180,18 +1210,20 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
             if (rep.why_n)
                 KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) could not be checked "
                        "(%zu not opened, %zu not stopped, %zu without an id or a context; %zu ended ones not counted); the "
-                       "first: thread %lu, stop error %lu, exit code %lu%s",
+                       "first: thread %lu, stop error %lu, exit code %lu%s; %u attempts",
                        where.text.c_str(), rep.unopened + rep.unstopped + rep.no_context, rep.unopened, rep.unstopped,
                        rep.no_context, rep.exited, static_cast<unsigned long>(rep.why[0].tid),
                        static_cast<unsigned long>(rep.why[0].error), static_cast<unsigned long>(rep.why[0].exit_code),
-                       rep.why[0].no_id ? " (its id could not be read)" : "");
+                       rep.why[0].no_id ? " (its id could not be read)" : "", attempts);
             else if (rep.in_range || rep.no_context || rep.unopened)
                 KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) paused inside the bytes "
-                       "to replace, %zu stopped one(s) without a context, %zu not opened",
-                       where.text.c_str(), rep.in_range, rep.no_context, rep.unopened);
+                       "to replace, %zu stopped one(s) without a context, %zu not opened; %u attempts",
+                       where.text.c_str(), rep.in_range, rep.no_context, rep.unopened, attempts);
             else
                 KLOG_W("hooks: %s: checked installation refused, nothing written: %s", where.text.c_str(),
-                       *unchecked ? "the process's threads could not be listed" : "the detour's bytes could not be prepared");
+                       patched_meanwhile ? "another module changed its first bytes while Kiln waited for a thread"
+                       : *unchecked      ? "the process's threads could not be listed"
+                                         : "the detour's bytes could not be prepared");
             return fail(false);
         }
         // No thread list, or a trampoline of a shape we don't know: safetyhook's own way (page trap, no thread stops).
@@ -1304,6 +1336,7 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     if (!alive()) return KILN_ERR_REVOKED;
     if (!entry_allowed(kind, owner, addr, order)) return KILN_ERR_UNAVAILABLE;  // before the mutex: the host takes locks
     const Place where = place_of(addr);  // before the mutex (see Place)
+    const bool no_world = unchecked && s.env.no_world && s.env.no_world();
     std::lock_guard lock(s.mutex);
     if (!alive()) return KILN_ERR_REVOKED;  // under the mutex revoke_owner takes: no link outlives its owner's revoke
     auto code_guard = code::registry().lock();
@@ -1312,7 +1345,7 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     const std::string owner_name =
         s.env.owner_name ? s.env.owner_name(owner) : std::string("owner ") + std::to_string(owner);
     bool quiet = false;
-    Target* t = target_for(addr, where, &quiet, unchecked, kind, owner, owner_name);
+    Target* t = target_for(addr, where, &quiet, unchecked, no_world, kind, owner, owner_name);
     if (!t) return KILN_ERR_UNAVAILABLE;
     normalize(*t);
     std::string label = order.label;

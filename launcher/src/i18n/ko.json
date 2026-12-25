@@ -7866,7 +7866,11 @@
     "steamCloudBadge": "Steam 클라우드",
     "needsKilnBadge": "Kiln 33.10+ 필요",
     "needsKilnTip": "이 월드는 건축용 메모리가 더 필요할 수 있습니다. Kiln {version} 이상에서는 메모리를 자동으로 늘립니다. 기본 설정에서는 Kiln이 없는 플레이어가 참가할 수 없습니다.",
-    "backupsCount": "백업 ({count})"
+    "backupsCount": "백업 ({count})",
+    "oldCopies": {
+      "other": "게임의 저장 형식이 바뀌기 전의 옛 사본이 {count}개 있습니다. 게임은 이 사본을 불러오지 않습니다."
+    },
+    "oldCopiesOpen": "폴더 열기"
   },
   "ticks": {
     "now": "지금",
@@ -10262,7 +10266,10 @@
       "originalSlot": "원래 슬롯",
       "archived": "보관 시점",
       "size": "크기"
-    }
+    },
+    "oldCopySlot": "옛 사본: {slot}",
+    "oldCopyRestoreNote": "{folder} 폴더에 있던 옛 사본입니다. 세이브 슬롯이 아니라 원래 폴더로 되돌아가며, 게임은 이 사본을 불러오지 않습니다.",
+    "oldCopyExists": "{folder} 폴더에 내용이 다른 {file} 파일이 이미 있습니다. Kiln은 이 파일을 교체하지 않으므로, 이 옛 사본은 아카이브에 그대로 남습니다."
   },
   "profileSaves": {
     "title": "프로필 세이브",

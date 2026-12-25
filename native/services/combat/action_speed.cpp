@@ -484,7 +484,7 @@ KilnResult activate_combo() {
             return KILN_ERR_UNAVAILABLE;
         g_follow_up_on = g_follow_up.install_checked(g_api, g_owner, g_follow_up_site, &hk_follow_up, "speed/FollowUpTime");
         if (!g_follow_up_on) {
-            LOGW("mid link speed/FollowUpTime could not be installed");
+            LOGW("mid link speed/FollowUpTime could not be installed: combo hand-over times stay the game's until the next start");
             g_combo_detail += "the speed/FollowUpTime link could not be installed; ";
         }
         g_follow_up_active.store(true);

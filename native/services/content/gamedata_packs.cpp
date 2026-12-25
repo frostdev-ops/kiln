@@ -29,6 +29,7 @@
 #include <unordered_set>
 
 #include "gamedata.h"
+#include "gamedata_beside.h"
 #include "refs.h"
 #include "registry_entries.h"
 #include "template_flags.h"
@@ -58,6 +59,15 @@ struct SlotInfo {
     bool follow = false;     // a tooltip row that follows a config (pair_tooltip): the config is what the content sync sends
 };
 std::unordered_map<uintptr_t, SlotInfo> g_info;
+// The ids a rule named itself (by owner and slot): that rule's reference beside one does not write over it. The layer's seq says
+// whether it is still there; a layer dropped or put again since is not this one.
+struct NamedId {
+    uint64_t seq;
+    std::string source;
+};
+std::map<std::pair<KilnOwner, uintptr_t>, NamedId> g_named_ids;
+std::set<std::string> g_said_refs;  // what a reference's target was warned about, once per rule (code: per mod), type and GUID
+std::set<std::pair<std::string, std::string>> g_unconfirmed;  // (type, GUID): targets a rule's value named that Kiln could not confirm
 
 // config adds: (owner, header) -> the configs this owner adds to that array, in order
 struct Added {
@@ -450,6 +460,41 @@ bool list_add_lost(uintptr_t header, KilnOwner owner, const uint8_t* below, cons
 }
 [[maybe_unused]] const bool g_list_conflicts_hooked = (gd_list_add_lost = &list_add_lost, true);
 
+// parse_leaf as a rule's or a code write's value takes it: a reference whose target Kiln cannot confirm is taken, and kiln.log
+// says so once a rule, or once a mod for code (`where`: the first entry and path it is on). *keep: not this one, a joined server's
+// value whose target this game lacks (the mod is not here): the game's own stays, as before a target was taken unconfirmed. A
+// graph that is not there is refused still (RefSay::needed), with parse_leaf's own words in *err.
+bool parse_rule_leaf(KilnOwner owner, uint64_t seq, const Field& f, const gjson& value, const uint8_t* orig, uint8_t* out, bool* reset,
+                     bool* keep, std::string* err, const std::string& source, const std::string& where) {
+    *keep = false;
+    if (parse_leaf(f, value, orig, out, reset, err)) {
+        if (f.ref && value.is_string() && !g_unconfirmed.empty()) g_unconfirmed.erase({f.type_name, guid_text(out)});
+        return true;
+    }
+    if (!f.ref) return false;
+    auto parse = [&](RefSay* say) {
+        const LenientRefs lenient(say);
+        return parse_leaf(f, value, orig, out, reset, err);
+    };
+    RefSay say;
+    say.brief = true;
+    if (!parse(&say)) return false;
+    const bool sync = is_sync_seq(seq), code = seq & kCodeSeq;
+    if (say.needed && !sync) return false;
+    const std::string guid = guid_text(out);
+    g_unconfirmed.insert({f.type_name, guid});
+    if (say.warning.empty() && say.note.empty()) return true;
+    *keep = sync && !say.warning.empty();
+    if (!g_said_refs.insert((code ? std::to_string(owner) : source) + "|" + f.type_name + "|" + guid).second) return true;
+    say = {};
+    parse(&say);
+    const std::string text = say.warning.empty() ? say.note : say.warning + (sync ? ": this game keeps its own there" : say.then);
+    const std::string& mod = DefiningMod::name();
+    logf(say.warning.empty() ? KILN_LOG_INFO : KILN_LOG_WARN, "gamedata: %s%s: %s: %s", source.c_str(),
+         mod.empty() ? "" : (" (mod " + mod + ")").c_str(), where.c_str(), text.c_str());
+    return true;
+}
+
 bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, const Resolved& r, const gjson& value,
                 const std::string& source, std::string* err) {
     Exemplar ex;
@@ -484,8 +529,9 @@ bool add_config(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e
     const uintptr_t at = rs[0].node.addr + f.offset;
     uint8_t orig[16], b[16];
     original_bytes(at, f.bytes, orig);  // the config's own value (the exemplar's): an op is computed on it, as on a game value
-    bool reset = false;
-    if (!parse_leaf(f, value, orig, b, &reset, err)) return false;
+    bool reset = false, keep = false;
+    if (!parse_rule_leaf(owner, seq, f, value, orig, b, &reset, &keep, err, source, e.name + "." + r.path)) return false;
+    if (keep) return true;
     const std::string prefix = r.path.substr(0, r.path.size() - (config_name(r.add_id).size() + (r.add_rest.empty() ? 0 : r.add_rest.size() + 1)));
     std::string ppath = prefix;
     if (!ppath.empty() && ppath.back() == '.') ppath.pop_back();
@@ -781,6 +827,39 @@ bool resolve_logic_type_id(const GRegistry& R, uint32_t section, const GEntry& e
     return true;
 }
 
+// The id beside the reference at r (gamedata_beside.h). None for a config's own value: what stands beside it is another config.
+bool resolve_beside_id(const GRegistry& R, uint32_t section, const GEntry& e, const Resolved& r, const Field& f, std::string* out_path,
+                       Field* out_field, uintptr_t* out_addr) {
+    if (const TField* v = r.config && r.config_type ? r.config_type->field("value") : nullptr; v && r.config + v->offset == r.node.addr)
+        return false;
+    if (is_logic_entity_type_field(f, r)) return resolve_logic_type_id(R, section, e, r.path, out_path, out_field, out_addr);
+    for (const std::string& path : beside::of(r.path)) {
+        std::vector<Resolved> ir;
+        std::string err;
+        Field idf;
+        if (!resolve(R.root, root_of(section, e), path, &ir, &err) || ir.size() != 1 || !ir[0].node.t || !leaf_of(ir[0].node.t, &idf) ||
+            !beside::is_id(idf))
+            continue;
+        *out_path = ir[0].path;
+        *out_field = idf;
+        *out_addr = ir[0].node.addr + idf.offset;
+        return true;
+    }
+    return false;
+}
+
+// Whether owner's layer on the id at addr is one a rule named itself. source: the rule writing the reference (nullptr, a reset:
+// any of the owner's); a pack's, a definition's or the content sync's rule is its source, a code write also its call (seq): a
+// later call with the same words is a later write.
+bool named_id(KilnOwner owner, uintptr_t addr, uint64_t seq, const std::string* source) {
+    const auto it = g_named_ids.find({owner, addr});
+    if (it == g_named_ids.end() || (source && it->second.source != *source)) return false;
+    if (source && (seq & kCodeSeq) && !is_sync_seq(seq) && it->second.seq != seq) return false;
+    Slot slot;
+    return store_slot_copy(addr, &slot) &&
+           std::any_of(slot.layers.begin(), slot.layers.end(), [&](const Layer& l) { return l.owner == owner && l.seq == it->second.seq; });
+}
+
 }  // namespace
 
 bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t count) {
@@ -799,6 +878,10 @@ bool config_add_bytes(uintptr_t begin, size_t size, uintptr_t address, size_t co
 void forget_added(KilnOwner owner, uintptr_t header) {
     g_added.erase({owner, header});
     g_added_exact.erase({owner, header});
+}
+
+void forget_named_ids(KilnOwner owner) {
+    std::erase_if(g_named_ids, [&](const auto& k) { return k.first.first == owner; });
 }
 
 KilnOwner internal_owner() { return g_internal; }
@@ -891,10 +974,14 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
         const uintptr_t at = r.node.addr + f.offset;
         uint8_t orig[16], b[16];
         original_bytes(at, f.bytes, orig);
-        bool reset = false;
+        bool reset = false, keep = false;
         std::string perr;
-        if (!parse_leaf(f, value, orig, b, &reset, &perr)) {
+        if (!parse_rule_leaf(owner, seq, f, value, orig, b, &reset, &keep, &perr, source, e.name + "." + r.path)) {
             errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": " + perr);
+            continue;
+        }
+        if (keep) {
+            ++n;
             continue;
         }
         // a leaf value, and the ids that follow it below: no path is resolved through them (store_layout_pending). What
@@ -907,6 +994,7 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
             errs->push_back(std::string(section_name(section)) + " " + e.name + "." + r.path + ": not readable");
             continue;
         }
+        if (!reset && beside::names_an_id(r.path)) g_named_ids[{owner, at}] = {seq, source};
         // a config packs or code added (another owner, or this one in an earlier document): a value of it adds it for this owner too,
         // so it stays while any owner that sets it does; a reset of its value takes this owner's add off, as does a reset of another
         // field of it when the owner sets nothing else of the config
@@ -944,84 +1032,33 @@ uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEnt
             }
         }
         pair_tooltip(owner, seq, section, e, r, f, b, reset, source);
-        // a sequence reference next to its id (ItemSequence {sequenceId, sequence}): the id follows (FNV-1a of the GUID)
-        if (f.ref && last_name(r.path) == "sequence" && r.path.size() > 8) {
-            const std::string idp = r.path.substr(0, r.path.size() - 8) + "sequenceId";
-            std::vector<Resolved> ir;
-            std::string ierr;
-            Field idf;
-            if (resolve(R.root, root_of(section, e), idp, &ir, &ierr) && ir.size() == 1 && ir[0].node.t && leaf_of(ir[0].node.t, &idf) &&
-                idf.bytes == 4) {
-                const uintptr_t ia = ir[0].node.addr + idf.offset;
-                if (reset) store_drop(owner, ia);
-                else {
-                    uint8_t ib[16] = {};
-                    const uint32_t sid = fnv1a(b, 16);
-                    std::memcpy(ib, &sid, 4);
-                    put(owner, seq, section, e, ir[0].path, idf, ia, ib, source);
-                }
-            }
-        }
-        // a program reference next to its id (ecs::Impact {program, programId}): the id follows (FNV-1a of the GUID); the game
-        // only computes it when it is 0, so a template clone with another program would run its base's without this
-        if (f.ref && last_name(r.path) == "program" && r.path.size() > 7) {
-            const std::string idp = r.path.substr(0, r.path.size() - 7) + "programId";
-            std::vector<Resolved> ir;
-            std::string ierr;
-            Field idf;
-            if (resolve(R.root, root_of(section, e), idp, &ir, &ierr) && ir.size() == 1 && ir[0].node.t && leaf_of(ir[0].node.t, &idf) &&
-                idf.bytes == 4) {
-                const uintptr_t ia = ir[0].node.addr + idf.offset;
-                if (reset) store_drop(owner, ia);
-                else {
-                    uint8_t ib[16] = {};
-                    const uint32_t pid = fnv1a(b, 16);
-                    std::memcpy(ib, &pid, 4);
-                    put(owner, seq, section, e, ir[0].path, idf, ia, ib, source);
-                }
-            }
-        }
-        // a perk reference next to its id (ItemInfo.perkReferences[i] / perkIds[i]): the id follows (FNV-1a of the
-        // GUID, the PerkRegistry's key), as in kiln.content's kitbash "perks"
-        if (f.ref && r.path.size() > 15) {
-            const size_t ls = r.path.find_last_of('.');
-            const std::string seg = ls == std::string::npos ? r.path : r.path.substr(ls + 1);
-            if (seg.rfind("perkReferences[", 0) == 0 && seg.back() == ']') {
-                const std::string idp = r.path.substr(0, r.path.size() - seg.size()) + "perkIds" + seg.substr(14);
-                std::vector<Resolved> ir;
-                std::string ierr;
-                Field idf;
-                if (resolve(R.root, root_of(section, e), idp, &ir, &ierr) && ir.size() == 1 && ir[0].node.t &&
-                    leaf_of(ir[0].node.t, &idf) && idf.bytes == 4) {
-                    const uintptr_t ia = ir[0].node.addr + idf.offset;
-                    if (reset) store_drop(owner, ia);
-                    else {
-                        bool none = true;
-                        for (int k = 0; k < 16; ++k) none = none && !b[k];
-                        uint8_t ib[16] = {};
-                        const uint32_t pid = none ? 0 : fnv1a(b, 16);
-                        std::memcpy(ib, &pid, 4);
-                        put(owner, seq, section, e, ir[0].path, idf, ia, ib, source);
-                    }
-                }
-            }
-        }
-        // a logic entity type reference next to its id (LogicGraphNodeComponent {type, typeId}): the game's runtime reads
-        // typeId (FNV-1a of the GUID, 0 when cleared) against LogicSystemResource.typeMap / entityTypes.
-        if (is_logic_entity_type_field(f, r)) {
-            std::string id_path;
-            Field idf;
-            uintptr_t ia = 0;
-            if (resolve_logic_type_id(R, section, e, r.path, &id_path, &idf, &ia)) {
-                if (reset) store_drop(owner, ia);
-                else {
-                    bool none = true;
-                    for (int k = 0; k < 16; ++k) none = none && !b[k];
-                    uint8_t ib[16] = {};
-                    const uint32_t tid = none ? 0u : fnv1a(b, 16);
-                    std::memcpy(ib, &tid, 4);
-                    if (put(owner, seq, section, e, id_path, idf, ia, ib, source)) g_info[ia].follow = true;
-                }
+        // a reference's id follows it (gamedata_beside.h): the game mostly reads the id and never the reference. A reset takes both
+        // back. A rule that names the id itself keeps its own value, in either order of the two.
+        std::string id_path;
+        Field idf;
+        uintptr_t ia = 0;
+        const bool type_id = is_logic_entity_type_field(f, r);
+        if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia)) {
+            // On a joined client the server's document says what an id is, as a number wherever it is not the game's (gd_export): one it
+            // names stays, whatever the section, and one it does not name is the game's there (an older Kiln's server, where few ids
+            // followed). Only one that is never sent, or that followed before 0.2.0-dev.33.33 on every Kiln, is made here; the
+            // game's own comes back with the game's reference ({"mul": 1}).
+            bool stays = false;
+            if (!is_sync_seq(seq)) stays = named_id(owner, ia, seq, reset ? nullptr : &source);
+            else if (std::memcmp(b, orig, 16) != 0)
+                stays = named_id(owner, ia, seq, nullptr) || !(type_id || identity_field(last_name(id_path)) || beside::followed_before(id_path));
+            if (!stays && reset) {
+                store_drop(owner, ia);
+            } else if (!stays) {
+                uint8_t id_was[16], ib[16] = {};
+                original_bytes(ia, idf.bytes, id_was);
+                uint32_t old = 0;
+                std::memcpy(&old, id_was, 4);
+                const uint32_t id = beside::value(b, orig, old);
+                std::memcpy(ib, &id, 4);
+                g_named_ids.erase({owner, ia});  // written over: no longer a value some rule named
+                // a logic entity type's id is not sent by the content sync (the type brings it)
+                if (put(owner, seq, section, e, id_path, idf, ia, ib, source) && type_id) g_info[ia].follow = true;
             }
         }
         if (section == KILN_GD_SEQUENCES && last_name(r.path) == "time" && r.path.find("events[") != std::string::npos) {
@@ -1045,17 +1082,23 @@ bool reset_path(KilnOwner owner, uint32_t section, const GEntry& e, const std::s
             if (leaf_of(r.node.t, &f)) {
                 any = store_drop(owner, r.node.addr + f.offset) || any;
                 pair_tooltip(owner, 0, section, e, r, f, nullptr, true, "");
-                if (is_logic_entity_type_field(f, r)) {
-                    std::string id_path;
-                    Field idf;
-                    uintptr_t ia = 0;
-                    if (resolve_logic_type_id(R, section, e, r.path, &id_path, &idf, &ia))
-                        any = store_drop(owner, ia) || any;
-                }
+                std::string id_path;
+                Field idf;
+                uintptr_t ia = 0;
+                if (f.ref && resolve_beside_id(R, section, e, r, f, &id_path, &idf, &ia) && !named_id(owner, ia, 0, nullptr))
+                    any = store_drop(owner, ia) || any;
                 continue;
             }
-            enumerate(R.root, root_of(section, e), r.path, 100000, [&](const std::string&, const Node& n, const Field& lf) {
+            enumerate(R.root, root_of(section, e), r.path, 100000, [&](const std::string& at, const Node& n, const Field& lf) {
                 any = store_drop(owner, n.addr + lf.offset) || any;
+                // its id too: a list of references keeps them in a list of their own beside it (perkReferences, perkIds)
+                std::vector<Resolved> one;
+                std::string none, id_path;
+                Field idf;
+                uintptr_t ia = 0;
+                if (lf.ref && resolve(R.root, root_of(section, e), at, &one, &none) && one.size() == 1 && one[0].node.t &&
+                    resolve_beside_id(R, section, e, one[0], lf, &id_path, &idf, &ia) && !named_id(owner, ia, 0, nullptr))
+                    any = store_drop(owner, ia) || any;
             });
         }
     }
@@ -1299,6 +1342,7 @@ uint32_t gd_pack_rollback(KilnOwner owner) {
 void gd_owner_gone(KilnOwner owner) {
     for (auto it = g_added.begin(); it != g_added.end();) it = it->first.first == owner ? g_added.erase(it) : std::next(it);
     std::erase_if(g_added_exact, [&](const auto& k) { return k.first == owner; });
+    forget_named_ids(owner);
     const std::string ot = owner_text(owner);
     std::vector<const External*> xs;
     {
@@ -1502,13 +1546,14 @@ void string_span(const TType* decl, uintptr_t src, int depth, uintptr_t* lo, uin
 }
 
 // Each header is read at dst: there it holds what src held, offset included, and for a game item what rules changed is already back to the game's.
+// A list that cannot be copied whole is not pointed at: its header still leads to the base's (a half copy's own offsets lead nowhere).
 void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool game, std::string* err) {
     const TType* t = decl ? decl->resolved() : nullptr;
     if (!t || depth > 12 || !err->empty()) return;
     const auto copy_near = [&](uintptr_t from, size_t bytes, uintptr_t near, uintptr_t lo, uintptr_t hi) -> uintptr_t {
         auto* mem = static_cast<uint8_t*>(near_alloc_between(near, lo, hi, bytes));
-        if (!mem) *err = "no memory near the item";
-        else if (!rd(from, mem, bytes)) *err = "the base item's list is not readable";
+        if (!mem) *err = "no memory near it for a list";
+        else if (!rd(from, mem, bytes)) *err = "a list of its base is not readable";
         else if (game) store_originals(from, bytes, mem);
         return *err == "" ? reinterpret_cast<uintptr_t>(mem) : 0;
     };
@@ -1558,7 +1603,7 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
             if (!mem) return;
             for (uint32_t i = 0; i < n; ++i)
                 own_node(el, data + static_cast<uintptr_t>(i) * es, mem + static_cast<uintptr_t>(i) * es, depth + 1, game, err);
-            point(dst, dst, mem);
+            if (err->empty()) point(dst, dst, mem);
             return;
         }
         case K_BLOBOPT: {
@@ -1573,7 +1618,7 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
             const uintptr_t mem = copy_near(data, el->size, dst, lo, hi);
             if (!mem) return;
             own_node(el, data, mem, depth + 1, game, err);
-            point(dst, dst, mem);
+            if (err->empty()) point(dst, dst, mem);
             return;
         }
         case K_BLOBVAR: {
@@ -1587,7 +1632,7 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
             const uintptr_t mem = copy_near(data, sz, dst + 4, lo, hi);
             if (!mem) return;
             if (vt) own_node(vt, data, mem, depth + 1, game, err);
-            point(dst + 4, dst + 4, mem);
+            if (err->empty()) point(dst + 4, dst + 4, mem);
             return;
         }
         default:
@@ -1620,6 +1665,29 @@ bool gd_own_lists(uintptr_t item, bool game_base, std::string* err) {
     own_node(t, item, item, 0, game_base, err);
     return err->empty();
 }
+
+namespace {
+// A buff clone's record, copied from its base and rebased, points at the base's lists: a value set on a config the base has would
+// be written into the base buff and every clone of it (kiln#387). So it gets its own copy of every list, as an item clone does.
+// What rules changed on the base is not the clone's, as for the record itself (gamedata_clones.cpp register_buff).
+// Member by member: one whose list cannot be copied stays the base's, and *err names it; the others are the clone's own.
+bool own_buff_lists(uintptr_t record, std::string* err) {
+    std::lock_guard lock(store_mutex());
+    const TType* t = type_named("keen::BuffType");
+    if (!t) {
+        *err = "keen::BuffType is not in the reflection yet";
+        return false;
+    }
+    err->clear();
+    for (const TField& f : t->fields) {
+        std::string why;
+        own_node(f.type(), record + f.offset, record + f.offset, 1, true, &why);
+        if (!why.empty()) *err += (err->empty() ? "" : "; ") + f.name + ": " + why;
+    }
+    return err->empty();
+}
+[[maybe_unused]] const bool g_own_buff_lists_hooked = (gd_own_buff_lists = &own_buff_lists, true);
+}  // namespace
 
 namespace {
 // One value below an entry's root (a path of the section's kind: a template's starts at a component) as a store slot of the
@@ -2262,6 +2330,12 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         gjson& body = doc[item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)];
         if (!body.contains("@name")) body["@name"] = e->name;
         if (item_ref) body["@refs"] = true;
+        // a target Kiln could not confirm: Kiln before 0.2.0-dev.33.33 refuses it, and with it the whole state. The server sends what
+        // is listed here apart, where such a client does not look (Kiln.Content UncheckedReferences.cs)
+        const auto unchecked = [&](const std::string& path, const Field& f, const uint8_t* b) {
+            if (f.ref && !g_unconfirmed.empty() && g_unconfirmed.count({f.type_name, guid_text(b)}))
+                doc["@unchecked"][item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)].push_back(path);
+        };
         if (s.sub == kSubUi) {  // a whole list of rows: the receiver makes the same list
             int32_t crel = 0;
             uint32_t cn = 0;
@@ -2317,12 +2391,15 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
                 uint32_t id = 0;
                 uint8_t b[16] = {};
                 if (!idf || !vf || !rdv(d + idf->offset, id) || !leaf_of(vf->type(), &lf) || !rd(d + vf->offset + lf.offset, b, lf.bytes)) continue;
-                body[(prefix.empty() ? "" : prefix + ".") + config_name(id)] = leaf_json(lf, b, true);
+                const std::string path = (prefix.empty() ? "" : prefix + ".") + config_name(id);
+                body[path] = leaf_json(lf, b, true);
+                unchecked(path, lf, b);
                 ++n;
             }
             return;
         }
         body[key] = leaf_json(si.f, s.current, true);
+        unchecked(key, si.f, s.current);
         ++n;
     });
     return n;
@@ -2451,6 +2528,8 @@ void changes_world_reset() {
     g_shared.clear();
     g_shared_of.clear();
     g_added_exact.clear();
+    g_named_ids.clear();
+    g_unconfirmed.clear();
     g_list_copies.clear();
     g_list_failed.clear();
     g_ui_lists.clear();

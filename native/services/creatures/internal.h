@@ -88,7 +88,8 @@ extern Features F;
 bool seh_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out, uint32_t* size);
 bool seh_template_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out);
 bool seh_transform(uintptr_t w, uint32_t entity, int64_t** out);
-// The address of the entity's per-entity template slot of template component `hash` (0 if it has none).
+// The address of the entity's per-entity template slot of template component `hash` (0 if it has none, and for a
+// component that exists per entity only: the game gives it no slot).
 bool seh_template_slot(uintptr_t w, uint32_t hash, uint32_t entity, void*** out);
 // The entity record's TemplateInfo* (identity check for despawn detection).
 bool seh_record_template(uintptr_t w, uint32_t entity, uintptr_t* out);
@@ -103,6 +104,9 @@ bool seh_listener(KilnCreatureListenerFn f, const KilnCreatureEvent* ev, uint32_
 
 // Convenience on the tick thread (world() resolved).
 void* component(KilnEntity e, uint32_t hash, uint32_t* size = nullptr);
+// The entity's template value through kiln.world's checked template_component: its own template's, never another
+// component's slot; null when its template gives none. The pointer is the game's: read it with seh_read.
+const void* template_value(KilnEntity e, uint32_t hash);
 bool entity_exists(KilnEntity e);
 bool template_guid(KilnEntity e, uint8_t out[16]);
 

@@ -7898,7 +7898,12 @@
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Requiert Kiln 33.10+",
     "needsKilnTip": "Ce monde peut nécessiter plus de mémoire pour les constructions. Kiln {version} et les versions ultérieures l’augmentent automatiquement. Par défaut, les joueurs sans Kiln ne peuvent pas rejoindre ce monde.",
-    "backupsCount": "Copies de secours ({count})"
+    "backupsCount": "Copies de secours ({count})",
+    "oldCopies": {
+      "one": "{count} ancienne copie, antérieure au changement de format de sauvegarde du jeu. Le jeu ne la charge pas.",
+      "other": "{count} anciennes copies, antérieures au changement de format de sauvegarde du jeu. Le jeu ne les charge pas."
+    },
+    "oldCopiesOpen": "Ouvrir le dossier"
   },
   "ticks": {
     "now": "maintenant",
@@ -10372,7 +10377,10 @@
       "originalSlot": "Emplacement d'origine",
       "archived": "Archivé",
       "size": "Taille"
-    }
+    },
+    "oldCopySlot": "Ancienne copie : {slot}",
+    "oldCopyRestoreNote": "Ceci est une ancienne copie du dossier {folder}. Elle y retourne, et non dans un emplacement, et le jeu ne la charge pas.",
+    "oldCopyExists": "Le dossier {folder} contient déjà un autre fichier {file}. Kiln ne le remplace pas : cette ancienne copie reste dans les archives."
   },
   "profileSaves": {
     "title": "Sauvegardes du profil",

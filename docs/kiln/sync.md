@@ -482,6 +482,15 @@ another machine or over the internet.
   serves the picture (on a start where the game keeps its own file loading, none is). An icon kiln.content doesn't take
   (`none`, or anything but `item:<name>` and an item's GUID) leaves the base's, so the line goes on through the base.
   Changing only a PNG is no new content state. Code: `managed/services/Kiln.Content/SharedIcons.cs`.
+- References the server wrote without finding their target ([gamedata.md](services/gamedata.md), since 0.2.0-dev.33.33) travel
+  apart, as `@unchecked` (section, entry, path, value). The client puts them back in their place and checks each against its own
+  game: one it cannot confirm either keeps the client's own value, with one warning, and the rest of the state applies. A
+  client with an older Kiln does not read `@unchecked`: it keeps its own value there and takes the rest, the ids beside
+  references as plain numbers. (In the state itself, one refused reference would fail all of it on such a client, and a server
+  with added buffs turns a client away whose state failed.) From an older server a client takes the state as it is: it makes
+  only the ids up that older versions made up too, and one the state never carries
+  (`CollisionFeedbackMaterialComponent.itemId`). Code: `managed/services/Kiln.Content/UncheckedReferences.cs`. Host-tested; not
+  run with a real client.
 - The Impact programs a mod made at load and its clones name (a buff's `impact`, a template's `Impact.program`, a sequence's
   `SpawnImpact`) travel as `@programs` (`{guid, data}`, base64): only programs the server serves as new, never the game's.
   The client serves them through kiln.assets as the "server sync" owner before it applies the rest, so the clones'

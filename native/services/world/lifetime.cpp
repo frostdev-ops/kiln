@@ -299,6 +299,10 @@ void lifetime_init(bool world_events) {
     auto closing = emplace::after(g_owner, &after_emplace, kEngineBoundary, KILN_GF_SUB_CHECKED, "world/EntityMapEmplace", &observer_disabled);
     if (!retirement || !opening || !closing) {
         g_off = "the entity retirement and insertion observers could not all be installed";
+        KW_W("entity lifetime ledger: off until the next start: %s (the hooks lines above say why). In a world that runs here "
+             "(a server's, single player, a hosted game), mods can't fly creatures or drive them on the ground, so mounts don't "
+             "work, and creatures' attack speed stays the game's. Joining a server isn't affected. To get it back, start %s again",
+             g_off, g_api->side() == KILN_SIDE_CLIENT ? "the game" : "the server");
         return;  // the scoped subscriptions roll back together
     }
     (void)retirement.detach();

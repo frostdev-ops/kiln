@@ -1891,7 +1891,9 @@ fn build_import_plan(
             restore_path(&install.path, &format!("{kiln_rel}/{rel}"))?
         } else if entry.category == "save" {
             let basename = entry.rel.rsplit('/').next().unwrap_or(&entry.rel);
-            if let Some(ident) = classify_save_file(basename)
+            // an old copy is no world: it claims none of a world's files here
+            if super::old_copy_name(&entry.rel).is_none()
+                && let Some(ident) = classify_save_file(basename)
                 && ident.kind == ArchiveKind::World
             {
                 has_world_entry = true;
@@ -1913,10 +1915,23 @@ fn build_import_plan(
             }
             let target_rel = if target_dir.recursive {
                 entry.rel.clone()
+            } else if let Some(name) = super::old_copy_name(&entry.rel) {
+                // Steam's remote/: a file in its top folder is a live save, an old copy goes where the game has its own
+                format!("{}/{name}", super::OLD_COPIES_FOLDER)
             } else {
                 entry.rel.rsplit('/').next().unwrap_or(&entry.rel).to_string()
             };
-            restore_path(&target_dir.path, &target_rel)?
+            let mut target = restore_path(&target_dir.path, &target_rel)?;
+            // two save folders of the other PC can each have an old copy of this name: both are kept, the later one a folder
+            // deeper
+            if let Some(name) = super::old_copy_name(&entry.rel) {
+                let mut n = 2;
+                while targets.contains(&path_key(&target)) {
+                    target = restore_path(&target_dir.path, &format!("{}/{n}/{name}", super::OLD_COPIES_FOLDER))?;
+                    n += 1;
+                }
+            }
+            target
         } else {
             return Err(Error::new(
                 ErrorCode::Schema,

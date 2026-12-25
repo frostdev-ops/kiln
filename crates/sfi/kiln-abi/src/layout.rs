@@ -6768,7 +6768,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, id_count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, machine) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, name) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaState>() == 120);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaState>() == 144);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, status) == 4);
@@ -6782,6 +6782,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, reason) == 96);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, sync) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, reserved) == 116);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, villagers) == 120);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, villager_status) == 124);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, villager_reason) == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaGraphInfo>() == 40);
+    assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaGraphInfo>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGraphInfo, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGraphInfo, source) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGraphInfo, r#mod) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGraphInfo, hash) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaTarget>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaTarget>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaTarget, entity) == 0);
@@ -6811,7 +6820,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaNumber, id) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaNumber, reserved) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaNumber, value) == 8);
-    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 192);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 208);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPlayerAnimApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, state) == 8);
@@ -6837,6 +6846,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, pose_info) == 168);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, pose_numbers) == 176);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, clock) == 184);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, graph_info) == 192);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPlayerAnimApi, graph_enters) == 200);
     assert!(core::mem::size_of::<crate::services::kiln_players::KilnPlayer>() == 224);
     assert!(core::mem::align_of::<crate::services::kiln_players::KilnPlayer>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_players::KilnPlayer, size) == 0);
@@ -12334,6 +12345,10 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_world::KilnWorldBoundedFindApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldBoundedFindApi, base) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldBoundedFindApi, find_bounded) == 672);
+    assert!(core::mem::size_of::<crate::services::kiln_world::KilnWorldTemplateReadApi>() == 688);
+    assert!(core::mem::align_of::<crate::services::kiln_world::KilnWorldTemplateReadApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldTemplateReadApi, base) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldTemplateReadApi, template_read) == 680);
     assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldAreaRequest>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_world_area::KilnWorldAreaRequest>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaRequest, size) == 0);

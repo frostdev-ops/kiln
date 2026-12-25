@@ -58,6 +58,13 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     return p;
 }
 
+const void* template_value(KilnEntity e, uint32_t hash) {
+    const auto* w = g_api && g_api->service ? static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1)) : nullptr;
+    if (!w || w->header.size < offsetof(KilnWorldApi, template_component) + sizeof(void*) || !w->template_component) return nullptr;
+    uint32_t size = 0;
+    return w->template_component(e, hash, &size);
+}
+
 bool entity_exists(KilnEntity e) {
     uintptr_t ti = 0;
     return e && seh_record_template(world(), e, &ti) && ti;

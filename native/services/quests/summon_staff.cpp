@@ -97,12 +97,18 @@ bool ready(const KilnApi* api, KilnOwner owner, const KilnPlayersApi* players, c
         !get("storage.kind", g_layout.kind) || !qualified(g_layout)) return fail(KILN_CAP_REASON_SYMBOL_MISSING);
     KilnKnowledgeStatus ks{}; ks.size = sizeof ks;
     if (knowledge->status(&ks) != KILN_OK || !ks.knowledge || !ks.npc) return fail(KILN_CAP_REASON_FAULTED);
+    auto refused = [&] {
+        if (api->log)
+            api->log(owner, KILN_LOG_WARN, kstr("survivors: mods can't decide about villagers placed with the Summoning Staff or "
+                     "their beds until the next start: its hooks could not be installed (the hooks lines above say why)"));
+        return fail(KILN_CAP_REASON_FAULTED);
+    };
     auto before = spawn::before<&before_place>(owner, 0, KILN_GF_SUB_CHECKED, "survivors/StaffPlace");
-    if (!before) return fail(KILN_CAP_REASON_FAULTED);
+    if (!before) return refused();
     auto after = spawn::after<&after_place>(owner, 0, KILN_GF_SUB_CHECKED, "survivors/StaffAccepted");
-    if (!after) return fail(KILN_CAP_REASON_FAULTED);
+    if (!after) return refused();
     auto assign = bed::modify<&before_bed>(owner, 0, KILN_GF_SUB_CHECKED, "survivors/StaffBed");
-    if (!assign) return fail(KILN_CAP_REASON_FAULTED);
+    if (!assign) return refused();
     (void)before.detach();
     (void)after.detach();
     (void)assign.detach();

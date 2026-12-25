@@ -1,0 +1,9 @@
+{
+  "id": "template-read-test",
+  "name": "Template read server lab",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "TemplateReadTest.dll",
+  "side": "server",
+  "description": "Lab only: kiln.world's template read beside the game's own memory, on fresh bushes and on the whole world. Driven by drive.py beside it."
+}

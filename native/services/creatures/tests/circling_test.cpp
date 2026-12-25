@@ -163,6 +163,11 @@ bool seh_template_component(uintptr_t, uint32_t hash, uint32_t e, void** out) {
     if (hash == ecs_hash("Flying") && it->second.flies) *out = it->second.tpl.data();
     return true;
 }
+const void* template_value(KilnEntity e, uint32_t hash) {
+    auto it = g_world_entities.find(e);
+    if (it == g_world_entities.end() || hash != H::Tpl || !it->second.ai) return nullptr;
+    return it->second.tpl.data();
+}
 bool seh_transform(uintptr_t, uint32_t e, int64_t** out) {
     auto it = g_world_entities.find(e);
     if (it == g_world_entities.end()) return false;

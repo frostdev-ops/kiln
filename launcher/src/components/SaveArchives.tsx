@@ -537,8 +537,10 @@ export function RestoreArchiveModalView({
   if (!archive) return null;
 
   const { freshSlots, options, effectiveSelected, currentOpt } = deriveRestoreSlots(slots, selected);
-  const allOccupied = freshSlots && options.length > 0 && options.every((o) => o.occupied);
-  const needsOverwriteConfirm = !!currentOpt?.occupied && !confirmOverwrite;
+  // an old copy has one place to go back to, its `migrated` folder: no slot to pick, and nothing there is replaced
+  const oldCopy = !!archive.fromOldCopies;
+  const allOccupied = !oldCopy && freshSlots && options.length > 0 && options.every((o) => o.occupied);
+  const needsOverwriteConfirm = !!currentOpt?.occupied && (oldCopy || !confirmOverwrite);
   const blocked = running || !freshSlots || !effectiveSelected || needsOverwriteConfirm;
 
   return (
@@ -569,6 +571,14 @@ export function RestoreArchiveModalView({
         {running && <Banner tone="warn">{tr("saves.runningSaves")}</Banner>}
         {slots.error ? (
           <EmptyState title={tr("saveArchives.unavailable")} hint={errorText(slots.error)} />
+        ) : oldCopy ? (
+          currentOpt?.occupied ? (
+            <Banner tone="warn">
+              {tr("saveArchives.oldCopyExists", { folder: archive.sourceSubdir ?? "", file: currentOpt.existingFile ?? currentOpt.file })}
+            </Banner>
+          ) : (
+            <Banner tone="info">{tr("saveArchives.oldCopyRestoreNote", { folder: archive.sourceSubdir ?? "" })}</Banner>
+          )
         ) : (
           <Field label={tr("saveArchives.restoreSlot")} htmlFor="restore-slot">
             <Select
@@ -593,7 +603,7 @@ export function RestoreArchiveModalView({
           </Field>
         )}
         {allOccupied && <Banner tone="warn">{tr("saveArchives.restoreAllFull")}</Banner>}
-        {currentOpt?.occupied && (
+        {!oldCopy && currentOpt?.occupied && (
           <div className="k-stack" style={{ gap: 10 }}>
             <Banner tone="warn">
               {tr("saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
@@ -677,7 +687,7 @@ export function RestoreArchiveModal({
         res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
       ].filter(Boolean);
       toast.ok(
-        tr("saveArchives.restoredToast", { name: archive!.name, slot: lbl }),
+        tr("saveArchives.restoredToast", { name: archive!.name, slot: archive!.fromOldCopies ? archive!.sourceSubdir ?? lbl : lbl }),
         details.length > 0 ? details.join(" ") : undefined,
       );
       onDone();
@@ -754,7 +764,8 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
       header: tr("saveArchives.col.originalSlot"),
       width: "minmax(0, 1fr)",
       render: (a) => {
-        const slotLbl = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        const live = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        const slotLbl = a.fromOldCopies ? tr("saveArchives.oldCopySlot", { slot: live }) : live;
         return (
           <span className="k-mono k-muted k-ellipsis" title={slotLbl}>
             {slotLbl}

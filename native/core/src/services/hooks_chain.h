@@ -62,6 +62,9 @@ struct Env {
     // registry mutex, which revoke_owner takes too, so an install racing its owner's revoke either lands before the
     // revoke_owner that follows the revoke (and goes with it) or is refused. Null: every owner counts as alive.
     bool (*owner_alive)(KilnOwner o) = nullptr;
+    // True while no world runs in the process (the start, a menu): a checked installation that a thread refuses may wait
+    // longer then (hooks_patch_policy.h). Asked before the registry mutex. Null: as if one ran.
+    bool (*no_world)() = nullptr;
     uintptr_t image_lo = 0, image_hi = 0;                 // the exe's range: jumps ending outside it are "foreign"
     std::string game_dir;                                 // the game folder (UTF-8): Dest::path is relative to it
     void (*changed)() = nullptr;                          // links changed (mutex held: only arm a timer)

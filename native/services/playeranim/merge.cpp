@@ -648,18 +648,32 @@ struct Neighbour {
     }
 };
 
+// The villagers' graph (MergeGraph::Villagers): its combat machine (villager.cpp) holds what the player's SM_Main does.
+constexpr const char* kVillagerMain = "kiln.villager.Combat";
+
 // -> (state, machine), or a reason.
-std::optional<std::pair<Value*, Value*>> resolve_like(const Graph& g, const std::string& like, std::string* why) {
+std::optional<std::pair<Value*, Value*>> resolve_like(const Graph& g, const std::string& like, MergeGraph into, bool pose, std::string* why) {
     std::vector<std::pair<Value*, Value*>> found;
     std::string sname;
     const size_t slash = like.find('/');
     if (slash != std::string::npos) {
-        const std::string mname = like.substr(0, slash);
+        std::string mname = like.substr(0, slash);
         sname = like.substr(slash + 1);
+        if (into == MergeGraph::Villagers && mname == "SM_Main") mname = kVillagerMain;
         found = g.states_named(sname, &mname);
     } else {
         sname = like;
         found = g.states_named(sname, nullptr);
+    }
+    // a pose's neighbour is Parry_FullBody (PlayerAnimStates.DefinePlayerPose): villagers have no parry, their hit state is alike
+    if (found.empty() && into == MergeGraph::Villagers && pose && sname == "Parry_FullBody") {
+        const std::string mname = kVillagerMain;
+        found = g.states_named("Hit_FullBody", &mname);
+    }
+    if (found.empty() && into == MergeGraph::Villagers) {
+        *why = "like " + py_repr(std::string_view(like)) + ": no state of the villagers' graph has that name (of the player's states it has the "
+               "unarmed, sword and shield, greatsword, hammer and dual daggers attacks and Block_FullBody)";
+        return std::nullopt;
     }
     if (found.empty()) {
         const char* hint = hint_of(sname);
@@ -679,8 +693,22 @@ std::optional<std::pair<Value*, Value*>> resolve_like(const Graph& g, const std:
 }
 
 // -> kind, or a reason.
-std::optional<std::string> support(const Value& state, const Value& machine, std::string* why) {
-    const std::string mname = py_str(machine.at("debugName")), sname = py_str(state.at("debugName"));
+std::optional<std::string> support(const Value& state, const Value& machine, MergeGraph into, bool pose, std::string* why) {
+    std::string mname = py_str(machine.at("debugName"));
+    const std::string sname = py_str(state.at("debugName"));
+    if (into == MergeGraph::Villagers) {
+        if (mname == kVillagerMain) {
+            if (pose && sname == "Hit_FullBody") return std::string("state");
+            mname = "SM_Main";
+        }
+        for (const SupportRow& row : supported())
+            if (mname == row.machine && (row.every_state || std::any_of(row.states.begin(), row.states.end(), [&](const char* s) { return sname == s; })))
+                return std::string(row.kind);
+        *why = py_str(machine.at("debugName")) + "/" + sname + " cannot be a neighbour in the villagers' graph: a state may be like any state of "
+               "SM_Attack_Unarmed_FullBody, SM_Attack_Sword_Shield_FullBody, SM_Attack_Hammer_FullBody, SM_Attack_Greatsword_FullBody, "
+               "SM_Attack_Dual_Daggers_FullBody, or Block_FullBody";
+        return std::nullopt;
+    }
     for (const SupportRow& row : supported())
         if (mname == row.machine) {
             if (row.every_state || std::any_of(row.states.begin(), row.states.end(), [&](const char* s) { return sname == s; })) return std::string(row.kind);
@@ -1197,7 +1225,8 @@ ojson new_report() {
 
 class Merger {
 public:
-    Merger(const TypeDb& types, const ClipFactsFn& facts, const MergeHooks* hooks) : types_(types), facts_(facts), hooks_(hooks) {}
+    Merger(const TypeDb& types, const ClipFactsFn& facts, const MergeHooks* hooks, MergeGraph into)
+        : types_(types), facts_(facts), hooks_(hooks), into_(into) {}
 
     uint32_t nid(const std::vector<std::string>& parts) const { return hooks_ && hooks_->ids.node_id ? hooks_->ids.node_id(parts) : node_id(parts); }
 
@@ -1380,7 +1409,7 @@ private:
             State& st = w->st;
             if (!st.like || (!st.blend && (!st.clip || !st.clip_ref))) throw PyError("TypeError", "a state with no like or clip was not refused");
             std::string why;
-            const auto found = resolve_like(g, *st.like, &why);
+            const auto found = resolve_like(g, *st.like, into_, st.pose, &why);
             if (!found) {
                 st.refuse(why);
                 continue;
@@ -1388,12 +1417,12 @@ private:
             Value* L = found->first;
             Value* M = found->second;
             st.machine = py_str(M->at("debugName"));
-            const std::optional<std::string> kind = support(*L, *M, &why);
+            const std::optional<std::string> kind = support(*L, *M, into_, st.pose, &why);
             if (!kind) {
                 st.refuse("like " + py_repr(std::string_view(*st.like)) + ": " + why);
                 continue;
             }
-            if (st.pose && (*kind != "state" || *st.machine != "SM_Main")) {
+            if (st.pose && (*kind != "state" || *st.machine != (into_ == MergeGraph::Villagers ? kVillagerMain : "SM_Main"))) {
                 st.refuse("a pose needs a full-body neighbour in SM_Main");
                 continue;
             }
@@ -1520,9 +1549,10 @@ private:
             const std::string full = "machine " + mname + " is full: " + std::to_string(num) + " global transitions of its own, " + std::to_string(free) +
                                      " left, each for up to " + std::to_string(kMost) + " nested machines of " + std::to_string(kMost) + " states (" +
                                      std::to_string(free * kMost * kMost) + " states), and the states before this one in mod and name order fill them";
-            const std::string crowded = "machine " + mname + ": the player's graph is full: the game counts its state machines and saved poses in 8 bits (" +
+            const std::string whose = into_ == MergeGraph::Villagers ? "villagers'" : "player's";
+            const std::string crowded = "machine " + mname + ": the " + whose + " graph is full: the game counts its state machines and saved poses in 8 bits (" +
                                         std::to_string(kMaxCounted) + " at most), and the states before this one in mod and name order take what was left";
-            const std::string numbered = "machine " + mname + ": the player's graph is full: the game numbers its nodes in 16 bits (" +
+            const std::string numbered = "machine " + mname + ": the " + whose + " graph is full: the game numbers its nodes in 16 bits (" +
                                          std::to_string(kMaxNodes) + " at most), and the states before this one in mod and name order take what was left";
             if (count <= free || !nests || (!one && !two)) {  // straight into M
                 const int64_t take = std::clamp<int64_t>(free, 0, count);
@@ -1971,6 +2001,7 @@ private:
     const TypeDb& types_;
     const ClipFactsFn& facts_;
     const MergeHooks* hooks_;
+    const MergeGraph into_;
     ojson report_;
     std::vector<std::unique_ptr<Work>> work_;
     std::unordered_map<Id, std::unique_ptr<Neighbour>> neighbours_;
@@ -1982,8 +2013,8 @@ private:
 
 }  // namespace
 
-MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts, const MergeHooks* hooks) {
-    Merger m(types, clip_facts, hooks);
+MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts, const MergeHooks* hooks, MergeGraph into) {
+    Merger m(types, clip_facts, hooks, into);
     return m.run(raw, mods);
 }
 

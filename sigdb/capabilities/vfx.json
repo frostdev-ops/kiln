@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:918"
+          "at": "native/services/vfx/boot.cpp:927"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:918",
-        "native/services/vfx/boot.cpp:1952"
+        "native/services/vfx/boot.cpp:927",
+        "native/services/vfx/boot.cpp:1961"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -128,8 +128,8 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:917",
-        "native/services/vfx/boot.cpp:1951",
+        "native/services/vfx/boot.cpp:926",
+        "native/services/vfx/boot.cpp:1960",
         "native/services/vfx/game.cpp:625-627"
       ],
       "confidence": "guess",
@@ -165,7 +165,7 @@
       ],
       "evidence": [
         "native/services/vfx/cook/pack.cpp:559",
-        "native/services/vfx/boot.cpp:879",
+        "native/services/vfx/boot.cpp:888",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
       "confidence": "checked",
@@ -408,7 +408,7 @@
       "evidence": [
         "native/services/vfx/surface.cpp:29",
         "native/services/vfx/surface.cpp:163",
-        "native/services/vfx/boot.cpp:1375",
+        "native/services/vfx/boot.cpp:1384",
         "native/services/vfx/surface.cpp:241",
         "native/services/vfx/tests/test_surface_state.cpp:1",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",

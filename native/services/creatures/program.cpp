@@ -748,8 +748,8 @@ KilnResult KILN_CALL program_make_noise(const KilnCreatureNoiseRequest* req) {
 
     // Copy sender's EntityTagContainer tags on the tick thread while the entity is live.
     if (req->source != 0 && nl.has_etc && nl.tags_bytes >= 16) {
-        void* tpl = nullptr;
-        if (seh_template_component(world(), H::EntityTagContainer, req->source, &tpl) && tpl) {
+        uint32_t tpl_size = 0;
+        if (const void* tpl = W && W->template_component ? W->template_component(req->source, H::EntityTagContainer, &tpl_size) : nullptr) {
             struct BlobArrayHead { int32_t rel; uint32_t count; } head{};
             const auto* field = static_cast<const uint8_t*>(tpl) + nl.etc_tags_off;
             if (seh_read(field, &head, sizeof head) && head.rel != 0 && head.count > 0) {
