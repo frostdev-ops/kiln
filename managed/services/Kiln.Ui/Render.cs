@@ -566,7 +566,7 @@ public sealed unsafe class RenderDraw
     /// handler leaves open ends with the handler. A kiln-ui without it draws the text plain. Since 1.0.</summary>
     public UiDraw.PopScope Strikethrough()
     {
-        var f = T == null ? null : UiNative.TextStrikeSlot;
+        var f = Active ? UiNative.TextStrikeSlot : null;  // only in the handler (PlayHud draws nothing over a menu anyway)
         if (f == null) return new UiDraw.PopScope(0);
         f(1);
         (_playHudOf?.Draw ?? this)._strikes++;

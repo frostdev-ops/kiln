@@ -1248,7 +1248,8 @@ var w = Ui.Window("My mod", ui =>
 w.Toggle();   // Show / Hide / Open = true; the X button closes it too
 ```
 - `UiDraw` exposes:
-  - text: `Text`, `Text(color, …)`, `TextWrapped`, `TextDisabled`, `Separator(text)`, `Tooltip`;
+  - text: `Text`, `Text(color, …)`, `TextWrapped`, `TextDisabled`, `Separator(text)`, `Tooltip`, and since 1.0
+    [struck-through text](#struck-through-text-since-10);
   - widgets: `Button`, `SmallButton`, `Checkbox`, `Slider` (float/int), `InputText`, `Selectable`, `Progress`;
     `ItemClicked(UiMouseButton.Right)` right after any widget answers a right click on it (`Button` answers the left one).
     `InputText` / `InputMultiline` edit the whole value when its UTF-8 fits `maxBytes`; a value that does not fit (or
@@ -1322,6 +1323,17 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   icon, or Kiln's mark (`UiWindowOptions.TitleMark`, since 0.2.0-dev.32.37), and a close button), its plain ImGui takes the game look's colours and font, `ui.Scale` follows the game's UI scale, and
   the world behind is blurred while it takes input (`UiWindowOptions.Backdrop` opts out). Windows of mods built for an
   older mod API keep their 0.2.0-dev.32.1 look. The guide, with the widget set: [modding/game-look-ui.md](modding/game-look-ui.md).
+
+### Struck-through text (since 1.0)
+```csharp
+using (ui.Strikethrough()) ui.TextWrapped("Gather 20 wood for the smith");   // done: crossed out
+ui.Text("Light the beacon");
+```
+Every line drawn inside gets a bar through the middle of its small letters, in the text's own colour (a shadow or outline
+gets one too), wrapped lines too, in every font, size and game style: `Text`, `TextWrapped`, `TextDisabled`, `DrawText`,
+`StyledText` and `UiKit.Text`, and on the HUD `using (draw.Strikethrough())` around `RenderDraw.Text` and `GameText`.
+Widgets' own labels (buttons, tabs, window titles) are not struck, and measuring a text gives the same size. Scopes nest;
+one a callback leaves open ends with it. The chat's struck words are drawn the same way.
 
 ### Layout for full screens
 For pages laid out like the game's own menus (the Kiln menu uses these). Sizes are pixels; multiply your own by `ui.Scale`.

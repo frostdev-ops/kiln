@@ -382,6 +382,19 @@ Check `header.size >= offsetof(KilnUiApi, is_window_hovered) + sizeof(void*)` an
   a popup, a child window under the strip, a list drawn with NoInputs and a held item; `ScrollRailTests` (Kiln.Ui.Tests) plays
   the rail with the slot's answers and without the slot.
 
+## Struck-through text: text_strike (since 1.0)
+
+One slot after `wheel_rings_shown`, a size-guarded tail: `text_strike` at byte 1168; the table is 1176 bytes. Check
+`header.size >= offsetof(KilnUiApi, text_strike) + sizeof(void*)` and the pointer. `KILN_UI_VERSION` stays 7.
+
+- `void text_strike(bool on)`: inside a draw callback, `true` begins struck-through text on this thread and `false` ends it.
+  Calls nest, and a `false` with none open does nothing. While one is open, kiln.ui's `text`, `text_colored`,
+  `text_wrapped`, `text_disabled`, `draw_text` and `draw_text_in`, kiln.ui.theme's `text` and kiln.render's `text` and
+  `game_text` draw a bar over each line, where Dear ImGui lays the line out, in that pass's colour (a shadow or outline has
+  its own). Spaces at a line's end are not struck, widgets' labels are not struck, and measuring is unchanged. A draw
+  scope's end ends what was opened inside it, and the frame's end everything.
+- Tests: `native/services/ui/tests/text_strike_test.cpp` (`run-text-strike.sh`), `StrikethroughTests` (Kiln.Ui.Tests).
+
 ## The overlay's drawing off: kiln.json and a session that turned it off (0.2.0-dev.29.18)
 
 No table change. Player side: [ui.md](../ui.md#frame-generation-mods-and-drawing-off).
