@@ -22,3 +22,7 @@ static Kiln.HandshakePropertyInfo.operator !=(Kiln.HandshakePropertyInfo? left, 
 static Kiln.HandshakePropertyInfo.operator ==(Kiln.HandshakePropertyInfo? left, Kiln.HandshakePropertyInfo? right) -> bool
 static Kiln.NetEntityHolds.HoldOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
 static Kiln.Network.HandshakeProperty(string! key) -> Kiln.HandshakePropertyInfo?
+Kiln.NetChannel.SendsOverHiddenLines.get -> bool
+Kiln.NetChannel.UseHiddenLines() -> Kiln.NetChannel!
+Kiln.NetChannel.UsesHiddenLines.get -> bool
+Kiln.NetContext.OverHiddenLines.get -> bool

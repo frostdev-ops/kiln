@@ -262,7 +262,7 @@ internal static partial class NetEngine
         lock (Lock) return Open_.Where(c => !c.LocalOnly).ToList();
     }
 
-    private static NetChannel? ByName(string name)
+    internal static NetChannel? ByName(string name)
     {
         lock (Lock) return Open_.FirstOrDefault(c => c.Name == name);
     }
@@ -1965,7 +1965,15 @@ internal static partial class NetEngine
 
     public static bool SendToServer(NetChannel ch, Encoded e)
     {
-        if (ch.Closed || _link is not { State: NetPeerState.Ready } link) return false;
+        if (ch.Closed) return false;
+        if (NetHiddenFallback.Applies(ch, _link))  // the channel asked, and the server cannot carry it
+        {
+            if (!NetHiddenFallback.Send(ch, e.Message, e.Body)) return false;
+            ch.MessagesOut++;
+            ch.BytesOut += e.Body.Length;
+            return true;
+        }
+        if (_link is not { State: NetPeerState.Ready } link) return false;
         if (!link.Channels.TryGetValue(ch.Name, out var id)) return false;
         lock (link)
         {
@@ -2070,6 +2078,23 @@ internal static partial class NetEngine
         ch.MessagesIn++;
         ch.BytesIn += body.Length;
         if (body.Length > ch.MaxMessageBytes) { CountDrop(p, $"message over {ch.Name}'s limit"); return; }
+        Hand(ch, new NetContext(ch, p, dir), msgId, body, dir, p.Name);
+    }
+
+    /// <summary>A message another player's game sent over hidden lines (<see cref="NetHiddenFallback"/>): it is handled as
+    /// one to a client, and counted on the channel only (the server sent nothing).</summary>
+    internal static void ReceiveHidden(NetChannel ch, NetPeer server, EntityId sender, ushort msgId, byte[] body)
+    {
+        if (body.Length > _config.MaxMessageBytes || body.Length > ch.MaxMessageBytes) return;
+        ch.MessagesIn++;
+        ch.BytesIn += body.Length;
+        Hand(ch, new NetContext(ch, server, NetDirection.ToClient) { HiddenSender = sender }, msgId, body, NetDirection.ToClient,
+            "another player");
+    }
+
+    // One whole message of a channel to the code that registered it.
+    private static void Hand(NetChannel ch, NetContext ctx, ushort msgId, byte[] body, NetDirection dir, string from)
+    {
         NetChannel.MessageType? mt;
         NetRawHandler? raw;
         ModContext? rawOwner;
@@ -2079,7 +2104,6 @@ internal static partial class NetEngine
             raw = ch.Raw;
             rawOwner = ch.RawOwner;
         }
-        var ctx = new NetContext(ch, p, dir);
         if (mt is null)
         {
             if (raw is not null) NetModCalls.Invoke(rawOwner, () => raw(ctx, msgId, body), $"{ch.Name} raw handler");
@@ -2094,7 +2118,7 @@ internal static partial class NetEngine
         catch (Exception e)
         {
             ch.DecodeErrors++;
-            if (ch.DecodeErrors <= 5) LogPeer(LogLevel.Warn, $"{ch.Name}: cannot decode {mt.Type.Name} from {p.Name}: {e.Message}");
+            if (ch.DecodeErrors <= 5) LogPeer(LogLevel.Warn, $"{ch.Name}: cannot decode {mt.Type.Name} from {from}: {e.Message}");
             return;
         }
         NetModCalls.Invoke(mt.Owner, () => mt.Handler(message, ctx), $"{ch.Name} {mt.Type.Name} handler");

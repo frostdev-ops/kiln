@@ -436,6 +436,7 @@ public static unsafe class HiddenLines
     internal static void Start()
     {
         ServiceTick.Add("kiln hidden lines", static (in TickInfo _) => ApplySetting());
+        NetHiddenFallback.Carrier = new NetworkCarrier();  // Kiln.Network's channels that asked (UseHiddenLines)
         ApplySetting();
         Network.ServerReady += static peer => Follow(peer.Properties);
         Network.Disconnected += static _ => Follow(null);
@@ -461,6 +462,45 @@ public static unsafe class HiddenLines
         var refused = server is not null && server.TryGetValue(HandshakeKey, out var value) && value == "off";
         var t = Chat.HiddenTable();
         if (t != null) t->HiddenRefuse(SideClient, refused ? 1u : 0u);
+    }
+
+    // Kiln.Network's messages as hidden lines on a channel of their own. Listening is Kiln's, not the asking mod's: it
+    // stays when that mod unloads. A send is the sending mod's, so its waiting lines go with it.
+    internal sealed class NetworkCarrier : NetHiddenFallback.ICarrier
+    {
+        private readonly object _gate = new();
+        private IDisposable? _listening;
+
+        public void Listen()
+        {
+            lock (_gate)
+            {
+                if (_listening is not null) return;
+                var original = ModContext.CurrentMod;
+                ModContext.CurrentMod = null;
+                try
+                {
+                    using var noModFlow = ModAttribution.WithoutModFlow();
+                    _listening = HiddenLines.Listen("NetChannel.UseHiddenLines", Chat.Caps.Hidden, SideClient, 0,
+                        NetHiddenFallback.Lines, static line =>
+                        {
+                            if (line.Origin == HiddenLineOrigin.Player) NetHiddenFallback.Receive(line.Data, line.Sender);
+                        });
+                }
+                catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+                {
+                    Backend.Current.Log(0, LogLevel.Warn,
+                        $"kiln.chat: Kiln.Network cannot use hidden lines here ({e.Message})");
+                    _listening = new Subscription(null);  // said once
+                }
+                finally
+                {
+                    ModContext.CurrentMod = original;
+                }
+            }
+        }
+
+        public bool Send(byte[] message) => HiddenLines.Send(NetHiddenFallback.Lines, message);
     }
 
     internal static void ResetForTests()
