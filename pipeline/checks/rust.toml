@@ -6,7 +6,8 @@ schema = 1
 discover = "pipeline/run/tests/rust_*.py"
 run      = "pipeline/run/runtime-tests.sh {name}"
 src      = ["pipeline/run/tests/rust_*.py", "pipeline/run/*.sh", "pipeline/run/rust-stubs.py", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py",
-            "pipeline/run/unpack.py", "pipeline/steps.toml", "crates/kiln-manage/build.rs", "launcher/src-tauri/tauri.conf.json", "tools/pipe/**"]
+            "pipeline/run/unpack.py", "pipeline/steps.toml", "crates/kiln-manage/build.rs", "launcher/src-tauri/tauri.conf.json",
+            "launcher/src-tauri/Cargo.toml", "tools/launcher/shipped-runtime.sh", "tools/pipe/**"]
 needs    = ["git"]
 cores    = 1
 ram_gb   = 1
