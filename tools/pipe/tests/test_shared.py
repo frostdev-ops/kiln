@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: MIT
+"""The shared store: what one machine built is taken on another, and a fault in it costs time and nothing else."""
+import json
+import os
+import unittest
+
+from tests.made_up_door import SeveralMachines
+
+
+class SharedStore(SeveralMachines):
+    def test_a_new_machine_builds_nothing(self):
+        self.home_run()
+        self.assertEqual({"header", "prog"}, {n.split("/")[1] for n in self.bucket.objects if n.startswith("rec/")})
+        self.assertEqual([], [n for n in self.bucket.objects if n.startswith("incoming/")], "nothing is left behind")
+        self.door.cut("")
+        self.home_run(machine="two")
+        took = {e["step"]: e["from"]["machine"] for e in self.lines("two") if e["ev"] == "take"}
+        self.assertEqual({"header": "one", "prog": "one"}, took)
+        self.assertEqual({"says": "two", "unit": "two"}, self.where("two"), "checks always run")
+
+    def test_a_flipped_byte_is_a_miss(self):
+        self.home_run()
+        prog = self.made()["prog"]["outputs"][0]["sha256"]
+        good = self.bucket.objects[f"blob/{prog}"]
+        self.bucket.objects[f"blob/{prog}"] = good[:100] + bytes([good[100] ^ 1]) + good[101:]
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual("two", self.where("two").get("prog"), "it was built again")
+        self.assertIn(f"ALARM: the blob {prog}", self.said("two"))
+        self.assertEqual([prog], self.door.damaged, "the door knows")
+        self.assertEqual(good, self.bucket.objects[f"blob/{prog}"], "and has the good one again")
+
+    def test_a_record_that_is_not_whole_is_a_miss(self):
+        self.home_run()
+        name = next(n for n in self.bucket.objects if n.startswith("rec/prog/"))
+        r = json.loads(self.bucket.objects[name])
+        r["outputs"][0]["sha256"] = "0" * 64
+        self.bucket.objects[name] = json.dumps(r).encode()
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual("two", self.where("two").get("prog"))
+
+    def test_without_the_door_everything_is_built_here(self):
+        self.home_run(connect=False)
+        self.assertEqual({"header", "prog", "says", "unit"}, set(self.where()))
+        self.assertEqual({}, self.bucket.objects)
+
+    def test_the_door_goes_in_the_middle(self):
+        self.write("run/header.sh", '#!/bin/sh -e\nsleep 2\necho "#define VALUE $(cat src/value.txt)" >"$PIPE_OUT/value.h"\n')
+        self.commit()
+        p = self.home_run(wait=False)
+        self.until(lambda: "header" in self.where(), "the first step")
+        self.door.cut("")
+        self.ended(p, "one")
+
+    def test_the_bucket_is_away(self):
+        self.bucket.shutdown()
+        self.bucket.server_close()
+        self.home_run()
+        self.assertEqual({"header", "prog", "says", "unit"}, set(self.where()))
+
+    def test_a_machine_gets_addresses_for_incoming_only(self):
+        self.home_run()
+        wrote = {n.split("/")[0] for method, n in self.bucket.asked if method == "PUT"}
+        self.assertEqual({"incoming"}, wrote)
+
+    def test_anew_takes_it_from_no_store(self):
+        self.home_run()
+        self.write("docs/notes.md", "another commit\n")
+        self.commit()
+        self.home_run("all", "--anew", "prog", connect=False)
+        self.assertIn("prog", self.where())
+        self.assertNotIn("header", self.where())
+
+    def cached(self, version):
+        """prog is built with a cache: a file for each version of the source, and one that changes all the time."""
+        self.write("run/prog.sh", f'''
+            #!/bin/bash -e
+            c="$PIPE_CACHE/cc"; mkdir -p "$PIPE_OUT/bin" "$c/a" "$c/tmp"
+            for v in $(seq {version}); do
+              if [ -e "$c/a/$v" ]; then echo "had $v"; else echo "made $v"; head -c 1500000 /dev/urandom >"$c/a/$v"; fi
+            done
+            date +%N >"$c/stats"; echo half >"$c/tmp/x"
+            g++ -I"$PIPE_DEP/header" -Isrc src/main.cpp -o "$PIPE_OUT/bin/prog"
+            ''')
+        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read()
+        if "cache" not in text:
+            self.write("pipeline/steps.toml", text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc"]'))
+        self.commit()
+
+    def log(self, machine, step="prog"):
+        r = self.made(machine)[step]
+        with open(f"{self.home}/{machine}/store/blob/{r['log'][7:9]}/{r['log'][7:]}", encoding="utf-8") as f:
+            return f.read().split("\n")[:-1]
+
+    def test_a_new_machine_gets_the_object_cache(self):
+        self.cached(2)
+        self.home_run()
+        self.assertEqual(["made 1", "made 2"], self.log("one"))
+        self.door.cut("")
+        self.cached(3)
+        self.home_run(machine="two")
+        self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"))
+        self.assertEqual(2, len(self.door.packs), "the second pack holds only what is new")
+        self.assertLess(self.door.packs[1]["size"], 2_000_000)
+        self.door.cut("")
+        self.cached(4)
+        self.home_run(machine="one")
+        self.assertEqual(["had 1", "had 2", "had 3", "made 4"], self.log("one"))
+        folder = next(e.path for e in os.scandir(f"{self.home}/two/store/cache/cc") if e.is_dir())
+        self.assertEqual({"1", "2", "3"}, set(os.listdir(f"{folder}/a")))
+
+    def test_a_damaged_pack_costs_only_time(self):
+        self.cached(2)
+        self.home_run()
+        sha = self.door.packs[0]["sha256"]
+        self.bucket.objects[f"blob/{sha}"] = b"x" * len(self.bucket.objects[f"blob/{sha}"])
+        self.door.cut("")
+        self.cached(3)
+        self.home_run(machine="two")
+        self.assertEqual(["made 1", "made 2", "made 3"], self.log("two"))
+
+    def test_ahead_leaves_out_what_sees_the_commit(self):
+        self.write("run/stamped.sh", '#!/bin/sh -e\necho "$PIPE_COMMIT" >"$PIPE_OUT/stamp"\n')
+        self.write("run/after.sh", '#!/bin/sh -e\ncp "$PIPE_DEP/stamped/stamp" "$PIPE_OUT/after"\n')
+        with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read().replace('unnamed_paths = "off"', 'unnamed_paths = "off"\nstamped = ["stamped"]').replace('steps = ["unit", "says"]', 'steps = ["unit", "says", "after"]')
+        self.write("pipeline/steps.toml", text + '''
+[step.stamped]
+run = "run/stamped.sh"
+why = "the commit"
+kind = "build"
+stamp = true
+out = ["stamp"]
+
+[step.after]
+run = "run/after.sh"
+why = "a copy"
+kind = "pack"
+deps = ["stamped"]
+out = ["after"]
+''')
+        self.commit()
+        self.home_run("all", "--ahead")
+        self.assertEqual({"header", "prog"}, set(self.where()))
+        self.write("docs/notes.md", "the release's commit\n")
+        self.commit()
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual({"stamped", "after", "says", "unit"}, set(self.where("two")))
+
+    def test_plan_knows_the_shared_store_and_the_times(self):
+        self.home_run()
+        self.door.known = {"unit": 33.0}
+        self.door.cut("")
+        self.door.connect("", self.box("two"))
+        self.until(lambda: os.path.exists(f"{self.box('two')}/door"), "the door")
+        p = self.start("two", "plan", "all", "--post", self.box("two"), "--machines", "2", "--json", "--cores", "2", "--ram-gb", "2")
+        self.ended(p, "two")
+        plan = json.loads(self.said("two"))
+        self.assertEqual({"header": "take", "prog": "take", "says": "run", "unit": "run"}, {s["step"]: s["action"] for s in plan["steps"]})
+        self.assertEqual({"1": 43.0, "2": 33.0}, plan["seconds"], "the two checks of 2 GB fit side by side only on two machines")
+        self.assertFalse(os.path.exists(f"{self.home}/two/store"), "plan builds and changes nothing")
+
+
+class NotSealed(SeveralMachines):
+    sealed = False
+
+    def test_what_was_built_outside_the_image_stays_here(self):
+        self.home_run()
+        self.assertEqual([], [n for n in self.bucket.objects if n.startswith("rec/")])
+        self.door.cut("")
+        self.home_run(machine="two")
+        self.assertEqual({"header", "prog", "says", "unit"}, set(self.where("two")))
+
+
+if __name__ == "__main__":
+    unittest.main()

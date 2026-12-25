@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: MIT
+"""`pipe work`: this machine takes steps of a run whose engine is somewhere else, and may vanish at any time (far.py)."""
+import os
+import threading
+import time
+
+import keys
+from execute import Task
+from post import Away
+
+HOME_SILENT_S = float(os.environ.get("PIPE_HOME_SILENT_S", 300))   # without a word from the run for so long, it ends itself
+BEAT_S = 2.0
+
+
+class Worker:
+    def __init__(self, engine, line, shared, steps, kinds, say=print):
+        """engine: an execute.Engine of its own folder that runs single tries and never its loop."""
+        self.engine, self.line, self.shared, self.say = engine, line, shared, say
+        self.steps, self.kinds = {s.name: s for s in steps}, kinds
+        self.running = {}        # number -> step name
+        self.over = threading.Event()
+        needs = {n for s in steps for n in s.needs}
+        m = engine.machine
+        self.about = {"id": os.urandom(8).hex(), "class": m.cls, "cores": engine.cores, "ram_gb": engine.ram_gb, "kinds": sorted(kinds),
+                      "offers": sorted(n for n in needs if m.offers(n))}
+
+    def go(self):
+        """Until the run says stop, or nothing is heard of it any more. Returns why it ended."""
+        e = self.engine
+        e.tree.export(f"{e.run.path}/src", sorted({p for s in self.steps.values() if s.kind in self.kinds for p in s.src}))
+        heard, told, why = time.monotonic(), 0.0, ""
+        while not why:
+            if time.monotonic() - told > BEAT_S:
+                told = time.monotonic()
+                if self.line.post.there() or not self.line.post.waiting():
+                    self.line.post.send(beat=self.about)
+            for m in self.line.news():
+                heard = time.monotonic()
+                if "do" in m:
+                    self.running[m["do"]["n"]] = m["do"]["step"]
+                    threading.Thread(target=self._one, args=(m["do"],), daemon=True, name=m["do"]["step"]).start()
+                elif "stop" in m:
+                    why = "the run has ended"
+            if e.stop.is_set():
+                why = "stopped"
+            elif e.halt and not self.running:
+                why = e.halt[1]
+            elif time.monotonic() - heard > HOME_SILENT_S:
+                why = f"nothing was heard of the run for {HOME_SILENT_S:g} s"
+            time.sleep(0.05)
+        self.over.set()
+        e.halt_now()
+        while self.running:   # what they started is ended before this process ends
+            time.sleep(0.05)
+        self.line.post.send(bye=why)
+        return why
+
+    def _one(self, do):
+        n, name = do["n"], do["step"]
+        try:
+            step = self.steps.get(name)
+            why = self._refuse(step, do) if step else f"no step {name} here"
+            if why:
+                self.line.post.send(refused={"n": n, "why": why})
+                return
+            e = self.engine
+            t = Task(step)
+            t.key = do["key"]
+            self.say(f"runs    {name}  ({do['cores']} cores)")
+            tried = e.tried(t, "declared", do["cores"], do["ram_gb"])
+            self.say(f"{tried['verdict']:<7} {name}  {tried['wall_s']:.1f} s" + (f"  {tried['message']}" if tried["message"] and tried["verdict"] != "PASS" else ""))
+            tried["machine"], tried["class"] = e.machine.name, e.machine.cls
+            if not e.stop.is_set() and self._sent(tried):
+                self.line.post.send(ended={"n": n, "tried": tried})
+        except Exception as x:  # noqa: BLE001 - the step runs at home then
+            self.line.post.send(refused={"n": n, "why": f"{type(x).__name__}: {x}"})
+        finally:
+            self.running.pop(n, None)
+
+    def _refuse(self, step, do):
+        """Everything the step needs comes here. Returns why it cannot run here, or ""."""
+        e = self.engine
+        if step.kind not in self.kinds or step.problem or step.inputs:
+            return step.problem or "not a step for this machine"
+        for d, r in do["deps"].items():
+            if not self.shared.fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
+                return f"the outputs of {d} did not get here"
+            dep = Task(self.steps[d]) if d in self.steps else None
+            if dep is None:
+                return f"no step {d} here"
+            dep.result = r
+            e.tasks[d] = dep
+        material = keys.material(step, e.tree, e.folders, {d: r["digest"] for d, r in do["deps"].items()}, image=e.image(step))
+        if keys.key_of(material) != do["key"]:
+            return f"its key is {keys.key_of(material)[:12]} here and {do['key'][:12]} there: other files, another image ({e.image(step)}), or other values of " \
+                   f"{', '.join(step.env) or 'the commit'}"
+        e.store.put_bytes(material)
+        return ""
+
+    def _sent(self, tried):
+        """The outputs and the log are in the shared store. Tries as long as the run may still want them."""
+        blobs = {o["sha256"]: o["size"] for o in tried["outputs"]}
+        if tried["log"]:
+            sha = tried["log"].removeprefix("sha256:")
+            blobs[sha] = os.path.getsize(self.engine.store.get(sha))
+        until = time.monotonic() + HOME_SILENT_S
+        while time.monotonic() < until and not self.over.is_set():
+            try:
+                if not self.shared.give(blobs):
+                    return True
+            except Away:
+                pass
+            time.sleep(1)
+        return False

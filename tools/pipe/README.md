@@ -12,9 +12,15 @@ pipe status [RUN] [--json]      the answer in the first line; red steps, what ru
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
+
+pipe work   TARGET --post DIR   take steps of a run whose engine is on another machine      (these three are started by the door,
+pipe hold   --post DIR --unit NAME -- run TARGET …   a run that outlives this connection     see "Several machines")
+pipe talk   DIR                 between a post box and the door
 ```
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
-the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`, `lab`,
+the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `--anew STEP` takes that step's
+result from no store. `--ahead` leaves only what is built without version, commit and date: what can be made before the release's commit
+exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N machines. `check`, `lab`,
 `get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
@@ -46,7 +52,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
-| `cache` | names of object caches, mounted writable; not in the key | `[]` |
+| `cache` | names of object caches, mounted writable; not in the key. For files that are written once under a name that says what is in them (ccache, sccache): new ones travel to other machines | `[]` |
 | `cores` | the most it can use: a hint | 1 |
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
@@ -140,6 +146,56 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
 | `done` | `verdict exit wall_s` |
+| `helper` | `name state cores ram_gb message` (`joined` or `gone`) |
+| `send` | `step to` (after `start`: it runs on that helper) |
+| `wait` | `step for` (an effect waits for the machine that runs them) |
+| `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
+
+## Several machines
+
+One machine is always enough. With `--post DIR` a run has a **door**: a program on a machine of ours that keeps the bucket's key, picks
+machines, and is not part of this repository. Engine and door only exchange files in the post box DIR (`post.py`), which `pipe talk`
+carries over any connection. The connection, the door and every helper may go away at any time; the run goes on with what is left.
+
+- **The shared store** (`shared.py`) is an S3 bucket: `blob/ rec/ pack/ incoming/`. A machine never has a key. It asks for addresses that
+  are signed for one object and a short time: reading a named blob, or writing `incoming/<run>/<sha256>`. The door checks the hash,
+  copies into place and writes the record. Every read is hashed again here; a wrong blob is a miss, an alarm, and the door is told.
+  A result is taken on another machine only if its step ran in the image (or is a `fetch`).
+- **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. It gets a step when there is no room for it at home, or
+  when home does not offer what it needs. Never: steps with input folders, second tries of red steps, unsealed builds. It works out the
+  key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
+  Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself.
+- **Effects** run on the helper with `--kinds effect --has pc`. Until it is there they wait, at most two hours (`PIPE_PC_WAIT_S`); then `INFRA`, and the same
+  command goes on later. If that machine is started anew in the middle of an effect, the effect is run again: **an effect must stand being
+  repeated, and first read back what is there.**
+- **`pipe hold`** gives the engine a checkout and a systemd unit of its own and waits. It can be started again and finds the engine;
+  an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
+- **The cold proof**: an empty store, no effects (their results are taken from the release), then every output is held against the release's:
+  bytes first, then `tools/release/lib/compare_release.py`. One `different` makes the run `FAIL`.
+
+The post box: `out/<n>.json` to the door, kept until it says `ack`; `in/<n>.json` from it; `door` (its time: when the door was last heard;
+over 20 s ago means away), `lock`, `pipe`, `run`, `end.json`. Every message has `"schema": 1`. `pipe talk` writes and reads one JSON object a line:
+
+| To the door | |
+|---|---|
+| `{"mail": n, "message": {…}}` | a message; answer `{"ack": n}` |
+| `{"plan": {…}, "folder": "…"}`, `{"journal": bytes, "text": "…"}`, `{"result": {…}, "log": "…"}` | the run, as it goes; `--begin BYTES` goes on where an earlier connection ended |
+| `{"engine": "works" or "none", "end": {"exit": 1, "error": "…"}}`, `{"beat": 1}` | |
+
+| Message | Answer or effect |
+|---|---|
+| `{"ask": "find", "id", "step", "key"}` | `{"re": id, "record": {…} or null}`: only if every blob of it is there |
+| `{"ask": "get", "id", "blobs": [sha]}` | `{"get": {sha: address or null}}` |
+| `{"ask": "put", "id", "blobs": [[sha, size]]}` | `{"put": {sha: {"url", "headers"} or null}}`; null: it is there already |
+| `{"ask": "keep", "id", "blobs": [[sha, size]], "record", "pack"}` | `{"kept": [sha], "refused": {sha: why}}` |
+| `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
+| `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
+| `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
+| `{"damaged": sha}` | the door removes that blob and the records that name it |
+| `{"to": helper, "do" or "beat" or "stop": …}` | goes to that helper's post box without `to` |
+| from a helper: `beat`, `ended`, `refused`, `bye` | goes to the run's post box with `"from": helper`, which the door adds |
+
+Any answer may be `{"re": id, "no": "why"}`: then the engine does without.
 
 ## The functions others call
 ```python

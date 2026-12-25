@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: MIT
+"""A run that outlives the connection it was started over, and effects that wait for their machine."""
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+
+from tests.made_up_door import EFFECT, Several
+
+
+class Effects(Several):
+    def setUp(self):
+        super().setUp()
+        self.slow(0, EFFECT, '"after"')
+        self.write("run/sign.sh", f'#!/bin/sh -e\n[ "$1" = verify ] && exec test -s "$PIPE_OUT/signed"\necho x >>"{self.home}/ran-sign"\n'
+                                  '"$PIPE_DEP/prog/bin/prog" >"$PIPE_OUT/signed"\n')
+        self.write("run/after.sh", '#!/bin/sh -e\ngrep -q 42 "$PIPE_DEP/sign/signed"\n')
+        self.commit()
+
+    def test_an_effect_waits_for_its_machine(self):
+        p = self.home_run(wait=False)
+        self.until(lambda: any(e["ev"] == "wait" for e in self.lines()), "the effect waits")
+        status = subprocess.run([sys.executable, f"{self.repo}/tools/pipe/pipe", "status"], cwd=self.repo, env=self.place("one"), capture_output=True, text=True)
+        self.assertIn("waits for the pc: sign", status.stdout)
+        self.assertEqual(0, self.ran("sign"))
+        self.helper("pc", "all", "--kinds", "effect", "--has", "pc")
+        self.ended(p, "one")
+        self.assertEqual(("pc", "one"), (self.where()["sign"], self.where()["after"]))
+        self.assertEqual(1, self.ran("sign"))
+
+    def test_nobody_comes(self):
+        self.home_run(want=3, PIPE_PC_WAIT_S="1")
+        self.assertIn("this machine does not offer pc", self.said("one"))
+
+    def test_a_step_that_was_never_started_is_not_green(self):
+        with open(f"{self.repo}/tools/pipe/execute.py", "a", encoding="utf-8") as f:   # a fault planted in the engine's loop
+            f.write("\n\nEngine._waits_for_others = lambda self: False\n")
+        self.commit()
+        self.home_run(want=3)
+
+    def test_without_a_door_it_does_not_wait(self):
+        p = self.start("one", "run", "all")
+        self.ended(p, "one", 3)
+
+
+class Hold(Several):
+    def test_the_connection_ends_and_the_run_goes_on(self):
+        self.slow(5)
+        self.door.connect("", self.box("one"))
+        words = ("hold", "--post", self.box("one"), "--unit", "t1", "--", "run", "all", "--cores", "2", "--ram-gb", "2")
+        first = self.start("one", *words, PIPE_DETACH="process")
+        self.until(lambda: self.ran(1) + self.ran(2) >= 1, "the first slow step")
+        self.kill(first)
+        self.door.cut("")
+        time.sleep(1)
+        self.door.connect("", self.box("one"))
+        second = self.start("one", *words, PIPE_DETACH="process")
+        self.ended(second, "one")
+        self.until(lambda: self.door.engine == ("none", {"exit": 0, "error": ""}), "the engine's end at the door")
+        self.assertEqual((1, 1), (self.ran(1), self.ran(2)), "nothing ran twice")
+        events = [json.loads(x) for x in self.door.journal[""][1].splitlines()]
+        self.assertEqual(self.lines(), events, "the door has the whole journal, across both connections")
+        self.assertEqual("PASS", self.door.results["slow1"][0]["verdict"])
+
+    def test_an_engine_that_dies_is_started_again(self):
+        self.slow(3)
+        p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t2", "--", "run", "all", "--cores", "2", PIPE_DETACH="process")
+        self.until(lambda: any(e["ev"] == "start" and e["step"].startswith("slow") for e in self.lines()), "a slow step")
+        os.kill(self.lines()[0]["pid"], 9)
+        self.ended(p, "one")
+        begins = [e["ev"] for e in self.lines()].count("begin")
+        self.assertEqual(2, begins)
+
+    def test_a_target_that_does_not_exist_is_said_at_once(self):
+        p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t3", "--", "run", "nothing", PIPE_DETACH="process")
+        self.ended(p, "one")
+        with open(f"{self.box('one')}/end.json", encoding="utf-8") as f:
+            end = json.load(f)
+        self.assertEqual(4, end["exit"])
+        self.assertIn("nothing", end["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
