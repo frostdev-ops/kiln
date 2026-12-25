@@ -9596,8 +9596,8 @@
     {
       "version": "0.2.0-dev.33.35",
       "status": "next",
-      "title": "A warning before a world gets too big",
-      "summary": "Kiln says in its log when a world gets too big to save, and a Linux server that hangs while stopping ends sooner. Several small faults are repaired too.",
+      "title": "Less memory with large mods",
+      "summary": "Kiln should need less memory with large mods, and its log says where the memory goes. It also warns when a world gets too big to save.",
       "patch": true,
       "features": [
         {
