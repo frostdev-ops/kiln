@@ -1,5 +1,1 @@
 #nullable enable
-Kiln.PlayerAnimPose.Sync.get -> bool
-Kiln.PlayerAnimPose.Sync.init -> void
-Kiln.PlayerAnimStateInfo.Sync.get -> bool
-Kiln.PlayerAnimStateInfo.Sync.init -> void

@@ -324,8 +324,9 @@ Without the two fields in the build's types a hit counts for its target and its 
 **0.2.0-dev.33.31 had this wrong, 0.2.0-dev.33.32 repairs it.** Pre asks the same function whether a held hit with
 `ignoreConsecutive` repeats one the game has written down. The answer was given to that question too, and the hit being judged was
 still in the list: every such hit was its own repeat and was dropped, never reported and never applied. So while a mod listened
-to hits, most blows of players and creatures did nothing (server lab: 80 of a creature's hits held, 75 dropped as repeats, none
-applied; without a handler they landed). Pre now asks for the game's own record alone.
+to hits, blows with the flag did nothing (server lab, two Vukahs on one player: 6 and 7 blows landed in 20 s without a handler,
+1 in 30 s with one that does nothing; of 94 hits held then, 1 was put back). Pre now asks for the game's own record alone.
+A mod that calls `alreadyHit` itself from its hurt handler, about the hit it was just given, is still told yes.
 
 Limits: a hit dropped at apply for another reason than god mode (shelter, villager guard, pet rule) is offered every
 other step, not every step. No program of the game reads `GetConsecutiveHitCount` (`0x189730`), which counts a held hit only

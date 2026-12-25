@@ -488,6 +488,8 @@ Kiln.RideSeat.Deconstruct(out Kiln.AttachmentEntity Body, out Kiln.AttachmentOff
 Kiln.RideSeat.Equals(Kiln.RideSeat other) -> bool
 Kiln.RideSeat.Flight.get -> Kiln.RideFlight?
 Kiln.RideSeat.Flight.init -> void
+Kiln.RideSeat.GroundBlows.get -> bool
+Kiln.RideSeat.GroundBlows.init -> void
 Kiln.RideSeat.InheritScale.get -> bool
 Kiln.RideSeat.InheritScale.init -> void
 Kiln.RideSeat.Offset.get -> Kiln.AttachmentOffset
@@ -524,6 +526,8 @@ Kiln.RideSlot.RideSlot(string! Name) -> void
 Kiln.RideSnapshot
 Kiln.RideSnapshot.Deconstruct(out Kiln.RideSessionId Id, out Kiln.EntityId Rider, out string! Owner, out Kiln.RideStatus Status, out Kiln.RideReason Reason) -> void
 Kiln.RideSnapshot.Equals(Kiln.RideSnapshot other) -> bool
+Kiln.RideSnapshot.GroundBlows.get -> bool
+Kiln.RideSnapshot.GroundBlows.init -> void
 Kiln.RideSnapshot.Id.get -> Kiln.RideSessionId
 Kiln.RideSnapshot.Id.init -> void
 Kiln.RideSnapshot.Owner.get -> string!
@@ -781,9 +785,11 @@ static Kiln.Offers.CustomVerbId(string! text) -> uint
 static Kiln.Offers.IsActive(Kiln.EntityId entity) -> bool
 static Kiln.Offers.List() -> System.Collections.Generic.IReadOnlyList<(Kiln.EntityId Entity, string! Owner, uint Verb, long Accepts)>!
 static Kiln.Offers.Remove(Kiln.EntityId entity) -> bool
+static Kiln.Offers.Replace(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null) -> void
 static Kiln.Offers.SpawnWithOffer(string! template, Kiln.WorldPosition position, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null, Kiln.SpawnOptions? spawn = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.Offers.Status(Kiln.EntityId entity) -> Kiln.OfferStatus
 static Kiln.Offers.TryAdd(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, out string! reason, Kiln.OfferOptions? options = null) -> bool
+static Kiln.Offers.TryReplace(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, out string! reason, Kiln.OfferOptions? options = null) -> bool
 static Kiln.ProtectedObject.operator !=(Kiln.ProtectedObject? left, Kiln.ProtectedObject? right) -> bool
 static Kiln.ProtectedObject.operator ==(Kiln.ProtectedObject? left, Kiln.ProtectedObject? right) -> bool
 static Kiln.ProtectionZone.operator !=(Kiln.ProtectionZone? left, Kiln.ProtectionZone? right) -> bool

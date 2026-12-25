@@ -1,15 +1,1 @@
 #nullable enable
-[KILNX038]Kiln.FlightReading.PositionAhead.get -> Kiln.WorldPosition?
-[KILNX038]Kiln.FlightReading.PositionAhead.init -> void
-[KILNX038]Kiln.FlightReading.AttitudeAhead.get -> System.Numerics.Quaternion?
-[KILNX038]Kiln.FlightReading.AttitudeAhead.init -> void
-[KILNX038]Kiln.FlightReading.SecondsAhead.get -> float
-[KILNX038]Kiln.FlightReading.SecondsAhead.init -> void
-[KILNX038]Kiln.FlightVelocity.Place.get -> Kiln.WorldPosition?
-[KILNX038]Kiln.FlightVelocity.Place.init -> void
-[KILNX038]Kiln.FlightVelocity.MaxMetresPerSecond.get -> float?
-[KILNX038]Kiln.FlightVelocity.MaxMetresPerSecond.init -> void
-[KILNX038]Kiln.FlightReading.Place.get -> Kiln.WorldPosition?
-[KILNX038]Kiln.FlightReading.Place.init -> void
-[KILNX038]Kiln.FlightReading.MaxMetresPerSecond.get -> float?
-[KILNX038]Kiln.FlightReading.MaxMetresPerSecond.init -> void

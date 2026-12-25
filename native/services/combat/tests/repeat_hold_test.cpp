@@ -8,6 +8,7 @@
 // each parent the part passes it on to, up to the root target (0x199cf5..0x199d85).
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -38,8 +39,10 @@ static int g_fail = 0;
 // ---- what the code under test reads: a made-up record layout (the build's comes from sigdb) ------------------------
 constexpr size_t kMaxHit = 0x200;
 constexpr uint32_t kMaxImpactsPerTarget = 4;
+constexpr uint32_t kKilnImpactTag = 0xCB000000u;
 namespace HitOffsets {
-constexpr int64_t ignore_consecutive = 0x14D;
+constexpr int64_t position = 0x6C, direction = 0x84, weapon_category = 0xD8, damage_types = 0xDC, attack_category = 0xDF, reaction = 0xE0,
+                  push_back = 0xE2, ignore_consecutive = 0x14D;
 }
 static const damage::HitLayout H = [] {
     damage::HitLayout h;
@@ -58,7 +61,13 @@ void put(uint8_t* p, int64_t off, T v) {
     std::memcpy(p + off, &v, sizeof v);
 }
 
-#include "repeat_hold_types.h"  // HitBuf, Held, Request, ReqState
+template <class T>
+T& at(uint8_t* p, int64_t off) {
+    return *reinterpret_cast<T*>(p + off);
+}
+
+#include "repeat_hold_materials.h"  // the hit's two materials (none here)
+#include "repeat_hold_types.h"      // HitBuf, Held, Request, ReqState
 
 // ---- kiln.combat's globals ------------------------------------------------------------------------------------------
 std::mutex g_mu;
@@ -71,7 +80,8 @@ std::vector<uint64_t> g_injected;
 damaged::ActiveLandings g_active_landings;
 HoldFilter g_hold_filter;
 std::atomic<bool> g_holding{false};
-std::atomic<uint64_t> g_step{0}, c_unheld{0}, c_repeats{0}, c_held{0}, c_released{0}, c_deferred{0};
+std::atomic<uint64_t> g_step{0}, c_unheld{0}, c_repeats{0}, c_held{0}, c_released{0}, c_deferred{0}, c_canceled{0}, c_modified{0}, c_kb{0}, c_kb_modified{0};
+MaterialLayout ML;
 uint64_t g_next_id = 1;
 std::unordered_set<uint32_t> g_god, g_god_off;
 std::atomic<uint32_t> g_god_count{0}, g_god_off_count{0};
@@ -144,7 +154,16 @@ bool inject(void*, const HitBuf& r) {
     return true;
 }
 void finalize_kill(HitBuf&) {}
+const void* registry() { return nullptr; }
+bool read_health(uintptr_t, const void*, uint32_t, int32_t* cur, int32_t* max) {
+    *cur = *max = 100;
+    return true;
+}
+namespace kc::damage {
+void remember_event(uint64_t, const float*) {}
+}  // namespace kc::damage
 
+#include "repeat_hold_event.h"       // is_player_id; blank, fill_from_hit; Group
 #include "repeat_hold_under_test.h"  // god_listed; pending_impacts, before_conclusion; hit_waiting, on_already_hit_after
 
 // ---- the step, in the game's order ----------------------------------------------------------------------------------
@@ -161,6 +180,7 @@ struct Handler {
     bool cancel = false;
     int32_t amount = -1;  // >= 0: what it sets
     int events = 0;
+    int from = 0, until = 1000;  // the steps whose Pre calls it; it is added in the first and removed in the last
 };
 
 static void conclusion() {
@@ -195,32 +215,37 @@ static void conclusion() {
     --t_conclusion_depth;
 }
 
-// Kiln's Pre: the held hits go to the handler and, unless canceled, to the put-back list (combat.cpp on_pre_impl). A repeat of
-// a hit the game has written down goes nowhere; the list the game's question is answered from still holds these very hits.
+// Kiln's Pre (combat.cpp on_pre_impl): its own code before and after the handlers. The list the game's question is answered
+// from still holds the very hits that are judged here.
 static void pre(Handler& h) {
+    const int at_step = static_cast<int>(g_step.load());
+    const bool called = h.listening && at_step >= h.from && at_step <= h.until;
     std::vector<Held> held;
     {
         std::lock_guard lock(g_mu);
         held.swap(g_held_new);
     }
-    for (Held& x : held) {
-        if (held_repeat(g_system.load(), x.rec.b)) continue;
+    const uint32_t interest = called ? KILN_COMBAT_MASK(KILN_COMBAT_HURT) : 0;
+    const uintptr_t w = 1;
+    const struct { uint64_t step; } now{g_step.load()}, *tick = &now;
+    std::vector<KilnCombatEvent> events;
+#include "repeat_hold_pre_report.h"
+    for (KilnCombatEvent& ev : events) {
         ++h.events;
-        if (h.cancel) continue;
-        if (h.amount >= 0) put<int32_t>(x.rec.b, H.health_change, -h.amount);
-        std::lock_guard lock(g_mu);
-        g_release.push_back(x);
+        if (h.cancel) ev.canceled = 1;
+        if (h.amount >= 0) ev.amount = h.amount;
     }
-    std::lock_guard lock(g_mu);
-    settle_release();
-    g_holding = h.listening;
+#include "repeat_hold_pre_decide.h"
+    g_holding = called && at_step < h.until;
 }
 
-static void run(std::vector<Attack> attacks, Handler& h, int steps = 12) {
+static void run(std::vector<Attack> attacks, Handler& h, int steps = 12, const Request* request = nullptr) {
     game = Game{};
-    g_held_new.clear(), g_release.clear();
+    g_held_new.clear(), g_release.clear(), g_requests.clear(), g_req_state.clear(), g_injected.clear();
+    note_waiting();
     g_system = &g_world_system;
-    g_holding = h.listening;
+    g_holding = false;
+    if (request) g_requests.push_back(*request), g_req_state[request->id].st.state = KILN_HIT_QUEUED;
     for (int step = 0; step < steps; ++step) {
         g_step = step;
         pre(h);
@@ -425,6 +450,50 @@ int main() {
         run({swing, next}, watch = Handler{true});
         CHECK_EQ(game.applied[kDoll], 2);
         CHECK_EQ(watch.events, 2);
+    }
+
+    // A hit with the flag after one without it of the same blow, on the same target: the game skips the second, and so does
+    // Pre, before the handler hears of it (the first is applied after the second was held).
+    {
+        Attack plain = once, flagged = once;
+        plain.once = flagged.once = false, flagged.ignore_consecutive = true;
+        plain.steps = 1, flagged.from = 1, flagged.steps = 1;
+        run({plain, flagged}, none);
+        CHECK_EQ(game.applied[kDoll], 1);
+        run({plain, flagged}, watch = Handler{true});
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(watch.events, 1);
+    }
+
+    // The handler added or removed in the middle of a swing: one hit, whichever step it is.
+    for (const bool asks : {true, false})
+        for (int step = 0; step <= 4; ++step) {
+            Attack swing = once;
+            swing.ignore_consecutive = true, swing.once = asks;
+            Handler added{true}, removed{true};
+            added.from = step, removed.until = step;
+            run({swing}, added);
+            CHECK_EQ(game.applied[kDoll], 1);
+            CHECK_EQ(added.events, step == 0);
+            run({swing}, removed);
+            CHECK_EQ(game.applied[kDoll], 1);
+            CHECK_EQ(removed.events, step >= 1);
+        }
+
+    // Combat.Damage as a game hit: held, reported and put back like one; canceled it ends dropped.
+    {
+        Request q{7, 0, KILN_DAMAGE_AS_GAME_HIT, false, {}};
+        put<uint32_t>(q.rec.b, H.target, kDoll);
+        put<uint32_t>(q.rec.b, H.root_target, kDoll);
+        put<uint32_t>(q.rec.b, H.impact, kKilnImpactTag | 7);
+        put<int32_t>(q.rec.b, H.health_change, -10);
+        run({}, watch = Handler{true}, 12, &q);
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(watch.events, 1);
+        run({}, cancel = Handler{true, true}, 12, &q);
+        CHECK_EQ(game.applied[kDoll], 0);
+        CHECK_EQ(cancel.events, 1);
+        CHECK_EQ(g_req_state[7].st.state, KILN_HIT_DROPPED);
     }
 
     if (g_fail) return std::printf("repeat hold: %d failed\n", g_fail), 1;

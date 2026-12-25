@@ -1,9 +1,1 @@
 #nullable enable
-Kiln.DamageOptions.BlockFrom.get -> Kiln.WorldPosition?
-Kiln.DamageOptions.BlockFrom.init -> void
-Kiln.DamageOptions.Blockable.get -> bool?
-Kiln.DamageOptions.Blockable.init -> void
-Kiln.HitResult.Blocked.get -> bool
-Kiln.HitResult.Flags.get -> Kiln.HitFlags
-Kiln.HitResult.Flags.init -> void
-Kiln.EntityHurtEvent.IsRepeat.get -> bool

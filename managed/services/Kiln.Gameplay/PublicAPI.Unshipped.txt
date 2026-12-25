@@ -1,7 +1,1 @@
 #nullable enable
-Kiln.RideSeat.GroundBlows.get -> bool
-Kiln.RideSeat.GroundBlows.init -> void
-Kiln.RideSnapshot.GroundBlows.get -> bool
-Kiln.RideSnapshot.GroundBlows.init -> void
-static Kiln.Offers.Replace(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null) -> void
-static Kiln.Offers.TryReplace(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, out string! reason, Kiln.OfferOptions? options = null) -> bool

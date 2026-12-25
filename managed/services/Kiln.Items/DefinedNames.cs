@@ -17,22 +17,7 @@ internal static class DefinedNames
     public static string? Of(uint id, string language)
     {
         if (Override is { } o) return o(id, language);
-        if (Interlocked.Exchange(ref _tried, 1) == 0)
-        {
-            try
-            {
-                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("NameOf",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(uint), typeof(string)]);
-                if (m != null) Volatile.Write(ref _content, m.CreateDelegate<Func<uint, string, string?>>());
-            }
-            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
-                                           or MemberAccessException)
-            {
-                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: new items' names are not available: {e.Message}");
-            }
-        }
-        return Volatile.Read(ref _content) is { } f ? f(id, language) : null;
+        return Found(ref _content, ref _tried, "NameOf", [typeof(uint), typeof(string)], "new items' names") is { } f ? f(id, language) : null;
     }
 
     /// <summary>Tests: what Kiln.Content would answer for a description.</summary>
@@ -46,22 +31,9 @@ internal static class DefinedNames
     public static string? DescriptionOf(uint id, string language)
     {
         if (DescriptionOverride is { } o) return o(id, language);
-        if (Interlocked.Exchange(ref _descriptionsTried, 1) == 0)
-        {
-            try
-            {
-                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("DescriptionOf",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(uint), typeof(string)]);
-                if (m != null) Volatile.Write(ref _descriptions, m.CreateDelegate<Func<uint, string, string?>>());
-            }
-            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
-                                           or MemberAccessException)
-            {
-                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: new items' descriptions are not available: {e.Message}");
-            }
-        }
-        return Volatile.Read(ref _descriptions) is { } f ? f(id, language) : null;
+        return Found(ref _descriptions, ref _descriptionsTried, "DescriptionOf", [typeof(uint), typeof(string)], "new items' descriptions") is { } f
+            ? f(id, language)
+            : null;
     }
 
     /// <summary>Tests: what Kiln.Content would answer for a new item's GUID.</summary>
@@ -75,22 +47,7 @@ internal static class DefinedNames
     public static Guid? GuidOf(uint id)
     {
         if (GuidOverride is { } o) return o(id);
-        if (Interlocked.Exchange(ref _guidsTried, 1) == 0)
-        {
-            try
-            {
-                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("GuidOf",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(uint)]);
-                if (m != null) Volatile.Write(ref _guids, m.CreateDelegate<Func<uint, Guid?>>());
-            }
-            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
-                                           or MemberAccessException)
-            {
-                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: new items' GUIDs are not available: {e.Message}");
-            }
-        }
-        return Volatile.Read(ref _guids) is { } f ? f(id) : null;
+        return Found(ref _guids, ref _guidsTried, "GuidOf", [typeof(uint)], "new items' GUIDs") is { } f ? f(id) : null;
     }
 
     /// <summary>Tests: what Kiln.Content would answer for a new item's root base.</summary>
@@ -105,22 +62,7 @@ internal static class DefinedNames
     public static uint? RootBaseOf(uint id)
     {
         if (RootBaseOverride is { } o) return o(id);
-        if (Interlocked.Exchange(ref _rootsTried, 1) == 0)
-        {
-            try
-            {
-                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("RootBaseOf",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(uint)]);
-                if (m != null) Volatile.Write(ref _roots, m.CreateDelegate<Func<uint, uint?>>());
-            }
-            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
-                                           or MemberAccessException)
-            {
-                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: new items' root bases are not available: {e.Message}");
-            }
-        }
-        return Volatile.Read(ref _roots) is { } f ? f(id) : null;
+        return Found(ref _roots, ref _rootsTried, "RootBaseOf", [typeof(uint)], "new items' root bases") is { } f ? f(id) : null;
     }
 
     /// <summary>Tests: what Kiln.Content would answer for a registry add's Kiln id.</summary>
@@ -134,22 +76,34 @@ internal static class DefinedNames
     public static uint? ItemOfRegistryId(string kilnId)
     {
         if (RegistryItemOverride is { } o) return o(kilnId);
-        if (Interlocked.Exchange(ref _registryItemsTried, 1) == 0)
+        return Found(ref _registryItems, ref _registryItemsTried, "ItemOfRegistryId", [typeof(string)], "registry-added items' ids") is { } f ? f(kilnId) : null;
+    }
+
+    private static readonly object Gate = new();  // the look-ups below, one at a time
+
+    // Kiln.Content's ContentNames.<member> as a T, looked up at the first ask. The look-up counts as made only once its member is
+    // stored: a thread asking while another looks it up waits for that look-up (once, at the first use) instead of reading no
+    // member yet and answering null (a mod's item named null for the first threads asking at once, kiln#387).
+    private static T? Found<T>(ref T? found, ref int made, string member, Type[] args, string what) where T : Delegate
+    {
+        if (Volatile.Read(ref made) != 0) return Volatile.Read(ref found);
+        lock (Gate)
         {
+            if (made != 0) return found;
             try
             {
-                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod("ItemOfRegistryId",
-                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    [typeof(string)]);
-                if (m != null) Volatile.Write(ref _registryItems, m.CreateDelegate<Func<string, uint?>>());
+                var m = Type.GetType("Kiln.ContentNames, Kiln.Content")?.GetMethod(member,
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic, args);
+                if (m != null) Volatile.Write(ref found, m.CreateDelegate<T>());
             }
             catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
                                            or MemberAccessException)
             {
-                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: registry-added items' ids are not available: {e.Message}");
+                Backend.Current.Log(0, LogLevel.Debug, $"Kiln.Items: {what} are not available: {e.Message}");
             }
+            Volatile.Write(ref made, 1);
+            return found;
         }
-        return Volatile.Read(ref _registryItems) is { } f ? f(kilnId) : null;
     }
 
     internal static void ResetForTests()
