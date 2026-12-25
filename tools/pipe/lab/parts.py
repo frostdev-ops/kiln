@@ -30,6 +30,9 @@ KINDS = ("game", "wine", "prefix", "runtime", "labmods", "snapshot", "world", "t
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,120}")
 WHOLE_BYTES = 1 << 30   # parts up to this size are hashed whole once in every run
 FULL_DAYS = 1.0         # larger ones once a day; in between a file is hashed when its size, time or inode changed
+KEPT_DAYS = 5.0         # a part that a run made by itself is dropped when none used it for so long
+LEFT_S = 6 * 3600       # nobody makes a part for so long: its maker is dead
+HASHED = re.compile(r"(?:.+@)?[0-9a-f]{24}")
 
 
 class Damaged(Machine):
@@ -48,6 +51,13 @@ def digest_of(files):
 def file_hash(path):
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def _inode(path):
+    try:
+        return os.stat(path).st_ino
+    except OSError:
+        return None
 
 
 def _look(path):
@@ -71,6 +81,7 @@ class Part:
     def __init__(self, home, manifest):
         self.home, self.files, self.manifest = home, home / "files", manifest
         self.kind, self.key, self.digest, self.facts = manifest["kind"], manifest["key"], manifest["digest"], manifest["facts"]
+        self.inode = _inode(self.files)  # a part that is made anew under the same name is another one
 
     @property
     def name(self):
@@ -109,7 +120,22 @@ class Parts:
         """Puts the files of a folder into the store under this name. The part appears whole or not at all. take: the folder is ours, move it."""
         with self.lock(kind, key):
             have = self.get(kind, key)
+            if have and not take and (digest_of(self._table(Path(source))) != have.digest or {**have.facts, **(facts or {})} != have.facts):
+                raise Broken(f"there is a part {kind}/{key} already, with other files or facts. A key stands for one content: take another key, or drop "
+                             f"the old part first (pipe lab part drop {kind}/{key})")
             return have or self._add(kind, key, Path(source), facts or {}, take)
+
+    @staticmethod
+    def _table(source, called=None):
+        """What a manifest says about each file of a folder."""
+        if not source.is_dir():
+            raise Broken(f"{source} is no folder")
+        found = sorted(_walk(source))
+        if not found:
+            raise Broken(f"{called or source} holds no file: that is no part")
+        return {rel: dict(mode="link", size=0, to=os.readlink(full)) if sha is None else
+                dict(mode="555" if os.stat(full).st_mode & 0o100 else "444", size=os.path.getsize(full), sha256=sha)
+                for (rel, full), sha in zip(found, _hashes([full for _, full in found]))}
 
     def made(self, kind, key, make, facts=None):
         """The part, or the one that make(folder) leaves in an empty folder. Two labs that need it make it once."""
@@ -129,6 +155,10 @@ class Parts:
         tmp = self.root / ".tmp" / f"{os.getpid()}-{os.urandom(5).hex()}"
         try:
             tmp.mkdir(parents=True)
+            for old in tmp.parent.iterdir():  # what a maker that was killed left there
+                with contextlib.suppress(OSError):
+                    if time.time() - old.stat().st_mtime > LEFT_S:
+                        _remove(old)
             yield tmp
         except OSError as exc:
             if exc.errno in (errno.ENOSPC, errno.EDQUOT):
@@ -146,21 +176,14 @@ class Parts:
                 os.rename(source, tmp / "files")
             else:
                 shutil.copytree(source, tmp / "files", symlinks=True)
-            found = sorted(_walk(tmp / "files"))
-            if not found:
-                raise Broken(f"{source} holds no file: that is no part")
-            files = {}
-            for (rel, full), sha in zip(found, _hashes([full for _, full in found])):
-                if sha is None:
-                    files[rel] = dict(mode="link", size=0, to=os.readlink(full))
-                    continue
-                mode = 0o555 if os.stat(full).st_mode & 0o100 else 0o444
-                os.chmod(full, mode)
-                files[rel] = dict(mode=f"{mode:o}", size=os.path.getsize(full), sha256=sha)
+            files = self._table(tmp / "files", source)
+            for rel, f in files.items():
+                if f["mode"] != "link":
+                    os.chmod(tmp / "files" / rel, int(f["mode"], 8))
             manifest = dict(schema=PART_SCHEMA, kind=kind, key=key, digest=digest_of(files), size=sum(f["size"] for f in files.values()),
                             made=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), facts=facts, files=files)
             _write(tmp / "MANIFEST.json", manifest)
-            _write(tmp / "SEEN.json", dict(at=time.time(), files={rel: _look(full) for rel, full in found}))
+            _write(tmp / "SEEN.json", dict(at=time.time(), files={rel: _look(tmp / "files" / rel) for rel in files}))
             home.parent.mkdir(parents=True, exist_ok=True)
             if home.exists():  # a part that cannot be read (get said so): the new one takes its place
                 _remove(home)
@@ -195,13 +218,25 @@ class Parts:
                 if got:
                     yield got
 
+    def tidy(self):
+        """Drops what lab runs made by themselves, under the hash of its files, and no run used for some days. What a person named stays."""
+        for p in list(self.all()):
+            if p.kind in ("runtime", "tools", "labmods") and HASHED.fullmatch(p.key):
+                with contextlib.suppress(OSError):
+                    if time.time() - (p.home / "SEEN.json").stat().st_mtime > KEPT_DAYS * 86400:
+                        self.drop(p)
+                        self.say(f"part {p.name}: not used for {KEPT_DAYS:g} days, dropped")
+
     # ---- looking whether it is whole ----
     def check(self, part, when="", whole=None):
         """Raises Damaged, with the file's name, when the part is not what its manifest says; the part is dropped then.
 
         Every file is compared by size, time and inode with how it was when it was hashed. What differs is hashed. A small part is
-        hashed whole once in every run, a large one once a day (or whole = True)."""
+        hashed whole once in every run, a large one once a day (or whole = True). A mode that somebody changed is put back: a server must
+        not be able to write into a part."""
         want, seen, bad = part.manifest["files"], self._seen(part), []
+        if _inode(part.files) not in (None, part.inode):
+            raise Machine(f"part {part.name} was dropped and made anew while this lab used it{' ' + when if when else ''}: nobody can say what it ran on")
         try:
             have = dict(_walk(part.files))
         except OSError as exc:
@@ -221,6 +256,11 @@ class Parts:
                 bad.append(f"{rel} has changed (it had {f['size']} bytes and hash {str(f.get('sha256'))[:12]}, it has {look[rel][0]} bytes and hash {sha[:12]})")
         if bad:
             raise self._damaged(part, bad, when)
+        loose = [rel for rel in look if want[rel]["mode"] != "link" and stat.S_IMODE(os.lstat(have[rel]).st_mode) != int(want[rel]["mode"], 8)]
+        for rel in loose:
+            os.chmod(have[rel], int(want[rel]["mode"], 8))
+        if loose:
+            self.say(f"part {part.name}: somebody made {len(loose)} files writable, {loose[0]} first; their bytes are right, and they are read-only again")
         self._whole.add(str(part.home))
         if whole or ask:
             _write(part.home / "SEEN.json", dict(at=time.time() if whole else seen["at"], files=look))

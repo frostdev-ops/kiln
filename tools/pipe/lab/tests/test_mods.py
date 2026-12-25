@@ -5,12 +5,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 import unittest
 from unittest import mock
 
 import world
 from lab import mods, parts
-from lab.play import Broken
+from lab.play import Broken, Machine, Stopped
 
 # "Compiles" each project of the solution and the Kiln project it names: one line per compiled project goes to the log. Like MSBuild it leaves a
 # project alone whose output is not older than its sources.
@@ -32,6 +33,13 @@ def compile(project):
         for s in sources:
             if "KILL" in s.read_text():
                 log.close(); dll.parent.mkdir(parents=True); dll.write_text("half"); os._exit(137)
+            if "SLOW" in s.read_text():
+                import time
+                if os.fork() == 0:
+                    os.setsid()  # a node of the build that would stay
+                time.sleep(60)
+            if "NO NET" in s.read_text():
+                print("%s : error NU1301: Unable to load the service index for source" % project); sys.exit(1)
             if "no C#" in s.read_text():
                 print("%s(3,7): error CS1003: Syntax error [%s]" % (s, project)); sys.exit(1)
         dll.parent.mkdir(parents=True, exist_ok=True)
@@ -69,11 +77,11 @@ class Building(world.World):
         env.start()
         self.addCleanup(env.stop)
 
-    def get(self, *names):
+    def get(self, *names, stop=lambda: False):
         """What a run does: the tree as it lies there, and the parts of these mods. Returns (parts, what was compiled)."""
         self.log.write_text("")
         files = {p.relative_to(self.repo).as_posix(): ("100644", parts.file_hash(p)) for p in self.repo.rglob("*") if p.is_file()}
-        self.mods = mods.Mods(self.repo, parts.Parts(self.store), files)
+        self.mods = mods.Mods(self.repo, parts.Parts(self.store), files, stop_asked=stop)
         try:
             got = self.mods.get({n: self.repo / "labs/mods" / n for n in names})
         finally:
@@ -131,13 +139,30 @@ class Building(world.World):
     def test_a_build_that_was_killed_is_thrown_away(self):
         """Half a file is newer than its source, so nothing but the mark tells it from a whole one."""
         world.put(self.repo / "managed/Kiln.Api/Api.cs", "KILL")
-        with self.assertRaises(Broken):
+        with self.assertRaises(Machine):  # nobody can say that the mod is wrong
             self.get("first")
         half = next((self.store / "part/.build").glob("*/artifacts/obj/Kiln.Api/release/Kiln.Api.dll"))
         self.assertEqual(half.read_text(), "half")
-        with self.assertRaises(Broken):
+        with self.assertRaises(Machine):
             self.get("first")
         self.assertEqual(self.compiled, ["Kiln.Api"])  # compiled again, not taken as it lay there
+
+    def test_a_build_that_cannot_reach_its_packages(self):
+        world.put(self.repo / "labs/mods/first/Mod.cs", "NO NET")
+        with self.assertRaisesRegex(Machine, "NU1301"):
+            self.get("first")
+
+    def test_a_build_that_is_stopped_or_takes_too_long(self):
+        """The compiler's own processes end too."""
+        world.put(self.repo / "labs/mods/first/Mod.cs", "SLOW")
+        began = time.monotonic()
+        with self.assertRaises(Stopped):
+            self.get("first", stop=lambda: time.monotonic() > began + 1)
+        self.assertEqual(self.left_behind(), [])
+        with mock.patch.object(mods, "BUILD_S", 1), self.assertRaisesRegex(Machine, "took longer than 1 s"):
+            self.get("first")
+        self.assertEqual(self.left_behind(), [])
+        self.assertLess(time.monotonic() - began, 30)
 
     def test_few_old_builds_stay(self):
         for n in range(mods.KEEP_BUILDS + 2):

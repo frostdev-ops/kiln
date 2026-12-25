@@ -10,12 +10,13 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tempfile
+import time
 
 from .parts import NAME, _remove, canonical
-from .play import Broken, Machine
+from .play import Broken, Machine, Stopped
 from .scenario import _short
+from .server import Keeper
 
 BUILD_S = 900
 # What every mod is built against: Kiln's projects and what they read elsewhere in the repository. test_mods.py finds what is missing here.
@@ -28,9 +29,9 @@ KEEP_BUILDS = 2   # of how many states of Kiln's sources the compiled projects s
 
 
 class Mods:
-    def __init__(self, repo, parts, files, say=lambda text: None):
+    def __init__(self, repo, parts, files, say=lambda text: None, stop_asked=lambda: False):
         """files: path -> (mode, git blob) of the repository as it lies there, new and changed files too (keys.Tree)."""
-        self.repo, self.parts, self.files, self.say, self._shared = Path(repo), parts, files, say, None
+        self.repo, self.parts, self.files, self.say, self.stop_asked, self._shared = Path(repo), parts, files, say, stop_asked, None
 
     def key(self, folder):
         """The hash of all that decides how the mod comes out."""
@@ -134,20 +135,35 @@ class Mods:
             for folder in (out / of / p.stem for p in projects.values() for of in ("bin", "obj")):
                 if folder.exists():
                     _remove(folder)
-            try:
-                r = subprocess.run([*cmd, *only], cwd=self.repo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                   errors="replace", timeout=BUILD_S, env=env)
-            except subprocess.TimeoutExpired:
-                raise Machine(f"the build of the lab mods took longer than {BUILD_S} s") from None
-            found = self.errors(r.stdout)
-            if not r.returncode or found and "error CS0006" not in r.stdout:  # CS0006: an assembly it needs is not there
+            code, text = self.dotnet([*cmd, *only], env, tmp / "build.txt")
+            found = self.errors(text)
+            if not code or found and "error CS0006" not in text:  # CS0006: an assembly it needs is not there
                 break
-        if r.returncode and not found:  # not the compiler's word on a mod: the next build begins from nothing
-            raise BuildFailed(found, r.stdout)
+        if code and not found:  # not the compiler's word on a mod: the next build begins from nothing
+            if code in (-9, 137) or re.search(r"error NU13\d\d", text):  # NU13xx: NuGet does not reach its packages
+                raise Machine(f"the build of the lab mods could not do its work on this machine (code {code}): {json.dumps(text.strip()[-400:])}")
+            raise BuildFailed(found, text)
         (here / "half-done").unlink()
-        if r.returncode:
-            raise BuildFailed(found, r.stdout)
+        if code:
+            raise BuildFailed(found, text)
         return out
+
+    def dotnet(self, cmd, env, file):
+        """Runs the build: (its exit code, what it said). Nothing of it is left afterwards; a stop or the time limit ends all its processes."""
+        file.unlink(missing_ok=True)
+        keeper, end = Keeper(cmd, self.repo, env, file), time.monotonic() + BUILD_S
+        try:
+            while (got := keeper.ended()) is None:
+                if self.stop_asked():
+                    raise Stopped("stopped while the lab mods were built")
+                if time.monotonic() > end:
+                    raise Machine(f"the build of the lab mods took longer than {BUILD_S} s")
+                time.sleep(0.05)
+        finally:
+            keeper.tell("kill")
+        if got["how"] != "itself":
+            raise Machine(f"the lab mods could not be built: {got.get('why')}")
+        return got["ended"], file.read_text(encoding="utf-8", errors="replace")
 
     def errors(self, text):
         """[(file, line, message)] of the compiler's errors, each once."""

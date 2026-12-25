@@ -137,6 +137,45 @@ class Store(world.World):
         self.assertIsNone(self.again().get("game", "1"))
         self.assertEqual(self.parts.add("game", "1", self.src).digest, self.part.digest)
 
+    def test_a_key_stands_for_one_content(self):
+        self.assertEqual(self.parts.add("game", "1", self.src).digest, self.part.digest)
+        with self.assertRaises(Broken) as e:
+            self.parts.add("game", "1", self.src, dict(exe_sha256="1"))
+        world.put(self.src / "deep/b.txt", "a new build")
+        with self.assertRaises(Broken) as e:  # not the old part, silently
+            self.parts.add("game", "1", self.src)
+        self.assertIn("game/1 already", str(e.exception))
+        self.assertEqual((self.part / "deep/b.txt").read_text(), "text")
+
+    def test_a_mode_that_was_changed_is_put_back(self):
+        os.chmod(self.part / "deep/b.txt", 0o666)
+        self.parts.check(self.part)
+        self.assertEqual(os.stat(self.part / "deep/b.txt").st_mode & 0o777, 0o444)
+        self.assertIn("deep/b.txt", self.said[-1])
+
+    def test_a_part_that_was_made_anew_meanwhile(self):
+        """A lab's links lead to the files of the old one, so looking at the new one would prove nothing."""
+        old = self.again().get("game", "1")
+        self.parts.drop(self.part)
+        new = self.parts.add("game", "1", self.src)
+        with self.assertRaises(Machine) as e:
+            self.again().check(old, "after the stop")
+        self.assertIn("made anew", str(e.exception))
+        self.assertEqual(self.again().check(new)["files"], 3)  # and the new one stays
+
+    def test_what_dead_makers_and_old_runs_left(self):
+        left = world.put(self.store / "part/.tmp/1-dead/files/x", "x").parents[1]
+        os.utime(left, (1, 1))
+        busy = world.put(self.store / "part/.tmp/2-busy/files/x", "x").parents[1]
+        hashed = self.parts.add("runtime", "ab" * 12, self.src)
+        mod = self.parts.add("labmods", "probe@" + "cd" * 12, self.src)
+        named = self.parts.add("runtime", "by-hand", self.src)
+        self.assertEqual((left.exists(), busy.exists()), (False, True))
+        for p in (hashed, named, self.part):
+            os.utime(p.home / "SEEN.json", (1, 1))
+        self.parts.tidy()
+        self.assertEqual({p.name for p in self.parts.all()}, {"game/1", "runtime/by-hand", mod.name})
+
     def test_the_command(self):
         self.assertIn("game/1", self.pipe("part", "list")[1])
         self.assertEqual(self.pipe("part", "add", "wine/w1", self.src, "--fact", "tag=ge")[0], 0)
