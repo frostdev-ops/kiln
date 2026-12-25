@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (the players a game client knows of, read for mods: BasicPlayerInfos and the play HUD's player list)
 // kiln.characters on a game client: the players the client knows of (kiln_characters.h, `client_players`, since 1.0). The
 // game fills its player list during the client world's step, so it is copied at that step's end, on its thread, and any
 // thread reads the copy. Read only (client_players_core.h; sigdb feature characters.client_players).

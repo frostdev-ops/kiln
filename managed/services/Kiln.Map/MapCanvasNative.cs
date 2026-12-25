@@ -22,7 +22,8 @@ internal static unsafe class MapCanvasNative
     // stay below).
     public const uint WhyDrawLimit = 10;
     public const uint WhyNoRotation = 11;  // since 1.0: the last one (KILN_MAP_CANVAS_WHY_NO_ROTATION)
-    public const uint CanRotate = 0x100;   // since 1.0: canvas_info(0).flags (KILN_MAP_CANVAS_CAN_ROTATE)
+    // kiln-game-value: not a game value: kiln.map v5's own canvas-info flag (KILN_MAP_CANVAS_CAN_ROTATE in kiln_map.h), never the game's
+    public const uint CanRotate = 0x100;   // since 1.0: canvas_info(0).flags
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
     public const uint PanOff = 0, PanIdle = 1, PanActive = 2;
 

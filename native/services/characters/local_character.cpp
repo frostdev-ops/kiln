@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (the identity of the character this client plays, read for mods from the main menu's save system)
 // kiln.characters on a game client: the character the player plays. The game keeps the selection in the main menu's
 // save system (Pregame -> SaveSystem: selected slot, one CharacterRecord per slot); Start Play can free the pregame inside
 // its own call, so it is read before each pregameState call and kept: the last read before a world is the character that

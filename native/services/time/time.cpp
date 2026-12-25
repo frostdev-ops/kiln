@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.time's part: the clock and the weather; its old setters are front-ends that note their callers)
+// gate: raw-function weather.sampleAt is called by address on the client's own update: the Gate's typed call is for the tick thread.
 // kiln.time: time of day on the server world, a weather re-roll, and (v2) choosing the weather.
 //
 // Game objects (docs/re/time.md):
