@@ -17218,7 +17218,14 @@
           "capability": "ui.chest.buttons",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/ChestFooter.HintBarCall"
+            }
+          ]
         },
         "ui.confirmRenderer": {
           "id": 87,
@@ -28763,6 +28770,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "hint",
+              "callee": "ui.actionHint",
+              "symbol": "ui/ActionHints.HintCall"
+            }
           ]
         },
         "ui.actionHint": {
@@ -29711,6 +29725,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "cameraView",
+              "callee": "camera.transform",
+              "symbol": "client/InputWriter.CameraViewCall"
+            }
           ]
         },
         "client.inputMessage": {
@@ -30386,6 +30407,28 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "group1Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group1ColourCall"
+            },
+            {
+              "name": "group2Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group2ColourCall"
+            },
+            {
+              "name": "group3Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group3ColourCall"
+            },
+            {
+              "name": "group4Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group4ColourCall"
+            }
           ]
         },
         "render.outlinePalette1": {
@@ -30446,6 +30489,28 @@
               "symbol": "outline/Palette1.Group2",
               "mutatesMemory": false,
               "order": null
+            }
+          ],
+          "calls": [
+            {
+              "name": "group1Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group1ColourCall"
+            },
+            {
+              "name": "group2Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group2ColourCall"
+            },
+            {
+              "name": "group3Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group3ColourCall"
+            },
+            {
+              "name": "group4Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group4ColourCall"
             }
           ]
         },
@@ -35348,6 +35413,18 @@
                 "priority": -100
               }
             }
+          ],
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "visuals/DynamicRenderModel.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "visuals/DynamicRenderModel.NextRowCall"
+            }
           ]
         },
         "gameplay.lookupBuildingBlock": {
@@ -38465,6 +38542,12 @@
               "name": "glidePressed",
               "callee": "players.buttonHeld",
               "symbol": "world/PlayerSystem.GlidePressedCall"
+            },
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "world/PlayerSystem.TravelCheckCall",
+              "side": "client"
             }
           ]
         },
@@ -39379,7 +39462,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "ui/MapMarkerMenu.TravelCheckCall"
+            }
+          ]
         },
         "markers.mapPlayers": {
           "id": 761,

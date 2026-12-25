@@ -3224,7 +3224,16 @@
           "reg": "stack0"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "hintBar",
+          "displayName": "Chest Footer Draw: Hint Bar",
+          "callee": "ui.actionHints",
+          "symbol": "ui/ChestFooter.HintBarCall",
+          "notes": "Draws the chest window's key hints."
+        }
+      ]
     },
     {
       "id": "ui.confirmRenderer",
@@ -18531,7 +18540,16 @@
           "notes": "At ActionHints+0x1ec: emits extra native buttons at the end of a chest window's action row."
         }
       ],
-      "notes": "A mod's hook runs before Kiln's own entry tap on the same address (order.priority 1), so Kiln adds its hints to the span a hook passes on. ui/ActionRow and ui/ActionHints resolve to the same address."
+      "notes": "A mod's hook runs before Kiln's own entry tap on the same address (order.priority 1), so Kiln adds its hints to the span a hook passes on. ui/ActionRow and ui/ActionHints resolve to the same address.",
+      "calls": [
+        {
+          "name": "hint",
+          "displayName": "Action Hints Bar: Hint",
+          "callee": "ui.actionHint",
+          "symbol": "ui/ActionHints.HintCall",
+          "notes": "Draws one key hint of the bar; runs once per hint."
+        }
+      ]
     },
     {
       "id": "ui.actionHint",
@@ -19443,6 +19461,15 @@
           "capability": "render.camera",
           "notes": "At InputWriter+0x238 (+0x19 after InputObserved): captures client camera matrix/FOV for render overlays and world faces."
         }
+      ],
+      "calls": [
+        {
+          "name": "cameraView",
+          "displayName": "Client Input Writer: Camera View",
+          "callee": "camera.transform",
+          "symbol": "client/InputWriter.CameraViewCall",
+          "notes": "Reads where the camera looks, for the input sent with this frame."
+        }
       ]
     },
     {
@@ -20116,6 +20143,36 @@
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
         }
+      ],
+      "calls": [
+        {
+          "name": "group1Colour",
+          "displayName": "Outline Colour Palette Pass 0: Group 1 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette0.Group1.Group1ColourCall",
+          "notes": "Converts the colour of outline group 1 of this palette."
+        },
+        {
+          "name": "group2Colour",
+          "displayName": "Outline Colour Palette Pass 0: Group 2 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette0.Group1.Group2ColourCall",
+          "notes": "Converts the colour of outline group 2 of this palette."
+        },
+        {
+          "name": "group3Colour",
+          "displayName": "Outline Colour Palette Pass 0: Group 3 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette0.Group1.Group3ColourCall",
+          "notes": "Converts the colour of outline group 3 of this palette."
+        },
+        {
+          "name": "group4Colour",
+          "displayName": "Outline Colour Palette Pass 0: Group 4 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette0.Group1.Group4ColourCall",
+          "notes": "Converts the colour of outline group 4 of this palette."
+        }
       ]
     },
     {
@@ -20173,6 +20230,36 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        }
+      ],
+      "calls": [
+        {
+          "name": "group1Colour",
+          "displayName": "Outline Colour Palette Pass 1: Group 1 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette1.Group1.Group1ColourCall",
+          "notes": "Converts the colour of outline group 1 of this palette."
+        },
+        {
+          "name": "group2Colour",
+          "displayName": "Outline Colour Palette Pass 1: Group 2 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette1.Group1.Group2ColourCall",
+          "notes": "Converts the colour of outline group 2 of this palette."
+        },
+        {
+          "name": "group3Colour",
+          "displayName": "Outline Colour Palette Pass 1: Group 3 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette1.Group1.Group3ColourCall",
+          "notes": "Converts the colour of outline group 3 of this palette."
+        },
+        {
+          "name": "group4Colour",
+          "displayName": "Outline Colour Palette Pass 1: Group 4 Colour",
+          "callee": "render.outlineColour",
+          "symbol": "outline/Palette1.Group1.Group4ColourCall",
+          "notes": "Converts the colour of outline group 4 of this palette."
         }
       ]
     },
@@ -23605,6 +23692,22 @@
             { "name": "nextIp", "reg": "rip", "type": "opaquePtr" }
           ],
           "notes": "The same place as attachmentHide, its own link. With no instance yet (the component's handle at [rsp + visuals/drm.component] is zero) the chosen model's GUID goes into modelLo/modelHi and the game creates the instance with it. With an instance of another model, nextIp = visuals/ModelChanged, the game's own path for a changed model: it destroys the instance and runs this place again. RenderScene is at [rbp + visuals/drm.scene]. Preserve every other input."
+        }
+      ],
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Draw Dynamic Model: First Row",
+          "callee": "world.iterNext",
+          "symbol": "visuals/DynamicRenderModel.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Draw Dynamic Model: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "visuals/DynamicRenderModel.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
         }
       ]
     },
@@ -27395,6 +27498,14 @@
           "callee": "players.buttonHeld",
           "symbol": "world/PlayerSystem.GlidePressedCall",
           "notes": "Whether the glide button changed in this step."
+        },
+        {
+          "name": "travelCheck",
+          "displayName": "Player System: Travel Check",
+          "callee": "players.travelRefusal",
+          "symbol": "world/PlayerSystem.TravelCheckCall",
+          "side": "client",
+          "notes": "Whether the player may fast travel now, asked by the player system."
         }
       ]
     },
@@ -28436,7 +28547,16 @@
           "reg": "r8"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "travelCheck",
+          "displayName": "Map Marker Menu: Travel Check",
+          "callee": "players.travelRefusal",
+          "symbol": "ui/MapMarkerMenu.TravelCheckCall",
+          "notes": "Whether the marker menu's fast travel may be used now."
+        }
+      ]
     },
     {
       "id": "markers.mapPlayers",
