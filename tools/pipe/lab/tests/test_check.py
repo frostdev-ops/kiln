@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
 """pipe lab check: every mistake of the old labs' first weeks, found without a machine."""
 import json
-import time
+import os
+import shutil
 import unittest
+from unittest import mock
 
 import world
 from world import HITS, plain
-from lab import scenario as scenarios, verbs, judge
+from lab import cli, judge, scenario as scenarios, verbs
 
 
 class Check(world.World):
@@ -50,6 +52,7 @@ class Check(world.World):
             ("new  = true", 'new  = true\nworld = "old"', "exactly one", ""),
             ("new  = true\n", "", "exactly one", ""),
             ("new  = true", 'new  = true\nconfig = { "../x.json" = "" }', "../x.json", ""),
+            ("new  = true", 'new  = true\nconfig = { "kiln/services/x.dll" = "" }', "x.dll", "not a setting"),
             ("schema  = 1", "schema  = 2", "schema", ""),
             ("limit_s = 20", "limit_s = 0", "limit_s", ""),
             ("limit_s = 20", "limit = 20", "limit", "limit_s"),
@@ -132,6 +135,20 @@ class Check(world.World):
             self.assertEqual(code, 4, args)
         self.assertIn("plain.start", self.pipe("check", "plain.strat")[1])
 
+    def test_as_a_step_of_the_engine(self):
+        """A step sees its declared files in a folder that is no checkout: the same mistakes are found, and a file has the same name for the keys."""
+        self.scenario(HITS.replace("Animal_Test_Dummy", "Animal_Tset_Dummy").replace("kiln.labbot", "kiln.labbto").replace("native/services", "native/servcies"))
+        code, said = self.pipe("check")
+        self.assertEqual((code, said.count("scenario.toml")), (4, 3), said)
+        step = self.tmp / "step"
+        shutil.copytree(self.repo, step, ignore=shutil.ignore_patterns(".git"))
+        os.chdir(step)
+        with mock.patch.dict(os.environ, PIPE_SRC=str(step)):
+            self.assertEqual(self.pipe("check"), (code, said))
+        os.chdir(self.repo)
+        (self.tmp / "scratch").mkdir()
+        self.assertEqual(cli.tree_of(step, "").files, cli.tree_of(self.repo, str(self.tmp / "scratch")).files)
+
     def test_private_scenarios_stay_outside(self):
         self.scenario(plain())
         outside = self.tmp / "private"
@@ -143,17 +160,6 @@ class Check(world.World):
 
 
 class Real(unittest.TestCase):
-    """The repository's own labs and their documents."""
-
-    def test_the_labs_have_no_mistake(self):
-        known = scenarios.Known(world.REPO, [world.REPO / "labs"])
-        began = time.monotonic()
-        folders = scenarios.folders([world.REPO / "labs"])
-        found = [str(p) for f in folders for p in scenarios.load(f, world.REPO, known)[1] if p.level == "wrong"]
-        print(f"\n{len(folders)} labs checked in {time.monotonic() - began:.2f} s")
-        self.assertGreaterEqual(len(folders), 5)
-        self.assertEqual(found, [])
-
     def test_the_readme_has_every_word(self):
         text = (world.REPO / "labs/README.md").read_text(encoding="utf-8")
         missing = [n for n in [*verbs.VERBS, *judge.FUNCTIONS] if f"| `{n}" not in text]

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -17,7 +18,9 @@ REPO = PIPE.parents[1]
 if str(PIPE) not in sys.path:
     sys.path.insert(0, str(PIPE))
 
-from lab import cli, parts, play, server  # noqa: E402
+import formats  # noqa: E402
+import keys  # noqa: E402
+from lab import cli, parts, play, run as runner, scenario as scenarios, server  # noqa: E402
 
 STAMP = "Kiln 0.2.0-fake+20260101.abcdef1"
 FROM_REPO = ("labs/EVENTS.md", "tools/labbot/labbot.py", "tools/nettest/nettest.py", "managed/services/Kiln.Items/Data/items.tsv")
@@ -54,6 +57,8 @@ expect = "hits(dummy) == 3"
 id = "three blows were made"
 expect = "swings(A) == 3"
 '''
+
+SHORT = HITS.replace("within_s = 5", "within_s = 0.6")  # for a fact that does not come: the wait is over soon
 
 
 def plain(id="plain.start", **server_fields):
@@ -195,3 +200,49 @@ class World(unittest.TestCase):
                 except OSError:
                     pass
         return out
+
+
+class Running(World):
+    """A World whose scenarios are run on the fake server. After each test nothing of it may be left running or lying about."""
+
+    def tearDown(self):
+        self.assertEqual(self.left_behind(), [])
+        self.assertEqual([str(p) for p in self.runs.glob("lab-*/*/try-*/lab")], [])  # the servers' folders are gone, the evidence stays
+        formats_ok = [formats.check_result({k: v for k, v in r.items() if k != "message"}) for r in getattr(self, "found", [])]
+        self.assertEqual(len(formats_ok), len(getattr(self, "found", [])))
+
+    def lab(self, text, *args, script=None, mods=None, **fake):
+        self.scenario(text, script, mods, **fake)
+        return self.run_lab(*args)
+
+    # ---- helpers ----
+    def setup_of(self, folder, **kw):
+        known = scenarios.Known(self.repo, [self.repo / "labs"])
+        s, problems = scenarios.load(folder, self.repo, known)
+        self.assertEqual([str(p) for p in problems if p.level == "wrong"], [])
+        scratch = self.tmp / "scratch"
+        scratch.mkdir(exist_ok=True)
+        setup = runner.Setup(self.repo, keys.Tree.of(str(self.repo), str(scratch)), self.store, self.runs, lambda text: None, **kw)
+        for kind in ("game", "wine", "prefix", "runtime"):
+            setup.choose(kind)
+        return setup, known, [s]
+
+    def process(self, *args):
+        """`pipe lab ...` as a process of its own."""
+        log = self.tmp / "said.txt"
+        with open(log, "w") as f:
+            p = subprocess.Popen([sys.executable, "-I", str(PIPE / "lab"), *args], cwd=self.repo, stdin=subprocess.DEVNULL, stdout=f, stderr=f)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        return p, log
+
+    def record_of_events(self):
+        return "".join(p.read_text() for p in self.runs.glob("lab-*/*/try-*/lab/server/kiln/data/lab-agent/events.jsonl"))
+
+    def result(self):
+        return json.loads(next(self.runs.glob("lab-*/*/result.json")).read_text())
+
+    def until(self, what, name, seconds=15):
+        end = time.monotonic() + seconds
+        while not what():
+            self.assertLess(time.monotonic(), end, f"waited in vain for {name}")
+            time.sleep(0.05)

@@ -26,7 +26,7 @@ import runs as runs_  # noqa: E402
 from formats import EXIT, PipeError  # noqa: E402
 from store import Store, disk_full  # noqa: E402
 
-LATER = ("check", "lab", "get", "go", "undo", "prove")
+LATER = ("check", "get", "go", "undo", "prove")
 
 
 class Parser(argparse.ArgumentParser):
@@ -256,8 +256,11 @@ def say(text):
 
 
 def main():
+    if sys.argv[1:2] == ["lab"]:  # it has its own options: tools/pipe/lab/cli.py
+        from lab import cli
+        return cli.main(sys.argv[2:])
     if sys.argv[1:2] and sys.argv[1] in LATER:
-        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, status, why, log, accept", file=sys.stderr)
+        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, status, why, log, accept, lab", file=sys.stderr)
         return EXIT["BROKEN"]
     a = arguments(sys.argv[1:])
     try:

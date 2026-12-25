@@ -8,6 +8,7 @@ import ast
 from dataclasses import dataclass, field
 import functools
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,7 +16,7 @@ import tomllib
 
 from . import expect, judge, seen, verbs
 from .expect import Wrong, like
-from .play import AGENT, CHANNEL_MODS, Lab
+from .play import AGENT, CHANNEL_MODS, Broken, Lab
 
 SCHEMA = 1
 ID = re.compile(r"[a-z0-9]+([.-][a-z0-9]+)*")
@@ -246,13 +247,23 @@ class Known:
             self._kept[name] = make()
         return self._kept[name]
 
-    def git(self, *args, text=None):
-        r = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True, input=text)
-        return r.stdout if r.returncode in (0, 1) else ""
+    def grep(self, *args, places):
+        """What git grep finds in these folders. A step's folder is no checkout; there it reads all files."""
+        loose = [] if (self.repo / ".git").exists() else ["--no-index"]
+        r = subprocess.run(["git", "-C", str(self.repo), "grep", *loose, "-h", "-o", *args, "--", *(p for p in places if (self.repo / p).exists())],
+                           capture_output=True, text=True)
+        if r.returncode not in (0, 1):
+            raise Broken(f"git grep in {self.repo}: {r.stderr.strip()[-300:]}")
+        return r.stdout.splitlines()
 
     @property
     def files(self):
-        return self._once("files", lambda: self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")[:-1])
+        def read():
+            if not (self.repo / ".git").exists():
+                return [os.path.relpath(os.path.join(home, f), self.repo) for home, _, names in os.walk(self.repo) for f in names]
+            return subprocess.run(["git", "-C", str(self.repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True,
+                                  check=True).stdout.split("\0")[:-1]
+        return self._once("files", read)
 
     @property
     def events(self):
@@ -276,15 +287,13 @@ class Known:
         words = sorted(set(words))
         if not words:
             return set()
-        said = self.git("grep", "-h", "-o", "-w", "-F", *(x for w in words for x in ("-e", w)), "--", "native", "managed", "sigdb", "mods", "docs", "crates", "schema")
-        return set(said.splitlines())
+        return set(self.grep("-w", "-F", *(x for w in words for x in ("-e", w)), places=("native", "managed", "sigdb", "mods", "docs", "crates", "schema")))
 
     @property
     def rows(self):
         """Every quoted word with a dot in the native and managed code and the signature database: rows are named there and nowhere else."""
         def read():
-            said = self.git("grep", "-h", "-o", "-E", r'"[a-z][a-z0-9_]*(\.[a-z0-9_]+)+"', "--", "sigdb/capabilities", "native", "managed")
-            return {x.strip('"') for x in said.splitlines()}
+            return {x.strip('"') for x in self.grep("-E", r'"[a-z][a-z0-9_]*(\.[a-z0-9_]+)+"', places=("sigdb/capabilities", "native", "managed"))}
         return self._once("rows", read)
 
     def mod(self, name, scenario):

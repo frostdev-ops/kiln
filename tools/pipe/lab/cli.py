@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """pipe lab ...: the command. An option it does not know ends it (exit 4), so that nobody believes it was heard."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -62,7 +63,29 @@ def parser():
     return p
 
 
+class StepFiles:
+    """The files of a step of the engine: its folder is no checkout, and the engine itself notes the commit. As keys.Tree: path -> (mode, blob id)."""
+    commit, tree, dirty = "", "", False
+
+    def __init__(self, folder):
+        self.files = {}
+        for home, _, names in os.walk(folder):
+            for n in names:
+                p = Path(home, n)
+                data = os.readlink(p).encode() if p.is_symlink() else p.read_bytes()
+                mode = "120000" if p.is_symlink() else "100755" if os.access(p, os.X_OK) else "100644"
+                self.files[p.relative_to(folder).as_posix()] = (mode, hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest())
+
+
+def tree_of(repo, scratch):
+    return keys.Tree.of(str(repo), scratch) if (repo / ".git").exists() else StepFiles(repo)
+
+
 def repo_of(start="."):
+    """The checkout around this folder, or the folder of the engine's step that runs here."""
+    step = os.environ.get("PIPE_SRC")
+    if step and Path(start).resolve().is_relative_to(Path(step).resolve()):
+        return Path(step).resolve()
     r = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if r.returncode:
         raise Broken(f"{Path(start).resolve()} is in no git checkout: start this inside the repository")
@@ -122,7 +145,7 @@ def check(repo, a):
                     if wanted.setdefault(m, known.mod(m, s)) != known.mod(m, s):
                         raise Broken(f"two scenarios have different mods called {m!r}: check them one after the other")
             try:
-                Mods(repo, part_store.Parts(store(), say), keys.Tree.of(str(repo), scratch).files, say).get(wanted)
+                Mods(repo, part_store.Parts(store(), say), tree_of(repo, scratch).files, say).get(wanted)
             except BuildFailed as exc:
                 problems += [scenarios.Problem(f, n, m) for f, n, m in exc.found] or [scenarios.Problem("labs", 1, str(exc))]
     if a.json:
@@ -162,7 +185,7 @@ def run(repo, a):
         raise Broken("no scenario has gate = true")
     engine = bool(os.environ.get("PIPE_REPORT"))
     with tempfile.TemporaryDirectory(prefix="lab-tree-") as scratch:
-        setup = runner.Setup(repo, keys.Tree.of(str(repo), scratch), store(), runs(), say, keep_lab=a.keep_lab)
+        setup = runner.Setup(repo, tree_of(repo, scratch), store(), runs(), say, keep_lab=a.keep_lab)
         if a.side:
             setup.room.slots = max(1, a.side)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):

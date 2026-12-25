@@ -12,9 +12,10 @@ pipe status [RUN] [--json]      the answer in the first line; red steps, what ru
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
+pipe lab    check | run | judge | list | part | words        server labs: labs/README.md
 ```
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
-the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`, `lab`,
+the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`,
 `get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:

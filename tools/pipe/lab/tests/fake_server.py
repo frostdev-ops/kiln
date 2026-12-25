@@ -89,6 +89,7 @@ class Server:
 
     # ---- its life ----
     def boot(self):
+        signal.alarm(300)  # whatever goes wrong in a test, this is not running tomorrow
         starts = int((HERE / "kiln/data/starts").read_text()) + 1 if (HERE / "kiln/data/starts").exists() else 1
         (HERE / "kiln/data/starts").write_text(str(starts))
         self.say("kiln", f"{self.how.get('stamp') or load('kiln/stamp.json', {}).get('stamp', 'Kiln 0.2.0-fake')} starting (pid {os.getpid()})")
@@ -101,7 +102,7 @@ class Server:
                 os._exit(0)
             for f in (0, 1, 2):
                 os.dup2(os.open(os.devnull, os.O_RDWR), f)
-            time.sleep(600)
+            time.sleep(100)
             os._exit(0)
         if f := self.how.get("writes"):
             os.chmod(f, 0o644)
