@@ -29,6 +29,7 @@ internal static unsafe class FakeMapV5
     internal static readonly List<ulong> Removed = new();
     internal static readonly Dictionary<ulong, ulong> LimitOwners = new();  // since 1.0: pan_limit_info's owner per limit
     internal static uint LimitFlags;                                         // and its flags (KILN_MAP_PAN_LIMIT_*)
+    internal static uint ServiceFlags;                                       // since 1.0: canvas_info(0).flags
     internal static int CreateRc, UpdateRc, LimitRc, RemoveRc, InfoRc;
     internal static bool ShortInfo;
     internal static Action? Destroying, Removing;
@@ -44,6 +45,7 @@ internal static unsafe class FakeMapV5
         Removed.Clear();
         LimitOwners.Clear();
         LimitFlags = 0;
+        ServiceFlags = 0;
         ShortInfo = false;
         Destroying = Removing = null;
         CreateRc = UpdateRc = LimitRc = RemoveRc = InfoRc = MapNative.Ok;
@@ -122,6 +124,7 @@ internal static unsafe class FakeMapV5
         {
             if (ShortInfo) i->Size--;
             i->State = ServiceState;
+            i->Flags = ServiceFlags;
             i->Canvases = (uint)Canvases.Count;
             Text(i->Reason, ServiceReason);
             return MapNative.Ok;
@@ -851,6 +854,49 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Assert.Equal(-1500, Math.Round(tall.VisibleWorld.MinZ, 6));
         Assert.Equal(6500, Math.Round(tall.VisibleWorld.MaxZ, 6));
         Assert.Equal(0, new MapCanvasView(new MapWorldBounds(0, 0, 0, 0), Corner, "Bad").UnitsPerMetre);
+    }
+
+    [Fact]
+    public void ARotatedViewTurnsItsProjectionAboutTheRectanglesCentre()
+    {
+        var north = new MapCanvasView(Around, Corner, "Minimap");
+        var east = north with { Rotation = 90 };
+        AssertNear(new Vector2(1740, 180), east.ToUi(2000, 2500));  // the centre stays
+        // 500 m east of the centre is 70 units: to the right north up, at the top with east at the top
+        AssertNear(new Vector2(1810, 180), north.ToUi(2500, 2500));
+        AssertNear(new Vector2(1740, 110), east.ToUi(2500, 2500));
+        AssertNear(new Vector2(1670, 180), east.ToUi(2000, 3000));  // 500 m north: to the left
+        Assert.Equal(north.UnitsPerMetre, east.UnitsPerMetre);
+        AssertNear(east.ToUi(2500, 2500), (north with { Rotation = 450 }).ToUi(2500, 2500));
+        AssertNear(east.ToUi(2500, 2500), (north with { Rotation = -270 }).ToUi(2500, 2500));
+        // a tall rectangle shows 2000 x 8000 m: a quarter turn swaps the two, about the same centre
+        var tall = new MapCanvasView(Around, new UiRect(0, 0, 100, 400), "Tall") { Rotation = 90 };
+        var vis = tall.VisibleWorld;
+        Assert.Equal((-2000d, 1500d, 6000d, 3500d), (Math.Round(vis.MinX, 6), Math.Round(vis.MinZ, 6), Math.Round(vis.MaxX, 6),
+            Math.Round(vis.MaxZ, 6)));
+    }
+
+    [Fact]
+    public void ACanvasSendsItsRotationAndSaysWhenTheGameCannotTurnIt()
+    {
+        var north = new MapCanvasView(Around, Corner, "Minimap");
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(north with { Rotation = double.NaN }));
+        Assert.Throws<ArgumentException>(() => Map.DrawCanvas(north with { Rotation = double.PositiveInfinity }));
+        using var c = Draw(view: north with { Rotation = -90 });
+        Assert.Equal(270f, FakeMapV5.Created[^1].Desc.Rotation);
+        c.Update(north with { Rotation = 45 });
+        Assert.Equal(45f, FakeMapV5.Updates[^1].Desc.Rotation);
+        c.Update(north);
+        Assert.Equal(0f, FakeMapV5.Updates[^1].Desc.Rotation);
+
+        Assert.False(Map.CanvasRotationAvailable);  // an older kiln-core leaves the bit clear
+        FakeMapV5.ServiceFlags = MapCanvasNative.CanRotate;
+        Assert.True(Map.CanvasRotationAvailable);
+
+        FakeMapV5.SetInfo(1, MapCanvasNative.StateSkipped, "this game build cannot turn a map canvas: set its rotation to 0",
+            why: MapCanvasNative.WhyNoRotation);
+        Assert.Equal(MapCanvasStatus.RotationUnavailable, c.Status);
+        Assert.Contains("rotation", c.Reason);
     }
 }
 
