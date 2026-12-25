@@ -34,6 +34,10 @@ if (look is not null)
 is what the game's own bytes hold (what players without Kiln see). Both are for the server world (server or host) on the
 tick thread, for players and villagers alike.
 
+On a client, also one joined to a server without Kiln, `Appearance.ClientOf` (since 1.0) is the game's look as that
+player's own game holds it, for the local player or any other it draws: the voice a character speaks with, for one. It has
+none of Kiln's layer, and answers null when the game cannot tell ([Reading a joined client](../modding/client-reads.md)).
+
 Ids are the game's: FNV-1a-32 of the preset's, colour's or voice's GUID, and the item id for a hairstyle or beard. A look
 may name ids the game doesn't have, and Kiln refuses none. `CharacterCatalog` lists the game's own, in the creator's
 order, with names that match the creator's tiles: "Preset 07" (the 25 presets the creator offers; the game's other 29

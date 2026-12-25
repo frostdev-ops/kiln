@@ -42,6 +42,15 @@
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "members" }, "7": { "wrap": "file" } } },
+    "docs/kiln/modding/client-reads.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["void ShowMyHud() { }", "void HideMyHud() { }"] },
+      "2": { "wrap": "method", "stubs": ["void Show(EntityId chest, InventoryContents? items, string? name) { }", "void HideStorage() { }"] },
+      "3": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"] },
+      "4": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"], "before": ["EntityId chest = default;", "WorldPosition at = default;"] },
+      "5": { "wrap": "method", "stubs": ["void ShowHint(string text) { }", "void SetMyVolume(float volume) { }", "void RedrawHints() { }"] },
+      "6": { "wrap": "method", "stubs": ["void PickLines(string voice) { }"] },
+      "7": { "wrap": "method", "stubs": ["void ShowShroud(System.TimeSpan left, int? fullSeconds) { }", "void ShowGlider(string name) { }"] }
+    } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "method", "types": ["public sealed class GameInputSettings { public bool HoldToAttack { get; set; } }"],
@@ -221,7 +230,8 @@
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method" },
       "5": { "wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"] },
-      "6": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
+      "6": { "wrap": "method", "stubs": ["WorldPosition goal", "void Mark(WorldPosition at) { }"] },
+      "7": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] },

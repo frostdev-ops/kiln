@@ -78,3 +78,28 @@ static Kiln.GameMovement.operator !=(Kiln.GameMovement left, Kiln.GameMovement r
 static Kiln.GameMovement.operator ==(Kiln.GameMovement left, Kiln.GameMovement right) -> bool
 ~override Kiln.GameMovement.Equals(object obj) -> bool
 ~override Kiln.GameMovement.ToString() -> string
+Kiln.ClientActivity
+Kiln.ClientActivity.AreaLoaded.get -> bool?
+Kiln.ClientActivity.AreaLoaded.init -> void
+Kiln.ClientActivity.ClientActivity() -> void
+Kiln.ClientActivity.ClientActivity(Kiln.ClientActivityKind Kind, bool? AreaLoaded) -> void
+Kiln.ClientActivity.Deconstruct(out Kiln.ClientActivityKind Kind, out bool? AreaLoaded) -> void
+Kiln.ClientActivity.DisplayName.get -> string!
+Kiln.ClientActivity.Equals(Kiln.ClientActivity other) -> bool
+Kiln.ClientActivity.Kind.get -> Kiln.ClientActivityKind
+Kiln.ClientActivity.Kind.init -> void
+Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Dead = 7 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Loading = 2 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.MainMenu = 1 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Map = 6 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Menu = 5 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Playing = 3 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Typing = 4 -> Kiln.ClientActivityKind
+Kiln.ClientActivityKind.Unknown = 0 -> Kiln.ClientActivityKind
+override Kiln.ClientActivity.GetHashCode() -> int
+~override Kiln.ClientActivity.ToString() -> string
+~override Kiln.ClientActivity.Equals(object obj) -> bool
+static Kiln.Client.Activity.get -> Kiln.ClientActivity
+static Kiln.ClientActivity.operator !=(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool
+static Kiln.ClientActivity.operator ==(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool

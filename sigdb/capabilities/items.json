@@ -2,6 +2,133 @@
   "format": 1,
   "area": "items",
   "capabilities": {
+    "bases.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 2,
+      "inputs": {
+        "constants": [
+          "clientitems/app.client_host",
+          "clientitems/host.client",
+          "clientitems/client.input"
+        ],
+        "literals": [
+          "native/services/items/client_bases_core.h:60 the player's position is three 32.32 fixed-point values",
+          "native/services/items/client_bases_core.h:30 Kiln's own bounds: a count past them is a layout that no longer holds"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "clientitems/UiCommandLoop",
+          "mode": "observe",
+          "at": "native/services/items/client_bases.cpp:54"
+        }
+      ],
+      "api": [
+        "Kiln.ClientBases"
+      ],
+      "evidence": [
+        "native/services/items/client_bases.cpp:54",
+        "native/services/items/client_bases_core.h:48",
+        "sigdb/symbols/client.d/client-bases.json:4"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the client's base list, the chests each base lists and the player's position. The record layout is GreeneyeDS's Find's (fixed values in sigdb). Not tried in a running game yet."
+    },
+    "kiln.bases.client": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "bases.client"
+        ]
+      },
+      "api": [
+        "Kiln.ClientBases"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_client_bases.h:1",
+        "native/services/items/client_bases.cpp:143"
+      ],
+      "confidence": "checked",
+      "note": "The bases a game client knows. Registered on both sides; a dedicated server's table answers unavailable."
+    },
+    "places.client": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/items/client_places_core.h:50 positions are 32.32 fixed-point values; Kiln's own bound of the world",
+          "native/services/items/client_places_core.h:29 Kiln's own bounds: a count past them is a layout that no longer holds"
+        ]
+      },
+      "hooks": [],
+      "api": [
+        "Kiln.ClientPlaces"
+      ],
+      "evidence": [
+        "native/services/items/client_places_core.h:72",
+        "native/services/items/client_places_core.h:93",
+        "sigdb/symbols/client.d/client-places.json:4"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the graves and flame altars in the client's G38UiPlayData. The layouts are GreeneyeDS's Embervale Teleport's and Town Portals' (fixed values in sigdb). Not tried in a running game yet."
+    },
+    "places.client.quest": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {},
+      "hooks": [],
+      "api": [
+        "ClientPlaces.TryGetTrackedQuest"
+      ],
+      "evidence": [
+        "native/services/items/client_places.cpp:79",
+        "sigdb/symbols/client.d/client-places.json:19"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, once a mod asks: the tracked quest's id in the client's G38UiPlayData, found by GreeneyeDS's Worst Map's patterns. Not tried in a running game yet."
+    },
+    "kiln.places.client": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "places.client",
+          "places.client.quest"
+        ]
+      },
+      "api": [
+        "Kiln.ClientPlaces"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_client_places.h:1",
+        "native/services/items/client_places.cpp:102"
+      ],
+      "confidence": "checked",
+      "note": "A game client's graves and flame altars. Registered on both sides; a dedicated server's table answers unavailable."
+    },
     "combat.health": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1202,7 +1329,7 @@
         "Items.Catalog"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2512"
+        "native/services/items/items.cpp:2514"
       ],
       "confidence": "checked",
       "note": "the item registry walked for the catalog (max stack, flags)"
@@ -1373,7 +1500,7 @@
         "Items.InPlaceEquipsAvailable"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2653-2677",
+        "native/services/items/items.cpp:2655-2679",
         "native/services/items/equip.cpp:202-237",
         "native/services/items/equip.cpp:338-355",
         "native/services/items/equip.cpp:380-580",
@@ -1545,7 +1672,7 @@
         "Items.EquipSet"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2651-2662",
+        "native/services/items/items.cpp:2653-2664",
         "native/services/items/setexec.cpp:90-161",
         "native/services/items/setexec.cpp:370-374",
         "native/services/items/sets.cpp:502-506",
@@ -1589,7 +1716,7 @@
         "Items.Fuel"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2623-2625",
+        "native/services/items/items.cpp:2625-2627",
         "native/services/items/engine.cpp:1096-1193",
         "native/services/items/engine.h:140-147"
       ],
@@ -2392,7 +2519,7 @@
         "Items.GiveEquip"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2669-2670",
+        "native/services/items/items.cpp:2671-2672",
         "native/services/items/qualified_code.h:10-28",
         "native/services/items/engine.cpp:2566-2668",
         "managed/services/Kiln.Items/GiveEquip.cs:95-121"
@@ -2435,7 +2562,7 @@
         "Items.InPlaceEquipsAvailable"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2676-2683",
+        "native/services/items/items.cpp:2678-2685",
         "native/services/items/qualified_code.h:14-16",
         "native/services/items/engine.cpp:2598-2604",
         "native/services/items/equip.cpp:456-519"
@@ -2478,7 +2605,7 @@
             "items/attr.fuel_max",
             "items/attr.level"
           ],
-          "at": "native/services/items/items.cpp:2636-2655"
+          "at": "native/services/items/items.cpp:2638-2657"
         }
       ],
       "api": [
@@ -2486,7 +2613,7 @@
         "ItemInstanceRef"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2636-2655"
+        "native/services/items/items.cpp:2638-2657"
       ],
       "confidence": "guess",
       "note": "whether stamping writes game memory or only reads the id counter was not settled from the resolve lines; class 4 until traced"
@@ -2652,7 +2779,7 @@
             "items/SlotTransfer",
             "items/SlotTransferAmount"
           ],
-          "at": "native/services/items/items.cpp:2523-2531"
+          "at": "native/services/items/items.cpp:2525-2533"
         }
       ],
       "api": [
@@ -2663,7 +2790,7 @@
         "ExtraEquipmentSlot.Unequip"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2523-2531",
+        "native/services/items/items.cpp:2525-2533",
         "native/services/items/xfer.cpp:636-637"
       ],
       "confidence": "checked"
@@ -2688,7 +2815,7 @@
         "Items.ContainerName"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2581-2597"
+        "native/services/items/items.cpp:2583-2599"
       ],
       "confidence": "checked",
       "note": "container names read from the string table (its map must have the item registry's layout); writes are items.rename"
@@ -2766,15 +2893,15 @@
             "items/world.program_count",
             "items/world.program_stride"
           ],
-          "at": "native/services/items/items.cpp:881"
+          "at": "native/services/items/items.cpp:883"
         }
       ],
       "api": [
         "Items (program-thread work)"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2514-2516",
-        "native/services/items/items.cpp:881"
+        "native/services/items/items.cpp:2516-2518",
+        "native/services/items/items.cpp:883"
       ],
       "confidence": "guess",
       "note": "the registration wraps RegisterAllPrograms; not walked past the call site"
@@ -2809,7 +2936,7 @@
         "Items.Read"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2503-2512"
+        "native/services/items/items.cpp:2505-2514"
       ],
       "confidence": "checked",
       "note": "inventory components and item infos read through GetComponent and the registry maps"
@@ -2860,7 +2987,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/items.json:1393",
-        "native/services/items/items.cpp:2499",
+        "native/services/items/items.cpp:2501",
         "native/services/items/engine.cpp:697-737",
         "managed/services/Kiln.Items/Items.cs:335"
       ],
@@ -2897,14 +3024,14 @@
             "items/strings.pool_used",
             "items/strings.bitmap"
           ],
-          "at": "native/services/items/items.cpp:2600-2624"
+          "at": "native/services/items/items.cpp:2602-2626"
         }
       ],
       "api": [
         "Items.Rename"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2600-2627"
+        "native/services/items/items.cpp:2602-2629"
       ],
       "confidence": "checked"
     },
@@ -2947,7 +3074,7 @@
         "Items.Scan"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2513"
+        "native/services/items/items.cpp:2515"
       ],
       "confidence": "checked",
       "note": "entities' inventories found through the storage's entity map (ReadOtherImpl, HashMapFindEntity: reads)"
@@ -3368,9 +3495,9 @@
           ],
           "literals": [
             "native/services/items/engine.h:132 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)",
-            "native/services/items/items.cpp:2483-2484 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
+            "native/services/items/items.cpp:2485-2486 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
           ],
-          "at": "native/services/items/items.cpp:2468-2497"
+          "at": "native/services/items/items.cpp:2470-2499"
         }
       ],
       "api": [
@@ -3379,7 +3506,7 @@
         "Items.Transaction"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2468-2497",
+        "native/services/items/items.cpp:2470-2499",
         "native/services/items/engine.h:132",
         "native/services/items/transaction_layout.h:14-23"
       ],
@@ -3406,14 +3533,14 @@
             "items/QuickStack",
             "items/MoveAll"
           ],
-          "at": "native/services/items/items.cpp:2526-2530"
+          "at": "native/services/items/items.cpp:2528-2532"
         }
       ],
       "api": [
         "Items.AreaDeposit"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2523-2532"
+        "native/services/items/items.cpp:2525-2534"
       ],
       "confidence": "checked"
     },
@@ -3466,7 +3593,7 @@
             "gameplay/pi.sort.target"
           ],
           "literals": [
-            "native/services/items/items.cpp:2576-2578 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
+            "native/services/items/items.cpp:2578-2580 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
           ],
           "at": "native/services/items/xfer.cpp:599-608"
         }
@@ -3475,7 +3602,7 @@
         "Items.KeepRules"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2560-2580",
+        "native/services/items/items.cpp:2562-2582",
         "native/services/items/xfer.cpp:595-605"
       ],
       "confidence": "checked"
@@ -3651,7 +3778,7 @@
           "constants": [
             "items/tx.result"
           ],
-          "at": "native/services/items/items.cpp:2468-2497"
+          "at": "native/services/items/items.cpp:2470-2499"
         }
       ],
       "evidence": [
@@ -3787,7 +3914,7 @@
           "literals": [
             "native/services/items/engine.h:132 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)"
           ],
-          "at": "native/services/items/items.cpp:2468-2497"
+          "at": "native/services/items/items.cpp:2470-2499"
         }
       ],
       "api": [
@@ -3795,7 +3922,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_items.h:36",
-        "native/services/items/items.cpp:2468-2658",
+        "native/services/items/items.cpp:2470-2660",
         "native/services/items/transaction_layout.h:25-39"
       ],
       "confidence": "checked"
@@ -3869,8 +3996,8 @@
         "Items.EquipLayout"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2133",
-        "native/services/items/items.cpp:2832",
+        "native/services/items/items.cpp:2135",
+        "native/services/items/items.cpp:2836",
         "native/services/items/equip.cpp:1734-1827"
       ],
       "confidence": "checked"
@@ -4043,7 +4170,7 @@
       "evidence": [
         "native/services/items/toolwear_table.cpp:351-361",
         "native/core/abi/services/kiln_toolwear.h:28",
-        "native/services/items/items.cpp:2818"
+        "native/services/items/items.cpp:2820"
       ],
       "confidence": "checked"
     },
@@ -5209,7 +5336,7 @@
       ],
       "evidence": [
         "native/services/items/engine.cpp:1481",
-        "native/services/items/items.cpp:2555"
+        "native/services/items/items.cpp:2557"
       ],
       "confidence": "checked"
     },
