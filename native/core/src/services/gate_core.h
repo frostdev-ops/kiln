@@ -110,6 +110,7 @@ public:
     KilnResult hold(KilnOwner owner, const KilnGateHold* h, KilnHandle* out, uint64_t* ticket);
     KilnResult release(KilnOwner owner, KilnHandle hold, uint32_t removal);
     KilnResult hold_status(KilnOwner owner, KilnHandle hold);
+    KilnResult declare_in_place(KilnOwner owner, KilnStr ref);
     KilnResult set_removal(KilnOwner owner, uint32_t field, const KilnGateKey* key, uint32_t removal);
     KilnResult result(uint64_t ticket, KilnGateResult* out);
     // in-core: an open ticket's decision, written once when the Gate ends it (null: ended already, or unknown). It takes

@@ -1069,6 +1069,111 @@ struct Gate::Impl {
     std::atomic<uint64_t> next_ticket{1};
     std::atomic<uint64_t> next_handle{1};
 
+    // ---- in place (declare_in_place): fields an owner says its own code writes in the game's own step ----
+    struct InPlace {
+        KilnOwner owner = 0;
+        uint32_t gen = 0;
+        std::string mod, label;
+        uint32_t field = 0;    // the declared field (an alias with its key: its target)
+        uint32_t covers = 0;   // with the key open: the cell field its keys live in (a claim or an alias), 0: none
+        KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0};  // KILN_GATE_KEY_NONE: every key
+        bool of(uint32_t f, const KilnGateKey& k) const {
+            return (field == f || covers == f) &&
+                   (key.kind == KILN_GATE_KEY_NONE || (key.kind == k.kind && key.a == k.a && key.b == k.b));
+        }
+    };
+    std::mutex ipmu;  // never held while another Gate lock is taken (a result's flush holds rmu and takes it)
+    std::vector<InPlace> in_place;
+    std::atomic<uint32_t> in_place_count{0};
+
+    // the other mods that declared (field, key): "a, b" ("" : none)
+    std::string in_place_others(uint32_t field, const KilnGateKey& key, const std::string& mod) {
+        std::string out;
+        if (!in_place_count.load(std::memory_order_acquire)) return out;
+        std::lock_guard l(ipmu);
+        for (const InPlace& d : in_place) {
+            if (d.mod == mod || !d.of(field, key) || out.find(d.label) != std::string::npos) continue;
+            out += (out.empty() ? "" : ", ") + d.label;
+        }
+        return out;
+    }
+
+    KilnResult declare_in_place(KilnOwner owner, KilnStr ref) {
+        if (!readable(ref) || !ref.ptr || ref.len == 0) return KILN_ERR_INVALID_ARGUMENT;
+        if (const KilnResult rc = owner_ok(owner)) return rc;
+        std::string text(sv(ref));
+        bool open = false;
+        if (const size_t at = text.find("[*]"); at != std::string::npos) text.erase(at, 3), open = true;
+        KilnGateField f{};
+        f.size = sizeof f;
+        KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0};
+        if (const KilnResult rc = resolve(KilnStr{text.data(), text.size()}, &f, &key)) return rc;
+        if (!f.id) return KILN_ERR_NOT_FOUND;
+        if (f.space != KILN_GATE_SPACE_INST || (f.flags & KILN_GATE_F_ACTION)) return KILN_ERR_INVALID_ARGUMENT;
+        if (open && key.kind != KILN_GATE_KEY_NONE) return KILN_ERR_INVALID_ARGUMENT;  // "[*]" and a key: one or the other
+        uint32_t field = f.id, covers = 0;
+        std::string name;
+        if (key.kind != KILN_GATE_KEY_NONE) {
+            std::string why;
+            if (!alias_redirect(&field, &key, &why)) return KILN_ERR_NOT_FOUND;
+        } else {
+            covers = covered_by(field);
+        }
+        const OwnerSnap o = snap(owner);
+        {
+            std::lock_guard l(ipmu);
+            size_t mine = 0;
+            for (InPlace& d : in_place) {
+                if (d.mod != o.mod) continue;
+                ++mine;
+                if (d.field == field && d.key.kind == key.kind && d.key.a == key.a && d.key.b == key.b) {
+                    d.owner = owner, d.gen = o.gen, d.label = o.label;  // the mod again (a hot reload)
+                    return KILN_OK;
+                }
+            }
+            if (mine >= KILN_GATE_IN_PLACE_MAX) return KILN_ERR_BUFFER_TOO_SMALL;
+            in_place.push_back(InPlace{owner, o.gen, o.mod, o.label, field, covers, key});
+            in_place_count.store(static_cast<uint32_t>(in_place.size()), std::memory_order_release);
+        }
+        // whoever holds it already hears of it too (the log; its report and result do)
+        std::set<std::string> holders;
+        for (World& W : worlds) {
+            std::lock_guard l(W.tmx);
+            for (const auto& [handle, h] : W.holds)
+                if (h->mod != o.mod && (h->field == field || h->field == covers) &&
+                    (key.kind == KILN_GATE_KEY_NONE || (key.a == h->key.a && key.b == h->key.b)))
+                    holders.insert(h->label);
+        }
+        for (const std::string& who : holders)
+            log(KILN_LOG_WARN, "gate: " + o.label + " writes " + text + " in the game's own step, by its own code; " + who +
+                                   " holds it");
+        return KILN_OK;
+    }
+
+    // the field whose cells serve this one's keys (a claim or an alias), 0: none
+    uint32_t covered_by(uint32_t field) {
+        std::shared_lock l(kmu);
+        Kind* k;
+        FieldInfo* f;
+        if (!field_of(field, &k, &f)) return 0;
+        if (const auto c = claims.find(k->registry + "." + f->name); c != claims.end()) return c->second.field;
+        const auto a = aliases.find(field);
+        if (a == aliases.end()) return 0;
+        const auto t = kind_by_name.find(a->second.target_registry);
+        if (t == kind_by_name.end() || !kinds[t->second]->alive) return 0;
+        const Kind& tk = *kinds[t->second];
+        for (uint32_t i = 0; i < tk.count; ++i)
+            if (fields[tk.first - 1 + i].name == a->second.target_field) return tk.first + i;
+        return 0;
+    }
+
+    void end_in_place(KilnOwner owner) {
+        if (!in_place_count.load(std::memory_order_acquire)) return;
+        std::lock_guard l(ipmu);
+        std::erase_if(in_place, [owner](const InPlace& d) { return d.owner == owner; });
+        in_place_count.store(static_cast<uint32_t>(in_place.size()), std::memory_order_release);
+    }
+
     // ---- hold handles (any-thread checks for release) ----
     struct HoldHandle {
         uint32_t world = 0;
@@ -1378,6 +1483,14 @@ struct Gate::Impl {
                 if (f.has_after) r.after = f.after;
                 set_reason(r.reason, f.reason);
                 if (!f.ref.empty()) it->second.ref = std::move(f.ref);
+                if (in_place_count.load(std::memory_order_acquire) &&
+                    (f.outcome == KILN_GATE_APPLIED || f.outcome == KILN_GATE_CLAMPED || f.outcome == KILN_GATE_PENDING)) {
+                    const std::string by = in_place_others(r.field, it->second.key, snap_mod(it->second.owner));
+                    if (!by.empty()) {
+                        r.flags |= KILN_GATE_RESULT_IN_PLACE;
+                        if (!r.reason[0]) set_reason(r.reason, "gate:in_place: " + by + " also writes it in the game's own step");
+                    }
+                }
                 it->second.decide();
                 if (batch) batch->push_back(it->second);
                 else snapshot_notice_locked(it->second);
@@ -2148,6 +2261,10 @@ struct Gate::Impl {
             return;
         }
         if (k->desc.flags & KILN_GATE_KIND_LAYERED) return;  // the binder's layer semantics decide
+        if ((f->desc.flags & KILN_GATE_F_IN_STEP) && f->desc.cadence == KILN_GATE_CADENCE_INLINE) {
+            *reason = "gate:read_only: " + f->name + " cannot be written, the game makes it anew every step: hold it (inside the step)";
+            return;
+        }
         if ((f->desc.flags & KILN_GATE_FIELD_SET_ONLY) && e.wop != KILN_GATE_OP_SET) {
             *reason = "gate:not_exact: " + f->name + " takes SET only";
             return;
@@ -2302,7 +2419,12 @@ struct Gate::Impl {
             else {
                 const uint32_t def = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
                 const uint32_t want = h->cadence ? h->cadence : def;
-                if (want != def && want != KILN_GATE_CADENCE_STEP)
+                const bool in_step = (f->desc.flags & KILN_GATE_F_IN_STEP) != 0;
+                if (want == KILN_GATE_CADENCE_INLINE && def != want && !in_step)
+                    reason = "gate:no_hold: " + f->name + " cannot be held inside the game's step (cadence STEP, or its own)";
+                else if (in_step && def == KILN_GATE_CADENCE_INLINE && want != def)
+                    reason = "gate:no_hold: " + f->name + " is held inside the game's step only (cadence INLINE, its own)";
+                else if (want != def && want != KILN_GATE_CADENCE_STEP && !(in_step && want == KILN_GATE_CADENCE_INLINE))
                     reason = "gate:no_hold: " + f->name + " has no such cadence (STEP, or its own)";
                 std::string w2;
                 if (reason.empty() && (h->kind == KILN_GATE_PIN || h->kind == KILN_GATE_MIN || h->kind == KILN_GATE_RANGE) &&
@@ -3199,6 +3321,7 @@ struct Gate::Impl {
     }
 
     // ---- holds over a value ----
+    static bool in_step_only(const Bind& b) { return (b.flags & KILN_GATE_F_IN_STEP) && b.cadence == KILN_GATE_CADENCE_INLINE; }
     static bool lt(const Value& a, const Value& b) {
         return int_like(a.type) && int_like(b.type) ? a.i < b.i : as_d(a) < as_d(b);
     }
@@ -3420,12 +3543,25 @@ struct Gate::Impl {
             if (away && (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0 && holds_are_constant(c, b))
                 c.pin_sync_pending = true;
             const std::string why = away ? "gate:stale_key: " + ref() + " is not here now" : "gate:stale_key: " + ref() + " names nothing now";
+            // an in-step hold of a key that is away (a character not in game) is armed at its binder already, for when it is back
+            if (away && holds_changed && (b.flags & KILN_GATE_F_IN_STEP)) sync_inline(W, c, b, key);
             for (Entry* w : writes) finish(W.kind, w->ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
             for (HoldRec* h : c.holds)
                 if (h->ticket)
                     finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
                            away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
             if (txn_reason) *txn_reason = "gate:stale_key: " + ref() + " names nothing now";
+            return writes.empty();
+        }
+        // held inside the game's step only: the game makes the value anew every step, so nothing is read or written at the turn;
+        // the binder applies the composed holds in the step
+        if (in_step_only(b)) {
+            for (HoldRec* h : c.holds)
+                if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, nullptr, nullptr, "", 0);
+            if (holds_changed) {
+                sync_inline(W, c, b, key);
+                W.serial.fetch_add(1, std::memory_order_relaxed);
+            }
             return writes.empty();
         }
         Value current{};
@@ -3875,6 +4011,9 @@ struct Gate::Impl {
             c.holds.push_back(&h);
             W.holds.emplace(h.handle, std::move(rec));
         }
+        if (const std::string by = in_place_others(h.field, h.key, o.mod); !by.empty())
+            log(KILN_LOG_WARN, "gate: " + o.label + " holds " + b.reg() + "[" + key_text_bind(b, h.key) + "]." + b.nm() + ", which " +
+                                   by + " also writes in the game's own step, by its own code");
         journal_touch(W, c, h.has_before ? h.before : cur);
         {
             std::lock_guard l(W.tmx);
@@ -4142,6 +4281,9 @@ struct Gate::Impl {
     // inline cadence: the binder enforces the composed interval of the cell's inline holds
     void sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
         std::vector<HoldRec*> hs = active_holds(c, true);
+        // an in-step field: once one hold asks for the step, the step gets every hold of the field composed, as the turn does
+        // (two mods, one of them without INLINE, still see one value)
+        if ((b.flags & KILN_GATE_F_IN_STEP) && !hs.empty()) hs = cfg.holds ? active_holds(c) : std::vector<HoldRec*>{};
         if (hs.empty()) {
             if (c.inline_armed) {
                 KilnGateBindWrite bw{};
@@ -4203,6 +4345,7 @@ struct Gate::Impl {
             }
             return;
         }
+        if (in_step_only(b)) return;  // the binder applies its holds in the step: nothing to compare or write here
         Value cur{};
         if (bread(b, c.gkey, &cur) != KILN_OK) return;
         const bool live_revert = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0;
@@ -4979,6 +5122,7 @@ struct Gate::Impl {
             revokes.fetch_add(1, std::memory_order_release);
         }
         if (known) drop_unsent(owner, "gate:revoked: its owner was revoked");
+        end_in_place(owner);
         std::vector<Kind*> retiring_kinds;
         {
             std::unique_lock l(kmu);
@@ -6223,6 +6367,16 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
     std::lock_guard l(W.tmx);
     auto it = W.cells.find(impl_->cell_of(f.id, key));
     j = "{\"ref\":" + jesc(rtext);
+    // the mods that declared they write it in the game's own step (declare_in_place)
+    if (impl_->in_place_count.load(std::memory_order_acquire)) {
+        std::string rows;
+        std::lock_guard p(impl_->ipmu);
+        for (const auto& d : impl_->in_place)
+            if (d.of(f.id, key))
+                rows += (rows.empty() ? "" : ",") + std::string("{\"who\":") + jesc(d.label) + ",\"generation\":" +
+                        std::to_string(d.gen) + "}";
+        if (!rows.empty()) j += ",\"inPlace\":[" + rows + "]";
+    }
     if (it == W.cells.end() || (!it->second.journal && it->second.holds.empty() && it->second.view.empty())) {
         j += ",\"journal\":null}";
         return copy_out(j, buf, cap, out_len);
@@ -6286,6 +6440,8 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
     return copy_out(j, buf, cap, out_len);
 }
 
+KilnResult Gate::declare_in_place(KilnOwner owner, KilnStr ref) { return impl_->declare_in_place(owner, ref); }
+
 KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
     if (!buf && cap) return KILN_ERR_INVALID_ARGUMENT;
     {
@@ -6335,6 +6491,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
             std::map<std::string, std::tuple<std::string, uint32_t, uint64_t, std::string>> writers;  // label -> kind, gen, keys, removal
             std::map<std::string, std::string> cadence;  // label -> a hold's cadence (G14: Conflicts shows it)
             std::set<std::string> standing;  // labels with a row or hold that still says something of the value
+            std::map<std::string, uint32_t> in_place;  // label -> generation: declare_in_place
             uint64_t keys = 0, game = 0, lag = 0;
             std::vector<std::string> sample;
         };
@@ -6372,6 +6529,15 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                 }
             }
         }
+        if (impl_->in_place_count.load(std::memory_order_acquire)) {
+            std::vector<Impl::InPlace> declared;
+            {
+                std::lock_guard l(impl_->ipmu);
+                declared = impl_->in_place;
+            }
+            for (const Impl::InPlace& d : declared)
+                if (const Impl::Bind b = impl_->bind_of(d.covers ? d.covers : d.field); b.ok) agg[{b.reg(), b.nm()}].in_place[d.label] = d.gen;
+        }
         bool first = true;
         for (auto& [k, a] : agg) {
             if (!first) j += ',';
@@ -6390,6 +6556,13 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                 if (const auto cd = a.cadence.find(who); cd != a.cadence.end()) j += ",\"cadence\":\"" + cd->second + "\"";
                 if (!a.standing.count(who)) j += ",\"removed\":true";
                 j += "}";
+            }
+            // in place, by its own code: nothing of it is applied or put back by Kiln
+            for (const auto& [who, gen] : a.in_place) {
+                if (!f2) j += ',';
+                f2 = false;
+                j += "{\"who\":" + jesc(who) + ",\"kind\":\"inPlace\",\"generation\":" + std::to_string(gen) +
+                     ",\"keys\":0,\"removal\":\"keep\"}";
             }
             j += "]}";
         }

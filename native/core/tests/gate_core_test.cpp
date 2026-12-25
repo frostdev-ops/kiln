@@ -1632,6 +1632,243 @@ void test_request_session() {
           "request: fresh joined client forwards once under the calling mod");
 }
 
+// A character-keyed kind with fields the binder can apply inside the game's step (KILN_GATE_F_IN_STEP).
+struct Movers {
+    struct Bind {
+        uint32_t bind, field;
+        double lo, hi;
+        uint64_t a;
+    };
+    std::mutex mu;
+    std::vector<Bind> binds;
+    std::map<uint64_t, double> stamina;
+    std::set<uint64_t> away;
+    std::vector<KilnGateFieldDesc> descs;
+    KilnGateKindDesc kind{};
+    uint32_t kind_id = 0, first = 0;
+    bool add(Gate& g, KilnOwner service) {
+        descs = {
+            Creatures::fd("stamina", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, KILN_GATE_F_IN_STEP),
+            Creatures::fd("velocity", 2, Creatures::ALL, KILN_GATE_CADENCE_INLINE, KILN_GATE_F_IN_STEP),
+            Creatures::fd("plain", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, 0),
+        };
+        kind.size = sizeof kind;
+        kind.space = KILN_GATE_SPACE_INST;
+        kind.registry = ks("movers");
+        kind.fields = descs.data();
+        kind.field_count = static_cast<uint32_t>(descs.size());
+        kind.key_kind = KILN_GATE_KEY_CHARACTER;
+        kind.world_kind = KILN_WORLD_SERVER;
+        kind.side = KILN_SIDE_SERVER;
+        kind.hold_point = KILN_GATE_POINT_PRE;
+        kind.user = this;
+        kind.resolve_key = [](void*, KilnStr t, KilnGateKey* out) -> KilnResult {
+            unsigned long long a = 0;
+            if (std::sscanf(std::string(t.ptr, t.len).c_str(), "c:%llu", &a) != 1) return KILN_ERR_NOT_FOUND;
+            *out = Movers::key(a);
+            return KILN_OK;
+        };
+        kind.format_key = [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
+            *len = static_cast<size_t>(std::snprintf(buf, cap, "c:%llu", static_cast<unsigned long long>(k->a)));
+            return KILN_OK;
+        };
+        kind.key_alive = [](void* u, const KilnGateKey* k) -> int32_t {
+            auto* m = static_cast<Movers*>(u);
+            std::lock_guard l(m->mu);
+            return m->away.count(k->a) ? 2 : 1;
+        };
+        kind.read = [](void* u, const KilnGateKey* k, uint32_t, KilnContentValue* out) -> KilnResult {
+            auto* m = static_cast<Movers*>(u);
+            std::lock_guard l(m->mu);
+            const auto it = m->stamina.find(k->a);
+            *out = vf(it == m->stamina.end() ? 50.0 : it->second);
+            return KILN_OK;
+        };
+        kind.write = [](void* u, const KilnGateKey* k, const KilnGateBindWrite* w, KilnGateResult*) -> KilnResult {
+            auto* m = static_cast<Movers*>(u);
+            std::lock_guard l(m->mu);
+            const bool range = w->bind == KILN_GATE_BIND_ARM;
+            m->binds.push_back({w->bind, w->field, range || w->value.type == KILN_CV_FLOAT ? w->value.f : 0,
+                                range ? w->hi.f : 0, k->a});
+            if (w->field == 0 && w->bind != KILN_GATE_BIND_ARM && w->bind != KILN_GATE_BIND_DISARM) m->stamina[k->a] = w->value.f;
+            return KILN_OK;
+        };
+        return g.register_kind(service, &kind, &kind_id, &first) == KILN_OK;
+    }
+    static KilnGateKey key(uint64_t a) { return KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, a, 0}; }
+    size_t count(uint32_t bind) {
+        std::lock_guard l(mu);
+        size_t n = 0;
+        for (const auto& b : binds) n += b.bind == bind;
+        return n;
+    }
+    Bind last(uint32_t field) {
+        std::lock_guard l(mu);
+        for (auto it = binds.rbegin(); it != binds.rend(); ++it)
+            if (it->field == field) return *it;
+        return {};
+    }
+    bool armed(uint32_t field, double lo, double hi) {
+        const Bind b = last(field);
+        return b.bind == KILN_GATE_BIND_ARM && b.lo == lo && b.hi == hi;
+    }
+};
+
+struct MoversFixture : Fixture {
+    Movers m;
+    KilnOwner a = 0, b = 0;
+    MoversFixture() {
+        m.add(*g, svc);
+        g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
+        a = mod("a"), b = mod("b");
+    }
+    KilnHandle hold_of(KilnOwner o, uint32_t field, uint64_t who, uint32_t kind, double lo, double hi = 0, uint32_t cadence = 0,
+                       uint64_t* ticket = nullptr) {
+        KilnGateHold h = hd(m.first + field, Movers::key(who), kind, vf(lo), vf(hi));
+        h.cadence = cadence;
+        KilnHandle out = 0;
+        return g->hold(o, &h, &out, ticket) == KILN_OK ? out : 0;
+    }
+};
+
+void test_in_step_holds() {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    MoversFixture f;
+    f.turn();
+    check(f.m.binds.empty(), "in step: nothing asked, the binder is told nothing");
+    // a field held inside the step only: armed at the binder, nothing written at the turn
+    uint64_t t = 0;
+    const KilnHandle va = f.hold_of(f.a, 1, 1, KILN_GATE_PIN, 3, 0, 0, &t);
+    f.turn();
+    check(va && f.m.armed(1, 3, 3) && f.m.count(KILN_GATE_BIND_HOLD) == 0, "velocity: armed inside the step, no write at the turn");
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED, "velocity: the hold's ticket is APPLIED");
+    f.turn();
+    check(f.m.count(KILN_GATE_BIND_ARM) == 1, "velocity: armed once, not each turn");
+    // two owners: the later one in load order counts; the older comes back when it ends
+    const KilnHandle vb_ = f.hold_of(f.b, 1, 1, KILN_GATE_PIN, 7);
+    f.turn();
+    check(f.m.armed(1, 7, 7), "two owners: the newest counts (7)");
+    f.g->release(f.b, vb_, 0);
+    f.turn();
+    check(f.m.armed(1, 3, 3), "two owners: the older comes back (3)");
+    f.hold_of(f.b, 1, 1, KILN_GATE_MAX, 0, 2);
+    f.turn();
+    check(f.m.armed(1, 2, 2), "a later max lowers the pin (3 -> 2)");
+    f.core.revoke(f.b);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.m.armed(1, 3, 3), "an unloaded owner: the other's hold is what counts again");
+    f.core.revoke(f.a);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(f.m.last(1).bind == KILN_GATE_BIND_DISARM, "the last owner gone: disarmed, the game's value");
+    check(f.m.count(KILN_GATE_BIND_REVERT) == 0, "velocity: nothing was written, nothing to put back");
+
+    // the refusals
+    const KilnOwner c = f.mod("c");
+    KilnHandle h = 0;
+    uint64_t tk = 0;
+    KilnGateHold step = hd(f.m.first + 1, Movers::key(1), KILN_GATE_PIN, vf(1));
+    step.cadence = KILN_GATE_CADENCE_STEP;
+    check(f.g->hold(c, &step, &h, &tk) != KILN_OK && has(res(*f.g, tk).reason, "inside the game's step only"),
+          "velocity at STEP: refused, held inside the step only");
+    KilnGateHold inl = hd(f.m.first + 2, Movers::key(1), KILN_GATE_PIN, vf(1));
+    inl.cadence = KILN_GATE_CADENCE_INLINE;
+    check(f.g->hold(c, &inl, &h, &tk) == KILN_ERR_UNAVAILABLE && has(res(*f.g, tk).reason, "cannot be held inside the game's step"),
+          "a field that cannot: says so");
+    KilnGateWrite w = wr(f.m.first + 1, Movers::key(1), vf(1), KILN_GATE_OP_SET);
+    uint64_t wt = 0;
+    f.g->write(c, &w, &wt);
+    f.turn();
+    check(has(res(*f.g, wt).reason, "cannot be written") && res(*f.g, wt).outcome == KILN_GATE_REFUSED,
+          "a write of an in-step-only field: refused, use a hold");
+    KilnGateField info{};
+    info.size = sizeof info;
+    KilnGateKey ik{};
+    check(f.g->resolve(ks("movers[c:1].velocity"), &info, &ik) == KILN_OK && (info.flags & KILN_GATE_F_IN_STEP) &&
+              info.cadence == KILN_GATE_CADENCE_INLINE,
+          "a mod can ask: flag IN_STEP, cadence INLINE");
+    check(f.g->resolve(ks("movers[c:1].plain"), &info, &ik) == KILN_OK && !(info.flags & KILN_GATE_F_IN_STEP), "plain: no flag");
+
+    // a field with a turn cadence too: the step gets every hold of it composed, as the turn does
+    f.hold_of(f.a, 0, 1, KILN_GATE_MIN, 0);  // revoked owners take nothing
+    const KilnOwner d = f.mod("d"), e = f.mod("e");
+    const KilnHandle lo = f.hold_of(d, 0, 2, KILN_GATE_MIN, 80);
+    f.turn();
+    check(f.m.last(0).bind == KILN_GATE_BIND_HOLD && f.m.stamina[2] == 80, "stamina at STEP: written at the turn, not armed");
+    const KilnHandle hi = f.hold_of(e, 0, 2, KILN_GATE_MAX, 0, 90, KILN_GATE_CADENCE_INLINE);
+    f.turn();
+    check(f.m.armed(0, 80, 90), "one hold asks for the step: armed with both (80..90)");
+    f.g->release(e, hi, 0);
+    f.turn();
+    check(f.m.last(0).bind == KILN_GATE_BIND_DISARM, "the step hold released: disarmed, the turn holds the other");
+    f.g->release(d, lo, 0);
+    f.turn();
+
+    // a character not in game: armed all the same, for when it is back
+    f.m.away.insert(9);
+    uint64_t at = 0;
+    const KilnOwner g9 = f.mod("g");
+    f.hold_of(g9, 1, 9, KILN_GATE_MIN, 4, 0, 0, &at);
+    f.turn();
+    check(f.m.armed(1, 4, inf) && res(*f.g, at).outcome == KILN_GATE_PENDING, "a character away: armed for when it is back");
+    f.g->config().holds = false;
+    f.hold_of(g9, 1, 9, KILN_GATE_MIN, 5);
+    f.turn();
+    check(f.m.last(1).bind == KILN_GATE_BIND_DISARM, "holds off (the operator's switch): disarmed");
+    f.g->config().holds = true;
+}
+
+void test_declare_in_place() {
+    MoversFixture f;
+    check(f.g->declare_in_place(f.a, ks("movers[*].stamina")) == KILN_OK, "declare: every key");
+    check(f.g->declare_in_place(f.a, ks("movers.stamina")) == KILN_OK, "declare: the same again (no key named) is OK");
+    check(f.g->declare_in_place(f.a, ks("movers[c:5].velocity")) == KILN_OK, "declare: one key");
+    check(f.g->declare_in_place(f.a, ks("movers.nothing")) == KILN_ERR_NOT_FOUND, "declare: no such field");
+    check(f.g->declare_in_place(f.a, ks("")) == KILN_ERR_INVALID_ARGUMENT, "declare: no ref");
+    check(f.g->declare_in_place(0, ks("movers.stamina")) != KILN_OK, "declare: no owner");
+    check(f.m.binds.empty(), "declare: nothing is applied");
+    uint64_t t = 0;
+    f.hold_of(f.b, 0, 1, KILN_GATE_PIN, 10, 0, 0, &t);
+    f.turn();
+    KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_APPLIED && (r.flags & KILN_GATE_RESULT_IN_PLACE) && has(r.reason, "gate:in_place: a"),
+          "another mod holds it: its result says who writes it in place");
+    uint64_t mine = 0;
+    f.hold_of(f.a, 0, 2, KILN_GATE_PIN, 10, 0, 0, &mine);
+    f.turn();
+    check(!(res(*f.g, mine).flags & KILN_GATE_RESULT_IN_PLACE), "its own hold: no note");
+    uint64_t v5 = 0, v6 = 0;
+    f.hold_of(f.b, 1, 5, KILN_GATE_PIN, 1, 0, 0, &v5);
+    f.hold_of(f.b, 1, 6, KILN_GATE_PIN, 1, 0, 0, &v6);
+    f.turn();
+    check((res(*f.g, v5).flags & KILN_GATE_RESULT_IN_PLACE) && !(res(*f.g, v6).flags & KILN_GATE_RESULT_IN_PLACE),
+          "one key declared: only that key");
+    const std::string j = journal(*f.g, "movers[c:1].stamina");
+    check(has(j, R"("inPlace":[{"who":"a")"), "journal: the writer in place is named");
+    check(has(journal(*f.g, "movers[c:77].stamina"), R"("inPlace":[{"who":"a")"), "journal: also where nothing else happened");
+    const std::string rep = report(*f.g);
+    check(has(rep, R"("who":"a","kind":"inPlace")"), "report: among the field's writers, in place");
+    f.core.revoke(f.a);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(!has(report(*f.g), R"("kind":"inPlace")") && !has(journal(*f.g, "movers[c:1].stamina"), "inPlace"),
+          "the owner gone: its declarations are gone");
+    check(f.g->declare_in_place(f.a, ks("movers.stamina")) != KILN_OK, "a revoked owner declares nothing");
+
+    // a claimed field: declared under the claimed name, told to whoever holds the claiming field
+    check(f.g->register_claim(f.svc, ks("creatureState.stamina"), f.m.first,
+                              [](void*, const KilnGateKey* k, char* buf, size_t cap, size_t* len) -> KilnResult {
+                                  *len = static_cast<size_t>(std::snprintf(buf, cap, "c:%llu", static_cast<unsigned long long>(k->a)));
+                                  return KILN_OK;
+                              },
+                              nullptr) == KILN_OK,
+          "claim: creatureState.stamina is movers'");
+    const KilnOwner c = f.mod("c");
+    check(f.g->declare_in_place(c, ks("creatureState[*].stamina")) == KILN_OK, "declare: the claimed name");
+    uint64_t ct = 0;
+    f.hold_of(f.b, 0, 3, KILN_GATE_PIN, 10, 0, 0, &ct);
+    f.turn();
+    check(res(*f.g, ct).flags & KILN_GATE_RESULT_IN_PLACE, "claim: the holder of the claiming field hears of it");
+}
+
 void test_budget_round_robin() {
     kiln::gate::Config c;
     c.turn_budget_us[0] = 250;
@@ -5146,6 +5383,8 @@ int main() {
     test_hold_status();
     test_holds_composition();
     test_cadences();
+    test_in_step_holds();
+    test_declare_in_place();
     test_budget_round_robin();
     test_journal_bounds();
     test_same_turn_removal_policy();
