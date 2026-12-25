@@ -17,6 +17,7 @@
 #include <string>
 
 #include "fishing_core.h"
+#include "fishing_fields.h"
 #include "game_functions/content.g.h"
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
@@ -53,17 +54,14 @@ struct FishingLayout {
     int64_t additem_item_sp = -1;
     int64_t additem_err_sp = -1;
     int64_t additem_rem_sp = -1;
-    // Reflected offsets via kiln.types (optional: enhance SpawnTable / CatchKind metadata).
-    int64_t server_spawn_table = -1;
-    int64_t item_debug_name = -1;
-    int64_t item_fishable_set = -1;
-    int64_t item_fishable_entity = -1;
+    fishing_fields::Fields item;  // what was caught: from kiln.types, read in fishing_ready
 };
 
 FishingLayout g_lay;
 fishing_core::Engine g_engine;
 
-bool g_have = false;
+bool g_site = false;  // the handout and its layout constants resolved (fishing_resolve)
+bool g_have = false;  // and a fish can be told from a boot (fishing_ready)
 std::string g_unavail_why = "not resolved";
 std::atomic<bool> g_hooked{false};
 std::atomic<bool> g_faulted{false};
@@ -87,22 +85,6 @@ bool cst(const char* name, int64_t* out) {
     *out = -1;
     const KilnApi* api = items_api();
     return api && api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
-}
-
-// A struct's own field by its reflected name (base-class fields are not searched: none of the fields read here are a base's).
-int64_t type_field_offset(const KilnTypesApi* types, const char* type_name, const char* field_name) {
-    if (!types || !types->type_by_name || !types->type_info || !types->type_field) return -1;
-    const KilnType* type = types->type_by_name(KilnStr{type_name, std::strlen(type_name)});
-    KilnTypeInfo info{};
-    info.size = sizeof info;
-    if (!type || types->type_info(type, &info) != KILN_OK) return -1;
-    const size_t n = std::strlen(field_name);
-    for (uint32_t i = 0; i < info.field_count; ++i) {
-        KilnTypeField f{};
-        if (types->type_field(type, i, &f) != KILN_OK || f.name.len != n || std::memcmp(f.name.ptr, field_name, n) != 0) continue;
-        return static_cast<int64_t>(f.offset);
-    }
-    return -1;
 }
 
 void report_row() {
@@ -167,38 +149,31 @@ bool read_catch_frame(const KilnRegisters* regs, CapturedCatch* out, unsigned lo
             // kiln-game-value: sigdb fishing/WaitForLootFish (its pattern holds the `mov rbx,[rcx+8]` that loads the iterator)
             const uintptr_t iter = *reinterpret_cast<const uintptr_t*>(state_ctx + 0x08);
             if (iter != 0) {
-                if (g_lay.server_spawn_table >= 0) {
+                if (g_lay.item.spawn_table >= 0) {
                     const uintptr_t srv_fish = *reinterpret_cast<const uintptr_t*>(iter + static_cast<uintptr_t>(g_lay.iter_server));
                     if (srv_fish != 0) {
                         std::memcpy(out->spawn_table_guid.data(),
-                                    reinterpret_cast<const void*>(srv_fish + static_cast<uintptr_t>(g_lay.server_spawn_table)), 16);
+                                    reinterpret_cast<const void*>(srv_fish + static_cast<uintptr_t>(g_lay.item.spawn_table)), 16);
                     }
                 }
-                if (gf::content::itemRegistryFind::is_resolved()) {
-                    void* item_reg = *reinterpret_cast<void* const*>(iter + static_cast<uintptr_t>(g_lay.iter_items));
-                    if (item_reg != nullptr) {
-                        const auto found = gf::content::itemRegistryFind::call(items_owner(), out->item_id, item_reg);
-                        const uintptr_t info = found.ok() ? reinterpret_cast<uintptr_t>(found.value) : 0;
-                        if (info != 0) {
-                            if (g_lay.item_fishable_set >= 0 && g_lay.item_fishable_entity >= 0) {
-                                const uint8_t is_set = *reinterpret_cast<const uint8_t*>(info + static_cast<uintptr_t>(g_lay.item_fishable_set));
-                                out->has_fishable_setup = is_set != 0;
-                                if (out->has_fishable_setup) {
-                                    std::memcpy(out->catch_template_guid.data(),
-                                                reinterpret_cast<const void*>(info + static_cast<uintptr_t>(g_lay.item_fishable_entity)), 16);
-                                }
-                            }
-                            if (g_lay.item_debug_name >= 0) {
-                                const uintptr_t bs = info + static_cast<uintptr_t>(g_lay.item_debug_name);
-                                const int32_t rel = *reinterpret_cast<const int32_t*>(bs);
-                                const uint32_t len = *reinterpret_cast<const uint32_t*>(bs + 4);  // kiln-game-value: not a game value: the engine's BlobString {i32 offset, u32 length}
-                                if (rel != 0 && len > 0 && len < 1024) {
-                                    const char* s = reinterpret_cast<const char*>(bs + static_cast<intptr_t>(rel));
-                                    const size_t n = len < sizeof(out->item_name) - 1 ? len : sizeof(out->item_name) - 1;
-                                    std::memcpy(out->item_name, s, n);
-                                    out->item_name[n] = '\0';
-                                }
-                            }
+                void* item_reg = *reinterpret_cast<void* const*>(iter + static_cast<uintptr_t>(g_lay.iter_items));
+                if (item_reg != nullptr) {
+                    const auto found = gf::content::itemRegistryFind::call(items_owner(), out->item_id, item_reg);
+                    const uintptr_t info = found.ok() ? reinterpret_cast<uintptr_t>(found.value) : 0;
+                    if (info != 0) {
+                        out->has_fishable_setup = *reinterpret_cast<const uint8_t*>(info + static_cast<uintptr_t>(g_lay.item.fishable_set)) != 0;
+                        if (out->has_fishable_setup) {
+                            std::memcpy(out->catch_template_guid.data(),
+                                        reinterpret_cast<const void*>(info + static_cast<uintptr_t>(g_lay.item.fishable_entity)), 16);
+                        }
+                        const uintptr_t bs = info + static_cast<uintptr_t>(g_lay.item.debug_name);
+                        const int32_t rel = *reinterpret_cast<const int32_t*>(bs);
+                        const uint32_t len = *reinterpret_cast<const uint32_t*>(bs + 4);  // kiln-game-value: not a game value: the engine's BlobString {i32 offset, u32 length}
+                        if (rel != 0 && len > 0 && len < 1024) {
+                            const char* s = reinterpret_cast<const char*>(bs + static_cast<intptr_t>(rel));
+                            const size_t n = len < sizeof(out->item_name) - 1 ? len : sizeof(out->item_name) - 1;
+                            std::memcpy(out->item_name, s, n);
+                            out->item_name[n] = '\0';
                         }
                     }
                 }
@@ -426,9 +401,10 @@ const KilnFishingApi kFishingTable = {
 
 }  // namespace
 
+// Plugin main: the handout itself. The rest waits for fishing_ready: kiln.types starts after kiln.items.
 void fishing_resolve() {
     g_lay = FishingLayout{};
-    g_have = false;
+    g_site = g_have = false;
     g_unavail_why.clear();
 
     const bool ok = feat("fishing.catch_count") &&
@@ -461,32 +437,31 @@ void fishing_resolve() {
         return;
     }
 
-    // Optional reflected field offsets from kiln.types (for SpawnTable GUID and FishableItemSetup classification).
-    const KilnApi* api = items_api();
-    const auto* types = api ? static_cast<const KilnTypesApi*>(
-                                  api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION))
-                            : nullptr;
-    if (types) {
-        g_lay.server_spawn_table = type_field_offset(types, "keen::ecs::ServerFishing", "selectedSpawnTable");
-        g_lay.item_debug_name = type_field_offset(types, "keen::ItemInfo", "debugName");
-        const int64_t fsetup = type_field_offset(types, "keen::ItemInfo", "fishableItemSetup");
-        const int64_t fset = type_field_offset(types, "keen::fishing::FishableItemSetup", "isSet");
-        const int64_t fent = type_field_offset(types, "keen::fishing::FishableItemSetup", "minigameEntity");
-        if (fsetup >= 0 && fset >= 0 && fent >= 0) {
-            g_lay.item_fishable_set = fsetup + fset;
-            g_lay.item_fishable_entity = fsetup + fent;
-        }
-    }
-
-    g_have = true;
-    report_row();
-    items_log(KILN_LOG_INFO, "kiln.fishing: ready (lazy; WaitForLootFishAddItemCall=0x%llx, spawnTableOff=%lld, fishableOff=%lld)",
-              static_cast<unsigned long long>(g_lay.add_item_call_addr),
-              static_cast<long long>(g_lay.server_spawn_table),
-              static_cast<long long>(g_lay.item_fishable_set));
+    g_unavail_why = "Kiln is still starting";
+    g_site = true;
 }
 
-void fishing_ready() {}
+// Every service is up: read what tells a fish from a boot. Without it fishing.catch_count is off, with the reason: a rule
+// for fish would either do nothing or count for boots too.
+void fishing_ready() {
+    if (!g_site) return;
+    std::string why;
+    if (!gf::content::itemRegistryFind::is_resolved()) {
+        why = std::string(fishing_fields::kUnsure) + "the item lookup did not resolve";
+    } else {
+        fishing_fields::read(kiln::game_enum::types(items_api()), &g_lay.item, &why);
+    }
+    g_have = why.empty();
+    g_unavail_why = why;
+    report_row();
+    if (!g_have) {
+        items_log(KILN_LOG_WARN, "kiln.fishing: fishing.catch_count is off: %s", why.c_str());
+        return;
+    }
+    items_log(KILN_LOG_INFO, "kiln.fishing: ready (lazy; WaitForLootFishAddItemCall=0x%llx, spawnTableOff=%lld, fishableOff=%lld)",
+              static_cast<unsigned long long>(g_lay.add_item_call_addr), static_cast<long long>(g_lay.item.spawn_table),
+              static_cast<long long>(g_lay.item.fishable_set));
+}
 
 void fishing_publish() {
     const KilnApi* api = items_api();

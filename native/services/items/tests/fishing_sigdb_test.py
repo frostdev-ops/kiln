@@ -5,7 +5,8 @@
 Verifies that sigdb/symbols/server.d/fishing.json (inherited by client) resolves
 fishing/WaitForLootFish, fishing/WaitForLootFishAddItemCall, fishing/WaitForLootFishCleanup,
 and every layout constant uniquely on each supplied server and client executable, and that
-damaging any required symbol turns fishing.catch_count off cleanly (fail-closed).
+damaging any required symbol turns fishing.catch_count off cleanly (fail-closed). The fields that tell a fish from a boot
+(fishing_fields.h, read by name from the game's reflection) must be there too, with the sizes the code asks for.
 
 Static input files only; never launches or modifies an executable.
 """
@@ -17,9 +18,11 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/sigport"))
+sys.path.insert(0, str(ROOT / "tools/kfc"))
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 import sides  # noqa: E402
+from kfc.refl import TypeDb, extract  # noqa: E402
 
 FEATURE = "fishing.catch_count"
 REQUIRED_SYMBOLS = (
@@ -39,6 +42,30 @@ REQUIRED_CONSTANTS = (
     "fishing/additem.err_sp",
     "fishing/additem.rem_sp",
 )
+
+# fishing_fields.h: (struct, its own field, bytes)
+SETUP = "keen::fishing::FishableItemSetup"
+FIELDS = (
+    ("keen::ItemInfo", "fishableItemSetup", None),
+    ("keen::ItemInfo", "debugName", 8),
+    (SETUP, "isSet", 1),
+    (SETUP, "minigameEntity", 16),
+    ("keen::ecs::ServerFishing", "selectedSpawnTable", 16),
+)
+
+
+def check_fields(side: str, path: Path) -> str:
+    db = TypeDb(extract(str(path)))
+    found = []
+    for struct, name, size in FIELDS:
+        t = db.resolve(db.get(struct))
+        f = next((f for f in t["fields"] if f["name"] == name), None) if t else None
+        assert f, (side, path.parent.name, struct, name, "missing")
+        ft = db.resolve(db.get(f["type"]))
+        want = size if size is not None else db.get(SETUP)["size"]
+        assert ft and ft["size"] == want, (side, path.parent.name, struct, name, ft and ft["size"], want)
+        found.append(f"{name}={f['offset']:#x}")
+    return " ".join(found)
 
 
 def resolve_feature(image: Image, doc: dict):
@@ -110,7 +137,7 @@ def check_exe(side: str, path: Path) -> None:
         f"ok  {side:6s} {path.parent.name}: fn={fn_rva:#x} add_call={add_rva:#x} commit={commit_rva:#x} cleanup={clean_rva:#x} "
         f"count_sp={c['fishing/additem.count_sp']:#x} err_sp={c['fishing/additem.err_sp']:#x} "
         f"rem_sp={c['fishing/additem.rem_sp']:#x} iter_net={c['fishing/iter.network']:#x} "
-        f"iter_srv={c['fishing/iter.server']:#x}"
+        f"iter_srv={c['fishing/iter.server']:#x} {check_fields(side, path)}"
     )
 
 
