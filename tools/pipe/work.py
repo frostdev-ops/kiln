@@ -33,7 +33,7 @@ class Worker:
             if time.monotonic() - told > BEAT_S:
                 told = time.monotonic()
                 if self.line.post.there() or not self.line.post.waiting():
-                    self.line.post.send(beat=self.about)
+                    self.line.post.send(beat={**self.about, "has": list(self.running)})
             for m in self.line.news():
                 heard = time.monotonic()
                 if "do" in m:

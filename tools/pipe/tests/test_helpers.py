@@ -30,6 +30,15 @@ class Helpers(Several):
         self.assertEqual({"one"}, set(self.where().values()))
         self.assertEqual([], self.made()["slow1"]["tries"] + self.made()["slow2"]["tries"], "a lost helper is not a red try")
 
+    def test_a_step_that_is_lost_on_the_way(self):
+        self.slow(3)
+        self.door.lose = 1
+        h = self.helper("two")
+        self.home_run()
+        self.assertIn("two does not have slow", self.said("one"))
+        self.assertEqual({"one"}, set(self.where().values()))
+        self.ended(h, "two")
+
     def test_the_door_vanishes_and_the_run_ends_alone(self):
         self.slow(4)
         self.helper("two")

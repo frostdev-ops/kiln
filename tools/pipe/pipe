@@ -158,6 +158,13 @@ class Door:
         except posts.Away:
             return {}
 
+    def accepts(self):
+        """What a person accepted in this run while its engine was on another machine, or not running."""
+        try:
+            return self.line.ask("accepts").get("accepts", [])
+        except posts.Away:
+            return []
+
 
 def pick(a, l):
     steps = plans.choose(l.graph, a.target, a.only)
@@ -234,6 +241,8 @@ def cmd_run(a):
                      and door.shared.fetch({o["sha256"]: o["size"] for o in before[s.name]["outputs"]})}
         if door:
             door.post.says_run(run.path)
+            for accept in door.accepts():
+                run.learn(accept)
         say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
         far = far_.Far(door.line, door.shared, say) if door and not a.cold else None
         engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=a.anew,

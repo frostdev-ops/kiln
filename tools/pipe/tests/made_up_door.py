@@ -83,7 +83,8 @@ class Door:
         self.damaged, self.refused, self.engine, self.mx = [], [], None, threading.RLock()
         self.before = {}     # what the release used, for --cold
         self.known = {}      # times
-        self.packs = []
+        self.packs, self.accepted = [], []
+        self.lose = 0        # so many steps for helpers get lost on the way
 
     def connect(self, name, folder):
         """name "" is the run's engine, anything else a helper."""
@@ -145,7 +146,9 @@ class Door:
             self.damaged.append(m["damaged"])
             self.bucket.objects.pop(f"blob/{m['damaged']}", None)
         elif "to" in m:
-            if m["to"] in self.talks:
+            if self.lose and "do" in m:
+                self.lose -= 1
+            elif m["to"] in self.talks:
                 self._say(self.talks[m["to"]], message={k: v for k, v in m.items() if k != "to"})
         elif name and "" in self.talks:
             self._say(self.talks[""], message={**m, "from": name})
@@ -183,6 +186,9 @@ class Door:
 
     def ask_times(self, _, m):
         return {"times": {s: self.known[s] for s in m["steps"] if s in self.known}}
+
+    def ask_accepts(self, *_):
+        return {"accepts": self.accepted}
 
     def ask_made(self, _, m):
         return {"made": {s: self.before[s] for s in m["steps"] if s in self.before}}

@@ -191,9 +191,11 @@ over 20 s ago means away), `lock`, `pipe`, `run`, `end.json`. Every message has 
 | `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
 | `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
 | `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
+| `{"ask": "accepts", "id"}` | `{"accepts": [a line of accept.jsonl]}`: what a person accepted in this run before |
+| from the door: `{"accept": {…}}` | the same, while the engine works |
 | `{"damaged": sha}` | the door removes that blob and the records that name it |
 | `{"to": helper, "do" or "beat" or "stop": …}` | goes to that helper's post box without `to` |
-| from a helper: `beat`, `ended`, `refused`, `bye` | goes to the run's post box with `"from": helper`, which the door adds |
+| from a helper: `beat` (every 2 s, with the steps it has), `ended`, `refused`, `bye` | goes to the run's post box with `"from": helper`, which the door adds |
 
 Any answer may be `{"re": id, "no": "why"}`: then the engine does without.
 

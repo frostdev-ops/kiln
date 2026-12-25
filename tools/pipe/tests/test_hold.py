@@ -73,6 +73,17 @@ class Hold(Several):
         begins = [e["ev"] for e in self.lines()].count("begin")
         self.assertEqual(2, begins)
 
+    def test_what_was_accepted_elsewhere_counts(self):
+        self.slow(0, target='"says"')
+        self.write("run/says.sh", '#!/bin/sh\necho \'{"verdict": "UNSURE", "message": "no baseline"}\' >"$PIPE_REPORT"\n')
+        self.commit()
+        self.home_run(want=2)
+        self.door.cut("")
+        r = self.made()["says"]
+        self.door.accepted = [{"schema": 1, "t": "2026-01-02T03:04:05Z", "step": "says", "key": r["key"], "reason": "seen", "by": "t"}]
+        self.home_run(machine="two")
+        self.assertIn("accepted  says: seen (t)", self.said("two"))
+
     def test_a_target_that_does_not_exist_is_said_at_once(self):
         p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t3", "--", "run", "nothing", PIPE_DETACH="process")
         self.ended(p, "one")

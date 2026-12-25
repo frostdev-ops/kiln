@@ -118,14 +118,20 @@ class Run:
         if r["verdict"] != "UNSURE":
             raise PipeError(f"{step} is {r['verdict']}, and only UNSURE can be accepted: " +
                             {"PASS": "there is nothing to accept", "FAIL": "mend what it found, or the check"}.get(r["verdict"], "mend that first"))
-        by = by or _person()
-        a = {"schema": PLAN_SCHEMA, "t": formats.now(), "step": step, "key": r["key"], "reason": reason, "by": by}
+        return self.learn({"schema": PLAN_SCHEMA, "t": formats.now(), "step": step, "key": r["key"], "reason": reason, "by": by or _person()})
+
+    def learn(self, a):
+        """Notes what a person accepted, here or on the machine they sit at."""
+        step, reason, by = a["step"], a["reason"], a["by"]
+        self.read_accepts()
+        if (step, a["key"]) in self._accepted:
+            return a
         with open(f"{self.path}/accept.jsonl", "ab") as f:
             f.write(canonical(a) + b"\n")
             f.flush()
             os.fsync(f.fileno())
         j = formats.Journal(self.journal_path)
-        j.write("accept", step=step, key=r["key"], reason=reason, by=by)
+        j.write("accept", step=step, key=a["key"], reason=reason, by=by)
         j.close()
         self.read_accepts()
         return a

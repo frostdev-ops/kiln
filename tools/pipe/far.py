@@ -25,7 +25,7 @@ class Helper:
         self.cores, self.ram_gb = about["cores"], about["ram_gb"]
         self.offers, self.kinds = set(about["offers"]), set(about["kinds"])
         self.heard = time.monotonic()
-        self.tasks = {}          # number -> (Task, cores, GB)
+        self.tasks = {}          # number -> (Task, cores, GB, since when)
         self.refused = 0
 
     def room(self, t, empty=False):
@@ -127,7 +127,7 @@ class Far:
             if t.state == "done":  # another engine of this machine had just made it
                 return True
             n, ram = os.urandom(8).hex(), s.ram_gb * t.next[1]
-            h.tasks[n] = (t, cores, ram)
+            h.tasks[n] = (t, cores, ram, time.monotonic())
             self._away(t, h.name)
             t.waits = None
         e.started(t, "declared", cores, ram)
@@ -145,6 +145,8 @@ class Far:
                 for m in self.line.news():
                     if m.get("from"):
                         self._heard(m)
+                    elif "accept" in m:
+                        self.engine.run.learn(m["accept"])
                 self._look()
                 if time.monotonic() - told > BEAT_S and self.line.post.there():
                     told = time.monotonic()
@@ -170,6 +172,12 @@ class Far:
                         for t in self.engine.tasks.values():
                             t.waits = None
                 h.heard = time.monotonic()
+                for n, (t, _, _, since) in list(h.tasks.items()):   # a message may be lost with a connection, on either way
+                    if n not in about["has"] and time.monotonic() - since > SILENT_S / 2:
+                        del h.tasks[n]
+                        t.lost += 1
+                        self.say(f"{name} does not have {t.step.name}, or its answer was lost")
+                        self.engine.ended.put((t, None))
                 return
             if h is None:
                 return  # given up long ago
@@ -221,7 +229,7 @@ class Far:
                 for h in self.helpers.values():
                     if h.tasks:
                         self.line.post.send(to=h.name, stop=1)
-                    for t, _, ram in h.tasks.values():
+                    for t, _, ram, _ in h.tasks.values():
                         self.engine.ended.put((t, self.engine._no_try(t, "declared", ram, "stopped", "STOPPED")))
                     h.tasks.clear()
 
@@ -229,7 +237,7 @@ class Far:
         self.helpers.pop(h.name, None)
         self._note(h, "gone", why)
         self.say(f"{h.name} no longer helps ({why})" + (f": {', '.join(x[0].step.name for x in h.tasks.values())} not finished there" if h.tasks else ""))
-        for t, _, _ in h.tasks.values():
+        for t, *_ in h.tasks.values():
             t.lost += 1
             self.engine.ended.put((t, None))
         h.tasks.clear()
