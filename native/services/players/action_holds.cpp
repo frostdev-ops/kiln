@@ -973,6 +973,13 @@ bool hook(MidHook2& h, const char* name, void (*fn)(KilnRegisters&)) {
     return lookup_symbol(name, site) && h.install(g_api, g_owner, site, fn, name);
 }
 
+// A checked hook is asked for once, at the start: what a refusal costs is said here, or nobody learns why.
+void hold_lost(const char* what) {
+    char line[160];
+    std::snprintf(line, sizeof line, "action holds: mods cannot hold back %s until the next start: a hook was not installed", what);
+    g_api->log(g_owner, KILN_LOG_WARN, str(line));
+}
+
 bool hook_checked(MidHook2& h, const char* name, void (*fn)(KilnRegisters&), uintptr_t* out_site = nullptr) {
     uintptr_t site = 0;
     if (!lookup_symbol(name, site) || !h.install_checked(g_api, g_owner, site, fn, name)) return false;
@@ -998,6 +1005,7 @@ bool install_building() {
         const auto& s = sites[i];
         if (!lookup_symbol(s.next, g_building_next[i]) || !hook_checked(g_building[i], s.name, s.callback)) {
             for (auto& installed : g_building) installed.revoke();
+            hold_lost("building");
             return false;
         }
     }
@@ -1009,9 +1017,9 @@ void install_extended() {
 
     // UseItem: ConsumableStart -> ConsumableSkip
     if (g_api->feature(str("players.action_hold_use_item")) &&
-        lookup_symbol("playerHolds/ConsumableSkip", g_consumable_skip) &&
-        hook_checked(g_consumable, "playerHolds/ConsumableStart", &on_consumable_start)) {
-        g_installed |= UseItem;
+        lookup_symbol("playerHolds/ConsumableSkip", g_consumable_skip)) {
+        if (hook_checked(g_consumable, "playerHolds/ConsumableStart", &on_consumable_start)) g_installed |= UseItem;
+        else hold_lost("using items");
     }
 
     // Attack & Cast: RangedUpdate + WeaponStart + SpecialAbility -> SpecialAbilitySkip
@@ -1030,6 +1038,7 @@ void install_extended() {
             g_ranged.revoke();
             g_weapon.revoke();
             g_special_ability.revoke();
+            hold_lost("attacks and spells");
         }
     }
 
