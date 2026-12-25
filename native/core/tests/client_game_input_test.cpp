@@ -88,8 +88,9 @@ bool fake_read(void* dst, uintptr_t src, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(src), n);
     return true;
 }
+uintptr_t g_write_fault_at = 0;  // only a write to this address fails
 bool fake_write(uintptr_t dst, const void* src, size_t n) {
-    if (g_write_fault || !dst) return false;
+    if (g_write_fault || !dst || dst == g_write_fault_at) return false;
     std::memcpy(reinterpret_cast<void*>(dst), src, n);
     ++g_writes;
     return true;
@@ -159,6 +160,7 @@ void fresh() {
     g_live = 3;
     g_revoked = false;
     g_read_fault = g_write_fault = false;
+    g_write_fault_at = 0;
     fault_call = false;
     g_ranged = {};
     g_writes = 0;
@@ -1701,6 +1703,13 @@ void test_held_in_game() {
         held = 0xffffffffu;
         return gi::held_in_game(client(), &held);
     };
+    const auto read_session = [&](uint32_t session) {
+        gi::Env env = client();
+        env.live_session = session;
+        held = 0xffffffffu;
+        gi::held_in_game(env, &held);
+        return held;
+    };
     check(gi::held_in_game(client(), nullptr) == KILN_ERR_INVALID_ARGUMENT, "in game: out NULL");
     check(read() == KILN_OK && held == 0, "in game: nothing before a sample", hex(held));
     g_game->set_digital(B(30));  // the player's own block
@@ -1741,6 +1750,19 @@ void test_held_in_game() {
     visit();
     gi::session_ended(3);
     check(read() == KILN_OK && held == 0, "in game: gone with the client world", hex(held));
+    // a write that fails: what is left in the action word is what the game gets
+    const KilnHandle dodge = new_play();
+    queue(dodge, with_stick(step_of(KILN_GAME_STEP_HOLD, DO), -1.0f, 0.0f));
+    g_game->set_digital(B(30));
+    g_write_fault_at = g_game->rec() + kStick;  // the stick's write only: the presses are in
+    visit(4);
+    check(g_game->digital() != B(30) && read_session(4) == (A(BL) | A(DO)), "in game: the stick's write failed, the dodge is down", hex(held));
+    g_write_fault_at = g_game->rec() + 936;  // the action word's: the keys alone
+    g_game->set_digital(B(30));
+    visit(4);
+    check(g_game->digital() == B(30) && read_session(4) == A(BL), "in game: the presses' write failed, the keys alone", hex(held));
+    g_write_fault_at = 0;
+    gi::unsubscribe(dodge);
     const gi::Env server{false, true, 3, &alive};
     held = 7;
     check(gi::held_in_game(server, &held) == KILN_ERR_UNAVAILABLE && held == 0, "in game: a server has none");
