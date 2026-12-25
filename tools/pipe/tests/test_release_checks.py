@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: MIT
 """The checks on the finished files (pipeline/run/check-*.sh) against a small made-up release folder, with one fault planted per check."""
+import gzip
 import hashlib
 import io
 import json
+import lzma
 import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import tomllib
 import unittest
 import zipfile
@@ -25,7 +28,7 @@ for name, h in (l.split() for l in z.read("manifest").decode().splitlines()):
 '''
 
 
-def deb(path, version, program):
+def deb(path, version, program, more=()):
     def tar(files):
         out = io.BytesIO()
         with tarfile.open(fileobj=out, mode="w:gz") as t:
@@ -37,7 +40,7 @@ def deb(path, version, program):
     control = f"Package: kiln-launcher\nVersion: {version}\nArchitecture: amd64\nDescription: made up\n".encode()
     with open(path, "wb") as f:
         f.write(b"!<arch>\n")
-        for name, data in (("debian-binary", b"2.0\n"), ("control.tar.gz", tar([("./control", control)])), ("data.tar.gz", tar([("./usr/bin/kiln-launcher", program)]))):
+        for name, data in (("debian-binary", b"2.0\n"), ("control.tar.gz", tar([("./control", control)])), ("data.tar.gz", tar([("./usr/bin/kiln-launcher", program), *more]))):
             f.write(f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n".encode() + data + b"\n" * (len(data) % 2))
 
 
@@ -46,7 +49,6 @@ class TheFiveChecks(MadeUp):
 
     @classmethod
     def setUpClass(cls):
-        import tempfile
         cls.shared = tempfile.TemporaryDirectory(prefix="pipe-test-")
         cls.addClassCleanup(cls.shared.cleanup)
         src, exe = f"{cls.shared.name}/x.cpp", f"{cls.shared.name}/x"
@@ -159,6 +161,202 @@ class TheFiveChecks(MadeUp):
         deb(f"{self.rel}/linux/kiln-launcher_{V}_amd64.deb", V, self.newer)
         self.sums()
         self.red([f"check-glibc/linux/kiln-launcher_{V}_amd64.deb"], "usr/bin/kiln-launcher: needs GLIBC_2.64")
+
+
+SEVEN = """#!/usr/bin/env python3
+# 7z x -y -oFOLDER [--] FILE, for gzip, xz and what stands here for a setup: a zip behind other bytes
+import gzip, lzma, sys, zipfile
+out, path = next(a[2:] for a in sys.argv if a.startswith("-o")), sys.argv[-1]
+with open(path, "rb") as f:
+    data = f.read()
+if data[:2] == b"MZ":
+    zipfile.ZipFile(path).extractall(out)
+    sys.exit(2 if b"cut off" in data else 0)
+with open(out + "/inside", "wb") as f:
+    f.write(gzip.decompress(data) if data[:2] == b"\\x1f\\x8b" else lzma.decompress(data))
+"""
+
+
+def packed(files):
+    """A zip of these (name, bytes)."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files:
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+def tarred(files, mode="w:gz"):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode=mode) as t:
+        for name, data in files:
+            m = tarfile.TarInfo(name)
+            m.size = len(data)
+            t.addfile(m, io.BytesIO(data))
+    return out.getvalue()
+
+
+class OneCheck(unittest.TestCase):
+    """A check's script on a made-up release folder, with made-up tools before the machine's."""
+    TOOLS = {"7z": SEVEN}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="pipe-test-")
+        self.addCleanup(tmp.cleanup)
+        self.home, self.rel = tmp.name, f"{tmp.name}/in/release"
+        for name, text in self.TOOLS.items():
+            self.put(f"../../bin/{name}", text.encode(), 0o755)
+        self.put("SHA256SUMS", f"{'0' * 64}  runtime/kiln-runtime-{V}.zip\n".encode())
+
+    def put(self, path, data, mode=0o644):
+        full = os.path.normpath(f"{self.rel}/{path}")
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as f:
+            f.write(data)
+        os.chmod(full, mode)
+
+    def check(self, *command, want, **env):
+        os.makedirs(f"{self.home}/tmp")
+        r = subprocess.run([f"{KILN}/pipeline/run/{command[0]}", *command[1:]], cwd=KILN, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                           env={"PATH": f"{self.home}/bin:{os.environ['PATH']}", "PIPE_IN": f"{self.home}/in", "TMPDIR": f"{self.home}/tmp", "HOME": self.home,
+                                "PIPE_REPORT": f"{self.home}/report", "PIPE_CORES": "2", "PYTHONDONTWRITEBYTECODE": "1", **env})
+        shutil.rmtree(f"{self.home}/tmp")
+        self.assertEqual(want, r.returncode, r.stdout)
+        return r.stdout
+
+
+class TheScan(OneCheck):
+    SECRET = b"correct-horse-battery"
+
+    def scan(self, path, data, want):
+        shutil.rmtree(f"{self.rel}/samples", ignore_errors=True)
+        self.put(f"samples/{path}", data)
+        with open(f"{self.home}/key.password", "wb") as f:
+            f.write(self.SECRET + b"\n")
+        said = self.check("check-scan.sh", "samples", want=want, KILN_BUILD_HOME="/home/somebody", KILN_SECRET_FILES=f"{self.home}/key.password:/not/there")
+        self.assertNotIn(self.SECRET.decode(), said)
+        return said
+
+    def test_a_secret_wherever_it_lies(self):
+        inner = self.SECRET
+        for _ in range(7):
+            inner = packed([("x", inner)])
+        for path, data, where in (("big.bin", b"\0" * ((3 << 20) - 5) + self.SECRET + b"\0" * 99, "samples/big.bin"),
+                                  ("a.zip", packed([("b.tar.gz", tarred([("c.zip", packed([("d.txt", b"x" * 70000 + self.SECRET)]))]))]),
+                                   "samples/a.zip!b.tar.gz!c.zip!d.txt"),
+                                  ("no-name", tarred([("t", self.SECRET)]), "samples/no-name!inside!t"),
+                                  ("plain.tar", tarred([("t.zip", packed([("u", self.SECRET)]))], "w"), "samples/plain.tar!t.zip!u"),
+                                  ("page.gz", gzip.compress(self.SECRET), "samples/page.gz!inside"), ("page.xz", lzma.compress(self.SECRET), "samples/page.xz!inside"),
+                                  ("deep.zip", inner, "samples/deep.zip" + "!x" * 7)):
+            with self.subTest(path):
+                self.assertIn(f"scan: {where}: a release secret (key password or credential)\n", self.scan(path, data, 1))
+
+    def test_the_home_folder_of_the_machine_that_built_it(self):
+        self.assertIn("samples/a.zip!b: a home path", self.scan("a.zip", packed([("b", b"at /home/somebody/kiln/x.cpp")]), 1))
+
+    def test_an_archive_that_nobody_can_look_into_is_not_clean(self):
+        deep = b"nothing"
+        for _ in range(11):
+            deep = packed([("x", deep)])
+        for path, data, words in (("a.zip", packed([("b", b"b" * 500)])[:60], "samples/a.zip: cannot open the zip archive to check it"),
+                                  ("a.7z", b"7z\xbc\xaf\x27\x1c" + b"\0" * 60, "samples/a.7z: cannot open the packed archive to check it"),
+                                  ("deep.zip", deep, "a zip archive inside more than 8 others: not looked into")):
+            with self.subTest(path):
+                self.assertIn(words, self.scan(path, data, 1))
+
+    def test_files_that_only_begin_like_an_archive(self):
+        for data in (b"BZh is how bzip2 begins\n", b"\x1f\x8b\x00\x01", b"MSCF", b"MZ" + b"\0" * 50 + b"PK\x05\x06", b""):
+            self.assertIn("scan: clean", self.scan("a", data, 0))
+
+    def test_nothing_to_look_at(self):
+        self.assertIn("samples", self.check("check-scan.sh", "samples", want=1, KILN_BUILD_HOME="/home/somebody"))
+
+
+class TheSignatures(OneCheck):
+    TOOLS = {"7z": SEVEN, "osslsigncode": '#!/bin/sh\n[ "$1 $2" = "verify -in" ] && grep -q signed "$3"\n'}
+    SETUP = [("kiln-launcher.exe", b"MZ signed"), ("python/python3.dll", b"MZ signed"), ("$PLUGINSDIR/MicrosoftEdgeWebview2Setup.exe", b"MZ")]
+
+    def setUp(self):
+        super().setUp()
+        for path in ("runtime/kilnctl.exe", "sdk/kiln.exe", "sdk/library-check/Kiln.LibraryCheck.dll", "sdk/library-check/Kiln.Api.dll"):
+            self.put(path, b"MZ signed")
+        for d in ("windows", "nexus/windows"):
+            self.setup(d, self.SETUP)
+
+    def setup(self, folder, files, head=b"MZ signed"):
+        self.put(f"{folder}/kiln-launcher_{V}_x64-setup.exe", head + packed(files))
+
+    def test_a_signed_release(self):
+        self.assertIn("6 files", self.check("check-authenticode.sh", "files", want=0))
+        for d in ("windows", "nexus/windows"):
+            self.assertIn("2 files", self.check("check-authenticode.sh", "setup", d, want=0))
+
+    def test_a_dll_in_the_setup_that_nobody_signed(self):
+        self.setup("windows", [*self.SETUP, ("runtime/new.dll", b"MZ")])
+        self.assertIn("runtime/new.dll", self.check("check-authenticode.sh", "setup", "windows", want=1))
+
+    def test_a_setup_that_opens_only_in_part(self):
+        self.setup("windows", self.SETUP, b"MZ signed, cut off")
+        self.assertIn("cannot be unpacked", self.check("check-authenticode.sh", "setup", "windows", want=1))
+
+    def test_a_setup_without_the_launcher(self):
+        self.setup("windows", self.SETUP[1:])
+        self.assertIn("no kiln-launcher.exe", self.check("check-authenticode.sh", "setup", "windows", want=1))
+
+    def test_a_new_program_in_the_folder_that_nobody_signed(self):
+        self.put("sdk/tools/new/helper.exe", b"MZ")
+        self.assertIn("sdk/tools/new/helper.exe", self.check("check-authenticode.sh", "files", want=1))
+
+    def test_a_setup_that_is_not_there(self):
+        os.unlink(f"{self.rel}/nexus/windows/kiln-launcher_{V}_x64-setup.exe")
+        self.assertIn("nexus/windows", self.check("check-authenticode.sh", "files", want=1))
+
+
+class TheRustOfEveryProgram(OneCheck):
+    def setUp(self):
+        super().setUp()
+        with open(f"{KILN}/pipeline/image/lock.toml", "rb") as f:
+            self.commits = {p["name"]: p["commit"] for p in tomllib.load(f)["rust"]["part"]}
+        w, x = self.rust("windows"), self.rust("linux")
+        self.runtime = [("kiln/plugins/enshwick/enshwick.dll", self.rust("enshwick")), ("kiln/tools/eml-inspect/linux-x86_64/kiln-eml-inspect", x), ("kiln/a.txt", b"a"),
+                        *((f"kiln/{n}", w) for n in ("plugins/kiln-eml.dll", "plugins/kiln-sfi.dll", "plugins/kiln-shroudlink.dll",
+                                                     "plugins/shroudforge/shroudforge-runtime.dll", "tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe"))]
+        self.put(f"runtime/kiln-runtime-{V}.zip", packed(self.runtime))
+        for path, data in (("runtime/kilnctl", x), ("sdk/kiln", x), ("runtime/kilnctl.exe", w), ("sdk/kiln.exe", w)):
+            self.put(path, data)
+        for d in ("linux", "nexus/linux"):
+            self.launcher(d, x, packed(self.runtime))
+        for d in ("windows", "nexus/windows"):
+            self.put(f"{d}/kiln-launcher_{V}_x64-setup.exe", b"MZ Nullsoft" + packed([("kiln-launcher.exe", w), ("python/python314.zip", packed([("a.py", b"")]))]))
+
+    def rust(self, part, commit=None):
+        return (b"\x7fELF" if part == "linux" else b"MZ") + f" /rustc/{commit or self.commits[part]}/library/core/src/x.rs".encode()
+
+    def launcher(self, folder, program, runtime):
+        deb_path = f"{self.rel}/{folder}/kiln-launcher_{V}_amd64.deb"
+        os.makedirs(os.path.dirname(deb_path), exist_ok=True)
+        deb(deb_path, V, program, [("./usr/lib/Kiln Launcher/runtime/kiln-runtime.zip", runtime)])
+
+    def test_every_part_from_its_own_rust(self):
+        said = self.check("check-third-party-compiler.py", want=0)
+        self.assertEqual(7 + 4 + 4, said.count("ok   "), said)
+
+    def test_a_launcher_from_another_rust(self):
+        self.launcher("nexus/linux", self.rust("linux", self.commits["windows"]), packed(self.runtime))
+        self.assertIn(f"FAIL  nexus/linux/kiln-launcher_{V}_amd64.deb/data/usr/bin/kiln-launcher was built with", self.check("check-third-party-compiler.py", want=1))
+
+    def test_a_launcher_without_its_program(self):
+        self.put(f"windows/kiln-launcher_{V}_x64-setup.exe", b"MZ Nullsoft" + packed([("readme.txt", b"")]))
+        self.assertIn("x64-setup.exe/kiln-launcher.exe is not there", self.check("check-third-party-compiler.py", want=1))
+
+    def test_another_runtime_in_a_launcher_is_looked_into(self):
+        other = [(n, self.rust("windows", "a" * 40) if n.endswith("kiln-sfi.dll") else d) for n, d in self.runtime]
+        self.launcher("linux", self.rust("linux"), packed(other))
+        self.assertIn("runtime/kiln-runtime.zip/kiln/plugins/kiln-sfi.dll was built with an unknown Rust", self.check("check-third-party-compiler.py", want=1))
+
+    def test_a_dll_that_the_runtime_lacks(self):
+        self.put(f"runtime/kiln-runtime-{V}.zip", packed(self.runtime[1:]))
+        self.assertIn("runtime/kiln/plugins/enshwick/enshwick.dll is not there", self.check("check-third-party-compiler.py", want=1))
 
 
 if __name__ == "__main__":

@@ -466,13 +466,16 @@ why     = "no game data, home paths, keys, passwords or tokens in any file or ar
 # Two checks that checks.sh does not have.
 [check.check-third-party-compiler]
 run     = "pipeline/run/check-third-party-compiler.py"
-src     = ["pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "release:runtime/kiln-runtime-*.zip",
-           "release:runtime/kilnctl", "release:runtime/kilnctl.exe", "release:sdk/kiln", "release:sdk/kiln.exe"]
+src     = ["pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "tools/release/lib/release.py", "release:SHA256SUMS",
+           "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl", "release:runtime/kilnctl.exe", "release:sdk/kiln",
+           "release:sdk/kiln.exe", "release:linux/**", "release:windows/**", "release:nexus/**"]
+needs   = ["unsquashfs", "7z"]
 tier    = "release"
 class   = "release"
-ram_gb  = 1
-limit_s = 60
-est_s   = 3
+cores   = 3
+ram_gb  = 2
+limit_s = 180
+est_s   = 15
 why     = "every Rust program is built with the Rust that its own part pins (Enshwick's DLL: Enshwick's own)"
 
 [check.check-shroudforge-source]
