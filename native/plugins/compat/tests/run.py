@@ -99,6 +99,8 @@ class Game:
                 self.log = f.read()
         except OSError:
             self.log = ""
+        if r.returncode:  # a crash beside a hook: what the installer said about the threads it stopped
+            self.failures += ["log: " + line for line in self.log.splitlines() if "hooks:" in line][-6:]
         self.has("RESULT done")
         self.checks_pass("compat", 21)
         return self
