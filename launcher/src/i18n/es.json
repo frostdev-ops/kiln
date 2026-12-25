@@ -8666,8 +8666,7 @@
     },
     "oldCopySlot": "Copia antigua: {slot}",
     "oldCopyRestoreNote": "Es una copia antigua de la carpeta {folder}. Vuelve allí, no a una ranura, y el juego no la carga.",
-    "oldCopyExists": "Esa carpeta ya contiene {file}. Kiln hace una copia de seguridad de tus partidas actuales antes de reemplazarlo.",
-    "oldCopyReplace": "Hacer copia de seguridad actual y reemplazar este archivo"
+    "oldCopyExists": "La carpeta {folder} ya contiene otro archivo {file} distinto. Kiln no lo reemplaza, así que esta copia antigua se queda en el archivo."
   },
   "profileSaves": {
     "title": "Partidas del perfil",

@@ -9247,8 +9247,7 @@
     },
     "oldCopySlot": "Ancienne copie : {slot}",
     "oldCopyRestoreNote": "Ceci est une ancienne copie du dossier {folder}. Elle y retourne, et non dans un emplacement, et le jeu ne la charge pas.",
-    "oldCopyExists": "Ce dossier contient déjà {file}. Kiln sauvegarde vos fichiers actuels avant de le remplacer.",
-    "oldCopyReplace": "Sauvegarder les fichiers actuels et remplacer ce fichier"
+    "oldCopyExists": "Le dossier {folder} contient déjà un autre fichier {file}. Kiln ne le remplace pas : cette ancienne copie reste dans les archives."
   },
   "profileSaves": {
     "title": "Sauvegardes du profil",

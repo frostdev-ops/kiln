@@ -8665,9 +8665,8 @@
       "size": "Größe"
     },
     "oldCopySlot": "Alte Kopie: {slot}",
-    "oldCopyRestoreNote": "Dies ist eine alte Kopie aus dem Ordner {folder}. Sie kommt dorthin zurück, nicht auf einen Platz, und das Spiel lädt sie nicht.",
-    "oldCopyExists": "In diesem Ordner gibt es {file} schon. Kiln sichert deine aktuellen Spielstände vor dem Ersetzen.",
-    "oldCopyReplace": "Aktuelle Spielstände sichern und diese Datei ersetzen"
+    "oldCopyRestoreNote": "Dies ist eine alte Kopie aus dem Ordner {folder}. Sie kommt dorthin zurück, nicht auf einen Welt- oder Charakterplatz, und das Spiel lädt sie nicht.",
+    "oldCopyExists": "Im Ordner {folder} gibt es schon eine andere Datei {file}. Kiln ersetzt sie nicht, diese alte Kopie bleibt im Archiv."
   },
   "profileSaves": {
     "title": "Profil-Spielstände",

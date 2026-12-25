@@ -10501,8 +10501,7 @@
     },
     "oldCopySlot": "Stara kopia: {slot}",
     "oldCopyRestoreNote": "To stara kopia z folderu {folder}. Wraca tam, a nie do miejsca zapisu, i gra jej nie wczytuje.",
-    "oldCopyExists": "W tym folderze jest już {file}. Kiln wykona kopię zapasową bieżących zapisów przed zastąpieniem.",
-    "oldCopyReplace": "Wykonaj kopię bieżących zapisów i zastąp ten plik"
+    "oldCopyExists": "W folderze {folder} jest już inny plik {file}. Kiln go nie zastępuje, więc ta stara kopia zostaje w archiwum."
   },
   "profileSaves": {
     "title": "Zapisy profilu",

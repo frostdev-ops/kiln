@@ -296,4 +296,12 @@ test("old copies in a migrated folder are one line with their folder, and an arc
   await expect(modal.getByLabel("Target slot")).toHaveCount(0);
   await modal.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("Restored Old base to default/migrated")).toBeVisible();
+
+  // another file of that name is in the folder by now: neither is worth the other, so nothing is replaced
+  await page.goto("/?oldSaves=taken#/saves");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.locator(".k-table-row", { hasText: "Old base" }).getByRole("button", { name: "Restore" }).click();
+  await expect(modal).toContainText("The folder default/migrated already has a different 3ad85aea. Kiln doesn't replace it");
+  await expect(modal.getByRole("switch")).toHaveCount(0);
+  await expect(modal.getByRole("button", { name: "Restore" })).toBeDisabled();
 });

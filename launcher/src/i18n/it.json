@@ -10021,8 +10021,7 @@
     },
     "oldCopySlot": "Vecchia copia: {slot}",
     "oldCopyRestoreNote": "Questa è una vecchia copia della cartella {folder}. Torna lì, non in uno slot, e il gioco non la carica.",
-    "oldCopyExists": "In quella cartella c'è già {file}. Kiln esegue il backup dei salvataggi attuali prima di sostituirlo.",
-    "oldCopyReplace": "Esegui il backup dei salvataggi attuali e sostituisci questo file"
+    "oldCopyExists": "Nella cartella {folder} c'è già un altro file {file}. Kiln non lo sostituisce, quindi questa vecchia copia resta nell'archivio."
   },
   "profileSaves": {
     "title": "Salvataggi del profilo",

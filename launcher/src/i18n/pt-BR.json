@@ -8666,8 +8666,7 @@
     },
     "oldCopySlot": "Cópia antiga: {slot}",
     "oldCopyRestoreNote": "Esta é uma cópia antiga da pasta {folder}. Ela volta para lá, não para um slot, e o jogo não a carrega.",
-    "oldCopyExists": "Essa pasta já tem {file}. O Kiln faz backup dos saves atuais antes de substituir.",
-    "oldCopyReplace": "Fazer backup dos saves atuais e substituir este arquivo"
+    "oldCopyExists": "A pasta {folder} já tem outro arquivo {file}, diferente. O Kiln não o substitui, então esta cópia antiga continua arquivada."
   },
   "profileSaves": {
     "title": "Saves do perfil",

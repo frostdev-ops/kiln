@@ -9062,8 +9062,7 @@
     },
     "oldCopySlot": "旧副本：{slot}",
     "oldCopyRestoreNote": "这是来自文件夹 {folder} 的旧副本。它会放回该文件夹，而不是某个槽位，游戏不会加载它。",
-    "oldCopyExists": "该文件夹中已有 {file}。替换前 Kiln 会先备份当前存档。",
-    "oldCopyReplace": "备份当前存档并替换此文件"
+    "oldCopyExists": "文件夹 {folder} 中已有一个不同的 {file}。Kiln 不会替换它，因此这个旧副本会留在归档中。"
   },
   "profileSaves": {
     "title": "配置存档",

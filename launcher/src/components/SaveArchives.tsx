@@ -532,10 +532,10 @@ export function RestoreArchiveModalView({
   if (!archive) return null;
 
   const { freshSlots, options, effectiveSelected, currentOpt } = deriveRestoreSlots(slots, selected);
-  // an old copy has one place to go back to, its `migrated` folder: no slot to pick
+  // an old copy has one place to go back to, its `migrated` folder: no slot to pick, and nothing there is replaced
   const oldCopy = !!archive.fromOldCopies;
   const allOccupied = !oldCopy && freshSlots && options.length > 0 && options.every((o) => o.occupied);
-  const needsOverwriteConfirm = !!currentOpt?.occupied && !confirmOverwrite;
+  const needsOverwriteConfirm = !!currentOpt?.occupied && (oldCopy || !confirmOverwrite);
   const blocked = running || !freshSlots || !effectiveSelected || needsOverwriteConfirm;
 
   return (
@@ -567,7 +567,13 @@ export function RestoreArchiveModalView({
         {slots.error ? (
           <EmptyState title={tr("saveArchives.unavailable")} hint={errorText(slots.error)} />
         ) : oldCopy ? (
-          <Banner tone="info">{tr("saveArchives.oldCopyRestoreNote", { folder: archive.sourceSubdir ?? "" })}</Banner>
+          currentOpt?.occupied ? (
+            <Banner tone="warn">
+              {tr("saveArchives.oldCopyExists", { folder: archive.sourceSubdir ?? "", file: currentOpt.existingFile ?? currentOpt.file })}
+            </Banner>
+          ) : (
+            <Banner tone="info">{tr("saveArchives.oldCopyRestoreNote", { folder: archive.sourceSubdir ?? "" })}</Banner>
+          )
         ) : (
           <Field label={tr("saveArchives.restoreSlot")} htmlFor="restore-slot">
             <Select
@@ -592,16 +598,16 @@ export function RestoreArchiveModalView({
           </Field>
         )}
         {allOccupied && <Banner tone="warn">{tr("saveArchives.restoreAllFull")}</Banner>}
-        {currentOpt?.occupied && (
+        {!oldCopy && currentOpt?.occupied && (
           <div className="k-stack" style={{ gap: 10 }}>
             <Banner tone="warn">
-              {tr(oldCopy ? "saveArchives.oldCopyExists" : "saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
+              {tr("saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
             </Banner>
             <Toggle
               checked={confirmOverwrite}
               disabled={!freshSlots}
               onChange={onConfirmOverwrite}
-              label={tr(oldCopy ? "saveArchives.oldCopyReplace" : "saveArchives.restoreOverwriteConfirm")}
+              label={tr("saveArchives.restoreOverwriteConfirm")}
             />
           </div>
         )}
