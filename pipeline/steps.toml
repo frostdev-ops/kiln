@@ -279,7 +279,7 @@ src     = ["pipeline/run/runtime-env.sh", "VERSION", "agent/skills/kiln-modding/
 deps    = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-eml-inspect-linux", "third-party-shroudlink",
            "third-party-enshwick", "third-party-shroudforge", "third-party-prepass", "fetch-dotnet-win"]
 kind    = "pack"
-out     = ["*/**"]
+out     = ["kiln-runtime.json", "*/**"]
 env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 2
