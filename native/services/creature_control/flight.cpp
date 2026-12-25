@@ -75,7 +75,7 @@ constexpr uint32_t kStopSequence = 20;  // Flying.stopFlyingSequence, 16 bytes (
 // A ground order (KILN_FLIGHT_VELOCITY_ON_GROUND): the feet ride this far above the surface. It looks ahead at the
 // body's front and at least a metre on, about a metre apart, at three places at most, and stops at water deeper than
 // half a metre or a third of the body's height.
-constexpr double kWalkGap = 0.1, kWalkAhead = 1, kWalkWater = 0.5;  // kiln-game-value: not a game value: Kiln's own bounds for a flyer that walks
+constexpr double kWalkGap = 0.1, kWalkAhead = 1, kWalkWater = 0.5, kWalkStand = 0.3;  // kiln-game-value: not a game value: Kiln's own bounds for a flyer that walks
 constexpr int kWalkLooks = 3;
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
 constexpr char kRiddenRow[] = "creature_control.flight.ridden";
@@ -134,6 +134,8 @@ struct Flight {
     bool held = false;       // at its place: the engine sees it stand
     bool keep_down = false;  // `order` stays on the ground: its height comes from the ground (walk_velocity)
     uint32_t walk = 0;       // KILN_FLIGHT_WALK_*: what became of such an order in this step
+    bool walked = false;     // `stand`: where the last step of such an order took it, at the height it needed there
+    KilnVec3 stand{};
     bool to_place = false;   // the step before this Pre went to a place, and `before` is the velocity from before it
     FlightVector before{};
     FlightTurn ran{};      // what the step before this Pre was given, all zero when Kiln gave it nothing
@@ -633,12 +635,15 @@ FlightVector walk_velocity(Flight& f, double seconds) {
     if (f.ground == KILN_FLIGHT_GROUND_FOUND) below = p.y - f.height;
     else if (surface(p.x, p.z, p.y + step_up, p.y - kGroundRayNear, &below) != KILN_LANDING_OK) return {};
     const double speed = std::hypot(f.order.x, f.order.z);
-    const bool high = p.y - below > step_up + kWalkGap;
+    const double front = shape.radius + speed * seconds + kWalkGap;  // where the step takes the body's front
+    // It rides as high as its front needs: on a slope or on stairs well above the ground under its middle. Only above
+    // the most that can be is it in the air.
+    const double most = below + step_up + shape.slope * front + kWalkGap;
+    const bool high = p.y > most;
     uint32_t state = high ? KILN_FLIGHT_WALK_COMING_DOWN : KILN_FLIGHT_WALK_ON_GROUND;
     double rest = below + kWalkGap;
     if (speed > kNoWay) {
         const double dx = f.order.x / speed, dz = f.order.z / speed;
-        const double front = shape.radius + speed * seconds + kWalkGap;  // where the step takes the body's front
         const double far = std::max(front, kWalkAhead + speed * seconds + kWalkGap);
         if (high) {
             // In the air only what reaches up past the feet by more than it steps stops it.
@@ -653,7 +658,7 @@ FlightVector walk_velocity(Flight& f, double seconds) {
         } else {
             double at[kWalkLooks]{};
             int looks = 0;
-            const int parts = std::clamp(static_cast<int>(std::ceil(front / kWalkAhead)), 1,
+            const int parts = std::clamp(static_cast<int>(std::ceil(std::min<double>(front / kWalkAhead, kWalkLooks))), 1,
                                          far > front ? kWalkLooks - 1 : kWalkLooks);
             for (int i = 1; i <= parts; ++i) at[looks++] = front * i / parts;
             if (far > front) at[looks++] = far;
@@ -694,7 +699,15 @@ FlightVector walk_velocity(Flight& f, double seconds) {
     const bool stopped = state == KILN_FLIGHT_WALK_LEDGE || state == KILN_FLIGHT_WALK_STEEP ||
                          state == KILN_FLIGHT_WALK_WATER;
     FlightVector v{stopped ? 0 : f.order.x, 0, stopped ? 0 : f.order.z};
-    if (stopped) rest = below + kWalkGap;
+    if (stopped || speed <= kNoWay) {
+        // Standing, it keeps the height it came there with: lower, its front would be pressed into the slope.
+        const bool there = f.walked && std::hypot(f.stand.x - p.x, f.stand.z - p.z) < kWalkStand;
+        rest = there ? std::clamp(f.stand.y, below + kWalkGap, most) : below + kWalkGap;
+    } else if (!high) {
+        f.walked = true;
+        f.stand = {p.x + v.x * seconds, rest, p.z + v.z * seconds};
+    }
+    if (state == KILN_FLIGHT_WALK_ON_GROUND && p.y - rest > step_up + kWalkGap) state = KILN_FLIGHT_WALK_COMING_DOWN;
     // Up or down to where it rides, no faster than it climbs or goes.
     const double limit = std::max<double>(f.tuning.climb_mps, speed), away = rest - p.y;
     if (std::abs(away) >= 0.02) v.y = static_cast<float>(std::clamp(away / seconds, -limit, limit));

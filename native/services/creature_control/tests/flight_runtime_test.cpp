@@ -2405,6 +2405,37 @@ void test_ground_order_on_level_and_uneven_ground() {
         v = w.step({-6, 0, 0});
         CHECK(v.x == -6 && v.y <= 0 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
     }
+    {
+        // A wide body goes up a slope as high as its front needs, well above the ground under its middle: it is not in
+        // the air there, and it stays at that height when it stands.
+        Walker w(3605, 2.0f);
+        plane(w.h, 30, 4);
+        const double rise = 0.5773502691896257;  // the tangent of 30 degrees
+        const auto moved = [&](FlightVector order) {
+            const auto v = w.step(order);
+            auto& at = w.body->position;
+            at = {at.x + v.x / 60, at.y + v.y / 60, at.z + v.z / 60};
+            CHECK(w.state() == KILN_FLIGHT_WALK_ON_GROUND);
+            return v;
+        };
+        for (int i = 0; i < 20; ++i) moved({6, 0, 0});  // up to that height first
+        for (int i = 0; i < 60; ++i) {
+            const auto v = moved({6, 0, 0});
+            CHECK(v.x == 6 && v.y > 3 && v.y < 4);  // as steep as the ground: tan 30 degrees of 6
+        }
+        const double over = w.body->position.y - w.body->position.x * rise;
+        CHECK(over > 0.7 && over < 0.9);
+        for (int i = 0; i < 10; ++i) CHECK(std::abs(moved({}).y) < 0.01f);
+        // Somewhere else it stands on what is there.
+        w.body->position = {40, 40 * rise + 0.8, 0};
+        CHECK(w.step({}).y < -1);
+    }
+    {
+        Walker w(3606, 2.0f);  // on level ground the same height is a way down
+        w.body->position = {0, 1.2f, 0};
+        const auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
 }
 
 void test_ground_order_stops() {

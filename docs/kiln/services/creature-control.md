@@ -411,10 +411,11 @@ private void Walk(ControlLeaseSnapshot now)
 ```
 
 - A step it takes is what the game lets the body step up, at least half a metre. On a slope a wide body rides as high as
-  the ground under its front needs.
+  the ground under its front needs, and stands at that height too.
 - Only terrain and buildings are looked for. A prop, a door or a creature in the way is met by the body's collision, as
   in flight. A ceiling less than about a metre and a half above the ground reads as a wall.
-- While it walks it uses up to three more voxel rays a step.
+- A flight uses one voxel ray a step, and up to three more while it walks. All mods share the server's budget (64 a step
+  by default), so with many walking at once some stand and read `Unknown` until there are rays for them again.
 - During a landing at a run the order gives only the way over the ground; the landing sinks it.
 - A server from before Kiln 1.0 answers `FlightResult.Unavailable` and carries nothing out.
 
