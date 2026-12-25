@@ -252,20 +252,34 @@ the server's steps a second and the machine's load (`health`).
 A lab mod is built once for its sources and the Kiln it is compiled against, and its part holds only its own files. What Kiln's projects compile to is
 kept beside the parts, so after a change in one mod only that mod is compiled.
 
-## As a step of the engine
+## The gate of a release
+
+Before a release goes out, its finished files have to pass the labs `labs/gate-*` on real servers (`gate = true`, and the name begins with `gate-`):
+
+    tools/pipe/pipe run release-gate --input release=FOLDER
+
+| Lab | It would have stopped |
+|---|---|
+| `gate-start` | a Kiln that does not come up without a mod, or lacks something that the last release had |
+| `gate-stop` | a server that comes back with less, or more, than it saved last, and one that does not end when asked |
+| `gate-old-save` | a world of the last release that does not open, or does not open there again |
+| `gate-update` | files of the last release that stay behind and break the new one; settings that go |
+| `gate-storage` | the extra storage that lost items on the way between two servers (0.2.0-dev.33.32) |
+| `gate-weapon-hits` | hits that were lost beside mods that listen to them (0.2.0-dev.33.31) |
+| `gate-loaders` | EML, ShroudForge and Enshwick mods that do not load any more |
+| `gate-own-mods` | our published mods that do not load beside each other, and a villager that a mod asked for something and that stood still without a reason (0.2.0-dev.33.33) |
+
+Each is a step of the engine ([pipeline/checks/gate.toml](../pipeline/checks/gate.toml)), and all of them run side by side. The two Kilns, this one and the
+last released one ([last-release.toml](../pipeline/checks/last-release.toml)), are laid out from their release files and never from a build folder. The players' library
+`kiln-labbot.dll` is in no release: the step `gate-labbot` builds it from the release's own source archive, with the stamp that its runtime names. It lies
+beside the server's files only in the lab.
 
 A step of `kind = "lab"` finds the parts in `$PIPE_PARTS` ([tools/pipe/README.md](../tools/pipe/README.md)), and `pipe lab run` leaves its evidence as
-the step's output `lab/`:
+the step's output `lab/`. The engine makes the second try of a red step, so none is made here. Such a step has no packages of NuGet: `gate-lab-mods` brings them
+and builds the lab mods of all gates, as parts under the hash of their sources. So both steps name the same sources.
 
-```toml
-[check.gate-lab]                               # one step for each scenario
-discover = "labs/*/scenario.toml"
-name     = "path"
-run      = "pipeline/run/gate-lab.sh {dir}"    # … pipe lab run "$(basename "$1")" --runtime "$PIPE_DEP/…" --tools "$PIPE_DEP/…"
-kind     = "lab"
-out      = ["lab/**"]
-ram_gb   = 4                                   # the server takes 1.8 to 2.4
-```
+A server that gets its processor time late answers nothing about blows. The release runs the labs before everything else on the machine
+(`PIPE_FIRST=gate-lab`), and a lab with `needs = ["steady"]` on a server below 54 steps a second is UNSURE, not red.
 
-The engine makes the second try of a red step, so none is made here. Such a step has no packages of NuGet, so the lab mods must be parts
-already, or a dependency brings what their build needs. There is no such step yet.
+What no lab here sees: the player's own game with Kiln in it, a kill in the very middle of a write, and mods that are not public. For those, `pipe lab run gate-own-mods --also
+own-mods=FOLDER` takes any folder with `kiln/mods/`.
