@@ -2,7 +2,7 @@
 # The AppImage of one launcher kind starts here and passes its own --selftest, on a display, a home and a data folder of its own.
 # usage: check-appimage.sh linux direct | nexus/linux nexus
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 source pipeline/run/private-display.sh
 mkdir "$TMPDIR"/{home,data,tmp}
 code=0

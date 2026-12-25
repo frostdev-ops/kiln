@@ -2,7 +2,7 @@
 # The offline library checker (tools/package/library-check.sh): sdk/library-check/ and its zip match, pass the audits, and work with
 # sdk/kiln both in place and unpacked beside a copy of kiln that stands alone.
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 sdk=$PIPE_IN/release/sdk
 # the checker is a .NET program: it looks for .NET in DOTNET_ROOT, and a step's environment has none
 DOTNET_ROOT=$(dotnet --list-runtimes | sed -n 's|^Microsoft\.NETCore\.App 10\..* \[\(.*\)/shared/Microsoft\.NETCore\.App\]$|\1|p' | tail -1)
