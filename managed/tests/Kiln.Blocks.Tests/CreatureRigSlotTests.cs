@@ -101,6 +101,17 @@ public sealed class CreatureRigSlotTests : IDisposable
     }
 
     [Fact]
+    public void AGraphThatDoesNotDecodeIsNotReadOnEveryCall()
+    {
+        var bad = Guid.NewGuid();
+        _graph = new([], 0, "its bytes end too soon");
+        Assert.Empty(CreatureVisuals.Names(bad, ulong.MaxValue, null));
+        Assert.Empty(CreatureVisuals.Names(bad, ulong.MaxValue, null));
+        Assert.Single(_asked);
+        Assert.Contains("its bytes end too soon", Assert.Single(_said));
+    }
+
+    [Fact]
     public void ANewWorldReadsAgain()
     {
         var copy = Guid.NewGuid();

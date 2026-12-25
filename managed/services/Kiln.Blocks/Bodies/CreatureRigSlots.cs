@@ -12,8 +12,9 @@ internal static class CreatureRigSlots
     private const string SkeletonType = "keen::ModelHierarchyResource";
     private const int SlotCount = 36;
 
-    /// <summary>A graph as read: each game slot's joint, and how many joints its skeleton has (0: not read).</summary>
-    internal sealed record Graph(IReadOnlyList<long> Joints, int JointCount);
+    /// <summary>A graph as read: each game slot's joint, and how many joints its skeleton has (0: not read).
+    /// <paramref name="Broken"/>: it is there and does not decode, with why.</summary>
+    internal sealed record Graph(IReadOnlyList<long> Joints, int JointCount, string? Broken = null);
 
     // Seams for tests.
     internal static Func<Guid, (Graph? Graph, string Why)> Read = ReadGame;
@@ -47,7 +48,8 @@ internal static class CreatureRigSlots
                 if (Unread.Add(graph)) Say(NoPoints(graph, why));
                 return 0;
             }
-            if (Mask(read) is { } found) mask = found;
+            if (read.Broken is { } broken) Say(NoPoints(graph, broken));
+            else if (Mask(read) is { } found) mask = found;
             else Say(NoPoints(graph, $"its slot table has {read.Joints.Count} entries or names a joint its skeleton does not have"));
             Masks[graph] = mask;
             return mask;
@@ -91,9 +93,13 @@ internal static class CreatureRigSlots
                 : 0;
             return (new Graph(joints, count), "");
         }
+        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException)
+        {
+            return (null, e.Message);  // gone or changed while it was read
+        }
         catch (Exception e) when (MoveRuntime.Readable(e) || e is InvalidDataException or InvalidCastException or OverflowException)
         {
-            return (null, e.Message);
+            return (new Graph([], 0, e.Message), "");  // the same bytes would fail again: not read on every call
         }
     }
 }
