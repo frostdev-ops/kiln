@@ -74,6 +74,8 @@ export interface RentedPlan {
   uploadBytes: number;
   uploadFiles: number;
   notes: string[];
+  /** boot mods going to a server that can give them no game data (an older Kiln and no boot snapshot): a warning */
+  bootOldKiln?: { mods: string[]; kiln: string; needs: string } | null;
 }
 
 export interface RentedStatus {

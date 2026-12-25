@@ -3276,7 +3276,9 @@
         "stoppedHint": "Um servidor rodando mantém esses arquivos abertos: pare-o antes e inicie de novo depois.",
         "write": "Gravar no servidor",
         "written": "Gravado no servidor",
-        "restartHost": "Reinicie o servidor pelo painel da hospedagem para carregar a mudança."
+        "restartHost": "Reinicie o servidor pelo painel da hospedagem para carregar a mudança.",
+        "bootOldKilnTitle": "Este servidor precisa de um Kiln mais recente",
+        "bootOldKiln": "Mods que leem os dados do jogo enquanto o servidor inicia: {mods}. O Kiln deste servidor ({kiln}) não consegue fornecê-los. Atualize o Kiln no servidor para {needs} ou mais recente, antes ou depois de gravar esta alteração."
       },
       "drop": {
         "title": "Adicionar mods ao servidor",

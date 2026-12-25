@@ -248,6 +248,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         notes,
         changes,
         base,
+        boot_old_kiln: None,
     };
     crate::util::write_json_atomic(&pd.join("plan.json"), &p)?;
     Ok(p)

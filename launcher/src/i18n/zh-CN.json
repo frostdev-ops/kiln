@@ -3536,7 +3536,9 @@
         "stoppedHint": "运行中的服务器会占用这些文件：请先停止，完成后再启动。",
         "write": "写入服务器",
         "written": "已写入服务器",
-        "restartHost": "请在服务商面板中重启服务器以载入更改。"
+        "restartHost": "请在服务商面板中重启服务器以载入更改。",
+        "bootOldKilnTitle": "此服务器需要更新版本的 Kiln",
+        "bootOldKiln": "会在服务器启动时读取游戏数据的模组：{mods}。此服务器的 Kiln（{kiln}）无法向它们提供数据。请在写入此更改之前或之后，将服务器上的 Kiln 更新到 {needs} 或更新版本。"
       },
       "drop": {
         "title": "向服务器添加模组",

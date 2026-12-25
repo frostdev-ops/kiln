@@ -406,6 +406,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         upload_bytes: changes.iter().map(Change::upload_bytes).sum(),
         upload_files: changes.iter().map(|c| match c { Change::Add { files, .. } | Change::Replace { files, .. } => *files, _ => 0 }).sum(),
         notes: plan_notes,
+        boot_old_kiln: boot_old_kiln(s, &m, &changes)?,
         changes,
         base: Default::default(),
     };
@@ -413,6 +414,61 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     p.base = mirror::fingerprint_of(&listing, &p.places());
     crate::util::write_json_atomic(&here.plan_file(), &p)?;
     Ok(p)
+}
+
+/// The Kiln the server runs: its receipt's version, else what its dinput8.dll says.
+fn server_kiln(mirror: &Path) -> Option<String> {
+    if let Some(r) = crate::install::read_receipt(mirror).ok().flatten() {
+        return Some(r.runtime.version);
+    }
+    let class = crate::pe::classify_proxy(&mirror.join(super::transport::PROXY)).ok()?;
+    (class.kind == crate::pe::ProxyKind::Kiln).then_some(class.version).flatten()
+}
+
+/// The name of the mod at `unit` (a folder or a .kiln package in kiln/mods) when it runs in the boot phase on a server.
+fn boot_mod_at(mirror: &Path, unit: &str) -> Option<String> {
+    if !unit.to_ascii_lowercase().starts_with("kiln/mods/") {
+        return None;
+    }
+    let p = RPath::new(unit).ok()?.on(mirror);
+    let m = if p.is_file() && crate::mod_package::is_package(&p) {
+        crate::mod_package::manifest(&p).ok()?
+    } else if p.join(crate::paths::game::DISABLED_MARKER).exists() {
+        return None;
+    } else {
+        crate::manifest::read_kiln(&p).ok()?
+    };
+    (m.boot && m.side != crate::manifest::Side::Client).then(|| if m.name.is_empty() { m.id } else { m.name })
+}
+
+/// The boot mods this change puts on the server (new, updated or switched on) when the server's Kiln cannot read the
+/// game's own files and no boot snapshot is there.
+fn boot_old_kiln(s: &mut Session, mirror: &Path, changes: &[Change]) -> Result<Option<plan::BootOldKiln>> {
+    let needs = plan::OWN_FILES_SINCE;
+    let Some(kiln) = server_kiln(mirror).filter(|v| crate::bundle::compare_versions(v, needs).is_lt()) else {
+        return Ok(None);
+    };
+    let mut mods: Vec<String> = changes.iter()
+        .filter_map(|c| match c {
+            Change::Add { path, .. } | Change::Replace { path, .. } | Change::SwitchOn { path } => Some(path),
+            Change::Move { to, .. } => Some(to),
+            Change::Remove { .. } | Change::SwitchOff { .. } => None,
+        })
+        .filter_map(|p| boot_mod_at(mirror, p))
+        .collect();
+    mods.sort();
+    mods.dedup();
+    if mods.is_empty() {
+        return Ok(None);
+    }
+    // a snapshot made for the server (by hand, or copied there) still serves them; a listing that fails tells nothing
+    let snapshot = match s.list(&RPath::new("kiln/data/boot-gamedata")?) {
+        Ok(entries) => entries.unwrap_or_default().iter()
+            .any(|e| e.kind == super::transport::Kind::Dir && e.name.len() == 32 && e.name.bytes().all(|c| c.is_ascii_hexdigit())),
+        Err(e) if e.code == ErrorCode::Canceled => return Err(e),
+        Err(_) => false,
+    };
+    Ok((!snapshot).then(|| plan::BootOldKiln { mods, kiln, needs: needs.into() }))
 }
 
 /// The plan waiting for the player, if any.
