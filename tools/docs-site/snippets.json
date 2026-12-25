@@ -13,6 +13,11 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
+    "docs/kiln/services/fishing.md": { "cover": "all", "fences": { "1": { "wrap": "file" }, "2": { "wrap": "file" } } },
+    "docs/kiln/services/world-finds.md": { "cover": "all", "fences": {
+        "1": { "wrap": "method", "stubs": ["WorldPosition playerPos"] },
+        "2": { "wrap": "method", "stubs": ["WorldPosition pos", "int col", "int row"] },
+        "3": { "wrap": "method", "stubs": ["WorldPosition pos", "int col", "int row"] } } },
     "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" } } },
     "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
@@ -290,6 +295,7 @@
     "docs/kiln/modding/registries/difficulty.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/difficultyPresets.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/difficultyUi.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/registries/fishing.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/fog.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/intro.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/mapMarkerLooks.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
