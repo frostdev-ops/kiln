@@ -93,7 +93,8 @@ default that happens in Kiln's early plugin phase (`kiln_plugin_early`), before 
    and the loader's scan can still race Kiln's hooks.
 
 Enshwick's log stays `<game>/logs/enshwick_<date and time>.log`. For a minute after the start, Kiln copies its key lines into
-`kiln/logs/kiln.log` as `[enshwick:log] ...`. `kiln/state/enshwick.json` holds the plugin's status, the loader path and
+`kiln/logs/kiln.log` as `[enshwick:log] ...`. What a mod itself writes is in neither: Enshwick gives each mod its own file,
+`<game>/logs/<mod id>_<date and time>.log`. `kiln/state/enshwick.json` holds the plugin's status, the loader path and
 version (`loaderVersion`: of the loader Kiln ships from its tag file, of the game's own from its log), the `release`
 answer and one line per mod folder (form, origin, action).
 
@@ -197,9 +198,10 @@ Dedicated lab servers (Steam build 27410843, Wine 9.0) with example mods from En
 | data packs `you.material-stacks`, `you.recipe-cost-and-time`, `you.storage-slots` | the server starts and stays up. Through `kiln.content`: the five materials stack to 999, three recipes take half the time and less material. Enshwick logs the new slot counts of five storage boxes. |
 | Luau mods `you.welcome`, `you.trail`, `you.shrine` | the server starts and stays up. Kiln counts one more quest and skill node (trail) and one more item and recipe (shrine). When a lab bot joins, `you.welcome` records the visit in its world store. |
 | all six together | as above |
+| all six and two DLL mods: Enshwick's `hello-c`, built for 1.0.0 and for alpha.14 | the server starts and stays up. Enshwick initialises the one built for 1.0.0 (it only writes a line to its own log). It skips the one built for alpha.14, and `kiln.log` has the line with the reason (E2001). |
 
 A lab bot is not a game client. No lab has seen a player with a game client, so not what the mods show a player
-either, and no lab has run a DLL mod built for 1.0.0.
+either, and no lab has run a DLL mod that changes the game.
 
 ## Coverage
 
