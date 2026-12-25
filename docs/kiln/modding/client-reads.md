@@ -117,3 +117,34 @@ default for Interact, Jump, Glide and the two attacks: for another action nobody
 the game's two presets are not in the file, so beyond Interact `Pad` is known only for buttons the player set in their own
 scheme.
 
+## A character's voice and look
+
+The voice a character speaks with is part of its look, which the game sends to every player. `Appearance.ClientOf` reads
+it, for the local player or any other the game draws:
+
+```csharp
+if (Appearance.ClientOf(Client.LocalPlayer) is { Voice: { IsNone: false } voice })
+    PickLines(voice.DisplayName);
+```
+
+Null means this game cannot tell. It is the game's own look, without what Kiln's look layer adds.
+
+## The player and the others
+
+Shroud time and what a player is doing are read with the members a server uses, which answer on a joined client too:
+
+```csharp
+var me = PlayerStates.Read(Client.LocalPlayer);
+if (me?.ShroudTimeLeft is { } left)
+    ShowShroud(left, me.ShroudResistance, me.ShroudResistanceMax);
+if (Client.TryGetOtherPlayers(out var others))
+    foreach (var other in others)
+        if (PlayerStates.Check(other.Entity, PlayerStateId.Gliding) == true)
+            ShowGlider(other.DisplayName);
+```
+
+What an effect takes off the time is on the attribute sheet, `new Player { Entity = Client.LocalPlayer }.Attributes()`
+(`ShroudTimeReduction`). Of another player a joined client has what the server sends to draw them: what they are doing,
+not their numbers. The animation graph a character plays is `ActorAnimations.ScreenGraphOf`. The raw terrain round a
+point and whether it is loaded are [`Queries.ReadCells` and `Queries.IsAreaLoaded`](../services/queries.md#the-cells-themselves-and-what-is-loaded-since-10).
+

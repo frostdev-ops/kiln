@@ -1264,4 +1264,16 @@ public sealed class AppearanceTests : IDisposable
         }
         finally { CharacterEditorRuntime.ResetForTests(); }
     }
+
+    [Fact]
+    public void A_look_this_game_cannot_read_is_unknown_never_a_made_up_one()
+    {
+        var look = Preset().Look;
+        Assert.Equal(look, Appearance.Seen(true, Component(look)));
+        Assert.Equal(look.Voice, Appearance.Seen(true, Component(look))!.Voice);
+        Assert.Null(Appearance.Seen(false, Component(look)));                       // not here, or not read
+        Assert.Null(Appearance.Seen(true, new byte[CharacterLook.ComponentSize]));  // not set up yet
+        Assert.Null(Appearance.Seen(true, new byte[8]));
+        Assert.Null(Appearance.ClientOf(default));
+    }
 }

@@ -74,6 +74,31 @@ public static class Appearance
     [ServerOnly, TickThreadOnly]
     public static CharacterLook? GameLook(EntityId character) => AppearanceRuntime.GameLook(character);
 
+    /// <summary>The look the player's own game holds for a character: the local player's or any other the game draws, also
+    /// for a player who joined a server that has neither Kiln nor the mod (the game sends every character's look to every
+    /// player). Its <see cref="CharacterLook.Voice"/> is the voice that character speaks with. The game's look only, without
+    /// Kiln's overlay (<see cref="Of"/> on the server has that). Read when asked, nothing is kept. Since 1.0.</summary>
+    /// <param name="character">A player's or a villager's entity, e.g. <c>Client.LocalPlayer</c>.</param>
+    /// <returns>The look; null when this game cannot tell: no such character here, not set up yet, a dedicated server, or a
+    /// game build on which its entities cannot be read. Not seen in a running game yet.</returns>
+    /// <exception cref="InvalidOperationException">As <see cref="WorldConcurrent.ReadBytes"/>: not in a mod's code.</exception>
+    [ClientOnly]
+    public static CharacterLook? ClientOf(EntityId character)
+    {
+        if (character.IsNone || !Client.IsClient) return null;
+        var opened = WorldConcurrent.Open(character, WorldKind.Client);
+        if (!opened.IsOk) return null;
+        Span<byte> setup = stackalloc byte[CharacterLook.ComponentSize];
+        var read = WorldConcurrent.ReadBytes(opened.Value, "CharacterSetup", setup);
+        return Seen(read.Status == ReadStatus.Ok && read.Written == setup.Length, setup);
+    }
+
+    // all zero is a setup the game has not filled yet, not a look
+    internal static CharacterLook? Seen(bool read, ReadOnlySpan<byte> setup) =>
+        read && setup.Length == CharacterLook.ComponentSize && setup.IndexOfAnyExcept((byte)0) >= 0
+            ? CharacterLook.DecodeComponent(setup)
+            : null;
+
     /// <summary>Gives the character <paramref name="look"/>: <see cref="CharacterLookChangingEvent"/> (source
     /// <see cref="LookChangeSource.Mod"/>) first, then the game's bytes and the overlay, then
     /// <see cref="CharacterLookChangedEvent"/>. Every game client sees the change; Kiln clients see the overlay too. The

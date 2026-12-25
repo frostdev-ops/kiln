@@ -69,3 +69,4 @@ static Kiln.Visuals.OverlaysChanged -> System.Action<Kiln.EntityId>?
 static Kiln.Visuals.OverlaysOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.OverlayState!>!
 static Kiln.Visuals.SetLocalOverlayPreview(Kiln.OverlayLayer! layer) -> void
 static Kiln.Visuals.SetOverlay(Kiln.EntityId entity, Kiln.OverlayLayer! layer) -> void
+[KILNX037]static Kiln.Appearance.ClientOf(Kiln.EntityId character) -> Kiln.CharacterLook?
