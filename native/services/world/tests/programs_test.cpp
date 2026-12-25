@@ -429,8 +429,11 @@ int main() {
         KilnStr fuel[]={kstr("Fuel")};
         KilnProgramDesc bad=sys("mod_bad");
         bad.read={fuel,1,0};  // a SYSTEM program that asks for a component
+        last_error.clear();
         check(reserve_boot_program("writer","bad",&bad,kWorldBitServer,kWorldBitServer)==KILN_ERR_INVALID_ARGUMENT &&
               why("writer","bad").find("a SYSTEM program iterates no entities")==0,"a declaration kiln.world does not accept: why");
+        check(last_error.find("program 'writer/bad' refused: a SYSTEM program iterates no entities")!=std::string::npos &&
+              last_error.find("mod_bad")==std::string::npos,"and its line names the mod and the key, not the engine's name");
         KilnProgramDesc held=sys("mod_full");
         check(reserve_boot_program("writer","full",&held,kWorldBitServer,kWorldBitServer)==KILN_OK && why("writer","full")=="-" &&
               why("writer","other")=="-" && why("other-mod","bad")=="-","a reserved program has no refusal; by mod and key");
@@ -441,6 +444,8 @@ int main() {
         KilnHandle h=0;
         check(bind_program(100,kstr("writer"),kstr("full"),held.each,nullptr,&h)==KILN_ERR_UNAVAILABLE &&
               why("writer","full")=="the world's program table is full (896/896)","refused by the world: unavailable, and why");
+        check(last_error.find("program writer/full refused: the world's program table is full (896/896)")!=std::string::npos &&
+              last_error.find("mod_full")==std::string::npos,"the world's refusal names it so too");
         check(reserve_boot_program("writer","full",&held,kWorldBitServer,kWorldBitServer)==KILN_ERR_INVALID_ARGUMENT &&
               why("writer","full").find("the name is taken")==0,"a name twice: why");
         // One side refused, the other not: each world's bind reads its own.
@@ -808,12 +813,12 @@ int main() {
               last_error.find("WORLD_SLOTS")==std::string::npos && last_error.find("flag")==std::string::npos &&
               last_error.find("native plugin")==std::string::npos,
               "the plain one is refused, as before, and no reason names a flag or a binder");
-        check(st(hm)==KILN_PROGRAM_ACTIVE && last_error.find("program mod_declaration refused")==std::string::npos &&
+        check(st(hm)==KILN_PROGRAM_ACTIVE && last_error.find("program some-mod/events refused")==std::string::npos &&
               slot(hm,"HitEvent")==1 && slot(hm,"PickupEvent")==2 && slot(hm,"DiedEvent")==3,
               "a mod's declaration out of the world's order registers, with this world's slots (RED before: refused)");
         // 33.23's reason, word for word (33.x names no flag and no binder)
         check(st(hn)==KILN_PROGRAM_REFUSED &&
-              last_error.find("program mod_native refused: the engine's type order differs from name order for these components "
+              last_error.find("program some-mod/native refused: the engine's type order differs from name order for these components "
                               "(name order, engine type index; * moves in the engine's order): events_in: DiedEvent #30*, "
                               "HitEvent #10*, PickupEvent #20*\n")!=std::string::npos &&
               slot(hn,"HitEvent")==2 && slot(hn,"DiedEvent")==1,
@@ -889,9 +894,9 @@ int main() {
         last_error.clear();
         register_into(world(0));
         check(st(hns)==KILN_PROGRAM_REFUSED &&
-              last_error.find("program mod_native_same refused: the engine's type order differs from name order for these "
+              last_error.find("program some-mod/native_same refused: the engine's type order differs from name order for these "
                               "components (name order, engine type index; * moves in the engine's order): ")!=std::string::npos &&
-              st(hls)==KILN_PROGRAM_REFUSED && last_error.find("program mod_late_same refused")!=std::string::npos &&
+              st(hls)==KILN_PROGRAM_REFUSED && last_error.find("program some-mod/late_same refused")!=std::string::npos &&
               last_error.find("native plugin")==std::string::npos,
               "for good: a later world whose type order differs from its names refuses a native binding, as in 33.23");
         check(st(hms)==KILN_PROGRAM_ACTIVE && in_call(hms,"PickupEvent")==1 && in_call(hms,"HitEvent")==2 &&

@@ -176,6 +176,11 @@ std::set<std::string> g_reasons;            // g_mutex: interned reasons (a smal
 // (program_refusal)
 std::map<std::pair<std::string, std::string>, std::array<std::string, KILN_WORLD_KINDS>> g_refusals;
 thread_local std::string t_refused;         // why this thread's last registration was refused (reserve_boot_program)
+thread_local std::string t_declaring;       // "<mod>/<key>" while a mod's declaration registers: its lines name it so
+struct Declaring {
+    Declaring(const std::string& mod, const std::string& key) { t_declaring = mod + "/" + key; }
+    ~Declaring() { t_declaring.clear(); }
+};
 const std::string kReasonWaiting = "waiting for a client world";
 const std::string kReasonNextWorld = "registered from the next client world";
 const std::string kReasonFaulted = "its callback faulted in this world (kiln.log says where); bind it again to run it";
@@ -189,7 +194,7 @@ void report_latch();  // the latch's row, once, after the locks are released (de
 void fault(Program* p, const char* what, unsigned long code) {
     p->state.store(KILN_PROGRAM_FAULTED);
     if (!p->fault_logged.exchange(true))
-        KW_E("program %s: %s (0x%08lx); the program is disabled", p->name.c_str(), what, code);
+        KW_E("program %s: %s (0x%08lx); the program is disabled", p->shown().c_str(), what, code);
 }
 
 // The engine's partial-iteration check (slice runner, after the update returns): ctx.index must be 0 or the slice's
@@ -242,7 +247,7 @@ bool counts_match(Program* p, ProgramCtx* ctx) {
     if (!p->fault_logged.exchange(true))
         KW_E("program %s: the engine's iterator layout differs from kiln.world's (engine T%u R%u W%u S%u OT%u O%u "
              "EI%llu EO%u, kiln T%u R%u W%u S%u OT%u O%u EI%u EO%u); disabled",
-             p->name.c_str(), t, r, w, s, ot, o, static_cast<unsigned long long>(ei), eo, p->T, p->R, p->W, p->S,
+             p->shown().c_str(), t, r, w, s, ot, o, static_cast<unsigned long long>(ei), eo, p->T, p->R, p->W, p->S,
              p->OT, p->O, p->EI, p->EO);
     return false;
 }
@@ -337,7 +342,7 @@ void fault_side(Program* p, Side& s, uint32_t kind, const char* what, unsigned l
     s.state.store(KILN_PROGRAM_FAULTED);
     s.reason.store(&kReasonFaulted);
     if (!s.fault_logged.exchange(true))
-        KW_E("program %s (%s): %s (0x%08lx); the program is disabled in this world", p->name.c_str(), world_name(kind), what, code);
+        KW_E("program %s (%s): %s (0x%08lx); the program is disabled in this world", p->shown().c_str(), world_name(kind), what, code);
 }
 
 // The counts the engine computed for this slice's iterator against the program's layout (the same in every world: it is
@@ -351,7 +356,7 @@ bool side_counts_match(Program* p, Side& s, uint32_t kind, ProgramCtx* ctx, uint
     if (!s.fault_logged.exchange(true))
         KW_E("program %s (%s): the engine's iterator layout differs from kiln.world's (engine T%u R%u W%u S%u OT%u O%u EI%u "
              "EO%u, kiln T%u R%u W%u S%u OT%u O%u EI%u EO%u); disabled in this world",
-             p->name.c_str(), world_name(kind), c.T, c.R, c.W, c.S, c.OT, c.O, c.EI, c.EO, p->T, p->R, p->W, p->S, p->OT,
+             p->shown().c_str(), world_name(kind), c.T, c.R, c.W, c.S, c.OT, c.O, c.EI, c.EO, p->T, p->R, p->W, p->S, p->OT,
              p->O, p->EI, p->EO);
     return false;
 }
@@ -378,7 +383,7 @@ void late_slice(Program* p, uint32_t kind, ProgramCtx* ctx) {
     const uint64_t n = g_late_slices.fetch_add(1, std::memory_order_relaxed) + 1;
     if ((n & (n - 1)) == 0)
         KW_W("program %s (%s): its world began to stop while a slice of it ran; the slice stopped before its next entity "
-             "(%llu so far)", p->name.c_str(), world_name(kind), static_cast<unsigned long long>(n));
+             "(%llu so far)", p->shown().c_str(), world_name(kind), static_cast<unsigned long long>(n));
 }
 
 // run_each for a side: its own callback, counters and fault state (the server world's are Program's). The world is checked
@@ -448,7 +453,7 @@ void dispatch_side(Program* p, uint32_t kind, ProgramCtx* ctx, const uint8_t* st
         const uint64_t n = g_other_world_slices.fetch_add(1, std::memory_order_relaxed) + 1;
         if ((n & (n - 1)) == 0)
             KW_W("program %s (%s): a slice of another world (storage 0x%llx, this registration's 0x%llx) was refused (%llu so far)",
-                 p->name.c_str(), world_name(kind), static_cast<unsigned long long>(at), static_cast<unsigned long long>(want),
+                 p->shown().c_str(), world_name(kind), static_cast<unsigned long long>(at), static_cast<unsigned long long>(want),
                  static_cast<unsigned long long>(n));
         return;
     }
@@ -533,7 +538,7 @@ void prune_unknown(Program& p, uintptr_t world) {
             keep.push_back(n);
             continue;
         }
-        KW_W("program %s: the world has no component '%s'; registered without it", p.name.c_str(), n.c_str());
+        KW_W("program %s: the world has no component '%s'; registered without it", p.shown().c_str(), n.c_str());
         p.pruned(n);
     }
     if (keep.size() == l.names.size()) return;
@@ -601,7 +606,7 @@ void register_into(uintptr_t world) {
             // laid out by this world's type indices: no provisional slot to agree with
             if (!engine_slots(*p, world, slots, why)) {
                 p->state.store(KILN_PROGRAM_REFUSED);
-                KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
+                KW_E("program %s refused: %s", p->shown().c_str(), why.c_str());
                 keep_refusal(*p, why);
                 continue;
             }
@@ -614,7 +619,7 @@ void register_into(uintptr_t world) {
             if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
             if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p, KILN_WORLD_SERVER))) {
                 p->state.store(KILN_PROGRAM_REFUSED);
-                KW_E("program %s refused: %s", p->name.c_str(), why.c_str());
+                KW_E("program %s refused: %s", p->shown().c_str(), why.c_str());
                 keep_refusal(*p, why);
                 continue;
             }
@@ -622,7 +627,7 @@ void register_into(uintptr_t world) {
         const uint16_t before = *count_at;
         if (before >= L.programs_max) {
             p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s refused: the world's program table is full (%u/%lld)", p->name.c_str(), before,
+            KW_E("program %s refused: the world's program table is full (%u/%lld)", p->shown().c_str(), before,
                  static_cast<long long>(L.programs_max));
             keep_refusal(*p, "the world's program table is full (" + std::to_string(before) + "/" +
                              std::to_string(L.programs_max) + ")");
@@ -631,7 +636,7 @@ void register_into(uintptr_t world) {
         const auto reg = gf::world::registerProgram::call(g_owner, reinterpret_cast<void*>(world), &p->desc, false);
         if (!reg.ok()) {
             p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s: RegisterProgram faulted (rc %d)", p->name.c_str(), static_cast<int>(reg.status));
+            KW_E("program %s: RegisterProgram faulted (rc %d)", p->shown().c_str(), static_cast<int>(reg.status));
             keep_refusal(*p, "RegisterProgram faulted (rc " + std::to_string(static_cast<int>(reg.status)) + ")");
             continue;
         }
@@ -640,7 +645,7 @@ void register_into(uintptr_t world) {
         const uintptr_t entry = world + L.programs_table + static_cast<uintptr_t>(after - 1) * L.programs_stride;
         if (!ok || after != before + 1 || *reinterpret_cast<const EngineDesc* const*>(entry) != &p->desc) {
             p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s: the engine refused it (duplicate name?) (ok=%d, count %u -> %u)", p->name.c_str(), ok,
+            KW_E("program %s: the engine refused it (duplicate name?) (ok=%d, count %u -> %u)", p->shown().c_str(), ok,
                  before, after);
             keep_refusal(*p, "the engine refused it (duplicate name?)");
             continue;
@@ -704,7 +709,7 @@ const std::string* intern_reason(const std::string& text) {  // g_mutex held
 void refuse_side(Program* p, Side& s, uint32_t kind, const std::string& why) {  // g_mutex held
     s.state.store(KILN_PROGRAM_REFUSED);
     s.reason.store(intern_reason(why));
-    KW_E("program %s refused for the %s: %s", p->name.c_str(), world_name(kind), why.c_str());
+    KW_E("program %s refused for the %s: %s", p->shown().c_str(), world_name(kind), why.c_str());
 }
 
 // A bind into a client world that refused a mod's declaration over the type order before the bind: the side's reason
@@ -868,12 +873,12 @@ void register_into_client(uintptr_t world) {
                     char text[96];
                     std::snprintf(text, sizeof text, "the engine's RegisterProgram faulted (0x%08lx)", step.code);
                     refuse_side(p, s, kind, text);
-                    latch_client(std::string(text) + " for " + p->name);
+                    latch_client(std::string(text) + " for " + p->shown());
                     ++refused;
                     continue;
                 }
                 case RegisterStep::MISMATCH: {
-                    const std::string text = "the client world's program table does not add up after RegisterProgram for " + p->name +
+                    const std::string text = "the client world's program table does not add up after RegisterProgram for " + p->shown() +
                                              " (ok=" + std::to_string(step.ok) + ", count " + std::to_string(step.before) + " -> " +
                                              std::to_string(step.after) + ")";
                     refuse_side(p, s, kind, text);
@@ -1114,7 +1119,7 @@ void programs_after_first_step(uintptr_t world) {
         if (flags & kEngineSkipped) {
             p->state.store(KILN_PROGRAM_SKIPPED);
             KW_E("program %s: the engine skips it (a required singleton is missing; engine flags 0x%x)",
-                 p->name.c_str(), flags);
+                 p->shown().c_str(), flags);
             keep_refusal(*p, "the engine skips it (a required singleton is missing)");
         }
     }
@@ -1129,14 +1134,16 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     if (!F.programs) return KILN_ERR_UNAVAILABLE;
     if (!d || d->size < sizeof(KilnProgramDesc)) return KILN_ERR_INVALID_ARGUMENT;
     const std::string name(sv(d->name));
+    // A mod's declaration is kiln_managed_<hashes> to the engine: its author knows it by the mod and the key.
+    const std::string shown = t_declaring.empty() ? name : t_declaring;
     auto refuse = [&](const char* why) {
-        KW_E("program '%s' refused: %s", name.c_str(), why);
+        KW_E("program '%s' refused: %s", shown.c_str(), why);
         t_refused = why;
         return KILN_ERR_INVALID_ARGUMENT;
     };
     if ((worlds & kWorldBitServer) && g_registered_once.load()) {
         KW_E("program '%s' refused: the server world has registered its programs already (register from "
-             "kiln_plugin_main or on_ready)", name.c_str());
+             "kiln_plugin_main or on_ready)", shown.c_str());
         return KILN_ERR_UNAVAILABLE;
     }
     if (!valid_name(name, false) || name.size() > 63) return refuse("name must be 1-63 characters [A-Za-z0-9_]");
@@ -1150,6 +1157,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     auto* p = new Program();  // never freed (the engine keeps &p->desc)
     p->owner = owner;
     p->name = name;
+    p->said = t_declaring;
     p->flags = d->flags & ~uint32_t{KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X};
     p->engine_slots = world_slots;
     p->each = d->each;
@@ -1178,7 +1186,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
             std::string s(sv(n.items[i]));
             if (!valid_name(s, kListMap[id] == M_SINGLETON)) {
                 delete p;
-                KW_E("program '%s' refused: bad name '%s' in %s", name.c_str(), s.c_str(), kListName[id]);
+                KW_E("program '%s' refused: bad name '%s' in %s", shown.c_str(), s.c_str(), kListName[id]);
                 t_refused = "bad name '" + s + "' in " + kListName[id];
                 return KILN_ERR_INVALID_ARGUMENT;
             }
@@ -1258,7 +1266,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     if (g_programs.size() + late_slots_kept(name) >= kMaxPrograms) {
         delete p;
         t_refused = "kiln.world holds " + std::to_string(kMaxPrograms) + " programs at most (all of Kiln's services and mods together)";
-        KW_E("program '%s' refused: kiln.world holds %d programs at most (all of Kiln's services and mods together)%s", name.c_str(),
+        KW_E("program '%s' refused: kiln.world holds %d programs at most (all of Kiln's services and mods together)%s", shown.c_str(),
              kMaxPrograms, g_programs.size() < kMaxPrograms ? "; the last is kept for Kiln's own write program (World.Write)" : "");
         return KILN_ERR_UNAVAILABLE;
     }
@@ -1266,7 +1274,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
         if (q->name == name) {
             delete p;
             t_refused = "the name is taken (the same mod and key twice?)";
-            KW_E("program '%s' refused: the name is taken", name.c_str());
+            KW_E("program '%s' refused: the name is taken", shown.c_str());
             return KILN_ERR_INVALID_ARGUMENT;
         }
     p->slot = static_cast<int>(g_programs.size());
@@ -1674,6 +1682,7 @@ KilnResult reserve_program(const std::string& mod, const std::string& key, const
     }
     KilnHandle handle = 0;
     const KilnProgramDesc laid = mod_layout(desc, kWorldBitServer);
+    const Declaring declaring(mod, key);
     const auto result = register_program(g_owner, &laid, &handle, false);
     if (result != KILN_OK) return result;
     Program* p = by_handle(handle);
@@ -1947,6 +1956,7 @@ KilnResult reserve_program_world(const std::string& mod, const std::string& key,
     }
     KilnHandle handle = 0;
     const KilnProgramDesc laid = mod_layout(desc, worlds);
+    const Declaring declaring(mod, key);
     const auto result = register_program_in(g_owner, &laid, &handle, false, worlds);
     if (result != KILN_OK) return result;
     std::string snapshot = reservation_text(desc, 1, declared_worlds);  // the interval every Kiln program gets
@@ -2147,7 +2157,7 @@ void programs_client_pre(const KilnTickInfo*) {
                 s.state.store(KILN_PROGRAM_SKIPPED);
                 s.reason.store(&kReasonSkipped);
                 KW_E("program %s: the engine skips it in the %s (a required singleton is missing; engine flags 0x%x)",
-                     p->name.c_str(), world_name(kind), flags);
+                     p->shown().c_str(), world_name(kind), flags);
             }
     }
     if (g_closing.load(std::memory_order_relaxed)) {  // unbound while a call ran: forgotten once it has finished
@@ -2275,7 +2285,7 @@ void programs_world_event(const KilnWorldEvent* e) {
                     forget_side_slots(p);
                     if (s.calls_in.load(std::memory_order_seq_cst) != 0) {
                         ++stuck;
-                        KW_E("program %s: a call was still running in the %s when it stopped", p->name.c_str(), world_name(kind));
+                        KW_E("program %s: a call was still running in the %s when it stopped", p->shown().c_str(), world_name(kind));
                     }
                 }
             if (stuck) {
