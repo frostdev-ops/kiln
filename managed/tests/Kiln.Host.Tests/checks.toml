@@ -4,6 +4,7 @@ reads = [
     "docs/kiln/services/assets.md",
     "managed/Kiln.Host/Kiln.Host.csproj",
     "managed/Kiln.LibraryCheck/Kiln.LibraryCheck.csproj",
+    "managed/services/Kiln.*/*.csproj",
     "mods/**/kiln.mod.json",
     "mods/samples/Community/**/gameFunctions.json",
     "mods/samples/Community/**/registries/*.json",
