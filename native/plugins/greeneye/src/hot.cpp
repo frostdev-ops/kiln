@@ -1442,10 +1442,14 @@ std::string ModuleBehind(const void* p)
     return "";
 }
 
-// Where the jump that was at s.target led (from the saved bytes: a relative jump counts from the target, not from the
-// copy), or null.
-const void* SavedDestination(const Slot& s)
+// Where the call or jump that was at s.target led, or null. A hook of Greeneye's own kept it (s.base): a "jmp [rip+x]"
+// found there now jumps through a pointer that leads to our thunk. A link in Kiln's chain has Kiln's way on in s.base
+// instead, and Kiln writes over the place itself, so the saved bytes still say it (a relative jump counts from the
+// target, not from the copy).
+const void* LedTo(const Slot& s)
 {
+    if (!s.chained)
+        return s.base;
     int32_t d = 0;
     void* p = nullptr;
     switch (jumppatch::KindOf(s.saved)) {
@@ -1525,8 +1529,7 @@ void WriteHookList()
             note = "  (could not compare with the exe on disk)";
         } else if (memcmp(s.saved, own, s.length) != 0) {
             const bool jump = s.call || jumppatch::KindOf(s.saved) != jumppatch::None;
-            // a redirected call keeps its old callee in s.base; for a jump it is where the saved jump led
-            const std::string who = jump ? ModuleBehind(s.call ? s.base : SavedDestination(s)) : "";
+            const std::string who = jump ? ModuleBehind(LedTo(s)) : "";
             if (!jump)
                 note = "  << changed before us (the bytes differ from the exe on disk)";
             else

@@ -2,8 +2,8 @@
 
 Kiln loads unmodified mods for **Greeneye Loader** 1.2.4 (API 3; MIT, [Greeneye0/greeneye-loader-enshrouded](https://github.com/Greeneye0/greeneye-loader-enshrouded))
 through `kiln/plugins/kiln-greeneye.dll`: The Worst Map Mod, Find, Quick Deposit, Town Portals, Embervale Teleport,
-Hollow Halls Progression. You do not need Greeneye's `dbgcore.dll`. Greeneye Loader does not start under Wine or
-Proton; on Kiln its mods do.
+Hollow Halls Progression. You do not need Greeneye's `dbgcore.dll`. Under Wine or Proton Greeneye Loader starts only
+since its 1.2.4, and only renamed to `dinput8.dll`; on Kiln its mods need neither.
 
 ## When a native mod hosts Greeneye mods
 
@@ -126,8 +126,13 @@ The mods start in `on_ready`, before the game's entry point, the moment Greeneye
 **The list of patched places (since 1.0).** After the mods started, `<game>/greeneye/hooks.txt` lists every place in
 the game's code that was patched for a Greeneye mod, in the format of Greeneye Loader 1.2.4's own list: the place
 (`exe+0x...`), `hook` or `call`, the number of bytes, and the mod. `<< patched before us` marks a place another mod, a
-tool or Kiln itself had patched first (the hook goes behind it). kiln.log says the same in one line. Places a hot
-reload hooked later are not listed. Not written while `kiln-greeneye` steps aside for another loader.
+tool or Kiln itself had patched first (the hook goes behind it), with the DLL that patch leads to when it can be told
+(`goes into creative.dll`). kiln.log says the same in one line. Places a hot reload hooked later are not listed. Not
+written while `kiln-greeneye` steps aside for another loader.
+
+**A mod that crashes the game while it starts** is skipped by
+[Kiln's crash guard](../modding/lifecycle.md#a-mod-that-crashes-the-start-since-10), with **Try again** in the launcher and
+on the Mods page. Greeneye Loader's own list of such mods (`greeneye/crashguard.txt`) is not read.
 
 ## Update checks (`updates` in `mod.json`)
 

@@ -12,6 +12,9 @@
 
 namespace kgreeneye {
 
+// The API Kiln can count on without knowing which Greeneye Loader is there: 3 came only with 1.2.4.
+constexpr int kOwnLoaderApi = 2;
+
 inline kcompat::own_off::Loader greeneye_own_loader(const std::filesystem::path& game, bool server, int api_max) {
     namespace oo = kcompat::own_off;
     oo::Loader l;
@@ -44,6 +47,10 @@ inline kcompat::own_off::Loader greeneye_own_loader(const std::filesystem::path&
         } else if (!std::filesystem::is_regular_file(e / oo::u8path(dll), ec)) {
             s.runs = false;
             s.why_not = "its DLL " + dll + " is missing";
+        } else if (api > kOwnLoaderApi) {
+            s.runs = false;
+            s.unsure = true;
+            s.why_not = "it needs Greeneye API " + std::to_string(api) + ", which only Greeneye Loader 1.2.4 and newer have";
         } else {
             s.on_text = "Greeneye Loader's own switch is on: its mod.json has no \"enabled\": false";
         }
