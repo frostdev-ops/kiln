@@ -26,13 +26,6 @@ done
 case $distribution in direct|nexus) ;; *) echo "--distribution direct|nexus" >&2; exit 2 ;; esac
 [[ $distribution == direct || -d $rel/nexus/linux ]] || { echo "start-test: no Nexus Linux build" >&2; exit 2; }
 rel=$(realpath -e -- "$rel")
-if [[ -z $version ]]; then
-  shopt -s nullglob
-  zips=("$rel"/runtime/kiln-runtime-*.zip)
-  shopt -u nullglob
-  ((${#zips[@]} == 1)) || { echo "start-test: --kiln-version VERSION (no single runtime/kiln-runtime-VERSION.zip to read it from)" >&2; exit 2; }
-  version=${zips[0]##*/kiln-runtime-} version=${version%.zip}
-fi
 default_out=start-test-$distro
 [[ $distribution == direct ]] || default_out+=-nexus
 out=$(realpath -m -- "${out:-$default_out}")
@@ -47,6 +40,13 @@ case $distro in
 esac
 [[ -n $image ]] || { echo "start-test: no Ubuntu base digest found" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "start-test: cannot reach the Docker daemon" >&2; exit 1; }
+if [[ -z $version ]]; then
+  shopt -s nullglob
+  zips=("$rel"/runtime/kiln-runtime-*.zip)
+  shopt -u nullglob
+  ((${#zips[@]} == 1)) || { echo "start-test: --kiln-version VERSION (no single runtime/kiln-runtime-VERSION.zip to read it from)" >&2; exit 2; }
+  version=${zips[0]##*/kiln-runtime-} version=${version%.zip}
+fi
 mkdir -p -- "$out"
 [[ -z $(ls -A -- "$out") ]] || { echo "start-test: --out must be empty: $out" >&2; exit 2; }
 chmod 700 "$out"
