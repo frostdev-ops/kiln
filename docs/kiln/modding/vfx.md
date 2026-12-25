@@ -136,10 +136,12 @@ the field. The game's own VFX take their own parameters the same way ([blocks.md
 
 ### Model particles
 
-Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. On the first start
-and after a game update it shows a soft round glow. Set `"fallbackTexture": "vfx/lantern.png"` on the particle
-to show your own sprite instead. Once the client has learned the model in a world, it draws the model from the
-next game start. Use `FallbackTexture` in C#.
+Give a particle a [rigid model](model-presentation.md) with `"model": "prop:Prop_Lantern_01"`. Your mod's own
+template or item with a model your mod ships ([a shape of your own](model-presentation.md#a-shape-of-your-own)) draws
+from the first start (since 0.2.0-dev.33.36; not yet seen in a real game). Any other model, the game's among them, shows
+a soft round glow on the first start and after a game update: once the client has learned it in a world, it draws it from
+the next game start. Set `"fallbackTexture": "vfx/lantern.png"` on the particle to show your own sprite until then. Use
+`FallbackTexture` in C#.
 
 ### Your own particle code
 Advanced: `"shader": {"file": "shaders/build/swirl.spv", "constants": [...]}` runs your own HLSL hooks on spawn, every tick and before drawing,
