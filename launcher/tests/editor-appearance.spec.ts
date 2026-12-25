@@ -922,3 +922,17 @@ test("Deck: a place's parts and colours are pad focus stops and a pick works", a
   expect((await model(page)).lookLayer.places).toEqual({ [PLACE]: { part: PLACED.fan, colors: [null, 0x2f7ad1, null] } });
   await page.screenshot({ path: "test-results/editor-places-deck.png" });
 });
+
+test("A mod's hairstyle that hides a region of the body: one line says the picture keeps it", async ({ page }) => {
+  const looks = withPlaces();
+  looks.items.find((i: { key: string }) => i.key === "character-looks:braids").regions = ["character-looks:top"];
+  await withModLooks(page, looks);
+  await open(page, false, NEW_KILN);
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  await expect(page.getByTestId("look-regions")).toHaveCount(0);
+  await addTile(page, "character-looks:braids").click();
+  await expect(page.getByTestId("look-regions")).toHaveText("The game also hides: Top of the head. This picture doesn't.");
+  await show(page, "hair");
+  await expect(page.locator('.ke-le-panel [data-testid="look-regions"]')).toBeVisible();
+});

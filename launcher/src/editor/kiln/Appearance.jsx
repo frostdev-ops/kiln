@@ -896,7 +896,12 @@ export default function Appearance({ model, setModel }) {
   const scene = { ...sceneWith(catalog, shown, modLooks), body: shown.body };
   const shape = layer ? shapeOf(layer.shape) : model.lookShape ?? null;
   const cards = layerCards(catalog, layer, modInfo, modLooks);
-  const fieldCard = (f) => <ModCard key={f} field={f} {...cards[f]} disabled={!editable} deckId={`look-mod-${f}`} onTakeOff={() => setLayer(clearLayer(layer, [f]))} />;
+  // a mod's hairstyle or beard can hide a region of the body too, which the picture keeps
+  const fieldRegions = (f) => (f === 'hair' || f === 'beard' ? modLooks.items.get(layer[f] >>> 0)?.regions : null);
+  const fieldCard = (f) => <React.Fragment key={f}>
+    <ModCard field={f} {...cards[f]} disabled={!editable} deckId={`look-mod-${f}`} onTakeOff={() => setLayer(clearLayer(layer, [f]))} />
+    <NotShown regions={fieldRegions(f)} modLooks={modLooks} />
+  </React.Fragment>;
   const mods = Object.fromEntries(Object.keys(cards).map((f) => [f, fieldCard(f)]));
   const parts = layerParts(layer);
   const partCards = parts.map(([slot, item]) => {
