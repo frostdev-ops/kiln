@@ -142,6 +142,34 @@ class ASmallBuild(SmallBuild):
         self.pipe("run", "x", want=0)
         self.assertEqual({"x/a", "x/b"}, set(self.verdicts()))
 
+    def alike(self, *scripts, more=""):
+        """Checks a, b, … that see the same files, one after another."""
+        for name, script in zip("abcd", scripts):
+            self.write(f"run/{name}.sh", f"#!/bin/bash\n{script}\n")
+        self.steps(STEPS + "".join(f'\n[step.{n}]\nrun = "run/{n}.sh"\nwhy = "{n}"\nkind = "check"\nsrc = ["run/*", "src/**"]\n{more}' for n, _ in zip("abcd", scripts)) +
+                   f'\n[target.alike]\nwhy = "t"\nsteps = {json.dumps(list("abcd"[:len(scripts)]))}\n')
+
+    def test_checks_with_the_same_files_share_a_folder(self):
+        say = 'pwd; [ "$PWD" = "$PIPE_SRC" ] || exit; ! touch src/new 2>/dev/null || exit; stat -c %h src/value.txt; ls -d src/main.cpp'
+        self.alike(say, say, say)
+        self.pipe("run", "alike", "--cores", "1", want=0)
+        said = {self.pipe("log", n, want=0).stdout for n in "abc"}
+        self.assertEqual(1, len(said), said)
+        self.assertRegex(said.pop(), r"/views/1\n\d+\nsrc/main.cpp\n$")
+        self.assertFalse(os.path.exists(f"{self.runs}/{self.newest_run()}/views"), "it is gone with the run")
+        self.write("run/c.sh", "#!/bin/sh\npwd\n")
+        self.steps(STEPS + '\n[step.c]\nrun = "run/c.sh"\nwhy = "c"\nkind = "check"\nsrc = ["src/**"]\n')
+        self.pipe("run", "c", want=0)
+        self.assertRegex(self.pipe("log", "c", want=0).stdout, r"/work/c.1/view/src\n$", "alone it has its own")
+
+    def test_a_check_that_leaves_something_in_the_shared_folder(self):
+        for spoil, what in (("chmod u+w src; echo 1 >src/more.txt", "views/1/src"), ("chmod u+w src; rm src/word.h", "views/1/src"),
+                            ("chmod u+w . src src/value.txt; echo 43 >src/value.txt", "views/1/src/value.txt")):
+            with self.subTest(spoil):
+                self.alike(spoil, "sleep 0.1")
+                r = self.pipe("run", "alike", "--cores", "1", want=4)
+                self.assertRegex(r.stdout, rf"wrote into an input \({what}[/a-z.]*\)")
+
     def test_only_a_lab_step_gets_the_parts(self):
         self.write("run/parts.sh", '#!/bin/sh\necho "${PIPE_PARTS-none}" >"$PIPE_OUT/said"\n')
         self.steps("".join(f'[step.{k}]\nrun = "run/parts.sh"\nwhy = "says where the parts are"\nkind = "{k}"\nout = ["said"]\n' for k in ("lab", "check"))

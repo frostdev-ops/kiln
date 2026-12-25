@@ -3,6 +3,7 @@
 
 Engine._runner() says what starts a step: the seal (seal.py) for what makes something, else run_step().
 """
+import collections
 import dataclasses
 import errno
 import fcntl
@@ -417,6 +418,8 @@ class Engine:
         self.laid = set()        # paths of the repository that lie in the run's source folder
         self.looks = {}          # file of the run's source folder -> how it looks as long as nobody writes into it
         self.whole = None        # the same for the folder with the whole repository, once a red step needed it
+        self.alike = collections.Counter()   # files of the repository -> how many checks see just these
+        self.views = {}          # the same files -> (the folder that those checks share, {what lies in it: how it looks})
         self.laying, self.sealing = threading.Lock(), threading.Lock()
         self.copies = {}         # copy of an input folder's file -> [lock, how it looks]
         self.began = time.monotonic()
@@ -449,7 +452,7 @@ class Engine:
         self._take_over()
         if os.environ.get("PIPE_SEAL") == "none":
             self.say("PIPE_SEAL=none: build and pack steps run outside the build image. What they make counts only on this machine, and no effect gives it out")
-        for d in ("work", "src", "whole", "in"):
+        for d in ("work", "src", "views", "whole", "in"):
             make_away(f"{self.run.path}/{d}")
         self.lay_sources(steps)
         for name, r in (self.given or {}).items():
@@ -512,6 +515,7 @@ class Engine:
         # a submodule that is not here stops the step that has to run (_lay_view), not one that the store has
         gone = {p for p in {p for s in steps for p in s.src} if self.tree.files[p][0] == keys.SUBMODULE and self.tree.away(p)}
         self.files.update({s.name: self.tree.expand(p for p in s.src if p not in gone) for s in steps})
+        self.alike.update(tuple(self.files[s.name]) for s in steps if s.kind == "check")
         src, new = f"{self.run.path}/src", {p for s in steps for p in s.src} - gone - self.laid
         with self.laying:   # a red step beside this may just have the whole repository laid out, with the same index
             self.looks.update({p: _look(f"{src}/{p}") for p in self.tree.export(src, sorted(new))})
@@ -901,6 +905,9 @@ class Engine:
         if view == "whole":
             src = self._whole()
             must.update({f"{src}/{p}": look for p, look in self.whole.items()})
+        elif s.kind == "check" and self.alike[tuple(self.files[s.name])] > 1 and os.getuid():   # root writes into read-only folders unasked
+            src, looks = self._view_of(tuple(self.files[s.name]))
+            must.update(looks)
         else:
             link_all((f"{self.run.path}/src/{p}", f"{src}/{p}") for p in self.files[s.name])
             must.update({f"{src}/{p}": self.looks[p] for p in self.files[s.name]})
@@ -946,6 +953,20 @@ class Engine:
                 mine[1] = _look(copy)
         link_all([(copy, to)])
         return mine[1]
+
+    def _view_of(self, files):
+        """One folder for all checks that see the same files. The native suites are four hundred with 17,000 files each: a folder for every one
+        costs half a second of the engine's own time, more than some of them take. What a step puts into it is seen like a changed file."""
+        with self.laying:
+            if files not in self.views:
+                path = f"{self.run.path}/views/{len(self.views) + 1}"
+                make_away(path)   # from a try that went wrong half way
+                link_all((f"{self.run.path}/src/{p}", f"{path}/{p}") for p in files)
+                read_only(path)
+                looks = {f"{path}/{p}": self.looks[p] for p in files}
+                looks.update({b: _look(b) for b, _, _ in os.walk(path)})
+                self.views[files] = path, looks
+            return self.views[files]
 
     def _whole(self):
         """The whole repository, for the second run of a red step. Every file's read time is set back, so that afterwards the ones
