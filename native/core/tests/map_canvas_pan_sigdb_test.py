@@ -168,8 +168,14 @@ def turned_canvases(build, image, img, funcs, h, rva, val):
     turned = body.find(bytes.fromhex('0f 85'), zero)
     path = builder + turned + 6 + struct.unpack_from('<i', body, turned + 2)[0]
     stretch = bytes(img[path:path + 0x140])
-    check(read > 0 and zero > read and turned > zero and stretch.count(bytes.fromhex('0f 28 c7 e8')) == 2,
-          f'{build}: it reads the angle there and, when it is not 0, takes its sine and cosine')
+    loaded, takes_angle = False, 0  # calls that get the angle (xmm7) as their argument
+    for ins in md.disasm(stretch, path):
+        if ins.mnemonic == 'movaps' and ins.op_str == 'xmm0, xmm7':
+            loaded = True
+        elif ins.mnemonic == 'call':
+            takes_angle, loaded = takes_angle + loaded, False
+    check(read > 0 and zero > read and turned > zero and takes_angle == 2,
+          f'{build}: it reads the angle there and, when it is not 0, takes its sine and cosine ({takes_angle})')
     halves = 0
     for ins in md.disasm(stretch, path):
         if ins.mnemonic == 'mulss' and '[rip' in ins.op_str:
