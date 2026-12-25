@@ -122,6 +122,47 @@ public sealed unsafe class GameplayDemandTests : ModsFixture
         finally { NativeMemory.Free(table); _host=null; }
     }
 
+    private static int _boarding;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void ExpectRiders() => ++_boarding;
+
+    // Never run: the preflight only reads the reference this makes to Kiln.RideSeats.Board.
+    internal static RideSnapshot BoardsARider() => RideSeats.Board(default, default);
+
+    // An assembly that uses Kiln.Gameplay and seats nobody.
+    private static void SaveGameplayUser(string path)
+    {
+        var builder = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName(Path.GetFileNameWithoutExtension(path)), typeof(object).Assembly);
+        var type = builder.DefineDynamicModule("main").DefineType("Probe");
+        var method = type.DefineMethod("Reference", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, typeof(Gameplay), Type.EmptyTypes);
+        var il = method.GetILGenerator(); il.Emit(System.Reflection.Emit.OpCodes.Ldnull); il.Emit(System.Reflection.Emit.OpCodes.Ret); type.CreateType();
+        builder.Save(path);
+    }
+
+    [Theory]
+    [InlineData("entry", 1)]     // the entry assembly seats a rider
+    [InlineData("helper", 1)]    // a helper does, behind an entry that already needs every group
+    [InlineData("gameplay", 0)]  // Kiln.Gameplay without a ride
+    [InlineData("hello", 0)]     // no gameplay at all
+    public void Preflight_tells_kiln_world_of_riders_only_when_an_admitted_mod_boards_them(string mod, int told)
+    {
+        var host=new FakeHost(); _host=host; _boarding=0;
+        var table=(byte*)NativeMemory.AllocZeroed(16); *(uint*)table=16; *(uint*)(table+4)=1;
+        *(nint*)(table+8)=(nint)(delegate* unmanaged[Cdecl]<void>)&ExpectRiders;
+        host.Services["kiln.internal.world.rides"]=(nint)table;
+        try {
+            if(mod=="hello") InstallHello();
+            else {
+                var dir=WriteManifest("demand", """{"id":"demand","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Demand.dll","entryType":"Kiln.Host.Tests.GameplayDemandMod"}""");
+                if(mod=="entry") File.Copy(typeof(GameplayDemandMod).Assembly.Location, Path.Combine(dir,"Demand.dll"));
+                else SaveGameplayUser(Path.Combine(dir,"Demand.dll"));
+                if(mod=="helper") File.Copy(typeof(GameplayDemandMod).Assembly.Location, Path.Combine(dir,"Riding.dll"));
+            }
+            using var mods=NewManager(host); mods.PrepareGameplayHooks();
+            Assert.Equal(told,_boarding);
+        } finally { NativeMemory.Free(table); _host=null; }
+    }
+
     [Fact]
     public void Unreadable_helper_conservatively_prearms_all_groups_without_aborting_start()
     {
