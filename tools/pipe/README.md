@@ -152,7 +152,7 @@ the same files work in one folder (`views/N`; one that none shares has its own):
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `PIPE_REPORT` | a file it may write, see below |
-| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
+| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it. `PIPE_ALL_CORES`: what all steps of this machine have together |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
 | `PIPE_SUBMODULES` | only with a submodule in `src`: `{"third/x": {"commit": "…", "date": 1766600000, "inside": {"path/below": "<commit>"}}}` |
 | `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
@@ -161,7 +161,8 @@ Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REP
 `message`, `tests`, `findings`, `facts`, `controls`, `parts`, `health`, `evidence`. A report can make an exit 0 worse and can turn a
 nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` counts what really ran, without the skipped ones: 0 makes an
 exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
-`"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
+`"verdict": "PASS"` itself; then the step is green and `status` names it. A check that is green and did not check all it could here gives a
+`message` that begins with `left out: `; `status` names it too. Nothing is ever read out of a log.
 When a step ends, everything it started is ended too (a sealed step that exits 0 and leaves something at work is `BROKEN`): also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the

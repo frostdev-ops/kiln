@@ -129,7 +129,7 @@ class ASmallBuild(SmallBuild):
         for o in self.result("x")["outputs"]:
             with open(f"{self.store}/blob/{o['sha256'][:2]}/{o['sha256']}", encoding="utf-8") as f:
                 got[o["path"]] = f.read().split()
-        self.assertEqual({"CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "HOME", "LANG", "PATH", "PIPE_CACHE", "PIPE_CORES", "PIPE_DEP", "PIPE_IN",
+        self.assertEqual({"CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL", "HOME", "LANG", "PATH", "PIPE_ALL_CORES", "PIPE_CACHE", "PIPE_CORES", "PIPE_DEP", "PIPE_IN",
                           "PIPE_MARK", "PIPE_OUT", "PIPE_OUT_PATTERNS", "PIPE_RAM_GB", "PIPE_REPORT", "PIPE_SRC", "PIPE_STEP", "SOME", "TMPDIR", "TZ"},
                          set(got["env"]) - {"PWD", "SHLVL", "_", "OLDPWD"})
         self.assertEqual(["./run/x.sh", "./src/value.txt"], got["files"])

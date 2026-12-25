@@ -37,6 +37,7 @@ PATIENCE_S = 10          # so long smaller steps may pass one that does not fit;
 GROWS_S = 30             # so long after its start a step's memory may not show yet in what the machine has free
 RED_BEFORE = "red before with the same inputs"
 NO_TEST = "ran no test"
+LEFT_OUT = "left out"    # how the message of a check begins that is green and did not check everything
 GOING_S = 3              # after a step was ended by a signal from outside: so long the engine waits to hear whether it is to end too
 
 
@@ -881,7 +882,7 @@ class Engine:
             make_away(work)
 
     def _env(self, s, cores, ram):
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TZ": "UTC", "PIPE_STEP": s.name, "PIPE_CORES": str(cores),
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "TZ": "UTC", "PIPE_STEP": s.name, "PIPE_CORES": str(cores), "PIPE_ALL_CORES": str(self.all_cores),
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
         env.update({n: os.environ[n] for n in (*s.env, *s.private) if n in os.environ})
