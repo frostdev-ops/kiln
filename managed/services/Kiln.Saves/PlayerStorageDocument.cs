@@ -476,7 +476,8 @@ internal sealed class PlayerStorageDocument
     /// <summary>Puts items beside the current storage, held until an admin releases them. The storage without them stays as
     /// the newest history, and the one with them has a number of its own: it is another pair than the one the player's copy
     /// has.</summary>
-    internal void Hold(IEnumerable<(string Key, JsonObject Bag)> bags, uint player)
+    /// <returns>Which lists took how many of them. The others have no room there: their bytes went to the quarantine.</returns>
+    internal List<(string Key, int Stacks)> Hold(IEnumerable<(string Key, JsonObject Bag)> bags, uint player)
     {
         var current = Data["current"]!.AsObject();
         var previous = (JsonObject)current.DeepClone();
@@ -486,6 +487,8 @@ internal sealed class PlayerStorageDocument
         current.Remove("pairs");
         current.Remove("emptyFallback");
         var (storages, parked, quarantine) = (current["storages"]!.AsObject(), current["parked"]!.AsObject(), Data["quarantine"]!.AsArray());
+        static int Stacks(JsonNode? bag) => bag?["records"]?.AsArray().Count ?? 0;
+        var before = parked.ToDictionary(b => b.Key, b => Stacks(b.Value));
         foreach (var group in bags.GroupBy(b => b.Key, b => b.Bag))
         {
             if (!storages.ContainsKey(group.Key) && !parked.ContainsKey(group.Key)
@@ -494,8 +497,22 @@ internal sealed class PlayerStorageDocument
                 foreach (var record in group.SelectMany(b => b["records"]!.AsArray())) Quarantine(group.Key, record, $"held, and more than {MaxStorages} storages");
                 continue;
             }
-            parked[group.Key] = MergeParked(group.Key, quarantine, player, parked[group.Key] is JsonObject waiting ? [waiting, .. group] : [.. group]);
+            foreach (var bag in group) AddParked(parked, group.Key, bag, storages, quarantine, player);
         }
+        return parked.Select(b => (b.Key, Stacks(b.Value) - before.GetValueOrDefault(b.Key))).Where(b => b.Item2 > 0).ToList();
+    }
+
+    /// <summary>The name of the next list for held items of a storage whose list is full. No mod registers it, so every Kiln
+    /// keeps, lists and releases it like the storage of a mod that is gone. At most 32 characters follow the colon (native's
+    /// key_ok; 32 more than "_e1." for an equipment slot).</summary>
+    internal static string FurtherKey(string key)
+    {
+        var (at, number) = (key.LastIndexOf(".held", StringComparison.Ordinal), 2);
+        if (at > 0 && int.TryParse(key.AsSpan(at + 5), System.Globalization.NumberStyles.None, null, out var last)) (key, number) = (key[..at], last + 1);
+        var name = key.IndexOf(':') + 1;
+        if (key.AsSpan(name).StartsWith("_e1.")) name += 4;
+        var end = $".held{number}";
+        return key[..Math.Min(key.Length, name + 32 - end.Length)] + end;
     }
 
     /// <summary>Adds what another copy keeps outside every storage (records nothing could read) where this one lacks it.</summary>
@@ -630,6 +647,34 @@ internal sealed class PlayerStorageDocument
         "requested" => 16, StaleReason => 17, "locked" => 18, "returned outside Kiln" => 19,
         "" => Number(bag["nativeParkReason"]), _ => Math.Max(16, Number(bag["nativeParkReason"])),
     };
+
+    /// <summary>Adds a bag to the list <paramref name="parked"/> has for a storage. Held items without room there go to a
+    /// further list (<see cref="FurtherKey"/>), so they never push out what only waits for its mod: that one must stay under
+    /// its own name to come back.</summary>
+    /// <param name="others">The other storages, which count toward <see cref="MaxStorages"/> too.</param>
+    private static void AddParked(JsonObject parked, string key, JsonObject bag, IEnumerable<KeyValuePair<string, JsonNode?>> others, JsonArray? quarantine, uint player)
+    {
+        JsonObject[] bags = parked[key] is JsonObject there ? [(JsonObject)there.DeepClone(), (JsonObject)bag.DeepClone()] : [(JsonObject)bag.DeepClone()];
+        var over = bags.Sum(b => b["records"]!.AsArray().Count) - StorageNative.MaxSlots;
+        var next = FurtherKey(key);
+        if (over > 0 && (parked.ContainsKey(next) || others.Select(o => o.Key).Union(parked.Select(p => p.Key)).Append(key).Distinct().Count() < MaxStorages))
+            foreach (var from in bags.Where(b => ParkReason(b) >= 16).Reverse())
+            {
+                var records = from["records"]!.AsArray();
+                var moved = records.OfType<JsonObject>().Where(r => r["waits"] is null).TakeLast(over).ToArray();
+                if (moved.Length == 0) continue;
+                over -= moved.Length;
+                var rest = (JsonObject)from.DeepClone();
+                foreach (var record in moved) records.Remove(record);
+                foreach (var name in (from["refs"] as JsonObject ?? []).Where(r => moved.Any(m => Number(m["s"]) == Number(r.Value))).Select(r => r.Key).ToArray())
+                    from["refs"]!.AsObject().Remove(name);
+                (rest["records"], rest["refs"]) = (new JsonArray(moved), new JsonObject());
+                AddParked(parked, next, rest, others, quarantine, player);
+                if (records.Count == 0) bags = bags.Where(b => b != from).ToArray();  // what waits alone is no held list
+                if (over <= 0) break;
+            }
+        parked[key] = MergeParked(key, quarantine, player, bags);
+    }
 
     // One parked bag per key in v1. Held entries go first, preserving their slots and refs. Overflow keeps its
     // original bytes in quarantine; rewriting byte0 is permitted only when assigning a record a real free cell.
@@ -940,8 +985,7 @@ internal sealed class PlayerStorageDocument
             // and parked bags can both name that slot. Bound them together if both must wait in v1.
             void KeepParked(JsonObject bag)
             {
-                if (waiting[key] is JsonObject already)
-                    waiting[key] = MergeParked(key, quarantine, player, already, bag);
+                if (waiting.ContainsKey(key)) AddParked(waiting, key, bag, storages.Concat(parked), quarantine, player);
                 else if (storages[key] is not null && beside is { } previous)
                 {
                     bag["nativeParkReason"] = Math.Max(ParkReason(bag), ParkReason(previous));
