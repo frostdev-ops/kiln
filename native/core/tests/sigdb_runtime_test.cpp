@@ -351,6 +351,28 @@ static void function_starts(const char* dir) {
               why == "the exe has no exception table (.pdata), so Kiln cannot tell where its functions start",
           "start: no exception table decides nothing: no start, the safe side (got '%s')", why.c_str());
 
+    // two places in one function (a second entry at 0x1180 whose unwind info chains to the first: one function in two parts)
+    put<uint32_t>(x.live, 0x280C, 0x1180);
+    put<uint32_t>(x.live, 0x2810, 0x1190);
+    put<uint32_t>(x.live, 0x2814, 0x2910);
+    put<uint32_t>(x.live, 0x2818, 0x11A0);
+    put<uint32_t>(x.live, 0x281C, 0x11B0);
+    put<uint32_t>(x.live, 0x2820, 0x2900);
+    img[0x2910] = 1 | (4 << 3);  // UNW_FLAG_CHAININFO, no codes: the entry it belongs to follows
+    put<uint32_t>(x.live, 0x2914, TestPe::kFunc);
+    put<uint32_t>(x.live, 0x2918, TestPe::kFunc + 0x17);
+    put<uint32_t>(x.live, 0x291C, 0x2900);
+    const kiln::hooks::fp::Pdata three{img, kiln::test_image.size, img + 0x2800, 3};
+    CHECK(sigdb::same_function_in(&three, base + TestPe::kFunc, base + TestPe::kFunc + 15) &&
+              sigdb::same_function_in(&three, base + 0x1188, base + TestPe::kFunc),
+          "same: inside one function, and in its second part");
+    CHECK(!sigdb::same_function_in(&three, base + TestPe::kFunc, base + 0x11A4) &&
+              !sigdb::same_function_in(&three, base + 0x1195, base + 0x1195),
+          "same: another function, and a place in none");
+    CHECK(!sigdb::same_function_in(&three, 0x10, base + TestPe::kFunc) &&
+              !sigdb::same_function_in(nullptr, base + TestPe::kFunc, base + TestPe::kFunc),
+          "same: outside the exe, and without an exception table");
+
     // session holds
     const auto file = std::filesystem::path(dir) / "session.json";
     {

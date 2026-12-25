@@ -547,6 +547,15 @@ hooks::fp::SiteFingerprint site_fingerprint_of(uintptr_t live_addr, const hooks:
     return hooks::fp::compute_site(r, live_addr, site);
 }
 
+// same_function (sigdb.h) against a given exception table (the host tests give their own).
+bool same_function_in(const hooks::fp::Pdata* p, uintptr_t a, uintptr_t b) {
+    const uintptr_t base = image().base;
+    if (!p || a < base || b < base) return false;
+    uint64_t in_a = 0, in_b = 0, next = 0;
+    return hooks::fp::pdata_lookup(*p, a - base, &in_a, &next) && hooks::fp::pdata_lookup(*p, b - base, &in_b, &next) &&
+           in_a == in_b;
+}
+
 // function_start (sigdb.h) against a given exception table and code view (the host tests give their own).
 bool function_start_in(const hooks::fp::Pdata* p, const pe::CodeView& cv, uintptr_t a, std::string* why) {
     const ImageInfo& img = image();
@@ -2359,6 +2368,7 @@ std::vector<BuildHold> set_holds(const std::vector<BuildHold>& holds) {
 }
 bool held(std::string_view feature, std::string* reason) { return g_core.held(feature, reason); }
 bool function_start(uintptr_t live_addr, std::string* why) { return function_start_in(fp_pdata(), code(), live_addr, why); }
+bool same_function(uintptr_t a, uintptr_t b) { return same_function_in(fp_pdata(), a, b); }
 SessionHolds hold_at(uintptr_t live_addr, const std::string& reason, bool kiln, KilnOwner owner) {
     SessionHolds out;
     auto logged = [&](const std::vector<std::string>& names) {

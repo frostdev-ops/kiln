@@ -33,7 +33,8 @@ lookup. Reacquire subscriptions after reload.
 ## Cataloged game functions and stability tiers (`kiln.gate.functions`)
 
 `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`, managed `Kiln.GameFunctions`) is the ordered,
-owner-scoped, fault-guarded registry of cataloged game functions and mid-function taps. Native mods, hosted packages
+owner-scoped, fault-guarded registry of cataloged game functions, mid-function taps and
+[named calls](#wrap-one-call-of-a-function). Native mods, hosted packages
 (`bind_foreign` sub-owners) and C# mods may call, subscribe to and tap every listed function whose `modes`, side,
 thread and capability allow it; stability does not block a mod's call or subscription.
 
@@ -90,6 +91,74 @@ already inside its wrapper finishes there, and the other mods miss no frame.
 them, start at Kiln's link once the function has had a subscriber, so wrappers above it are skipped. `state/hooks.json`
 lists a function's wrappers in the order they run (`gameFunctions.functions[].wrappers`). Tested on Kiln's real
 hook chain under Wine, not in the real game yet.
+
+### Wrap one call of a function
+
+Since 1.0. `wrap` changes a function for everything that calls it. Sometimes a mod wants to change what **one** system gets and
+leave the rest alone. The catalog names such calls: `players.gravity#terminalSpeed` is the call the gravity system
+makes to `players.terminalFallSpeed`. `wrap_call` puts your function on that one call. Every other call of
+`players.terminalFallSpeed` stays the game's.
+
+**Take the function instead whenever it has few callers, which is nearly always the better choice.** `wrap`,
+`before`, `after` and `override` keep working when a game update adds, moves or removes a call. A named call has to
+be found again in every new game build, and one that is not found is off.
+
+- A name is the function the call is in, `#`, then the call's name. The [game functions reference](../modding/registries/gameFunctions.md)
+  lists every one with the function it goes to. There is no way to wrap a place by address, rva or pattern.
+- Your function has the **callee's** signature. `find_call(name)` gives the callee's id, and a native mod gets a typed
+  name from the generated headers (`kiln::gate::functions::players::gravity::call_terminalSpeed`).
+- `original` leads to the next wrapper on this call and, behind the last one, to the callee at its normal start. So
+  every hook, wrapper and subscriber of the callee still runs.
+- The rules are `wrap`'s: [hook order](#order), one link per function of yours, `original` written before your
+  function can be reached, `unsubscribe` and your mod's end take it out without waiting (keep the module loaded), and
+  faults are not caught. Any number of mods can wrap one call.
+- The first wrapper changes the five bytes of the call, with the game's other threads stopped for the write; the last
+  one removed puts them back. If another mod changed them meanwhile, Kiln leaves them alone and puts the game's back once
+  that change is gone. A call nobody wraps is never touched. A Kiln hook on the same place (a tap) and wrappers both
+  work, in either order, and your wrapper returns straight into the game with both.
+
+This is the whole of [`native/samples/native-wrap-call`](../../../native/samples/native-wrap-call/mod.cpp) that matters:
+
+```cpp
+#include "game_functions/players.g.h"
+namespace gf = kiln::gate::functions;
+using Call = gf::players::gravity::call_terminalSpeed;
+
+static float (*g_next)(void* actor);  // the rest of the chain, then the game
+static float HalfTerminalSpeed(void* actor) { return g_next(actor) * 0.5f; }  // runs on a job thread
+
+// In kiln_native_init:
+KilnHandle handle = 0;  // unsubscribe(handle) takes the wrapper out; the mod's unload does too
+if (gf::bind_from(ctx->api))
+    Call::wrap(ctx->owner, nullptr, reinterpret_cast<void*>(&HalfTerminalSpeed), reinterpret_cast<void**>(&g_next), &handle);
+```
+
+**When a call is off.** `wrap_call` answers `KILN_ERR_UNAVAILABLE` and writes nothing, and `find_call`'s `reason` says
+why: this game build has no call to that function at the place, the place is not inside the function the name says, or
+another mod, another loader or a Kiln patch stands on it. `kiln.log` says it once. Only that call is off. A `patch` or
+`patch_group` over a wrapped call is refused in turn, naming who wraps it.
+
+**Reading.** `find_call(name)` and `call_at(stable_id, index)` describe a call (`available`, `reason`, how many wrappers),
+`call_link(name, index)` lists who is on it in the order they run. C# mods read the same with
+`GameFunctions.NamedCalls(id)`, `FindNamedCall(name)` and `NamedCallWrappers(name)`; wrapping is native, like `wrap`.
+`state/hooks.json` lists the wrapped calls under `calls`.
+
+What a wrapper on a call cannot do:
+
+- It gets the callee's arguments, not the locals of the function around the call. The jump from the call to the first
+  wrapper changes no register and no stack slot, so a wrapper with an assembly entry that runs first (give it the
+  highest priority) can read the registers that function had: store them, then jump to your C++ code. A wrapper behind
+  another can't count on them, and which register holds what is the compiler's choice: check it on every game build.
+- A mod that replaces the whole function around the call (an override, or a wrapper that never calls `original`) leaves
+  the call out with it.
+- A hook on the callee that asks who called it (`caller()`) sees your wrapper for this call, not the game's function.
+
+**A call without a name** can't be wrapped. Ask for it in an issue on
+[Kiln's repository](https://github.com/frostdev-ops/kiln/issues): the function it is in, the function it calls, and what
+your mod does with it. A function with only one caller needs no name: wrap the function.
+
+Named calls have not run in the real game yet. Before this service existed, a server lab redirected 32 of these calls.
+The places of the calls in the client were worked out from its exe and have never been compared with a running client.
 
 ## Hook ownership
 

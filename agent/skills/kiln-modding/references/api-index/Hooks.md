@@ -78,6 +78,21 @@
 ## GameFunctionModes `0.2.64` — Allowed entry hook and direct-call modes on a cataloged game function.
 enum: None, Call, Observe, Before, After, Cancel, Override
 
+## GameFunctionNamedCall `1.0.0` — One named call of the game: the call a listed function makes to another listed function at one place, listed so a native mod can wrap just that call (`wrap_call`).
+- `Available { get; } -> bool` — True when a wrapper could be placed on it now.
+- `CalleeId { get; } -> string` — Canonical id of the function the call goes to; a wrapper has that function's signature.
+- `DisplayName { get; } -> string` — Human-readable name, never null or empty.
+- `FunctionId { get; } -> string` — Canonical id of the function the call is in.
+- `Name { get; } -> string` — The name to wrap it by: the function the call is in, `#`, the call's name.
+- `Reason { get; } -> string` — Why it is not available; empty when it is.
+- `WrapperCount { get; } -> int` — Wrappers on it now.
+
+## GameFunctionNamedCallWrapper `1.0.0` — One native wrapper on a named call.
+- `Label { get; } -> string` — Its label.
+- `NewestFirst { get; } -> bool` — It runs before the others of its priority.
+- `Owner { get; } -> string` — The mod or service that placed it.
+- `Priority { get; } -> int` — Its priority in the call's chain (a higher one runs first).
+
 ## GameFunctionPhase `0.2.64` — Entry hook subscription phase on a cataloged game function.
 enum: Observe, Before, After, Override
 
@@ -95,9 +110,12 @@ enum: Observe, Before, After, Override
 - `static Conflicts() -> IReadOnlyList<GameFunctionConflict>` — Returns all active override conflicts currently reported by `kiln.gate.functions` and published community library...
 - `static Find(string id) -> GameFunctionInfo?` — Looks up a cataloged game function by its canonical id.
 - `static FindBySymbol(string symbol) -> GameFunctionInfo?` — Looks up a cataloged game function by its backing sigdb symbol name.
+- `static FindNamedCall(string name) -> GameFunctionNamedCall?` `1.0.0` — Looks up a named call, such as `"world.playerSystem#jumpLearned"`.
 - `static FindTap(string id, string tapName) -> GameFunctionTapInfo?` — Looks up a declared mid-function tap by parent function id and tap name.
 - `static IsResolved(GameFunctionDescriptor descriptor) -> bool` — True when `descriptor`'s function resolved on this game build (or is hooked): one lock-free read, cheap enough to...
 - `static IsResolved(string id) -> bool` — True when the function `id` resolved on this game build (or is hooked).
+- `static NamedCalls(string id) -> IReadOnlyList<GameFunctionNamedCall>` `1.0.0` — The named calls inside a cataloged function, in catalog order.
+- `static NamedCallWrappers(string name) -> IReadOnlyList<GameFunctionNamedCallWrapper>` `1.0.0` — Who wraps a named call, in the order they run.
 - `static Observe(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionPhase.Observe` handler using `descriptor`.
 - `static Observe(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Observe`, with `onDisabled` run if Kiln switches the subscription off after a fault.
 - `static Observe(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionPhase.Observe` handler to `id`.

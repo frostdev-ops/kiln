@@ -1228,7 +1228,7 @@
         {
           "site": "a function inside another loaded module (a mod's or a loader's DLL) opened with kiln.hooks open_module",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:968"
+          "at": "native/core/src/services/hooks.cpp:979"
         }
       ],
       "api": [
@@ -1237,7 +1237,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:361",
-        "native/core/src/services/hooks.cpp:968",
+        "native/core/src/services/hooks.cpp:979",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:15-17",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:44"
       ],
@@ -1260,7 +1260,7 @@
       },
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:355",
-        "native/core/src/services/hooks.cpp:1348-1349",
+        "native/core/src/services/hooks.cpp:1359-1360",
         "native/services/camera/camera.cpp:402"
       ],
       "confidence": "checked",
@@ -1306,7 +1306,7 @@
         {
           "site": "any described game function a mod links as a typed detour (sig/<symbol>)",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:1297"
+          "at": "native/core/src/services/hooks.cpp:1308"
         }
       ],
       "api": [
@@ -1315,7 +1315,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:358",
-        "native/core/src/services/hooks.cpp:1297-1314",
+        "native/core/src/services/hooks.cpp:1308-1325",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:13",
         "managed/services/Kiln.Sigs/Sigs.g.cs:130"
       ],
@@ -1852,7 +1852,7 @@
       "writes": [
         {
           "what": "invokes cataloged game functions via SEH frame dispatch and allows subscribers to modify call arguments, return values, or tap registers within declared write_mask",
-          "at": "native/core/src/services/game_functions_service.cpp:326-337"
+          "at": "native/core/src/services/game_functions_service.cpp:354-365"
         }
       ],
       "api": [
@@ -1861,10 +1861,10 @@
         "Kiln.GameFunctionTapDescriptor"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gate_functions.h:129",
+        "native/core/abi/services/kiln_gate_functions.h:156",
         "native/core/src/services/game_functions_service.cpp:200-258",
-        "native/core/src/services/game_functions_service.cpp:595-627",
-        "native/core/src/services/game_functions_service.cpp:701"
+        "native/core/src/services/game_functions_service.cpp:646-678",
+        "native/core/src/services/game_functions_service.cpp:757"
       ],
       "confidence": "checked",
       "note": "canonical single-hook multiplexer and SEH call gateway for cataloged game functions (schema/registry/gameFunctions.json); each function and tap checks its own sigdb symbol and capability row before resolving or subscribing"
@@ -1881,7 +1881,7 @@
         {
           "site": "any caller-given address (detour, detour2, raw_detour, mid, mid2)",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:1085"
+          "at": "native/core/src/services/hooks.cpp:1096"
         }
       ],
       "writes": [
@@ -1901,8 +1901,8 @@
       "evidence": [
         "native/core/src/services/hooks.cpp:1-20",
         "native/core/src/services/hooks.cpp:245-321",
-        "native/core/src/services/hooks.cpp:1085-1129",
-        "native/core/src/services/hooks.cpp:1514-1564"
+        "native/core/src/services/hooks.cpp:1096-1140",
+        "native/core/src/services/hooks.cpp:1539-1589"
       ],
       "confidence": "checked",
       "note": "the raw tier: every write and detour target comes from the caller (a mod's own sigdb fragment or scan), so the dependence on game layout is the caller's; the service is the highest class it can be without its own offsets"

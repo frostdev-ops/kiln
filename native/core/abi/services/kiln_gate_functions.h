@@ -105,6 +105,33 @@
  *    (set_fake) replaces the call target of call(), not the game function, so a faked call reaches no wrapper.
  *  - info() / state() keep describing the service's own hook: a function that has only wrappers reads RESOLVED.
  *
+ * Named calls (wrap_call, v1 tail): a wrapper on ONE call of the game, the call a listed function makes to another listed
+ * function at one place, so only that call changes. The catalog names them ("world.playerSystem#jumpLearned": the
+ * function the call is in, then the call's name); there is no way to wrap a place by address, rva or pattern. Take the
+ * function itself (wrap) whenever it has few callers: it does not break when a game update adds or moves a call. A call
+ * that has no name can be asked for.
+ *  - A name is on only when the exe holds a call instruction there, inside the function the name says, that goes to the
+ *    start of the callee it names (or to a jump the linker left that goes there). Anything else turns that one call off,
+ *    with the reason.
+ *  - `fn` has the callee's signature (find_call gives the callee's id; its params are in the catalog and in
+ *    native/core/abi/game_functions/). *original leads to the next wrapper on this call and, behind the last one, to the
+ *    callee at its normal start, so every hook, wrapper and subscriber of the callee still runs. It is written before
+ *    `fn` can be reached; `order`, `original` (NULL: a wrapper that never calls on), *out, unsubscribe(), revoke_owner(),
+ *    one live link per `fn`, and removal that never waits, all as wrap. The callee's modes do not limit it.
+ *  - Checks: KILN_ERR_INVALID_ARGUMENT (no fn, a name without '#', a bad order), KILN_ERR_REVOKED (owner gone),
+ *    KILN_ERR_NOT_FOUND (no such name: an unknown function, or one without that call), KILN_GF_ERR_WRONG_SIDE,
+ *    KILN_ERR_UNAVAILABLE (capability off, not found in this build, the bytes there are no call to that function, or
+ *    another mod or a Kiln patch changed them: find_call's reason says which).
+ *  - The first wrapper on a call changes its five bytes once, with every other thread stopped; the last one removed
+ *    puts them back. A call nobody wraps is never touched. A Kiln hook on the same place (a tap) and wrappers both work,
+ *    whichever comes first.
+ *  - What a wrapper cannot do: it does not see the registers of the function around the call (the game gives the callee
+ *    only its arguments; only the wrapper that runs first is sure of the others), and a mod that replaces the whole
+ *    function around the call (an OVERRIDE or a wrapper that never calls on) leaves the call out with it.
+ *  - find_call(name) / call_at(stable_id, index) (index from 0 until KILN_ERR_NOT_FOUND) describe a call: available
+ *    says whether wrap_call would take it now, reason why not. call_link(name, index) lists who is on it, in the order
+ *    they run.
+ *
  * Testing:
  *  - set_fake / clear_fake replace the underlying call target with a test fake without installing live hooks.
  *  - invoke_hook_for_test / trigger_tap_for_test drive the full subscription dispatch chain offline in host tests.
@@ -304,6 +331,31 @@ typedef struct KilnGameFuncTapInfo {
     char capability[64];       /* effective capability row ("combat.damage_calc"), NUL-terminated */
 } KilnGameFuncTapInfo;
 
+/* One named call of the game (find_call, call_at). Addresses are not part of it. */
+typedef struct KilnGameCallPointInfo {
+    uint32_t size;          /* in: sizeof(KilnGameCallPointInfo) (592); out: bytes filled */
+    uint32_t func_id;       /* stable_id of the function the call is in */
+    uint32_t call_index;    /* its index there (call_at) */
+    uint32_t callee_id;     /* stable_id of the function the call goes to: its signature is the wrapper's */
+    uint32_t available;     /* 1: wrap_call would take it now */
+    uint32_t wrappers;      /* wrappers on it now */
+    char name[128];         /* "world.playerSystem#jumpLearned", NUL-terminated */
+    char display_name[96];  /* never empty */
+    char callee[96];        /* the callee's id */
+    char reason[248];       /* why it is not available; "" when it is */
+} KilnGameCallPointInfo;
+
+/* One wrapper on a named call (call_link). */
+typedef struct KilnGameCallPointLink {
+    uint32_t size;          /* in: sizeof(KilnGameCallPointLink) (184); out: bytes filled */
+    int32_t priority;
+    uint32_t newest_first;  /* KILN_HOOK_NEWEST_FIRST was given */
+    uint32_t pad;           /* 0 */
+    KilnHandle handle;      /* the wrap handle */
+    char owner[64];         /* the owner's name, NUL-terminated */
+    char label[96];         /* NUL-terminated */
+} KilnGameCallPointLink;
+
 /* Entry hook subscription descriptor. size is at least 48 (no on_disabled); 56 reads on_disabled. */
 typedef struct KilnGameFuncSubDesc {
     uint32_t size;                      /* sizeof(KilnGameFuncSubDesc) (56; 48 before on_disabled) */
@@ -406,6 +458,14 @@ typedef struct KilnGateFunctionsApi {
      * see "Wrappers" above. *out takes unsubscribe() like a subscription's handle. */
     KilnResult(KILN_CALL* wrap)(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn,
                                 void** original, KilnHandle* out);
+
+    /* Named calls (v1 tail append; check header.size >= offsetof(wrap_call) + sizeof(wrap_call), and the same for the
+     * others); see "Named calls" above. */
+    KilnResult(KILN_CALL* wrap_call)(KilnOwner owner, KilnStr name, const KilnHookOrder* order, void* fn,
+                                     void** original, KilnHandle* out);
+    KilnResult(KILN_CALL* find_call)(KilnStr name, KilnGameCallPointInfo* out);
+    KilnResult(KILN_CALL* call_at)(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out);
+    KilnResult(KILN_CALL* call_link)(KilnStr name, uint32_t index, KilnGameCallPointLink* out);
 } KilnGateFunctionsApi;
 
 #ifdef __cplusplus
@@ -442,6 +502,19 @@ KILN_GF_ASSERT(sizeof(KilnGameFuncTapInfo) == 288 && offsetof(KilnGameFuncTapInf
                offsetof(KilnGameFuncTapInfo, capability) == 224,
                "KilnGameFuncTapInfo v1");
 
+KILN_GF_ASSERT(sizeof(KilnGameCallPointInfo) == 592 && offsetof(KilnGameCallPointInfo, func_id) == 4 &&
+               offsetof(KilnGameCallPointInfo, call_index) == 8 && offsetof(KilnGameCallPointInfo, callee_id) == 12 &&
+               offsetof(KilnGameCallPointInfo, available) == 16 && offsetof(KilnGameCallPointInfo, wrappers) == 20 &&
+               offsetof(KilnGameCallPointInfo, name) == 24 && offsetof(KilnGameCallPointInfo, display_name) == 152 &&
+               offsetof(KilnGameCallPointInfo, callee) == 248 && offsetof(KilnGameCallPointInfo, reason) == 344,
+               "KilnGameCallPointInfo v1");
+
+KILN_GF_ASSERT(sizeof(KilnGameCallPointLink) == 184 && offsetof(KilnGameCallPointLink, priority) == 4 &&
+               offsetof(KilnGameCallPointLink, newest_first) == 8 && offsetof(KilnGameCallPointLink, pad) == 12 &&
+               offsetof(KilnGameCallPointLink, handle) == 16 && offsetof(KilnGameCallPointLink, owner) == 24 &&
+               offsetof(KilnGameCallPointLink, label) == 88,
+               "KilnGameCallPointLink v1");
+
 KILN_GF_ASSERT(sizeof(KilnGameFuncSubDesc) == 56 && offsetof(KilnGameFuncSubDesc, func_id) == 4 &&
                offsetof(KilnGameFuncSubDesc, phase) == 8 && offsetof(KilnGameFuncSubDesc, priority) == 12 &&
                offsetof(KilnGameFuncSubDesc, flags) == 16 && offsetof(KilnGameFuncSubDesc, pad) == 20 &&
@@ -456,7 +529,7 @@ KILN_GF_ASSERT(sizeof(KilnGameFuncTapDesc) == 56 && offsetof(KilnGameFuncTapDesc
                offsetof(KilnGameFuncTapDesc, on_disabled) == 48,
                "KilnGameFuncTapDesc v1 (+ on_disabled tail)");
 
-KILN_GF_ASSERT(sizeof(KilnGateFunctionsApi) == 216 && offsetof(KilnGateFunctionsApi, find) == 8 &&
+KILN_GF_ASSERT(sizeof(KilnGateFunctionsApi) == 248 && offsetof(KilnGateFunctionsApi, find) == 8 &&
                offsetof(KilnGateFunctionsApi, find_by_symbol) == 16 && offsetof(KilnGateFunctionsApi, info) == 24 &&
                offsetof(KilnGateFunctionsApi, count) == 32 && offsetof(KilnGateFunctionsApi, at) == 40 &&
                offsetof(KilnGateFunctionsApi, tap_info) == 48 && offsetof(KilnGateFunctionsApi, subscribe) == 56 &&
@@ -472,7 +545,9 @@ KILN_GF_ASSERT(sizeof(KilnGateFunctionsApi) == 216 && offsetof(KilnGateFunctions
                offsetof(KilnGateFunctionsApi, tap_state) == 168 && offsetof(KilnGateFunctionsApi, address) == 176 &&
                offsetof(KilnGateFunctionsApi, tap_address) == 184 &&
                offsetof(KilnGateFunctionsApi, prepare_call) == 192 &&
-               offsetof(KilnGateFunctionsApi, note_call_fault) == 200 && offsetof(KilnGateFunctionsApi, wrap) == 208,
+               offsetof(KilnGateFunctionsApi, note_call_fault) == 200 && offsetof(KilnGateFunctionsApi, wrap) == 208 &&
+               offsetof(KilnGateFunctionsApi, wrap_call) == 216 && offsetof(KilnGateFunctionsApi, find_call) == 224 &&
+               offsetof(KilnGateFunctionsApi, call_at) == 232 && offsetof(KilnGateFunctionsApi, call_link) == 240,
                "KilnGateFunctionsApi v1");
 
 #undef KILN_GF_ASSERT

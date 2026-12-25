@@ -252,6 +252,34 @@ bool env_chain_order(void*, uintptr_t target, std::vector<KilnHandle>* out) {
     return true;
 }
 
+// wrap_call(): the engine's chain on one call of the game (hooks_chain.h install_call).
+KilnResult env_install_call(void*, KilnOwner owner, uintptr_t site, uintptr_t callee, const KilnHookOrder* order,
+                            void* fn, void** original, KilnHandle* out, std::string* why) {
+    if (!hooks::ensure_ready()) {
+        *why = "kiln.hooks is not available";
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return hooks::chain::install_call(owner, site, callee, wrap_link_order(*order), fn, original, out, why);
+}
+
+std::string env_call_blocker(void*, uintptr_t site, uintptr_t callee) {
+    if (!hooks::ensure_ready()) return "kiln.hooks is not available";
+    return hooks::chain::call_blocker(site, callee);
+}
+
+bool env_call_order(void*, uintptr_t site, std::vector<KilnHandle>* out) {
+    if (!hooks::chain::ready()) return false;
+    *out = hooks::chain::call_chain_of(site);
+    return true;
+}
+
+bool env_same_function(void*, uintptr_t a, uintptr_t b) { return sigdb::same_function(a, b); }
+
+void env_log_call_refused(void*, std::string_view call, std::string_view mod, std::string_view why) {
+    KLOG_W("game_functions: wrapping the call %.*s by %.*s refused, nothing written: %.*s", static_cast<int>(call.size()),
+           call.data(), static_cast<int>(mod.size()), mod.data(), static_cast<int>(why.size()), why.data());
+}
+
 // A Kiln service subscribed through `link` (the function's or tap's multiplexer link): the link answers to its name in
 // other links' before/after, as that service's own link did before gameFunctions (game_functions_link.h).
 void env_add_link_alias(void*, KilnHandle link, std::string_view owner_name) {
@@ -562,6 +590,25 @@ KilnResult KILN_CALL t_wrap(KilnOwner o, uint32_t sid, const KilnHookOrder* orde
              return g_core->wrap(o, sid, order, fn, original, out););
 }
 
+KilnResult KILN_CALL t_wrap_call(KilnOwner o, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
+                                 KilnHandle* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("wrap_call", static_cast<KilnResult>(KILN_ERR_INTERNAL),
+             return g_core->wrap_call(o, name, order, fn, original, out););
+}
+KilnResult KILN_CALL t_find_call(KilnStr name, KilnGameCallPointInfo* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("find_call", static_cast<KilnResult>(KILN_ERR_INTERNAL), return g_core->find_call(name, out););
+}
+KilnResult KILN_CALL t_call_at(uint32_t sid, uint32_t index, KilnGameCallPointInfo* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("call_at", static_cast<KilnResult>(KILN_ERR_INTERNAL), return g_core->call_at(sid, index, out););
+}
+KilnResult KILN_CALL t_call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out) {
+    if (!g_core) return KILN_ERR_UNAVAILABLE;
+    GF_GUARD("call_link", static_cast<KilnResult>(KILN_ERR_INTERNAL), return g_core->call_link(name, index, out););
+}
+
 const KilnGateFunctionsApi kTable = {
     {sizeof(KilnGateFunctionsApi), KILN_GATE_FUNCTIONS_VERSION},
     &t_find,
@@ -590,6 +637,10 @@ const KilnGateFunctionsApi kTable = {
     &t_prepare_call,
     &t_note_call_fault,
     &t_wrap,
+    &t_wrap_call,
+    &t_find_call,
+    &t_call_at,
+    &t_call_link,
 };
 
 bool init() {
@@ -614,6 +665,11 @@ bool init() {
     env.install_wrap = &env_install_wrap;
     env.remove_wrap = &env_remove_wrap;
     env.chain_order = &env_chain_order;
+    env.install_call = &env_install_call;
+    env.call_blocker = &env_call_blocker;
+    env.call_order = &env_call_order;
+    env.same_function = &env_same_function;
+    env.log_call_refused = &env_log_call_refused;
     env.owner_may_alias = &env_owner_may_alias;
     env.call_original_frame = &env_call_original_frame;
     env.caller_of = &env_caller_of;

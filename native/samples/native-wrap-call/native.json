@@ -1,0 +1,13 @@
+{
+  // A native mod that wraps one call of the game. Loaded at phase "boot"; the gravity system runs on both sides.
+  "$schema": "https://kiln.invalid/schema/native.schema.json",
+  "format": 1,
+  "id": "native-wrap-call",
+  "name": "Named call sample",
+  "version": "1.0.0",
+  "side": "both",
+  "dlls": ["native-wrap-call.dll"],
+  "phase": "boot",
+  "init": "kiln_native_init",
+  "kiln": ">=1.0.0-dev"
+}

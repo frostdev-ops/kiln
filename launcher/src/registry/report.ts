@@ -57,7 +57,8 @@ export interface RegistryGate {
 }
 export interface RegistryDeclared { text: string; refused: string[] }
 export interface RegistryAsset { text: string; layers: string[] }
-export interface RegistryGameFunctionConflict { id: string; name: string; kind: string; winner: string; losers: string[] }
+// winner "": nobody won, the losers were refused (kind "call": a wrapper on a named call), and reason says why
+export interface RegistryGameFunctionConflict { id: string; name: string; kind: string; winner: string; losers: string[]; reason: string }
 export interface RegistryGameFunctionRow { id: string; name: string; side: string; stability: string; state: string; hooked: boolean; subscribers: number }
 export interface RegistryGameFunctions {
   registered: number; resolved: number; hooked: number; subscribers: number; overrides: number; conflictsCount: number; faults: number;
@@ -506,11 +507,12 @@ function gameFunctionsSection(x: unknown): RegistryGameFunctions {
       return typeof lo.owner === "string" ? redactRaw(text(lo.owner)).trim() : "";
     }).filter(Boolean);
     return {
-      id: redactRaw(text(row.function)),
+      id: redactRaw(text(row.call === undefined ? row.function : row.call)),
       name: typeof row.displayName === "string" ? redactRaw(text(row.displayName)).trim() : "",
       kind: redactRaw(row.kind === undefined ? "override" : text(row.kind)),
       winner: redactRaw(text(row.winner)),
       losers,
+      reason: redactRaw(optional(row.reason)).trim(),
     };
   });
   const omitted = num(cut.functions) + num(cut.conflicts)

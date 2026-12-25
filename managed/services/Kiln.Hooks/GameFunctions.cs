@@ -172,6 +172,69 @@ public sealed record GameFunctionTapInfo(
     public string DisplayName => DisplayNames.FromKilnName(Name);
 }
 
+/// <summary>One named call of the game: the call a listed function makes to another listed function at one place,
+/// listed so a native mod can wrap just that call (<c>wrap_call</c>). C# mods read them; like <c>wrap</c>, wrapping is
+/// native.</summary>
+public sealed class GameFunctionNamedCall
+{
+    internal GameFunctionNamedCall(string name, string functionId, string displayName, string calleeId, bool available,
+        string reason, int wrapperCount)
+    {
+        Name = name;
+        FunctionId = functionId;
+        DisplayName = displayName;
+        CalleeId = calleeId;
+        Available = available;
+        Reason = reason;
+        WrapperCount = wrapperCount;
+    }
+
+    /// <summary>The name to wrap it by: the function the call is in, <c>#</c>, the call's name.</summary>
+    public string Name { get; }
+
+    /// <summary>Canonical id of the function the call is in.</summary>
+    public string FunctionId { get; }
+
+    /// <summary>Human-readable name, never null or empty.</summary>
+    public string DisplayName { get; }
+
+    /// <summary>Canonical id of the function the call goes to; a wrapper has that function's signature.</summary>
+    public string CalleeId { get; }
+
+    /// <summary>True when a wrapper could be placed on it now.</summary>
+    public bool Available { get; }
+
+    /// <summary>Why it is not available; empty when it is.</summary>
+    public string Reason { get; }
+
+    /// <summary>Wrappers on it now.</summary>
+    public int WrapperCount { get; }
+}
+
+/// <summary>One native wrapper on a named call.</summary>
+public sealed class GameFunctionNamedCallWrapper
+{
+    internal GameFunctionNamedCallWrapper(string owner, string label, int priority, bool newestFirst)
+    {
+        Owner = owner;
+        Label = label;
+        Priority = priority;
+        NewestFirst = newestFirst;
+    }
+
+    /// <summary>The mod or service that placed it.</summary>
+    public string Owner { get; }
+
+    /// <summary>Its label.</summary>
+    public string Label { get; }
+
+    /// <summary>Its priority in the call's chain (a higher one runs first).</summary>
+    public int Priority { get; }
+
+    /// <summary>It runs before the others of its priority.</summary>
+    public bool NewestFirst { get; }
+}
+
 /// <summary>An active override conflict reported by <c>kiln.gate.functions</c>.</summary>
 /// <param name="FunctionId">Canonical function id with competing overrides.</param>
 /// <param name="DisplayName">Human-readable function name, never null or empty.</param>
@@ -585,6 +648,59 @@ public static unsafe partial class GameFunctions
     private static bool IsResolvedState(uint state) =>
         state is (uint)GameFunctionState.Resolved or (uint)GameFunctionState.Hooked;
 
+    /// <summary>The named calls inside a cataloged function, in catalog order.</summary>
+    /// <param name="id">Canonical id of the function the calls are in.</param>
+    /// <returns>Its named calls, or an empty list when it has none, the id is unknown or the service is unavailable.</returns>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is null or empty.</exception>
+    public static IReadOnlyList<GameFunctionNamedCall> NamedCalls(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (!GameFunctionsNative.TryFind(id, out var fn)) return [];
+        List<GameFunctionNamedCall>? list = null;
+        for (uint i = 0; GameFunctionsNative.TryCallAt(fn.StableId, i, out var raw); i++)
+            (list ??= []).Add(ToNamedCall(ref raw));
+        return list ?? (IReadOnlyList<GameFunctionNamedCall>)[];
+    }
+
+    /// <summary>Looks up a named call, such as <c>"world.playerSystem#jumpLearned"</c>.</summary>
+    /// <param name="name">The function's id, <c>#</c>, the call's name.</param>
+    /// <returns>The call and whether it can be wrapped now, or null if there is no such name or no service.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null or empty.</exception>
+    public static GameFunctionNamedCall? FindNamedCall(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return GameFunctionsNative.TryFindCall(name, out var raw) ? ToNamedCall(ref raw) : null;
+    }
+
+    /// <summary>Who wraps a named call, in the order they run.</summary>
+    /// <param name="name">The function's id, <c>#</c>, the call's name.</param>
+    /// <returns>The wrappers, or an empty list when there are none, the name is unknown or there is no service.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null or empty.</exception>
+    public static IReadOnlyList<GameFunctionNamedCallWrapper> NamedCallWrappers(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        List<GameFunctionNamedCallWrapper>? list = null;
+        for (uint i = 0; GameFunctionsNative.TryCallLink(name, i, out var raw); i++)
+            (list ??= []).Add(new GameFunctionNamedCallWrapper(
+                GameFunctionsNative.ReadCString(raw.Owner, 64), GameFunctionsNative.ReadCString(raw.Label, 96),
+                raw.Priority, raw.NewestFirst != 0));
+        return list ?? (IReadOnlyList<GameFunctionNamedCallWrapper>)[];
+    }
+
+    private static GameFunctionNamedCall ToNamedCall(ref GameFunctionsNative.CallPointInfoRaw raw)
+    {
+        fixed (GameFunctionsNative.CallPointInfoRaw* r = &raw)
+        {
+            var name = GameFunctionsNative.ReadCString(r->Name, 128);
+            var hash = name.IndexOf('#');
+            var functionId = hash < 0 ? name : name[..hash];
+            var displayName = GameFunctionsNative.ReadCString(r->DisplayName, 96);
+            if (displayName.Length == 0) displayName = DisplayNames.FromKilnName(hash < 0 ? name : name[(hash + 1)..]);
+            return new GameFunctionNamedCall(name, functionId, displayName, GameFunctionsNative.ReadCString(r->Callee, 96),
+                r->Available != 0, GameFunctionsNative.ReadCString(r->Reason, 248), (int)r->Wrappers);
+        }
+    }
+
     /// <summary>Returns all active override conflicts currently reported by <c>kiln.gate.functions</c>
     /// and published community library game functions.</summary>
     /// <returns>Active override conflicts, or an empty list when none exist or the service is unavailable.</returns>
@@ -613,6 +729,8 @@ public static unsafe partial class GameFunctions
                         var symbol = GetStr(item, "symbol");
                         var kind = GetStr(item, "kind");
                         if (kind.Length == 0) kind = "override";
+                        // A refused wrapper on a named call is no override conflict: FindNamedCall gives its reason.
+                        if (kind == "call") continue;
                         var winner = GetStr(item, "winner");
                         var winnerLabel = GetStr(item, "winnerLabel");
                         var losers = new List<string>();

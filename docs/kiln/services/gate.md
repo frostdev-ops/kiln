@@ -292,6 +292,10 @@ through a write or a hold, so the Gate cannot see it. It says so once: `declare_
 `KILN_GATE_RESULT_IN_PLACE` (`GateResult.InPlace`) with a reason that names the mod. It ends when the mod does. It is a
 declaration, never a call per write; one mod may declare 256 fields.
 
+A wrapper on [one named call](hooks.md#wrap-one-call-of-a-function) is such code too: it runs inside the game's step, and
+the Gate sees neither the call nor what the wrapper changes. If it writes a field the Gate knows, declare the field the
+same way.
+
 ## The journal
 
 A record for a (field, key) exists only once a mod has written or held it (D10). It holds the value before the first touch

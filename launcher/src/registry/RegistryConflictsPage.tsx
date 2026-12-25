@@ -189,9 +189,10 @@ function GateCards({ r, ids }: { r: RegistryReport; ids: boolean }) {
       <Rows rows={r.gameFunctions.conflicts} empty={t("registry.gate.gameFunctionsNoConflicts")} render={(x, i) => <article key={i} className="registry-line" data-testid="registry-game-function-conflict">
         <div className="registry-line-head">
           <strong><EntryName id={x.id} name={ids ? "" : x.name} /></strong>
-          <StatusPill tone="warn">{x.kind === "override" ? t("registry.gate.gameFunctionsKindOverride") : x.kind}</StatusPill>
+          {x.winner && <StatusPill tone="warn">{x.kind === "override" ? t("registry.gate.gameFunctionsKindOverride") : x.kind}</StatusPill>}
         </div>
-        <p>{t("registry.gate.gameFunctionsConflictLine", { winner: x.winner, losers: x.losers.join(", ") })}</p>
+        {x.winner ? <p>{t("registry.gate.gameFunctionsConflictLine", { winner: x.winner, losers: x.losers.join(", ") })}</p>
+          : <><p>{x.losers.join(", ")}</p><p className="k-tone-warn">{t("registry.gate.declaredRefused", { reason: x.reason })}</p></>}
       </article>} />
     </Card>}
     {(r.assets.length > 0 || r.assetConflicts.length > 0) && <Card title={t("registry.gate.assetsTitle")} sub={t("registry.gate.assetsSub")} data-testid="registry-assets">

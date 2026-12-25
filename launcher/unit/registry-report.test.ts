@@ -665,11 +665,26 @@ describe("gameFunctions section", () => {
       { id: "combat.applyDamage", name: "Apply Damage", side: "server", stability: "advanced", state: "hooked", hooked: true, subscribers: 2 },
     ]);
     expect(gf.conflicts).toEqual([
-      { id: "combat.applyDamage", name: "Apply Damage", kind: "override", winner: "mod:beta", losers: ["mod:alpha", "mod:gamma"] },
+      { id: "combat.applyDamage", name: "Apply Damage", kind: "override", winner: "mod:beta", losers: ["mod:alpha", "mod:gamma"], reason: "" },
     ]);
     const serialized = JSON.stringify(gf);
     expect(serialized).not.toContain("0x12345678");
     expect(serialized).not.toContain("game.combat.apply_damage");
+  });
+
+  test("a refused wrapper on a named call has no winner but a reason, without its address", () => {
+    const gf = sampleGameFunctions();
+    gf.conflicts = [{
+      function: "players.gravity", call: "players.gravity#terminalSpeed", displayName: "Gravity: Terminal Speed",
+      symbol: "players/GravitySystem.TerminalSpeedCall", kind: "call", winner: "", winnerLabel: "",
+      losers: [{ owner: "mod:alpha", label: "players.gravity#terminalSpeed" }],
+      reason: "something stands on the call already at 0xDEADBEEF",
+    }] as unknown as typeof gf.conflicts;
+    const [row] = parse({ ...registryFixture(), gameFunctions: gf }).gameFunctions!.conflicts;
+    expect(row).toMatchObject({ id: "players.gravity#terminalSpeed", name: "Gravity: Terminal Speed", kind: "call", winner: "", losers: ["mod:alpha"] });
+    expect(row.reason).toContain("something stands on the call already");
+    expect(JSON.stringify(row)).not.toContain("DEADBEEF");
+    expect(JSON.stringify(row)).not.toContain("TerminalSpeedCall");
   });
 
   test("redacts raw hex addresses and raw paths inside gameFunctions display strings", () => {

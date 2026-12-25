@@ -1657,6 +1657,21 @@ inline CallResult<void> invoke_for_test(void* instance, void* arg1, uint8_t pass
     return invoke_for_test(bound(), instance, arg1, pass, deltaSeconds, kiln_caller_);
 }
 
+// Animation Graph Evaluator: Node Evaluation: the call combat.graphEval makes to combat.graphNodeEval at one place. A wrapper has
+// combat.graphNodeEval's signature.
+struct call_nodeEval {
+    static constexpr const char* kName = "combat.graphEval#nodeEval";
+    static constexpr const char* kDisplayName = "Animation Graph Evaluator: Node Evaluation";
+    static constexpr const char* kCallee = "combat.graphNodeEval";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 25u}, order, fn, original, out);
+    }
+};
+
 struct tap_entry {
     static constexpr const char* kName = "entry";
     static constexpr uint32_t kTapIndex = 0u;
@@ -4189,6 +4204,99 @@ inline CallResult<void> invoke_for_test(void* attributes, const void* registry, 
 }
 
 }  // namespace combat::addToAttribute
+
+namespace combat::graphNodeEval {
+
+inline constexpr const char* kId = "combat.graphNodeEval";
+inline constexpr uint32_t kStableId = 0x00360413u;
+inline constexpr const char* kSymbol = "combat/GraphNodeEval";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uint32_t const node;
+    void* const context;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    bool result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : node(detail::read_arg<uint32_t, 0>(kiln_call_->frame)), context(detail::read_arg<void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<bool>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    bool result_;
+};
+
+inline CallResult<bool> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uint32_t node, void* context, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<bool, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, node, context);
+}
+inline CallResult<bool> invoke_for_test(uint32_t node, void* context, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), node, context, kiln_caller_);
+}
+
+}  // namespace combat::graphNodeEval
+
+namespace combat::rangedAimSnap {
+
+inline constexpr const char* kId = "combat.rangedAimSnap";
+inline constexpr uint32_t kStableId = 0x00360426u;
+inline constexpr const char* kSymbol = "combat/RangedAimSnapSystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Ranged Aim Snap System: Aim Projection: the call combat.rangedAimSnap makes to render.perspectiveProjection at one place. A wrapper has
+// render.perspectiveProjection's signature.
+struct call_aimProjection {
+    static constexpr const char* kName = "combat.rangedAimSnap#aimProjection";
+    static constexpr const char* kDisplayName = "Ranged Aim Snap System: Aim Projection";
+    static constexpr const char* kCallee = "render.perspectiveProjection";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 34u}, order, fn, original, out);
+    }
+};
+
+}  // namespace combat::rangedAimSnap
 
 }  // namespace kiln::gate::functions
 

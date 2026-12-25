@@ -372,6 +372,14 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
                        refusal_text().c_str());
             return KILN_ERR_UNAVAILABLE;
         }
+        if (const auto* wrapped = code::registry().wrapped_overlap_locked(addr, n)) {  // a patch there stops the wrappers
+            refusal_text() = "the call at " + place_text(wrapped->address) + " is wrapped by " + wrapped->who;
+            static std::set<uintptr_t> logged;  // under g_mutex
+            if (logged.size() < 4096 && logged.insert(addr).second)
+                KLOG_W("hooks: patch by %s refused, nothing written: %s", reg::owner_name(owner).c_str(),
+                       refusal_text().c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
         if (!seh::copy(original.data(), reinterpret_cast<const void*>(addr), n)) return KILN_ERR_NOT_FOUND;
         if (!seh::copy(installed.data(), bytes, n)) return KILN_ERR_INTERNAL;
         // Everything that can fail to allocate is done before the bytes change.
@@ -815,6 +823,9 @@ KilnResult patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t cou
                                               " (a thread stands in one of its places); try again"
                                         : " is already in a patch group of " + held->holder));
         }
+        if (const auto* wrapped = registry.wrapped_overlap_locked(p.address, n))
+            return refuse(KILN_ERR_UNAVAILABLE,
+                          "the call at " + place_text(wrapped->address) + " is wrapped by " + wrapped->who);
         for (const Patch& x : patches())
             if (x.addr < p.address + n && p.address < x.addr + x.original.size())
                 return refuse(KILN_ERR_UNAVAILABLE, at + " is already patched by " + reg::owner_name(x.owner));
@@ -1493,6 +1504,14 @@ void note_outside_hookers() {
         if (ti.has_over) tell(ti.over, "hooks over Kiln's detour on");
         if (ti.has_before) tell(ti.before, "hooked before Kiln");
     }
+    for (const chain::CallRow& row : chain::wrapped_calls()) {
+        if (!row.has_over || row.over.own || row.over.module.empty()) continue;
+        const std::string detail = row.over.module + (row.over.path.empty() ? "" : " (" + row.over.path + ")") +
+                                   " changed a call mods wrap through Kiln" +
+                                   (row.symbol.empty() ? std::string() : " (" + row.symbol + ")") +
+                                   ": installed beside Kiln, seen after the fact (state/hooks.json wrapped calls)";
+        t->outside(row.over.module.c_str(), detail.c_str());
+    }
 }
 
 void world_check() {
@@ -1510,6 +1529,12 @@ void world_check() {
 bool env_file_bytes(uintptr_t a, uint8_t* out, size_t n) { return sigdb::file_bytes(a, out, n); }
 std::string env_symbol_at(uintptr_t a) { return sigdb::symbol_name_at(a); }
 std::string env_owner_name(KilnOwner o) { return reg::owner_name(o); }
+std::string env_holder_at(uintptr_t a, size_t n) {
+    std::lock_guard lock(g_mutex);
+    for (const Patch& p : patches())
+        if (p.addr < a + n && a < p.addr + p.original.size()) return "a patch of " + reg::owner_name(p.owner);
+    return {};
+}
 
 const KilnHooksApi kTable = {
     {sizeof(KilnHooksApi), KILN_HOOKS_VERSION},
@@ -1601,6 +1626,7 @@ bool ensure_ready() {
     env.file_bytes = &env_file_bytes;
     env.symbol_at = &env_symbol_at;
     env.owner_name = &env_owner_name;
+    env.holder_at = &env_holder_at;
     env.owner_alive = &reg::owner_alive;  // a revoked owner's installs are refused (bugs-1206)
     env.no_world = [] { return h_typed_install_ready() == 2; };
     env.image_lo = image().base;

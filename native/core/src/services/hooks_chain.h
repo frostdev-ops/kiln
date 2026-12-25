@@ -67,6 +67,9 @@ struct Env {
     bool (*no_world)() = nullptr;
     uintptr_t image_lo = 0, image_hi = 0;                 // the exe's range: jumps ending outside it are "foreign"
     std::string game_dir;                                 // the game folder (UTF-8): Dest::path is relative to it
+    // Who a Kiln patch over [a, a + n) belongs to ("a patch of orchard"), "" when none is. For the reason a wrapped call
+    // is refused. Asked before the registry mutex and outside code::registry()'s lock: the host takes its patch mutex.
+    std::string (*holder_at)(uintptr_t a, size_t n) = nullptr;
     void (*changed)() = nullptr;                          // links changed (mutex held: only arm a timer)
 };
 
@@ -140,6 +143,22 @@ uintptr_t continuation_of(KilnHandle link);
 // True when a live link's continuation reaches another live link before the original (its next cell is not the
 // target's trampoline). Lock-free; a link installed or revoked meanwhile may be seen either way.
 bool continuation_has_links(KilnHandle link);
+
+// ---- calls of the game wrapped by name (kiln.gate.functions wrap_call) ----
+// One `call rel32` of the exe is led to a chain of raw links that ends at the function the game's call goes to, entered
+// at its normal start: its hooks run, and the wrapper called last sees what the game would have got. The chain is
+// ordered and revoked as any raw chain is (revoke, revoke_owner, one live link per fn); *original is written before fn
+// can be called. The five bytes change once, with every other thread stopped, and come back when the last link
+// goes. No register and no stack change between the call and the first link, whose return address is site + 5.
+// A Kiln detour on the same five bytes (a tap) and a wrapped call both work, whichever comes first.
+//
+// KILN_ERR_UNAVAILABLE and `why`: the file has no such call, something else changed it, or it could not be written.
+KilnResult install_call(KilnOwner owner, uintptr_t site, uintptr_t callee, const Order& order, void* fn,
+                        void** original, KilnHandle* out, std::string* why);
+// Why install_call on this place would be refused now; "" when it would not. Changes nothing.
+std::string call_blocker(uintptr_t site, uintptr_t callee);
+// The live links of a wrapped call in chain order.
+std::vector<KilnHandle> call_chain_of(uintptr_t site);
 
 // ---- several places written together (patch groups; the groups themselves are hooks.cpp's) ----
 struct CodeSpan {
@@ -219,7 +238,8 @@ private:
 // Follows a jump written over `at`: `bytes` are the 16 bytes found there. Pure analysis; reads memory it follows
 // through guarded copies.
 Dest analyze(uintptr_t at, const uint8_t* bytes);
-// Takes the links that faulted and were disabled out of their chains (they already forward; this saves the hop).
+// Takes the links that faulted and were disabled out of their chains (they already forward; this saves the hop), and gives
+// back the wrapped calls without a wrapper whose bytes could not go back when the last one left.
 void sweep();
 // The first-world check has run: hooks.json says so ("worldChecked").
 void note_world_checked();
@@ -259,6 +279,18 @@ struct TargetInfo {
     Dest over;                        // a foreign hook was found on top of Kiln's detour at the last check
 };
 std::vector<TargetInfo> targets();
+
+// The wrapped calls (install_call) that are wrapped now, or whose bytes are still changed.
+struct CallRow {
+    uintptr_t address = 0, rva = 0, callee_rva = 0;
+    std::string symbol;                     // sigdb name of the call's place ("" = none)
+    std::vector<TargetInfo::LinkRow> links; // live links in chain order
+    bool changed = false;                   // the call's bytes are Kiln's (under a later hook's jump, too)
+    bool through_hook = false;              // a Kiln detour sits on the call
+    bool has_over = false;
+    Dest over;                              // another module's change on top, found at the last check
+};
+std::vector<CallRow> wrapped_calls();
 
 // ---- the hook map ----
 // Extensions append sections to the document (WP-G1: "overlaps", "rules"). Called with the registry mutex NOT held,

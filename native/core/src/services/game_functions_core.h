@@ -135,6 +135,21 @@ struct GameFunctionsEnv {
     // The live links on `target` in the order they run, for the report: a wrapper whose link is not among them is
     // gone (replaced, or taken out through kiln.hooks). False: unknown. Called outside every lock of the core.
     bool (*chain_order)(void* ctx, uintptr_t target, std::vector<KilnHandle>* out) = nullptr;
+    // wrap_call(): a kiln.hooks chain on the game's call at `site` that ends at `callee` (chain::install_call). Like
+    // install_wrap, with the reason of a refusal in *why; remove_wrap takes its link out again. Null: wrap_call()
+    // answers KILN_ERR_UNAVAILABLE and no call is available.
+    KilnResult (*install_call)(void* ctx, KilnOwner owner, uintptr_t site, uintptr_t callee, const KilnHookOrder* order,
+                               void* fn, void** original, KilnHandle* out, std::string* why) = nullptr;
+    // Why install_call on that place would be refused now ("" = it would not). Changes nothing; outside every lock of
+    // the core. Null: nothing is known against it.
+    std::string (*call_blocker)(void* ctx, uintptr_t site, uintptr_t callee) = nullptr;
+    // chain_order for a wrapped call.
+    bool (*call_order)(void* ctx, uintptr_t site, std::vector<KilnHandle>* out) = nullptr;
+    // Whether two addresses are in one function of the exe: a named call must be inside the function its name says.
+    // Null: not checked.
+    bool (*same_function)(void* ctx, uintptr_t a, uintptr_t b) = nullptr;
+    // wrap_call() refused `mod` before kiln.hooks was asked (which logs its own refusals). Once per mod, call and reason.
+    void (*log_call_refused)(void* ctx, std::string_view call, std::string_view mod, std::string_view why) = nullptr;
     void (*notify_changed)(void* ctx) = nullptr;
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).
@@ -181,6 +196,12 @@ public:
     // Takes install_mu_ (as a subscription), never held while the wrapper or an original runs.
     KilnResult wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
                     KilnHandle* out);
+    // A link of `owner` on one named call ("<function id>#<call>"; kiln_gate_functions.h, Named calls). As wrap.
+    KilnResult wrap_call(KilnOwner owner, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
+                         KilnHandle* out);
+    KilnResult find_call(KilnStr name, KilnGameCallPointInfo* out);
+    KilnResult call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out);
+    KilnResult call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out);
     KilnResult unsubscribe(KilnHandle h);
     uint32_t revoke_owner(KilnOwner owner);
 

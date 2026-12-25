@@ -366,6 +366,114 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `build.tlsfAllocate` | Pool Allocate | both | any | service | observe, after | `-` | - |
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | - |
 
+## Named calls
+
+One place where a function calls another. A native mod wraps just that call by its name with `wrap_call`; its wrapper has the signature of the function the call goes to. C# mods read them with `GameFunctions.NamedCalls`. When the called function has few callers, wrap the function itself instead. [Wrap one call of a function](../../services/hooks.md#wrap-one-call-of-a-function) says how, what a wrapper can't do and how to ask for a name.
+
+| Named call | Display name | Goes to | Side | Thread | What it is |
+|---|---|---|---|---|---|
+| `ui.chestFooter#hintBar` | Chest Footer Draw: Hint Bar | `ui.actionHints` | client | clientMain | Draws the chest window's key hints. |
+| `combat.graphEval#nodeEval` | Animation Graph Evaluator: Node Evaluation | `combat.graphNodeEval` | client | jobWorker | Evaluates a node of the animation graph. |
+| `ui.actionHints#hint` | Action Hints Bar: Hint | `ui.actionHint` | client | clientMain | Draws one key hint of the bar; runs once per hint. |
+| `client.inputWriter#cameraView` | Client Input Writer: Camera View | `camera.transform` | client | clientMain | Reads where the camera looks, for the input sent with this frame. |
+| `render.outlinePalette0#group1Colour` | Outline Colour Palette Pass 0: Group 1 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 1 of this palette. |
+| `render.outlinePalette0#group2Colour` | Outline Colour Palette Pass 0: Group 2 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 2 of this palette. |
+| `render.outlinePalette0#group3Colour` | Outline Colour Palette Pass 0: Group 3 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 3 of this palette. |
+| `render.outlinePalette0#group4Colour` | Outline Colour Palette Pass 0: Group 4 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 4 of this palette. |
+| `render.outlinePalette1#group1Colour` | Outline Colour Palette Pass 1: Group 1 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 1 of this palette. |
+| `render.outlinePalette1#group2Colour` | Outline Colour Palette Pass 1: Group 2 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 2 of this palette. |
+| `render.outlinePalette1#group3Colour` | Outline Colour Palette Pass 1: Group 3 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 3 of this palette. |
+| `render.outlinePalette1#group4Colour` | Outline Colour Palette Pass 1: Group 4 Colour | `render.outlineColour` | client | render | Converts the colour of outline group 4 of this palette. |
+| `players.jumpTypeChooser#tryStep` | Jump Type Chooser: Try Jump Step | `players.jumpStep` | both | jobWorker | Tries one kind of jump. |
+| `visuals.dynamicRenderModel#firstRow` | Draw Dynamic Model: First Row | `world.iterNext` | client | clientMain | Asks for the first row before the loop. |
+| `visuals.dynamicRenderModel#nextRow` | Draw Dynamic Model: Next Row | `world.iterNext` | client | clientMain | Asks for the next row at the end of the loop. |
+| `world.playerSystem#firstRow` | Player System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `world.playerSystem#sleepingCheck` | Player System: Sleeping Check | `combat.actorStateTest` | both | jobWorker | Whether the player is sleeping. |
+| `world.playerSystem#nextRow` | Player System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `world.playerSystem#jumpPressed` | Player System: Jump Pressed | `players.buttonHeld` | both | jobWorker | Whether the jump button changed in this step. |
+| `world.playerSystem#updraftCheck` | Player System: Updraft Check | `abilities.abilityTest` | both | jobWorker | Whether the player can use the updraft. |
+| `world.playerSystem#updraftStart` | Player System: Updraft Start | `abilities.startSequence` | both | jobWorker | Starts the action sequence after the updraft checks. |
+| `world.playerSystem#glidePressed` | Player System: Glide Pressed | `players.buttonHeld` | both | jobWorker | Whether the glide button changed in this step. |
+| `world.playerSystem#travelCheck` | Player System: Travel Check | `players.travelRefusal` | client | jobWorker | Whether the player may fast travel now, asked by the player system. |
+| `items.areaLootSystem#lootSearch` | Area Loot System: Loot Search | `world.spatialQuery` | both | jobWorker | Searches the world around for loot. |
+| `items.lootAction#sourceInventory` | Loot Action: Loot Source Inventory | `items.lootSourceInventory` | both | jobWorker | Looks up the inventory the loot comes out of. |
+| `players.fallDamage#firstRow` | Fall Damage System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `players.fallDamage#nextRow` | Fall Damage System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `players.fallDetection#firstRow` | Fall Detection System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `players.fallDetection#nextRow` | Fall Detection System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `players.gravity#firstRow` | Gravity System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `players.gravity#terminalSpeed` | Gravity System: Terminal Fall Speed | `players.terminalFallSpeed` | both | jobWorker | Asks for the fastest this body may fall. |
+| `players.gravity#nextRow` | Gravity System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `players.motion#firstRow` | Player Motion System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `players.motion#nextRow` | Player Motion System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `players.glider#firstRow` | Glider System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `players.glider#nextRow` | Glider System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `ui.mapMarkerMenu#travelCheck` | Map Marker Menu: Travel Check | `players.travelRefusal` | client | clientMain | Whether the marker menu's fast travel may be used now. |
+| `players.jumpStep#jumpLearned` | Jump Step: Jump Skill Check | `skills.isUnlocked` | both | jobWorker | Whether the player has learned the skill this jump needs. |
+| `world.guardedTeleportUpdate#firstRow` | Teleport System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `world.guardedTeleportUpdate#nextRow` | Teleport System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `world.actorRotation#gliderItem` | Actor Rotation: Glider Item Lookup | `content.itemRegistryFind` | both | jobWorker | Looks up the item of the glider the actor is turning with. |
+| `items.areaDepositTrigger#depositEvents` | Area Deposit Trigger: Deposit Events | `world.collectEvents` | both | jobWorker | Collects the area deposit events. |
+| `items.areaDepositTrigger#stationProp` | Area Deposit Trigger: Station Prop Lookup | `world.entityRecord` | both | jobWorker | Looks up the depositing station's prop. |
+| `players.controlLocomotion#glidingCheck` | Control Locomotion: Gliding Check | `combat.actorStateTest` | both | jobWorker | Whether the player is gliding, before the dive is handled. |
+| `players.controlLocomotion#firstGlideRoll` | Control Locomotion: Glide Roll Start (First Place) | `abilities.triggerSequence` | both | jobWorker | The first of the two places that start the glide roll. |
+| `players.controlLocomotion#secondGlideRoll` | Control Locomotion: Glide Roll Start (Second Place) | `abilities.triggerSequence` | both | jobWorker | The second of the two places that start the glide roll. |
+| `world.locomotionImpulse#firstRow` | Locomotion Impulse: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
+| `world.locomotionImpulse#nextRow` | Locomotion Impulse: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
+| `render.viewCulling#cameraPixelScale` | View Culling Setup: Camera Pixel Scale | `render.cullPixelScale` | client | render | Works out the culling scale for the camera view. |
+| `render.viewCulling#subViewCopy` | View Culling Setup: Sub View Copy | `render.cullViewCopy` | client | render | Copies a culling sub view's camera into the list of views. |
+| `render.sceneDraw#sceneProjection` | Scene Draw: Scene Projection | `render.projectionMatrix` | client | render | Builds a projection matrix for the frame being drawn. |
+| `render.sceneDraw#firstEffectPass` | Scene Draw: First Effect Pass | `render.vfxPass` | client | render | Records the first of the three effect passes. |
+| `render.sceneDraw#secondEffectPass` | Scene Draw: Second Effect Pass | `render.vfxPass` | client | render | Records the second of the three effect passes. |
+| `render.sceneDraw#thirdEffectPass` | Scene Draw: Third Effect Pass | `render.vfxPass` | client | render | Records the third of the three effect passes. |
+| `vfx.effectTick#tableReset` | Effect Frame Tick: Table Reset | `render.bufferFill` | client | render | - |
+| `render.viewSetup#projectionClear` | View Projection Setup: Projection Clear | `render.matrixClear` | client | any | Clears the frame's projection matrix before it is built. |
+| `render.viewSetup#cameraProjection` | View Projection Setup: Camera Projection | `render.projectionMatrix` | client | any | Builds the camera's projection matrix. |
+| `build.voxelMeshJob#regionRead` | Voxel Mesh Job: Region Read | `build.voxelReadBatch` | client | jobWorker | Reads the voxel regions a mesh is built from: the first of two places. |
+| `client.cursorEntity#rowsBegin` | Cursor Entity System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `client.interactionToggle#rowsBegin` | Interaction Toggle System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `camera.playerTransform#firstRow` | Player Camera System: First Row | `world.iterNext` | client | jobWorker | Asks for the first row before the loop. |
+| `camera.playerTransform#localPlayerCheck` | Player Camera System: Local Player Check | `players.isLocalPlayer` | client | jobWorker | Whether the row's player is the one at this machine. |
+| `camera.playerTransform#cameraView` | Player Camera System: Camera View | `camera.transform` | client | jobWorker | Works out where the player's camera is. |
+| `camera.playerTransform#nextRow` | Player Camera System: Next Row | `world.iterNext` | client | jobWorker | Asks for the next row at the end of the loop. |
+| `players.useInteraction#useEvent` | Player Use Interaction: Use Event | `gameplay.emitEvent` | client | jobWorker | Sends the event of the use. |
+| `combat.rangedAimSnap#aimProjection` | Ranged Aim Snap System: Aim Projection | `render.perspectiveProjection` | client | jobWorker | Builds the projection the aim snap works with. |
+| `world.renderTransformLerp#rowsBegin` | Render Transform Smoothing: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `visuals.moveModel#modelTransform` | Model Movement System: Model Transform | `render.sceneInstanceTransform` | client | jobWorker | Writes a moved model's transform to the render scene. |
+| `visuals.renderTransform#rowsBegin` | Render Transform System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `visuals.staticRenderModel#firstRow` | Static Render Model System: First Row | `world.iterNext` | client | jobWorker | Asks for the first row before the loop. |
+| `visuals.staticRenderModel#nextRow` | Static Render Model System: Next Row | `world.iterNext` | client | jobWorker | Asks for the next row at the end of the loop. |
+| `ui.possibleInteractions#rowsBegin` | Possible Interactions System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `visuals.animationPose#poseSubmit` | Animation Pose System: Pose Submit | `render.skeletonSubmit` | client | jobWorker | Sends an entity's finished pose to the renderer. |
+| `ui.dataUpdate#rowsBegin` | UI Data System: Rows Begin | `world.iterBegin` | client | jobWorker | Starts the walk over the program's rows. |
+| `client.inputSample#digitalInput` | Input Sample: Button Input | `client.inputDigital` | client | clientMain | Builds the buttons of the frame's input. |
+| `ui.entityScreenMarkers#markerProjection` | Entity Screen Markers: Marker Projection | `render.perspectiveProjection` | client | clientMain | Builds the projection the markers are placed with. |
+| `render.graphFrameView#viewProjection` | Frame Graph View: View Projection | `render.perspectiveProjection` | client | render | Builds the view's projection for the render graph. |
+| `camera.viewRecordRefresh#projection` | View Record Refresh: Projection | `render.perspectiveProjection` | client | any | Builds the record's projection. |
+| `camera.viewRecordRead#projection` | View Record Read: Projection | `render.perspectiveProjection` | client | any | Builds the copy's projection. |
+| `ui.airborneHints#cancelHint` | Airborne Action Hints: Cancel Hint | `ui.hintRow` | client | clientMain | Draws the second of the four key hints: cancel. |
+| `ui.collectionMenu#hintBar` | Collection Menu: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
+| `ui.survivalMeters#shroudTimer` | Survival Meters: Shroud Timer | `ui.hudShroudTimer` | client | clientMain | Draws the Shroud timer: the first of the two places. |
+| `ui.itemDetailFooter#hintBar` | Item Detail Footer: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
+| `ui.travelPrompt#travelCheck` | Travel Prompt: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
+| `ui.loreMenu#hintBar` | Lore Menu: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
+| `ui.mainMenu#playEntry` | Main Menu: Play Entry | `ui.mainMenuEntry` | client | clientMain | Draws the main menu's Play entry. |
+| `ui.mapControlHints#travelCheck` | Map Control Hints: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
+| `ui.mapTravelNote#travelCheck` | Map Travel Note: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
+| `ui.materialCatalog#hintBar` | Material Catalog: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
+| `ui.playSelectMenu#tileFocus` | Play Menu: Tile Focus Group | `ui.focusGroupBegin` | client | clientMain | Starts the focus group of the tiles. |
+| `ui.playSelectMenu#tileSize` | Play Menu: Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the tile the game calls sessionStarterTile. |
+| `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the Join tile. |
+| `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | clientMain | Opens the box of the tile the game calls sessionStarterTile. |
+| `ui.savedWorldInspector#hintBar` | Saved World Inspector: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
+| `ui.textInputDialog#firstFieldState` | Text Input Dialog: First Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the first of five places in the dialog that do. |
+| `ui.textInputDialog#secondFieldState` | Text Input Dialog: Second Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the second of five places in the dialog that do. |
+| `ui.textInputDialog#thirdFieldState` | Text Input Dialog: Third Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the third of five places in the dialog that do. |
+| `ui.textInputDialog#buttonRowEnd` | Text Input Dialog: Button Row End | `ui.uiScopeClose` | client | clientMain | Closes the row of the dialog's buttons. |
+| `ui.textInputDialog#fourthFieldState` | Text Input Dialog: Fourth Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the fourth of five places in the dialog that do. |
+| `ui.textInputDialog#fifthFieldState` | Text Input Dialog: Fifth Field State | `chat.textInputState` | client | clientMain | Fetches the text field's state, the fifth of five places in the dialog that do. |
+| `players.localTravelRefusal#travelCheck` | Local Travel Refusal: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
+
 ## Functions in detail
 
 ### `ui.gameUiFrame`

@@ -725,8 +725,6 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.errorWindow` | Error Window | client | clientMain | internal | observe, before, after | `-` | `ui/ErrorWindow` | - |
 | `vfx.destroyInstance` | Destroy Effect Instance | client | any | internal | call | `-` | `vfx/DestroyInstance` | - |
 | `vfx.setSettings` | Set Effect Settings | client | any | internal | call | `-` | `vfx/SetSettings` | - |
-| `render.instanceCreate` | Create Render Instance | client | any | internal | call | `-` | `render/InstanceCreate` | - |
-| `render.instanceDelete` | Delete Render Instances | client | any | internal | call | `-` | `render/InstanceDelete` | - |
 | `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `render/InstanceBind` | - |
 | `render.instanceTransform` | Move Render Instances | client | any | internal | call | `-` | `render/InstanceTransform` | - |
 | `render.instanceStage` | Stage Render Instances | client | render | internal | call, observe, before | `-` | `render/InstanceStage` | - |
@@ -807,7 +805,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.groupCreate` | Skeleton Group Create | client | render | internal | call | `-` | `render/GroupCreate` | - |
 | `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `render/GroupPose` | - |
 | `render.groupDestroy` | Skeleton Group Destroy | client | render | internal | call | `-` | `render/GroupDestroy` | - |
-| `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `render/InstanceFlag` | - |
+| `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `visuals/SetUnanimated` | - |
 | `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `render/SkeletonSubmit` | - |
 | `render.brickTreeCreate` | Terrain Brick Tree Create | client | render | internal | call, observe, before, after | `-` | `render/BrickTreeCreate` | - |
 | `render.brickTreeDestroy` | Terrain Brick Tree Destroy | client | any | internal | observe | `-` | `render/BrickTreeDestroy` | - |
@@ -846,6 +844,65 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.meshSubmit` | UI Mesh Submit | client | clientMain | internal | call | `-` | `ui/MeshSubmit` | - |
 | `ui.opacityPop` | UI Opacity Pop | client | clientMain | internal | call | `-` | `ui/OpacityPop` | - |
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | `ui/ClipPop` | - |
+| `world.actorRotation` | Actor Rotation | both | jobWorker | internal | taps only | `-` | `world/ActorRotationSystem` | - |
+| `items.areaDepositTrigger` | Area Deposit Trigger | both | jobWorker | internal | taps only | `-` | `items/AreaDepositTriggerSystem` | - |
+| `players.controlLocomotion` | Control Locomotion | both | jobWorker | internal | taps only | `-` | `players/ControlLocomotionSystem` | - |
+| `world.locomotionImpulse` | Locomotion Impulse | both | jobWorker | internal | taps only | `-` | `world/LocomotionImpulseSystem` | - |
+| `items.lootSourceInventory` | Loot Source Inventory | both | jobWorker | internal | taps only | `-` | `items/LootSourceInventory` | - |
+| `render.bufferFill` | Buffer Range Fill | client | render | internal | taps only | `-` | `render/BufferFill` | - |
+| `render.cullPixelScale` | Cull Pixel Scale | client | any | internal | taps only | `-` | `render/CullPixelScale` | - |
+| `render.cullViewCopy` | Cull View Copy | client | any | internal | taps only | `-` | `render/CullViewCopy` | - |
+| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `render/SceneInstanceTransform` | - |
+| `render.matrixClear` | Matrix Clear | client | any | internal | taps only | `-` | `render/MatrixClear` | - |
+| `render.vfxPass` | Effect Pass | client | render | internal | taps only | `-` | `render/VfxPass` | - |
+| `client.inputDigital` | Input Buttons | client | clientMain | internal | taps only | `-` | `client/InputDigital` | - |
+| `players.isLocalPlayer` | Is Local Player | client | any | internal | taps only | `-` | `IsLocalPlayer` | - |
+| `combat.graphNodeEval` | Animation Graph Node Evaluator | client | jobWorker | internal | taps only | `-` | `combat/GraphNodeEval` | - |
+| `render.perspectiveProjection` | Perspective Projection | client | any | internal | taps only | `-` | `render/PerspectiveProjection` | - |
+| `build.voxelReadBatch` | Voxel Region Read Batch | client | jobWorker | internal | taps only | `-` | `build/VoxelReadBatch` | - |
+| `render.sceneMesher` | Scene Mesher | client | render | internal | observe, before, after, override | `-` | `render/SceneMesher` | - |
+| `render.brickFocus` | Brick Detail Focus | client | render | internal | observe, before, after, override | `-` | `render/BrickFocus` | - |
+| `render.waterRaster` | Water Raster Pass | client | render | internal | observe, before, after, override | `-` | `render/WaterRaster` | - |
+| `render.preWater` | Pre Water Pass | client | render | internal | observe, before, after, override | `-` | `render/PreWater` | - |
+| `render.glowPre` | Glow Preparation Pass | client | render | internal | observe, before, after, override | `-` | `render/GlowPre` | - |
+| `render.veinProcess` | Mesher Surface Processing | client | render | internal | observe, before, after, override | `-` | `render/VeinProcess` | - |
+| `render.hideThreshold` | Hide Threshold | client | render | internal | observe, before, after, override | `-` | `render/HideThreshold` | - |
+| `render.viewCulling` | View Culling Setup | client | render | internal | taps only | `-` | `render/ViewCulling` | - |
+| `render.sceneDraw` | Scene Draw | client | render | internal | taps only | `-` | `preview/SceneRender` | - |
+| `vfx.effectTick` | Effect Frame Tick | client | render | internal | observe, before, after, override | `-` | `vfx/EffectTick` | - |
+| `render.viewSetup` | View Projection Setup | client | any | internal | taps only | `-` | `render/ViewSetup` | - |
+| `build.voxelMeshJob` | Voxel Mesh Job | client | jobWorker | internal | taps only | `-` | `build/VoxelMeshJob` | - |
+| `client.cursorEntity` | Cursor Entity System | client | jobWorker | internal | taps only | `-` | `client/CursorEntitySystem` | - |
+| `client.interactionToggle` | Interaction Toggle System | client | jobWorker | internal | taps only | `-` | `client/InteractionToggleSystem` | - |
+| `camera.playerTransform` | Player Camera System | client | jobWorker | internal | taps only | `-` | `camera/PlayerCameraSystem` | - |
+| `players.useInteraction` | Player Use Interaction | client | jobWorker | internal | taps only | `-` | `players/UseInteraction` | - |
+| `combat.rangedAimSnap` | Ranged Aim Snap System | client | jobWorker | internal | taps only | `-` | `combat/RangedAimSnapSystem` | - |
+| `world.renderTransformLerp` | Render Transform Smoothing | client | jobWorker | internal | taps only | `-` | `world/LerpRenderTransformSystem` | - |
+| `visuals.moveModel` | Model Movement System | client | jobWorker | internal | taps only | `-` | `visuals/MoveModelSystem` | - |
+| `visuals.renderTransform` | Render Transform System | client | jobWorker | internal | taps only | `-` | `visuals/RenderTransformSystem` | - |
+| `visuals.staticRenderModel` | Static Render Model System | client | jobWorker | internal | taps only | `-` | `visuals/StaticRenderModelSystem` | - |
+| `ui.possibleInteractions` | Possible Interactions System | client | jobWorker | internal | taps only | `-` | `ui/PossibleInteractionsSystem` | - |
+| `visuals.animationPose` | Animation Pose System | client | jobWorker | internal | taps only | `-` | `visuals/AnimationPoseSystem` | - |
+| `ui.dataUpdate` | UI Data System | client | jobWorker | internal | taps only | `-` | `ui/UpdateDataSystem` | - |
+| `client.inputSample` | Input Sample | client | clientMain | internal | taps only | `-` | `client/InputSample` | - |
+| `ui.entityScreenMarkers` | Entity Screen Markers | client | clientMain | internal | taps only | `-` | `ui/EntityScreenMarkers` | - |
+| `render.graphFrameView` | Frame Graph View | client | render | internal | taps only | `-` | `render/GraphFrameView` | - |
+| `camera.viewRecordRefresh` | View Record Refresh | client | any | internal | taps only | `-` | `camera/ViewRecordRefresh` | - |
+| `camera.viewRecordRead` | View Record Read | client | any | internal | taps only | `-` | `camera/ViewRecordRead` | - |
+| `ui.airborneHints` | Airborne Action Hints | client | clientMain | internal | taps only | `-` | `ui/AirborneHints` | - |
+| `ui.collectionMenu` | Collection Menu | client | clientMain | internal | taps only | `-` | `ui/CollectionMenu` | - |
+| `ui.survivalMeters` | Survival Meters | client | clientMain | internal | taps only | `-` | `ui/SurvivalMeters` | - |
+| `ui.itemDetailFooter` | Item Detail Footer | client | clientMain | internal | taps only | `-` | `ui/ItemDetailFooter` | - |
+| `ui.travelPrompt` | Travel Prompt | client | clientMain | internal | taps only | `-` | `ui/TravelPrompt` | - |
+| `ui.loreMenu` | Lore Menu | client | clientMain | internal | taps only | `-` | `ui/LoreMenu` | - |
+| `ui.mainMenu` | Main Menu | client | clientMain | internal | taps only | `-` | `ui/PregameMainMenu` | - |
+| `ui.mapControlHints` | Map Control Hints | client | clientMain | internal | taps only | `-` | `ui/MapControlHints` | - |
+| `ui.mapTravelNote` | Map Travel Note | client | clientMain | internal | taps only | `-` | `ui/MapTravelNote` | - |
+| `ui.materialCatalog` | Material Catalog | client | clientMain | internal | taps only | `-` | `ui/MaterialCatalog` | - |
+| `ui.playSelectMenu` | Play Menu | client | clientMain | internal | taps only | `-` | `ui/PlaySelectMenu` | - |
+| `ui.savedWorldInspector` | Saved World Inspector | client | clientMain | internal | taps only | `-` | `ui/SavedWorldInspector` | - |
+| `ui.textInputDialog` | Text Input Dialog | client | clientMain | internal | taps only | `-` | `ui/TextInputDialog` | - |
+| `players.localTravelRefusal` | Local Travel Refusal | client | clientMain | internal | taps only | `-` | `players/LocalTravelRefusal` | - |
 
 ## Signatures and taps
 
@@ -1567,7 +1624,7 @@ Marks a render model instance dirty so the renderer re-packs and uploads its GPU
 
 ### `render.createInstance`
 
-Makes a render instance of a model at a place and returns its handle, 0 on failure. guid: the model's 16 bytes. transform: the game's render transform, 56 bytes (position, rotation, scale). It takes the instance's own model reference. Call only from inside a client render program that holds RenderScene (the world's thread).
+Makes a render instance of a model at a place and returns its u32 handle, 0 on failure. guid: the model's 16 bytes. transform: 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. The instance takes its own model reference; render.removeInstances gives it back. Watch out: not internally locked. Call only from inside a client render program that holds RenderScene (the world's thread); Kiln refuses the call on the render thread, so a before-hook on render.instanceStage calls the function at its address. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.
 
 - Stable id: `0x003602ab`
 - Symbol: `visuals/CreateInstance` (client, clientMain, win64)
@@ -1577,7 +1634,7 @@ Makes a render instance of a model at a place and returns its handle, 0 on failu
 
 ### `render.removeInstances`
 
-Removes the render instances of a list of handles and gives their model references back. handles: { u32* data; u64 count }. Call only from inside a client render program that holds RenderScene (the world's thread).
+Removes the render instances of a list of handles from the scene and gives their model references back. handles: { u32* data; u64 count }; a handle whose instance is gone is skipped. Remove your own before your mod unloads. Watch out: not internally locked; the same places and threads as render.createInstance. Kiln's own way: Ui.World.Outline and Visuals.
 
 - Stable id: `0x003602ac`
 - Symbol: `visuals/RemoveInstances` (client, clientMain, win64)
@@ -1854,6 +1911,10 @@ Draws the chest window action-button footer bar.
 - Stability: internal; capability: `ui.chest.buttons`
 - Parameters: span: opaquePtr (rcx), alignment: u16 (dx), padding: opaquePtr (r8), background: u8 (r9b), stretch: u8 (stack0)
 - Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.chestFooter#hintBar` | Chest Footer Draw: Hint Bar | `ui.actionHints` | client | `ui/ChestFooter.HintBarCall` | Draws the chest window's key hints. |
 
 ### `ui.confirmRenderer`
 
@@ -2992,6 +3053,10 @@ Animation graph evaluator job entry. Hooked via checked entry MidHook2 in action
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `entry` | `speed/GraphEval` | modify | yes | `combat.action_speed` | instance:opaquePtr (rcx), pass:u8 (r8b), deltaSeconds:f32 (xmm3) | deltaSeconds:f32 (xmm3) |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `combat.graphEval#nodeEval` | Animation Graph Evaluator: Node Evaluation | `combat.graphNodeEval` | client | `speed/GraphEval.NodeEvalCall` | Evaluates a node of the animation graph. |
 
 ### `combat.pvpFactionOf`
 
@@ -6110,6 +6175,10 @@ Draws the bar with the key hints at the bottom of the screen for one frame. span
 | `entry` | `ui/ActionHints` | modify | no | `ui.game_hints` | span:opaquePtr (rcx), stackPtr:opaquePtr (rsp) | span:opaquePtr (rcx) |
 | `actionRowEnd` | `ui/ActionRowEnd` | observe | no | `ui.chest.buttons` | - | - |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.actionHints#hint` | Action Hints Bar: Hint | `ui.actionHint` | client | `ui/ActionHints.HintCall` | Draws one key hint of the bar; runs once per hint. |
+
 ### `ui.actionHint`
 
 Draws one key hint, in the bar and in the game's windows, and returns true when it was drawn, false when the hint isn't shown now. entry is the hint, params how it is drawn. Watch out: it runs for every hint of every bar in every frame, and both pointers are good only during the call. Kiln's own way: Ui.GameHints and UiDraw.HintBar.
@@ -6349,6 +6418,10 @@ Writes per-step local player input and camera pose into ClientPlayerInput; tappe
 | `inputObserved` | `client/InputObserved` | observe (mutates memory) | yes | `-` | frameBase:opaquePtr (rbp), playerInput:constOpaquePtr (r14), worldCtx:constOpaquePtr (rbx) | - |
 | `cameraWritten` | `render/client.CameraWritten` | observe | no | `render.camera` | clientGame:constOpaquePtr (rbp), playerInput:constOpaquePtr (r14) | - |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.inputWriter#cameraView` | Client Input Writer: Camera View | `camera.transform` | client | `client/InputWriter.CameraViewCall` | Reads where the camera looks, for the input sent with this frame. |
+
 ### `client.inputMessage`
 
 Copies a client step's PlayerInput into the outbound network message; tapped to guard stale button presses.
@@ -6552,6 +6625,13 @@ First outline palette colour conversion function (no parent function entry symbo
 | `group1` | `outline/Palette0.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette0.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.outlinePalette0#group1Colour` | Outline Colour Palette Pass 0: Group 1 Colour | `render.outlineColour` | client | `outline/Palette0.Group1.Group1ColourCall` | Converts the colour of outline group 1 of this palette. |
+| `render.outlinePalette0#group2Colour` | Outline Colour Palette Pass 0: Group 2 Colour | `render.outlineColour` | client | `outline/Palette0.Group1.Group2ColourCall` | Converts the colour of outline group 2 of this palette. |
+| `render.outlinePalette0#group3Colour` | Outline Colour Palette Pass 0: Group 3 Colour | `render.outlineColour` | client | `outline/Palette0.Group1.Group3ColourCall` | Converts the colour of outline group 3 of this palette. |
+| `render.outlinePalette0#group4Colour` | Outline Colour Palette Pass 0: Group 4 Colour | `render.outlineColour` | client | `outline/Palette0.Group1.Group4ColourCall` | Converts the colour of outline group 4 of this palette. |
+
 ### `render.outlinePalette1`
 
 Second outline palette colour conversion function (no parent function entry symbol in sigdb; anchored on outline/Palette1.Group1).
@@ -6566,6 +6646,13 @@ Second outline palette colour conversion function (no parent function entry symb
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette1.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette1.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.outlinePalette1#group1Colour` | Outline Colour Palette Pass 1: Group 1 Colour | `render.outlineColour` | client | `outline/Palette1.Group1.Group1ColourCall` | Converts the colour of outline group 1 of this palette. |
+| `render.outlinePalette1#group2Colour` | Outline Colour Palette Pass 1: Group 2 Colour | `render.outlineColour` | client | `outline/Palette1.Group1.Group2ColourCall` | Converts the colour of outline group 2 of this palette. |
+| `render.outlinePalette1#group3Colour` | Outline Colour Palette Pass 1: Group 3 Colour | `render.outlineColour` | client | `outline/Palette1.Group1.Group3ColourCall` | Converts the colour of outline group 3 of this palette. |
+| `render.outlinePalette1#group4Colour` | Outline Colour Palette Pass 1: Group 4 Colour | `render.outlineColour` | client | `outline/Palette1.Group1.Group4ColourCall` | Converts the colour of outline group 4 of this palette. |
 
 ### `render.instanceUpload`
 
@@ -7471,6 +7558,10 @@ Player jump type selection function (server.d/player-jump.json, server.d/sites-p
 |---|---|---|---|---|---|---|
 | `jumpTypeChosen` | `players/JumpTypeChosen` | observe (mutates memory) | no | `players.jump_type` | jumpResult:opaquePtr (rbx), choiceCtx:constOpaquePtr (rdi) | - |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.jumpTypeChooser#tryStep` | Jump Type Chooser: Try Jump Step | `players.jumpStep` | both | `players/JumpTypeChooser.TryStepCall` | Tries one kind of jump. |
+
 ### `quests.knowledgeInputPush`
 
 handle_knowledge_trigger_input (server.d/quests.json, server.d/sites-quests.json)
@@ -7551,6 +7642,11 @@ Draws each dynamic model from the client world's current program slice. Kiln can
 |---|---|---|---|---|---|---|
 | `attachmentHide` | `visuals/AttachmentHideCall` | modify | yes | `visuals.attachment_draw` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), hide:opaquePtr (rcx) | hide:opaquePtr (rcx) |
 | `creatureModel` | `visuals/CreatureModelDraw` | modify | yes | `visuals.creature_model` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), stackPtr:opaquePtr (rsp), frameBase:opaquePtr (rbp) | modelLo:u64 (rbx), modelHi:u64 (rdi), nextIp:opaquePtr (rip) |
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.dynamicRenderModel#firstRow` | Draw Dynamic Model: First Row | `world.iterNext` | client | `visuals/DynamicRenderModel.FirstRowCall` | Asks for the first row before the loop. |
+| `visuals.dynamicRenderModel#nextRow` | Draw Dynamic Model: Next Row | `world.iterNext` | client | `visuals/DynamicRenderModel.NextRowCall` | Asks for the next row at the end of the loop. |
 
 ### `visuals.acquireModel`
 
@@ -8644,26 +8740,6 @@ Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.
 - Parameters: scene: opaquePtr (rcx), instance: u32 (edx), settings: constOpaquePtr (r8)
 - Returns: `void`
 
-### `render.instanceCreate`
-
-Adds a model instance to the rendered scene and returns its u32 handle. transform is 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. Watch out: not internally locked; call only when the render scene is not concurrently staging or drawing (such as in a render.instanceStage before-hook), and pair with render.instanceDelete. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.
-
-- Stable id: `0x003602d2`
-- Symbol: `render/InstanceCreate` (client, any, win64)
-- Stability: internal; capability: `-`
-- Parameters: scene: opaquePtr (rcx), model: constOpaquePtr (rdx), transform: constOpaquePtr (r8)
-- Returns: `u32`
-
-### `render.instanceDelete`
-
-Removes one or more render instances from scene. handles points to a slice {u32* pointer, usize count}. Watch out: not internally locked; delete instances only when the scene is not concurrently staging or rendering and before unloading. Kiln's own way: Ui.World.Outline and Visuals.
-
-- Stable id: `0x003602d3`
-- Symbol: `render/InstanceDelete` (client, any, win64)
-- Stability: internal; capability: `-`
-- Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx)
-- Returns: `void`
-
 ### `render.instanceBind`
 
 Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.
@@ -8686,7 +8762,7 @@ Updates transforms for render instances on scene. handles ({u32* pointer, usize 
 
 ### `render.instanceStage`
 
-Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged, so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.
+Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged (create and delete at the functions' addresses, see render.createInstance), so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.
 
 - Stable id: `0x003602d6`
 - Symbol: `render/InstanceStage` (client, render, win64)
@@ -8713,6 +8789,17 @@ ECS system that updates player actions once per simulation tick, taking the ECS 
 - Stability: internal; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.playerSystem#firstRow` | Player System: First Row | `world.iterNext` | both | `world/PlayerSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `world.playerSystem#sleepingCheck` | Player System: Sleeping Check | `combat.actorStateTest` | both | `world/PlayerSystem.SleepingCheckCall` | Whether the player is sleeping. |
+| `world.playerSystem#nextRow` | Player System: Next Row | `world.iterNext` | both | `world/PlayerSystem.NextRowCall` | Asks for the next row at the end of the loop. |
+| `world.playerSystem#jumpPressed` | Player System: Jump Pressed | `players.buttonHeld` | both | `world/PlayerSystem.JumpPressedCall` | Whether the jump button changed in this step. |
+| `world.playerSystem#updraftCheck` | Player System: Updraft Check | `abilities.abilityTest` | both | `world/PlayerSystem.UpdraftCheckCall` | Whether the player can use the updraft. |
+| `world.playerSystem#updraftStart` | Player System: Updraft Start | `abilities.startSequence` | both | `world/PlayerSystem.UpdraftStartCall` | Starts the action sequence after the updraft checks. |
+| `world.playerSystem#glidePressed` | Player System: Glide Pressed | `players.buttonHeld` | both | `world/PlayerSystem.GlidePressedCall` | Whether the glide button changed in this step. |
+| `world.playerSystem#travelCheck` | Player System: Travel Check | `players.travelRefusal` | client | `world/PlayerSystem.TravelCheckCall` | Whether the player may fast travel now, asked by the player system. |
 
 ### `world.physicsRay`
 
@@ -8774,6 +8861,10 @@ Runs loose-item area pickup for one player on a tick when collecting is true. co
 - Parameters: context: opaquePtr (rcx), collecting: bool (dl)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.areaLootSystem#lootSearch` | Area Loot System: Loot Search | `world.spatialQuery` | both | `items/AreaLootSystem.LootSearchCall` | Searches the world around for loot. |
+
 ### `items.lootAction`
 
 ECS system handling container looting actions for players, taking the ECS job context in context. Watch out: runs on job worker threads during simulation ticks; keep observers cheap and read-only. Kiln's own way: GameSystems.Hook and EcsPrograms.Bind.
@@ -8783,6 +8874,10 @@ ECS system handling container looting actions for players, taking the ECS job co
 - Stability: internal; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.lootAction#sourceInventory` | Loot Action: Loot Source Inventory | `items.lootSourceInventory` | both | `items/LootAction.SourceInventoryCall` | Looks up the inventory the loot comes out of. |
 
 ### `players.fallDamage`
 
@@ -8794,6 +8889,11 @@ ECS system that converts a player's pending fall distance into fall damage each 
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.fallDamage#firstRow` | Fall Damage System: First Row | `world.iterNext` | both | `players/FallDamageSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `players.fallDamage#nextRow` | Fall Damage System: Next Row | `world.iterNext` | both | `players/FallDamageSystem.NextRowCall` | Asks for the next row at the end of the loop. |
+
 ### `players.fallDetection`
 
 ECS system that tracks when a player starts falling and accumulates fall distance each tick, taking the ECS job context in context. Watch out: runs every simulation tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, and Rules.Apply.
@@ -8803,6 +8903,11 @@ ECS system that tracks when a player starts falling and accumulates fall distanc
 - Stability: internal; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.fallDetection#firstRow` | Fall Detection System: First Row | `world.iterNext` | both | `players/FallDetectionSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `players.fallDetection#nextRow` | Fall Detection System: Next Row | `world.iterNext` | both | `players/FallDetectionSystem.NextRowCall` | Asks for the next row at the end of the loop. |
 
 ### `players.gravity`
 
@@ -8814,6 +8919,12 @@ ECS system that applies gravitational acceleration to moving characters each tic
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.gravity#firstRow` | Gravity System: First Row | `world.iterNext` | both | `players/GravitySystem.FirstRowCall` | Asks for the first row before the loop. |
+| `players.gravity#terminalSpeed` | Gravity System: Terminal Fall Speed | `players.terminalFallSpeed` | both | `players/GravitySystem.TerminalSpeedCall` | Asks for the fastest this body may fall. |
+| `players.gravity#nextRow` | Gravity System: Next Row | `world.iterNext` | both | `players/GravitySystem.NextRowCall` | Asks for the next row at the end of the loop. |
+
 ### `players.motion`
 
 ECS system that integrates player movement for each simulation tick, taking the ECS job context in context. Watch out: runs every tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, Rules.Apply, and NoClip.
@@ -8824,6 +8935,11 @@ ECS system that integrates player movement for each simulation tick, taking the 
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.motion#firstRow` | Player Motion System: First Row | `world.iterNext` | both | `players/MotionSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `players.motion#nextRow` | Player Motion System: Next Row | `world.iterNext` | both | `players/MotionSystem.NextRowCall` | Asks for the next row at the end of the loop. |
+
 ### `players.glider`
 
 ECS system that updates gliding players each tick, taking the ECS job context in context. Watch out: runs every tick on job worker threads; keep observers lightweight. Kiln's own way: GameSystems.Hook, EcsPrograms.Bind, and Rules.Apply (GlideBoostRule / GlideSteerRule).
@@ -8833,6 +8949,11 @@ ECS system that updates gliding players each tick, taking the ECS job context in
 - Stability: internal; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.glider#firstRow` | Glider System: First Row | `world.iterNext` | both | `players/GliderSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `players.glider#nextRow` | Glider System: Next Row | `world.iterNext` | both | `players/GliderSystem.NextRowCall` | Asks for the next row at the end of the loop. |
 
 ### `world.groundQuery`
 
@@ -9034,6 +9155,10 @@ Fills the list of entries for the menu that opens on a map marker (Remove Marker
 - Parameters: entries: opaquePtr (rcx), mapState: opaquePtr (rdx), marker: opaquePtr (r8)
 - Returns: `void`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapMarkerMenu#travelCheck` | Map Marker Menu: Travel Check | `players.travelRefusal` | client | `ui/MapMarkerMenu.TravelCheckCall` | Whether the marker menu's fast travel may be used now. |
+
 ### `markers.mapPlayers`
 
 Builds the list of player arrows the world map draws in this frame. listOut is {pointer to the entries, u64 count}. Watch out: the list is built anew in every frame while the map is open, so keep no pointer to an entry. Kiln's own way: Players.All, Players.PositionOf and Map.AddLayer.
@@ -9204,6 +9329,10 @@ Does one step of jumping and falling for a character. motion is the character's 
 - Parameters: resultOut: opaquePtr (rcx), motion: opaquePtr (rdx), a: opaquePtr (r8), b: opaquePtr (r9), c: opaquePtr (stack0), now: s64 (stack1), pressed: bool (stack2)
 - Returns: `opaquePtr`
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.jumpStep#jumpLearned` | Jump Step: Jump Skill Check | `skills.isUnlocked` | both | `players/JumpStep.JumpLearnedCall` | Whether the player has learned the skill this jump needs. |
+
 ### `players.terminalFallSpeed`
 
 Returns the speed a fall ends at, in metres a second (20 for a player). Watch out: it runs on job threads, several at the same time, for every falling character. Kiln's own way: the FallSpeed rule (Rules.Apply).
@@ -9273,6 +9402,11 @@ Carries out the queued teleports: it moves each entity and puts its state right.
 - Stability: service; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.guardedTeleportUpdate#firstRow` | Teleport System: First Row | `world.iterNext` | both | `world/GuardedTeleportUpdate.FirstRowCall` | Asks for the first row before the loop. |
+| `world.guardedTeleportUpdate#nextRow` | Teleport System: Next Row | `world.iterNext` | both | `world/GuardedTeleportUpdate.NextRowCall` | Asks for the next row at the end of the loop. |
 
 ### `world.despawnCheck`
 
@@ -9466,10 +9600,10 @@ Destroys a skeleton group made with render.groupCreate. Watch out: don't use the
 
 ### `render.instanceFlag`
 
-Sets the one-byte switch at 0x13c of a render instance. Watch out: what the switch does isn't known, so try it before you rely on it. Kiln's own way: Visuals.
+Sets the one-byte switch at 0x13c of a render instance and marks the instance for upload. The game sets it once, on a model without an animation graph. Watch out: what it changes in the picture isn't measured, so try it before you rely on it. Kiln's own way: Visuals.
 
 - Stable id: `0x00360324`
-- Symbol: `render/InstanceFlag` (client, any, win64)
+- Symbol: `visuals/SetUnanimated` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), instance: u32 (edx), on: bool (r8b)
 - Returns: `void`
@@ -9853,4 +9987,775 @@ Takes back the clip rectangle set last with ui.clipPush, so the drawing that fol
 - Stability: service; capability: `-`
 - Parameters: uiContext: opaquePtr (rcx)
 - Returns: `void`
+
+### `world.actorRotation`
+
+The game's program actor_rotation: it turns actors, a gliding player's steering among them. Listed for the named calls inside it.
+
+- Stable id: `0x00360406`
+- Symbol: `world/ActorRotationSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.actorRotation#gliderItem` | Actor Rotation: Glider Item Lookup | `content.itemRegistryFind` | both | `world/ActorRotationSystem.GliderItemCall` | Looks up the item of the glider the actor is turning with. |
+
+### `items.areaDepositTrigger`
+
+The game's program area_deposit_trigger: it starts the deposit of a station into the chests around it. Listed for the named calls inside it.
+
+- Stable id: `0x00360407`
+- Symbol: `items/AreaDepositTriggerSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.areaDepositTrigger#depositEvents` | Area Deposit Trigger: Deposit Events | `world.collectEvents` | both | `items/AreaDepositTriggerSystem.DepositEventsCall` | Collects the area deposit events. |
+| `items.areaDepositTrigger#stationProp` | Area Deposit Trigger: Station Prop Lookup | `world.entityRecord` | both | `items/AreaDepositTriggerSystem.StationPropCall` | Looks up the depositing station's prop. |
+
+### `players.controlLocomotion`
+
+The game's program player_control_locomotion: it runs a player's movement from their input, gliding among it. Listed for the named calls inside it.
+
+- Stable id: `0x00360408`
+- Symbol: `players/ControlLocomotionSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.controlLocomotion#glidingCheck` | Control Locomotion: Gliding Check | `combat.actorStateTest` | both | `players/ControlLocomotionSystem.GlidingCheckCall` | Whether the player is gliding, before the dive is handled. |
+| `players.controlLocomotion#firstGlideRoll` | Control Locomotion: Glide Roll Start (First Place) | `abilities.triggerSequence` | both | `players/ControlLocomotionSystem.FirstGlideRollCall` | The first of the two places that start the glide roll. |
+| `players.controlLocomotion#secondGlideRoll` | Control Locomotion: Glide Roll Start (Second Place) | `abilities.triggerSequence` | both | `players/ControlLocomotionSystem.SecondGlideRollCall` | The second of the two places that start the glide roll. |
+
+### `world.locomotionImpulse`
+
+The game's program locomotion_impulse: it applies the pushes waiting on a body. Listed for the named calls inside it.
+
+- Stable id: `0x00360409`
+- Symbol: `world/LocomotionImpulseSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.locomotionImpulse#firstRow` | Locomotion Impulse: First Row | `world.iterNext` | both | `world/LocomotionImpulseSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `world.locomotionImpulse#nextRow` | Locomotion Impulse: Next Row | `world.iterNext` | both | `world/LocomotionImpulseSystem.NextRowCall` | Asks for the next row at the end of the loop. |
+
+### `items.lootSourceInventory`
+
+Looks up the inventory loot comes out of and returns it, or null. Listed so that a named call to it can be wrapped.
+
+- Stable id: `0x0036040a`
+- Symbol: `items/LootSourceInventory` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: context: opaquePtr (rcx), source: opaquePtr (rdx), reader: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `render.bufferFill`
+
+Fills size bytes of a graphics buffer from offset with a 32-bit value, inside a command scope.
+
+- Stable id: `0x0036040b`
+- Symbol: `render/BufferFill` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), buffer: opaquePtr (rdx), offset: u64 (r8), size: u64 (r9), value: u32 (stack0)
+- Returns: `void`
+
+### `render.cullPixelScale`
+
+Works out, from a view's matrix and its target's size (two u32, width first), the scale the culling uses, times factor.
+
+- Stable id: `0x0036040c`
+- Symbol: `render/CullPixelScale` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: matrix: constOpaquePtr (rcx), targetSize: u64 (rdx), factor: f32 (xmm2)
+- Returns: `f32`
+
+### `render.cullViewCopy`
+
+Copies a culling view's 0x60 bytes from view to viewOut.
+
+- Stable id: `0x0036040d`
+- Symbol: `render/CullViewCopy` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: viewOut: opaquePtr (rcx), view: opaquePtr (rdx), arg2: u64 (r8), arg3: u64 (r9)
+- Returns: `opaquePtr`
+
+### `render.sceneInstanceTransform`
+
+The render scene's way to render.instanceTransform: it passes scene's renderer and no teleport on. handles and transforms are slices {pointer, count}.
+
+- Stable id: `0x0036040e`
+- Symbol: `render/SceneInstanceTransform` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), transforms: constOpaquePtr (r8)
+- Returns: `void`
+
+### `render.matrixClear`
+
+Writes zero over the 64 bytes of a matrix and returns it.
+
+- Stable id: `0x0036040f`
+- Symbol: `render/MatrixClear` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: matrixOut: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `render.vfxPass`
+
+Records one pass of the effects into a command scope.
+
+- Stable id: `0x00360410`
+- Symbol: `render/VfxPass` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), state: opaquePtr (rdx), description: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `client.inputDigital`
+
+Builds the buttons of the local player's input for a frame into input. Twelve arguments; only the first is known.
+
+- Stable id: `0x00360411`
+- Symbol: `client/InputDigital` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: input: opaquePtr (rcx), arg1: u64 (rdx), arg2: u64 (r8), arg3: u64 (r9), arg4: u64 (stack0), arg5: u64 (stack1), arg6: u64 (stack2), mode: u64 (stack3), arg8: u64 (stack4), arg9: u64 (stack5), arg10: u64 (stack6), arg11: u64 (stack7)
+- Returns: `u64`
+
+### `players.isLocalPlayer`
+
+Whether the player number is the one of the player at this machine.
+
+- Stable id: `0x00360412`
+- Symbol: `IsLocalPlayer` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: player: u32 (ecx), localPlayers: constOpaquePtr (rdx)
+- Returns: `bool`
+
+### `combat.graphNodeEval`
+
+Evaluates one node of an animation graph into context. False when the node cannot be read.
+
+- Stable id: `0x00360413`
+- Symbol: `combat/GraphNodeEval` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: node: u32 (ecx), context: opaquePtr (rdx)
+- Returns: `bool`
+
+### `render.perspectiveProjection`
+
+Builds a perspective projection matrix into projectionOut and returns it.
+
+- Stable id: `0x00360414`
+- Symbol: `render/PerspectiveProjection` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: projectionOut: opaquePtr (rcx), viewAngle: f32 (xmm1), aspect: f32 (xmm2), nearDistance: f32 (xmm3), farDistance: f32 (stack0)
+- Returns: `opaquePtr`
+
+### `build.voxelReadBatch`
+
+Reads a slice of voxel regions {pointer, count} from a voxel grid.
+
+- Stable id: `0x00360415`
+- Symbol: `build/VoxelReadBatch` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: regions: opaquePtr (rcx), grid: opaquePtr (rdx)
+- Returns: `u8`
+
+### `render.sceneMesher`
+
+Runs the terrain mesher for a frame, around the focus point. Has one caller.
+
+- Stable id: `0x00360416`
+- Symbol: `render/SceneMesher` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: mesher: opaquePtr (rcx), focus: constOpaquePtr (rdx), parameters: opaquePtr (r8), arg3: u64 (r9)
+- Returns: `opaquePtr`
+
+### `render.brickFocus`
+
+Updates where the voxel world's fine detail is centred. Has one caller.
+
+- Stable id: `0x00360417`
+- Symbol: `render/BrickFocus` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: arg0: opaquePtr (rcx), arg1: opaquePtr (rdx), focus: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `render.waterRaster`
+
+Records the water raster pass. Has one caller.
+
+- Stable id: `0x00360418`
+- Symbol: `render/WaterRaster` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), object: opaquePtr (rdx), description: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `render.preWater`
+
+Records the pass drawn before the water. Has one caller.
+
+- Stable id: `0x00360419`
+- Symbol: `render/PreWater` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), object: opaquePtr (rdx), description: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `render.glowPre`
+
+Records the preparation of the glow. Has one caller.
+
+- Stable id: `0x0036041a`
+- Symbol: `render/GlowPre` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), object: opaquePtr (rdx), description: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `render.veinProcess`
+
+Processes the terrain mesher's surface after it has run. Has one caller.
+
+- Stable id: `0x0036041b`
+- Symbol: `render/VeinProcess` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: mesher: opaquePtr (rcx)
+- Returns: `void`
+
+### `render.hideThreshold`
+
+The threshold below which the renderer hides an instance. Has one caller.
+
+- Stable id: `0x0036041c`
+- Symbol: `render/HideThreshold` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `f32`
+
+### `render.viewCulling`
+
+Sets up the culling of a frame's views. Listed for the named calls inside it.
+
+- Stable id: `0x0036041d`
+- Symbol: `render/ViewCulling` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.viewCulling#cameraPixelScale` | View Culling Setup: Camera Pixel Scale | `render.cullPixelScale` | client | `render/ViewCulling.CameraPixelScaleCall` | Works out the culling scale for the camera view. |
+| `render.viewCulling#subViewCopy` | View Culling Setup: Sub View Copy | `render.cullViewCopy` | client | `render/ViewCulling.SubViewCopyCall` | Copies a culling sub view's camera into the list of views. |
+
+### `render.sceneDraw`
+
+Draws a view's scene for a frame. Listed for the named calls inside it.
+
+- Stable id: `0x0036041e`
+- Symbol: `preview/SceneRender` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.sceneDraw#sceneProjection` | Scene Draw: Scene Projection | `render.projectionMatrix` | client | `preview/SceneRender.SceneProjectionCall` | Builds a projection matrix for the frame being drawn. |
+| `render.sceneDraw#firstEffectPass` | Scene Draw: First Effect Pass | `render.vfxPass` | client | `preview/SceneRender.FirstEffectPassCall` | Records the first of the three effect passes. |
+| `render.sceneDraw#secondEffectPass` | Scene Draw: Second Effect Pass | `render.vfxPass` | client | `preview/SceneRender.SecondEffectPassCall` | Records the second of the three effect passes. |
+| `render.sceneDraw#thirdEffectPass` | Scene Draw: Third Effect Pass | `render.vfxPass` | client | `preview/SceneRender.ThirdEffectPassCall` | Records the third of the three effect passes. |
+
+### `vfx.effectTick`
+
+Steps the effects for a frame's view. Has one caller.
+
+- Stable id: `0x0036041f`
+- Symbol: `vfx/EffectTick` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: out: opaquePtr (rcx), viewPart: opaquePtr (rdx), scope: opaquePtr (r8), viewParameters: opaquePtr (r9)
+- Returns: `opaquePtr`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `vfx.effectTick#tableReset` | Effect Frame Tick: Table Reset | `render.bufferFill` | client | `vfx/EffectTick.TableResetCall` | Fills an effect table's buffer with 0xFFFFFFFF before it is written. |
+
+### `render.viewSetup`
+
+Builds a view's projection for a frame. Listed for the named calls inside it.
+
+- Stable id: `0x00360420`
+- Symbol: `render/ViewSetup` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.viewSetup#projectionClear` | View Projection Setup: Projection Clear | `render.matrixClear` | client | `render/ViewSetup.ProjectionClearCall` | Clears the frame's projection matrix before it is built. |
+| `render.viewSetup#cameraProjection` | View Projection Setup: Camera Projection | `render.projectionMatrix` | client | `render/ViewSetup.CameraProjectionCall` | Builds the camera's projection matrix. |
+
+### `build.voxelMeshJob`
+
+The job that meshes voxels. Listed for the named calls inside it.
+
+- Stable id: `0x00360421`
+- Symbol: `build/VoxelMeshJob` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `build.voxelMeshJob#regionRead` | Voxel Mesh Job: Region Read | `build.voxelReadBatch` | client | `build/VoxelMeshJob.RegionReadCall` | Reads the voxel regions a mesh is built from: the first of two places. |
+
+### `client.cursorEntity`
+
+The game's program client_cursor_entity. Listed for the named calls inside it.
+
+- Stable id: `0x00360422`
+- Symbol: `client/CursorEntitySystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.cursorEntity#rowsBegin` | Cursor Entity System: Rows Begin | `world.iterBegin` | client | `client/CursorEntitySystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `client.interactionToggle`
+
+The game's program client_interaction_toggle_new. Listed for the named calls inside it.
+
+- Stable id: `0x00360423`
+- Symbol: `client/InteractionToggleSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.interactionToggle#rowsBegin` | Interaction Toggle System: Rows Begin | `world.iterBegin` | client | `client/InteractionToggleSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `camera.playerTransform`
+
+The game's program player_camera_transform. Listed for the named calls inside it.
+
+- Stable id: `0x00360424`
+- Symbol: `camera/PlayerCameraSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `camera.playerTransform#firstRow` | Player Camera System: First Row | `world.iterNext` | client | `camera/PlayerCameraSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `camera.playerTransform#localPlayerCheck` | Player Camera System: Local Player Check | `players.isLocalPlayer` | client | `camera/PlayerCameraSystem.LocalPlayerCheckCall` | Whether the row's player is the one at this machine. |
+| `camera.playerTransform#cameraView` | Player Camera System: Camera View | `camera.transform` | client | `camera/PlayerCameraSystem.CameraViewCall` | Works out where the player's camera is. |
+| `camera.playerTransform#nextRow` | Player Camera System: Next Row | `world.iterNext` | client | `camera/PlayerCameraSystem.NextRowCall` | Asks for the next row at the end of the loop. |
+
+### `players.useInteraction`
+
+The part of the player system that carries out a use of something in the world. Listed for the named calls inside it.
+
+- Stable id: `0x00360425`
+- Symbol: `players/UseInteraction` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.useInteraction#useEvent` | Player Use Interaction: Use Event | `gameplay.emitEvent` | client | `players/UseInteraction.UseEventCall` | Sends the event of the use. |
+
+### `combat.rangedAimSnap`
+
+The game's program server_player_ranged_weapon_aim_snap. Listed for the named calls inside it.
+
+- Stable id: `0x00360426`
+- Symbol: `combat/RangedAimSnapSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `combat.rangedAimSnap#aimProjection` | Ranged Aim Snap System: Aim Projection | `render.perspectiveProjection` | client | `combat/RangedAimSnapSystem.AimProjectionCall` | Builds the projection the aim snap works with. |
+
+### `world.renderTransformLerp`
+
+The game's program lerp_render_transform. Listed for the named calls inside it.
+
+- Stable id: `0x00360427`
+- Symbol: `world/LerpRenderTransformSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `world.renderTransformLerp#rowsBegin` | Render Transform Smoothing: Rows Begin | `world.iterBegin` | client | `world/LerpRenderTransformSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `visuals.moveModel`
+
+The game's program move_model. Listed for the named calls inside it.
+
+- Stable id: `0x00360428`
+- Symbol: `visuals/MoveModelSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.moveModel#modelTransform` | Model Movement System: Model Transform | `render.sceneInstanceTransform` | client | `visuals/MoveModelSystem.ModelTransformCall` | Writes a moved model's transform to the render scene. |
+
+### `visuals.renderTransform`
+
+The game's program render_transform. Listed for the named calls inside it.
+
+- Stable id: `0x00360429`
+- Symbol: `visuals/RenderTransformSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.renderTransform#rowsBegin` | Render Transform System: Rows Begin | `world.iterBegin` | client | `visuals/RenderTransformSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `visuals.staticRenderModel`
+
+The game's program static_render_model. Listed for the named calls inside it.
+
+- Stable id: `0x0036042a`
+- Symbol: `visuals/StaticRenderModelSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.staticRenderModel#firstRow` | Static Render Model System: First Row | `world.iterNext` | client | `visuals/StaticRenderModelSystem.FirstRowCall` | Asks for the first row before the loop. |
+| `visuals.staticRenderModel#nextRow` | Static Render Model System: Next Row | `world.iterNext` | client | `visuals/StaticRenderModelSystem.NextRowCall` | Asks for the next row at the end of the loop. |
+
+### `ui.possibleInteractions`
+
+The game's program ui_possible_interactions. Listed for the named calls inside it.
+
+- Stable id: `0x0036042b`
+- Symbol: `ui/PossibleInteractionsSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.possibleInteractions#rowsBegin` | Possible Interactions System: Rows Begin | `world.iterBegin` | client | `ui/PossibleInteractionsSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `visuals.animationPose`
+
+The game's program update_animation_graph_pose_2. Listed for the named calls inside it.
+
+- Stable id: `0x0036042c`
+- Symbol: `visuals/AnimationPoseSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.animationPose#poseSubmit` | Animation Pose System: Pose Submit | `render.skeletonSubmit` | client | `visuals/AnimationPoseSystem.PoseSubmitCall` | Sends an entity's finished pose to the renderer. |
+
+### `ui.dataUpdate`
+
+The game's program update_ui_data. Listed for the named calls inside it.
+
+- Stable id: `0x0036042d`
+- Symbol: `ui/UpdateDataSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.dataUpdate#rowsBegin` | UI Data System: Rows Begin | `world.iterBegin` | client | `ui/UpdateDataSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `client.inputSample`
+
+Takes the local player's input for a frame. Listed for the named calls inside it.
+
+- Stable id: `0x0036042e`
+- Symbol: `client/InputSample` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.inputSample#digitalInput` | Input Sample: Button Input | `client.inputDigital` | client | `client/InputSample.DigitalInputCall` | Builds the buttons of the frame's input. |
+
+### `ui.entityScreenMarkers`
+
+Places the markers drawn over entities on the screen. Listed for the named calls inside it.
+
+- Stable id: `0x0036042f`
+- Symbol: `ui/EntityScreenMarkers` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.entityScreenMarkers#markerProjection` | Entity Screen Markers: Marker Projection | `render.perspectiveProjection` | client | `ui/EntityScreenMarkers.MarkerProjectionCall` | Builds the projection the markers are placed with. |
+
+### `render.graphFrameView`
+
+Prepares a view's camera numbers for the render graph. Listed for the named calls inside it.
+
+- Stable id: `0x00360430`
+- Symbol: `render/GraphFrameView` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `render.graphFrameView#viewProjection` | Frame Graph View: View Projection | `render.perspectiveProjection` | client | `render/GraphFrameView.ViewProjectionCall` | Builds the view's projection for the render graph. |
+
+### `camera.viewRecordRefresh`
+
+Refreshes a view's camera record. Listed for the named calls inside it.
+
+- Stable id: `0x00360431`
+- Symbol: `camera/ViewRecordRefresh` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `camera.viewRecordRefresh#projection` | View Record Refresh: Projection | `render.perspectiveProjection` | client | `camera/ViewRecordRefresh.ProjectionCall` | Builds the record's projection. |
+
+### `camera.viewRecordRead`
+
+Reads a view's camera record into a copy. Listed for the named calls inside it.
+
+- Stable id: `0x00360432`
+- Symbol: `camera/ViewRecordRead` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `camera.viewRecordRead#projection` | View Record Read: Projection | `render.perspectiveProjection` | client | `camera/ViewRecordRead.ProjectionCall` | Builds the copy's projection. |
+
+### `ui.airborneHints`
+
+Draws the key hints shown in the air. Listed for the named calls inside it.
+
+- Stable id: `0x00360433`
+- Symbol: `ui/AirborneHints` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.airborneHints#cancelHint` | Airborne Action Hints: Cancel Hint | `ui.hintRow` | client | `ui/AirborneHints.CancelHintCall` | Draws the second of the four key hints: cancel. |
+
+### `ui.collectionMenu`
+
+Draws the Collection Menu. Listed for the named calls inside it.
+
+- Stable id: `0x00360434`
+- Symbol: `ui/CollectionMenu` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.collectionMenu#hintBar` | Collection Menu: Hint Bar | `ui.actionHints` | client | `ui/CollectionMenu.HintBarCall` | Draws the window's key hints. |
+
+### `ui.survivalMeters`
+
+Draws the survival meters and their warnings. Listed for the named calls inside it.
+
+- Stable id: `0x00360435`
+- Symbol: `ui/SurvivalMeters` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.survivalMeters#shroudTimer` | Survival Meters: Shroud Timer | `ui.hudShroudTimer` | client | `ui/SurvivalMeters.ShroudTimerCall` | Draws the Shroud timer: the first of the two places. |
+
+### `ui.itemDetailFooter`
+
+Draws the bottom area of an item's details. Listed for the named calls inside it.
+
+- Stable id: `0x00360436`
+- Symbol: `ui/ItemDetailFooter` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.itemDetailFooter#hintBar` | Item Detail Footer: Hint Bar | `ui.actionHints` | client | `ui/ItemDetailFooter.HintBarCall` | Draws the window's key hints. |
+
+### `ui.travelPrompt`
+
+Draws the prompt of a fast travel, with why it is refused. Listed for the named calls inside it.
+
+- Stable id: `0x00360437`
+- Symbol: `ui/TravelPrompt` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.travelPrompt#travelCheck` | Travel Prompt: Travel Check | `players.travelRefusal` | client | `ui/TravelPrompt.TravelCheckCall` | Whether the player may fast travel now. |
+
+### `ui.loreMenu`
+
+Draws the lore menu. Listed for the named calls inside it.
+
+- Stable id: `0x00360438`
+- Symbol: `ui/LoreMenu` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.loreMenu#hintBar` | Lore Menu: Hint Bar | `ui.actionHints` | client | `ui/LoreMenu.HintBarCall` | Draws the window's key hints. |
+
+### `ui.mainMenu`
+
+Draws the main menu before a game. Listed for the named calls inside it.
+
+- Stable id: `0x00360439`
+- Symbol: `ui/PregameMainMenu` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mainMenu#playEntry` | Main Menu: Play Entry | `ui.mainMenuEntry` | client | `ui/PregameMainMenu.PlayEntryCall` | Draws the main menu's Play entry. |
+
+### `ui.mapControlHints`
+
+Draws the control hints at the bottom of the map. Listed for the named calls inside it.
+
+- Stable id: `0x0036043a`
+- Symbol: `ui/MapControlHints` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapControlHints#travelCheck` | Map Control Hints: Travel Check | `players.travelRefusal` | client | `ui/MapControlHints.TravelCheckCall` | Whether the player may fast travel now. |
+
+### `ui.mapTravelNote`
+
+Draws the map menu's note about fast travel. Listed for the named calls inside it.
+
+- Stable id: `0x0036043b`
+- Symbol: `ui/MapTravelNote` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.mapTravelNote#travelCheck` | Map Travel Note: Travel Check | `players.travelRefusal` | client | `ui/MapTravelNote.TravelCheckCall` | Whether the player may fast travel now. |
+
+### `ui.materialCatalog`
+
+Draws the material catalog. Listed for the named calls inside it.
+
+- Stable id: `0x0036043c`
+- Symbol: `ui/MaterialCatalog` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.materialCatalog#hintBar` | Material Catalog: Hint Bar | `ui.actionHints` | client | `ui/MaterialCatalog.HintBarCall` | Draws the window's key hints. |
+
+### `ui.playSelectMenu`
+
+Draws the menu in which a game is picked. Listed for the named calls inside it.
+
+- Stable id: `0x0036043d`
+- Symbol: `ui/PlaySelectMenu` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.playSelectMenu#tileFocus` | Play Menu: Tile Focus Group | `ui.focusGroupBegin` | client | `ui/PlaySelectMenu.TileFocusCall` | Starts the focus group of the tiles. |
+| `ui.playSelectMenu#tileSize` | Play Menu: Tile Size | `ui.frameSetSize` | client | `ui/PlaySelectMenu.TileSizeCall` | Sets the size of the tile the game calls sessionStarterTile. |
+| `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | `ui/PlaySelectMenu.JoinTileSizeCall` | Sets the size of the Join tile. |
+| `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | `ui/PlaySelectMenu.SessionStarterTileCall` | Opens the box of the tile the game calls sessionStarterTile. |
+
+### `ui.savedWorldInspector`
+
+Draws the window with a saved world's details. Listed for the named calls inside it.
+
+- Stable id: `0x0036043e`
+- Symbol: `ui/SavedWorldInspector` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.savedWorldInspector#hintBar` | Saved World Inspector: Hint Bar | `ui.actionHints` | client | `ui/SavedWorldInspector.HintBarCall` | Draws the window's key hints. |
+
+### `ui.textInputDialog`
+
+Draws the dialog that asks for a text. Listed for the named calls inside it.
+
+- Stable id: `0x0036043f`
+- Symbol: `ui/TextInputDialog` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.textInputDialog#firstFieldState` | Text Input Dialog: First Field State | `chat.textInputState` | client | `ui/TextInputDialog.FirstFieldStateCall` | Fetches the text field's state, the first of five places in the dialog that do. |
+| `ui.textInputDialog#secondFieldState` | Text Input Dialog: Second Field State | `chat.textInputState` | client | `ui/TextInputDialog.SecondFieldStateCall` | Fetches the text field's state, the second of five places in the dialog that do. |
+| `ui.textInputDialog#thirdFieldState` | Text Input Dialog: Third Field State | `chat.textInputState` | client | `ui/TextInputDialog.ThirdFieldStateCall` | Fetches the text field's state, the third of five places in the dialog that do. |
+| `ui.textInputDialog#buttonRowEnd` | Text Input Dialog: Button Row End | `ui.uiScopeClose` | client | `ui/TextInputDialog.ButtonRowEndCall` | Closes the row of the dialog's buttons. |
+| `ui.textInputDialog#fourthFieldState` | Text Input Dialog: Fourth Field State | `chat.textInputState` | client | `ui/TextInputDialog.FourthFieldStateCall` | Fetches the text field's state, the fourth of five places in the dialog that do. |
+| `ui.textInputDialog#fifthFieldState` | Text Input Dialog: Fifth Field State | `chat.textInputState` | client | `ui/TextInputDialog.FifthFieldStateCall` | Fetches the text field's state, the fifth of five places in the dialog that do. |
+
+### `players.localTravelRefusal`
+
+Whether the player at this machine may fast travel now. Listed for the named calls inside it.
+
+- Stable id: `0x00360440`
+- Symbol: `players/LocalTravelRefusal` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `players.localTravelRefusal#travelCheck` | Local Travel Refusal: Travel Check | `players.travelRefusal` | client | `players/LocalTravelRefusal.TravelCheckCall` | Whether the player may fast travel now. |
 

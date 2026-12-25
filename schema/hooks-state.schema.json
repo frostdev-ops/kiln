@@ -49,6 +49,24 @@
         "additionalProperties": true
       }
     },
+    "calls": {
+      "type": "array",
+      "description": "The game's calls that are wrapped (kiln.gate.functions wrap_call); absent while nobody wraps one.",
+      "items": {
+        "type": "object",
+        "required": ["rva", "calleeRva", "symbol", "changed", "throughHook", "links"],
+        "properties": {
+          "rva": { "$ref": "#/$defs/hex" },
+          "calleeRva": { "$ref": "#/$defs/hex", "description": "What the call calls: the function, or the linker's jump to it." },
+          "symbol": { "type": ["string", "null"] },
+          "changed": { "type": "boolean", "description": "The call's five bytes are Kiln's now." },
+          "throughHook": { "type": "boolean", "description": "A Kiln hook on the same place carries the chain." },
+          "links": { "type": "array", "items": { "type": "object", "required": ["owner", "priority", "label"], "additionalProperties": true } },
+          "foreignOver": {}
+        },
+        "additionalProperties": true
+      }
+    },
     "codePatches": {
       "type": "object",
       "description": "Every place the live code differs from the exe file's when the map is written, Kiln's own hooks included (sigdb code_patch_map, since 0.2.0-dev.29.8). Absent in an older core.",
@@ -110,6 +128,46 @@
                     "priority": { "type": "integer" },
                     "newestFirst": { "type": "boolean" },
                     "label": { "type": "string" }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "callPoints": {
+                "type": "array",
+                "description": "The named calls inside this function (wrap_call) that have a wrapper or refused one. ('calls' on a function row is its call count.)",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "displayName", "symbol", "callee", "available", "wrappers"],
+                  "properties": {
+                    "name": { "type": "string", "description": "`<function id>#<call>`." },
+                    "displayName": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "callee": { "type": "string", "description": "Id of the function the call goes to." },
+                    "available": { "type": "boolean" },
+                    "reason": { "type": "string", "description": "Why no wrapper can be placed on it now." },
+                    "wrappers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["owner", "priority", "newestFirst", "label"],
+                        "properties": {
+                          "owner": { "type": "string" },
+                          "priority": { "type": "integer" },
+                          "newestFirst": { "type": "boolean" },
+                          "label": { "type": "string" }
+                        },
+                        "additionalProperties": true
+                      }
+                    },
+                    "refused": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["mod", "reason"],
+                        "properties": { "mod": { "type": "string" }, "reason": { "type": "string" } },
+                        "additionalProperties": true
+                      }
+                    }
                   },
                   "additionalProperties": true
                 }

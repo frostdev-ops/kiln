@@ -1,0 +1,32 @@
+{
+  "comment": "Game functions with one place that reaches them: sigdb name -> gameFunctions id. See one_call.py.",
+  "server": {
+    "creature-flight/FlyingStep": "creatureFlight.flyingStep",
+    "items/AreaDeposit": "items.areaDeposit",
+    "players/OutsideZoneTick": "players.outsideZoneTick",
+    "players/TravelRefusal": "players.travelRefusal",
+    "rules/GlideStep": "rules.glideStep",
+    "world/ShroudClear": "world.shroudClear"
+  },
+  "client": {
+    "creature-flight/FlyingStep": "creatureFlight.flyingStep",
+    "items/AreaDeposit": "items.areaDeposit",
+    "players/EquipmentVisibility": "players.equipmentVisibility",
+    "players/OutsideZoneTick": "players.outsideZoneTick",
+    "render/BrickFocus": "render.brickFocus",
+    "render/GlowPre": "render.glowPre",
+    "render/HideThreshold": "render.hideThreshold",
+    "render/InstanceStage": "render.instanceStage",
+    "render/PreWater": "render.preWater",
+    "render/SceneMesher": "render.sceneMesher",
+    "render/VeinProcess": "render.veinProcess",
+    "render/WaterRaster": "render.waterRaster",
+    "rules/GlideStep": "rules.glideStep",
+    "ui/MapMarkerMenu": "ui.mapMarkerMenu",
+    "ui/MenuButton": "ui.menuButton",
+    "upscale/client.PassRecord": "render.passRecord",
+    "vfx/EffectTick": "vfx.effectTick",
+    "vfx/FxUpdate": "vfx.fxUpdate",
+    "world/ShroudClear": "world.shroudClear"
+  }
+}

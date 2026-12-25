@@ -70,6 +70,9 @@ bool held(std::string_view feature, std::string* reason);
 // with `why` in words, also when it cannot be decided: `a` not in the exe's code, or an exe without an exception table
 // (the safe side). The byte before `a` is the exe file's when its code is in use. Any thread, after load_and_resolve.
 bool function_start(uintptr_t live_addr, std::string* why);
+// Whether live addresses `a` and `b` are in one function by the same table (a function's parts count as one). False too
+// when either is in no function of it. Any thread, after load_and_resolve.
+bool same_function(uintptr_t a, uintptr_t b);
 // Session holds (since 0.2.0-dev.32.15): kiln.hooks refused an entry detour at live address `a` (function_start said no
 // on a sigdb symbol). Only the refused link's own definitions are held: with `kiln` (Kiln's own link: the core's or a
 // Kiln service's) the core definitions, else the fragments `owner` loaded (load_fragment's owner: a mod's link), so a

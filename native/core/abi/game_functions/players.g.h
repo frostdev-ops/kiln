@@ -977,6 +977,21 @@ inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
     return invoke_for_test(bound(), kiln_caller_);
 }
 
+// Jump Type Chooser: Try Jump Step: the call players.jumpTypeChooser makes to players.jumpStep at one place. A wrapper has
+// players.jumpStep's signature.
+struct call_tryStep {
+    static constexpr const char* kName = "players.jumpTypeChooser#tryStep";
+    static constexpr const char* kDisplayName = "Jump Type Chooser: Try Jump Step";
+    static constexpr const char* kCallee = "players.jumpStep";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 31u}, order, fn, original, out);
+    }
+};
+
 struct tap_jumpTypeChosen {
     static constexpr const char* kName = "jumpTypeChosen";
     static constexpr uint32_t kTapIndex = 0u;
@@ -1299,6 +1314,36 @@ inline CallResult<void> invoke_for_test(void* context, uintptr_t kiln_caller_ = 
     return invoke_for_test(bound(), context, kiln_caller_);
 }
 
+// Fall Damage System: First Row: the call players.fallDamage makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_firstRow {
+    static constexpr const char* kName = "players.fallDamage#firstRow";
+    static constexpr const char* kDisplayName = "Fall Damage System: First Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 27u}, order, fn, original, out);
+    }
+};
+
+// Fall Damage System: Next Row: the call players.fallDamage makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_nextRow {
+    static constexpr const char* kName = "players.fallDamage#nextRow";
+    static constexpr const char* kDisplayName = "Fall Damage System: Next Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 26u}, order, fn, original, out);
+    }
+};
+
 }  // namespace players::fallDamage
 
 namespace players::fallDetection {
@@ -1362,6 +1407,36 @@ inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, v
 inline CallResult<void> invoke_for_test(void* context, uintptr_t kiln_caller_ = 0) noexcept {
     return invoke_for_test(bound(), context, kiln_caller_);
 }
+
+// Fall Detection System: First Row: the call players.fallDetection makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_firstRow {
+    static constexpr const char* kName = "players.fallDetection#firstRow";
+    static constexpr const char* kDisplayName = "Fall Detection System: First Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 30u}, order, fn, original, out);
+    }
+};
+
+// Fall Detection System: Next Row: the call players.fallDetection makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_nextRow {
+    static constexpr const char* kName = "players.fallDetection#nextRow";
+    static constexpr const char* kDisplayName = "Fall Detection System: Next Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 29u}, order, fn, original, out);
+    }
+};
 
 }  // namespace players::fallDetection
 
@@ -1427,6 +1502,51 @@ inline CallResult<void> invoke_for_test(void* context, uintptr_t kiln_caller_ = 
     return invoke_for_test(bound(), context, kiln_caller_);
 }
 
+// Gravity System: First Row: the call players.gravity makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_firstRow {
+    static constexpr const char* kName = "players.gravity#firstRow";
+    static constexpr const char* kDisplayName = "Gravity System: First Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 24u}, order, fn, original, out);
+    }
+};
+
+// Gravity System: Terminal Fall Speed: the call players.gravity makes to players.terminalFallSpeed at one place. A wrapper has
+// players.terminalFallSpeed's signature.
+struct call_terminalSpeed {
+    static constexpr const char* kName = "players.gravity#terminalSpeed";
+    static constexpr const char* kDisplayName = "Gravity System: Terminal Fall Speed";
+    static constexpr const char* kCallee = "players.terminalFallSpeed";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 29u}, order, fn, original, out);
+    }
+};
+
+// Gravity System: Next Row: the call players.gravity makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_nextRow {
+    static constexpr const char* kName = "players.gravity#nextRow";
+    static constexpr const char* kDisplayName = "Gravity System: Next Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 23u}, order, fn, original, out);
+    }
+};
+
 }  // namespace players::gravity
 
 namespace players::motion {
@@ -1491,6 +1611,36 @@ inline CallResult<void> invoke_for_test(void* context, uintptr_t kiln_caller_ = 
     return invoke_for_test(bound(), context, kiln_caller_);
 }
 
+// Player Motion System: First Row: the call players.motion makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_firstRow {
+    static constexpr const char* kName = "players.motion#firstRow";
+    static constexpr const char* kDisplayName = "Player Motion System: First Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 23u}, order, fn, original, out);
+    }
+};
+
+// Player Motion System: Next Row: the call players.motion makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_nextRow {
+    static constexpr const char* kName = "players.motion#nextRow";
+    static constexpr const char* kDisplayName = "Player Motion System: Next Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 22u}, order, fn, original, out);
+    }
+};
+
 }  // namespace players::motion
 
 namespace players::glider {
@@ -1554,6 +1704,36 @@ inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, v
 inline CallResult<void> invoke_for_test(void* context, uintptr_t kiln_caller_ = 0) noexcept {
     return invoke_for_test(bound(), context, kiln_caller_);
 }
+
+// Glider System: First Row: the call players.glider makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_firstRow {
+    static constexpr const char* kName = "players.glider#firstRow";
+    static constexpr const char* kDisplayName = "Glider System: First Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 23u}, order, fn, original, out);
+    }
+};
+
+// Glider System: Next Row: the call players.glider makes to world.iterNext at one place. A wrapper has
+// world.iterNext's signature.
+struct call_nextRow {
+    static constexpr const char* kName = "players.glider#nextRow";
+    static constexpr const char* kDisplayName = "Glider System: Next Row";
+    static constexpr const char* kCallee = "world.iterNext";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 22u}, order, fn, original, out);
+    }
+};
 
 }  // namespace players::glider
 
@@ -2157,6 +2337,21 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* motion, void* a,
     return invoke_for_test(bound(), resultOut, motion, a, b, c, now, pressed, kiln_caller_);
 }
 
+// Jump Step: Jump Skill Check: the call players.jumpStep makes to skills.isUnlocked at one place. A wrapper has
+// skills.isUnlocked's signature.
+struct call_jumpLearned {
+    static constexpr const char* kName = "players.jumpStep#jumpLearned";
+    static constexpr const char* kDisplayName = "Jump Step: Jump Skill Check";
+    static constexpr const char* kCallee = "skills.isUnlocked";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 28u}, order, fn, original, out);
+    }
+};
+
 }  // namespace players::jumpStep
 
 namespace players::terminalFallSpeed {
@@ -2291,6 +2486,233 @@ inline CallResult<bool> invoke_for_test(void* input, uint8_t button, uintptr_t k
 }
 
 }  // namespace players::buttonHeld
+
+namespace players::controlLocomotion {
+
+inline constexpr const char* kId = "players.controlLocomotion";
+inline constexpr uint32_t kStableId = 0x00360408u;
+inline constexpr const char* kSymbol = "players/ControlLocomotionSystem";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Control Locomotion: Gliding Check: the call players.controlLocomotion makes to combat.actorStateTest at one place. A wrapper has
+// combat.actorStateTest's signature.
+struct call_glidingCheck {
+    static constexpr const char* kName = "players.controlLocomotion#glidingCheck";
+    static constexpr const char* kDisplayName = "Control Locomotion: Gliding Check";
+    static constexpr const char* kCallee = "combat.actorStateTest";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 38u}, order, fn, original, out);
+    }
+};
+
+// Control Locomotion: Glide Roll Start (First Place): the call players.controlLocomotion makes to abilities.triggerSequence at one place. A wrapper has
+// abilities.triggerSequence's signature.
+struct call_firstGlideRoll {
+    static constexpr const char* kName = "players.controlLocomotion#firstGlideRoll";
+    static constexpr const char* kDisplayName = "Control Locomotion: Glide Roll Start (First Place)";
+    static constexpr const char* kCallee = "abilities.triggerSequence";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 40u}, order, fn, original, out);
+    }
+};
+
+// Control Locomotion: Glide Roll Start (Second Place): the call players.controlLocomotion makes to abilities.triggerSequence at one place. A wrapper has
+// abilities.triggerSequence's signature.
+struct call_secondGlideRoll {
+    static constexpr const char* kName = "players.controlLocomotion#secondGlideRoll";
+    static constexpr const char* kDisplayName = "Control Locomotion: Glide Roll Start (Second Place)";
+    static constexpr const char* kCallee = "abilities.triggerSequence";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 41u}, order, fn, original, out);
+    }
+};
+
+}  // namespace players::controlLocomotion
+
+namespace players::isLocalPlayer {
+
+inline constexpr const char* kId = "players.isLocalPlayer";
+inline constexpr uint32_t kStableId = 0x00360412u;
+inline constexpr const char* kSymbol = "IsLocalPlayer";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uint32_t const player;
+    const void* const localPlayers;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    bool result() const noexcept { return result_; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : player(detail::read_arg<uint32_t, 0>(kiln_call_->frame)), localPlayers(detail::read_arg<const void*, 1>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags), result_(detail::read_ret<bool>(kiln_call_->frame)) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+    bool result_;
+};
+
+inline CallResult<bool> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uint32_t player, const void* localPlayers, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<bool, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1>{}, player, localPlayers);
+}
+inline CallResult<bool> invoke_for_test(uint32_t player, const void* localPlayers, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), player, localPlayers, kiln_caller_);
+}
+
+}  // namespace players::isLocalPlayer
+
+namespace players::useInteraction {
+
+inline constexpr const char* kId = "players.useInteraction";
+inline constexpr uint32_t kStableId = 0x00360425u;
+inline constexpr const char* kSymbol = "players/UseInteraction";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Player Use Interaction: Use Event: the call players.useInteraction makes to gameplay.emitEvent at one place. A wrapper has
+// gameplay.emitEvent's signature.
+struct call_useEvent {
+    static constexpr const char* kName = "players.useInteraction#useEvent";
+    static constexpr const char* kDisplayName = "Player Use Interaction: Use Event";
+    static constexpr const char* kCallee = "gameplay.emitEvent";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 31u}, order, fn, original, out);
+    }
+};
+
+}  // namespace players::useInteraction
+
+namespace players::localTravelRefusal {
+
+inline constexpr const char* kId = "players.localTravelRefusal";
+inline constexpr uint32_t kStableId = 0x00360440u;
+inline constexpr const char* kSymbol = "players/LocalTravelRefusal";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
+inline constexpr uint32_t kModes = 0u;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<>{});
+}
+inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), kiln_caller_);
+}
+
+// Local Travel Refusal: Travel Check: the call players.localTravelRefusal makes to players.travelRefusal at one place. A wrapper has
+// players.travelRefusal's signature.
+struct call_travelCheck {
+    static constexpr const char* kName = "players.localTravelRefusal#travelCheck";
+    static constexpr const char* kDisplayName = "Local Travel Refusal: Travel Check";
+    static constexpr const char* kCallee = "players.travelRefusal";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 38u}, order, fn, original, out);
+    }
+};
+
+}  // namespace players::localTravelRefusal
 
 }  // namespace kiln::gate::functions
 

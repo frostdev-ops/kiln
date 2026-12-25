@@ -87,8 +87,19 @@ internal static unsafe class FakeGameFunctions
         public bool Called;
     }
 
+    public sealed class NamedCallEntry
+    {
+        public uint FuncId;
+        public string Name = "";
+        public string DisplayName = "";
+        public string Callee = "";
+        public string Reason = "";
+        public readonly List<(string Owner, string Label, int Priority, bool NewestFirst)> Wrappers = [];
+    }
+
     private static readonly object Gate = new();
     private static readonly List<FuncEntry> Funcs = [];
+    private static readonly List<NamedCallEntry> NamedCalls = [];
     private static readonly Dictionary<ulong, string> OwnerNames = new();
     private static GameFunctionsNative.Table* _table;
     private static ulong _nextHandle = 1;
@@ -112,6 +123,7 @@ internal static unsafe class FakeGameFunctions
         lock (Gate)
         {
             Funcs.Clear();
+            NamedCalls.Clear();
             OwnerNames.Clear();
             _nextHandle = 1;
             _nextSeq = 1;
@@ -150,6 +162,9 @@ internal static unsafe class FakeGameFunctions
             _table->ReportJson = &ReportJson;
             _table->State = &State;
             _table->TapState = &TapState;
+            _table->FindCall = &FindCall;
+            _table->CallAt = &CallAt;
+            _table->CallLink = &CallLink;
         }
         GameFunctionsNative.UseForTests(_table);
     }
@@ -160,6 +175,7 @@ internal static unsafe class FakeGameFunctions
         lock (Gate)
         {
             Funcs.Clear();
+            NamedCalls.Clear();
             OwnerNames.Clear();
         }
     }
@@ -173,6 +189,12 @@ internal static unsafe class FakeGameFunctions
     {
         lock (Gate) Funcs.Add(fn);
         return fn;
+    }
+
+    public static NamedCallEntry Add(NamedCallEntry call)
+    {
+        lock (Gate) NamedCalls.Add(call);
+        return call;
     }
 
     public static int ActiveSubCount(string id)
@@ -652,6 +674,53 @@ internal static unsafe class FakeGameFunctions
         return GameFunctionsNative.Ok;
     }
 
+    private static int FillCall(NamedCallEntry? call, GameFunctionsNative.CallPointInfoRaw* info)
+    {
+        if (call is null) return GameFunctionsNative.NotFound;
+        info->FuncId = call.FuncId;
+        info->CallIndex = (uint)NamedCalls.Where(c => c.FuncId == call.FuncId).ToList().IndexOf(call);
+        info->Available = call.Reason.Length == 0 ? 1u : 0u;
+        info->Wrappers = (uint)call.Wrappers.Count;
+        CopyStr(info->Name, 128, call.Name);
+        CopyStr(info->DisplayName, 96, call.DisplayName);
+        CopyStr(info->Callee, 96, call.Callee);
+        CopyStr(info->Reason, 248, call.Reason);
+        return GameFunctionsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FindCall(GameFunctionsNative.StrRaw name, GameFunctionsNative.CallPointInfoRaw* info)
+    {
+        if (info == null || info->Size < (uint)sizeof(GameFunctionsNative.CallPointInfoRaw)) return GameFunctionsNative.InvalidArgument;
+        var key = Text(name);
+        lock (Gate) return FillCall(NamedCalls.FirstOrDefault(c => c.Name == key), info);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CallAt(uint stableId, uint index, GameFunctionsNative.CallPointInfoRaw* info)
+    {
+        if (info == null || info->Size < (uint)sizeof(GameFunctionsNative.CallPointInfoRaw)) return GameFunctionsNative.InvalidArgument;
+        lock (Gate) return FillCall(NamedCalls.Where(c => c.FuncId == stableId).ElementAtOrDefault((int)index), info);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CallLink(GameFunctionsNative.StrRaw name, uint index, GameFunctionsNative.CallPointLinkRaw* link)
+    {
+        if (link == null || link->Size < (uint)sizeof(GameFunctionsNative.CallPointLinkRaw)) return GameFunctionsNative.InvalidArgument;
+        var key = Text(name);
+        lock (Gate)
+        {
+            var call = NamedCalls.FirstOrDefault(c => c.Name == key);
+            if (call is null || index >= (uint)call.Wrappers.Count) return GameFunctionsNative.NotFound;
+            var w = call.Wrappers[(int)index];
+            link->Priority = w.Priority;
+            link->NewestFirst = w.NewestFirst ? 1u : 0u;
+            CopyStr(link->Owner, 64, w.Owner);
+            CopyStr(link->Label, 96, w.Label);
+            return GameFunctionsNative.Ok;
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ReportJson(byte* buf, nuint cap, nuint* outLen)
     {
@@ -771,7 +840,25 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         Assert.Equal(24, (int)Marshal.OffsetOf<GameFunctionsNative.TapDescRaw>(nameof(GameFunctionsNative.TapDescRaw.Label)));
         Assert.Equal(40, (int)Marshal.OffsetOf<GameFunctionsNative.TapDescRaw>(nameof(GameFunctionsNative.TapDescRaw.DestroyUser)));
 
-        Assert.Equal(208, sizeof(GameFunctionsNative.Table));
+        Assert.Equal(592, sizeof(GameFunctionsNative.CallPointInfoRaw));
+        Assert.Equal(4, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.FuncId)));
+        Assert.Equal(8, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.CallIndex)));
+        Assert.Equal(12, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.CalleeId)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Available)));
+        Assert.Equal(20, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Wrappers)));
+        Assert.Equal(24, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Name)));
+        Assert.Equal(152, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.DisplayName)));
+        Assert.Equal(248, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Callee)));
+        Assert.Equal(344, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Reason)));
+
+        Assert.Equal(184, sizeof(GameFunctionsNative.CallPointLinkRaw));
+        Assert.Equal(4, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointLinkRaw>(nameof(GameFunctionsNative.CallPointLinkRaw.Priority)));
+        Assert.Equal(8, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointLinkRaw>(nameof(GameFunctionsNative.CallPointLinkRaw.NewestFirst)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointLinkRaw>(nameof(GameFunctionsNative.CallPointLinkRaw.Handle)));
+        Assert.Equal(24, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointLinkRaw>(nameof(GameFunctionsNative.CallPointLinkRaw.Owner)));
+        Assert.Equal(88, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointLinkRaw>(nameof(GameFunctionsNative.CallPointLinkRaw.Label)));
+
+        Assert.Equal(248, sizeof(GameFunctionsNative.Table));
         Assert.Equal(8, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.Find)));
         Assert.Equal(56, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.Subscribe)));
         Assert.Equal(88, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.Call)));
@@ -781,6 +868,12 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         Assert.Equal(184, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.TapAddress)));
         Assert.Equal(192, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.PrepareCall)));
         Assert.Equal(200, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.NoteCallFault)));
+        Assert.Equal(208, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.Wrap)));
+        Assert.Equal(216, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.WrapCall)));
+        Assert.Equal(224, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.FindCall)));
+        Assert.Equal(232, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.CallAt)));
+        Assert.Equal(240, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.CallLink)));
+        Assert.Equal(248u, GameFunctionsNative.TableCallsSize);
         Assert.Equal(204, GameFunctionsNative.ErrUseSlowCall);
         Assert.Equal(4u, GameFunctionsNative.SubTypedIsolated);
     }
@@ -1789,6 +1882,71 @@ public sealed unsafe class GameFunctionsTests : IDisposable
     }
 
     [Fact]
+    public void NamedCallsAreReadWithTheirReasonAndTheirWrappers()
+    {
+        FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry { StableId = 0x001A0101, Id = "players.gravity", Symbol = "players/Gravity" });
+        FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry { StableId = 0x001A0102, Id = "players.motion", Symbol = "players/Motion" });
+        var speed = FakeGameFunctions.Add(new FakeGameFunctions.NamedCallEntry
+        {
+            FuncId = 0x001A0101, Name = "players.gravity#terminalSpeed", DisplayName = "Gravity System: Terminal Fall Speed",
+            Callee = "players.terminalFallSpeed",
+        });
+        speed.Wrappers.Add(("mod:first", "slow fall", 10, false));
+        speed.Wrappers.Add(("mod:second", "", -5, true));
+        FakeGameFunctions.Add(new FakeGameFunctions.NamedCallEntry
+        {
+            FuncId = 0x001A0101, Name = "players.gravity#nextRow", Callee = "world.iterNext", Reason = "not found in this game build",
+        });
+
+        var calls = GameFunctions.NamedCalls("players.gravity");
+        Assert.Equal(["players.gravity#terminalSpeed", "players.gravity#nextRow"], calls.Select(c => c.Name));
+        Assert.All(calls, c => Assert.Equal("players.gravity", c.FunctionId));
+        Assert.True(calls[0].Available);
+        Assert.Equal("", calls[0].Reason);
+        Assert.Equal(2, calls[0].WrapperCount);
+        Assert.Equal("Gravity System: Terminal Fall Speed", calls[0].DisplayName);
+        Assert.Equal("players.terminalFallSpeed", calls[0].CalleeId);
+        Assert.False(calls[1].Available);
+        Assert.Equal("not found in this game build", calls[1].Reason);
+        Assert.NotEmpty(calls[1].DisplayName);  // the core sent none
+        Assert.Empty(GameFunctions.NamedCalls("players.motion"));
+        Assert.Empty(GameFunctions.NamedCalls("players.unknown"));
+
+        Assert.Equal("players.terminalFallSpeed", GameFunctions.FindNamedCall("players.gravity#terminalSpeed")!.CalleeId);
+        Assert.Null(GameFunctions.FindNamedCall("players.gravity#noSuchCall"));
+        Assert.Throws<ArgumentException>(() => GameFunctions.FindNamedCall(""));
+
+        var wrappers = GameFunctions.NamedCallWrappers("players.gravity#terminalSpeed");
+        Assert.Equal([("mod:first", "slow fall", 10, false), ("mod:second", "", -5, true)],
+            wrappers.Select(w => (w.Owner, w.Label, w.Priority, w.NewestFirst)));
+        Assert.Empty(GameFunctions.NamedCallWrappers("players.gravity#nextRow"));
+
+        // a refused wrapper is in the report, and is no override conflict
+        FakeGameFunctions.ForceReportJson = """
+            {"format":1,"conflicts":[{"function":"players.gravity","kind":"call","call":"players.gravity#nextRow","winner":"",
+             "losers":["mod:first"],"reason":"not found in this game build"}]}
+            """;
+        Assert.Empty(GameFunctions.Conflicts());
+
+        // a core from before the named calls: no names, and nothing past its table is read
+        var t = GameFunctionsNative.T;
+        var old = *t;
+        old.Header.Size = 216;
+        try
+        {
+            GameFunctionsNative.UseForTests(&old);
+            Assert.True(GameFunctions.Available);
+            Assert.Empty(GameFunctions.NamedCalls("players.gravity"));
+            Assert.Null(GameFunctions.FindNamedCall("players.gravity#terminalSpeed"));
+            Assert.Empty(GameFunctions.NamedCallWrappers("players.gravity#terminalSpeed"));
+        }
+        finally
+        {
+            GameFunctionsNative.UseForTests(t);
+        }
+    }
+
+    [Fact]
     public void IsResolvedReadsTheLockFreeStateAndFallsBackToInfoOnAnOlderTable()
     {
         const GameFunctionModes modes = GameFunctionModes.Before;
@@ -1870,7 +2028,7 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         Assert.Equal(56, sizeof(GameFunctionsNative.TapDescRaw));
         Assert.Equal(48, (int)Marshal.OffsetOf<GameFunctionsNative.SubDescRaw>(nameof(GameFunctionsNative.SubDescRaw.OnDisabled)));
         Assert.Equal(48, (int)Marshal.OffsetOf<GameFunctionsNative.TapDescRaw>(nameof(GameFunctionsNative.TapDescRaw.OnDisabled)));
-        Assert.Equal(208, sizeof(GameFunctionsNative.Table));
+        Assert.Equal(248, sizeof(GameFunctionsNative.Table));
         Assert.Equal(160, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.State)));
         Assert.Equal(168, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.TapState)));
         Assert.Equal(176, (int)Marshal.OffsetOf<GameFunctionsNative.Table>(nameof(GameFunctionsNative.Table.Address)));

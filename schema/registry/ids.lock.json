@@ -17218,7 +17218,14 @@
           "capability": "ui.chest.buttons",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/ChestFooter.HintBarCall"
+            }
+          ]
         },
         "ui.confirmRenderer": {
           "id": 87,
@@ -20467,6 +20474,14 @@
               "symbol": "speed/GraphEval",
               "mutatesMemory": false,
               "order": null
+            }
+          ],
+          "calls": [
+            {
+              "name": "nodeEval",
+              "callee": "combat.graphNodeEval",
+              "symbol": "speed/GraphEval.NodeEvalCall",
+              "side": "client"
             }
           ]
         },
@@ -28763,6 +28778,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "hint",
+              "callee": "ui.actionHint",
+              "symbol": "ui/ActionHints.HintCall"
+            }
           ]
         },
         "ui.actionHint": {
@@ -29711,6 +29733,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "cameraView",
+              "callee": "camera.transform",
+              "symbol": "client/InputWriter.CameraViewCall"
+            }
           ]
         },
         "client.inputMessage": {
@@ -30386,6 +30415,28 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "group1Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group1ColourCall"
+            },
+            {
+              "name": "group2Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group2ColourCall"
+            },
+            {
+              "name": "group3Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group3ColourCall"
+            },
+            {
+              "name": "group4Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette0.Group1.Group4ColourCall"
+            }
           ]
         },
         "render.outlinePalette1": {
@@ -30446,6 +30497,28 @@
               "symbol": "outline/Palette1.Group2",
               "mutatesMemory": false,
               "order": null
+            }
+          ],
+          "calls": [
+            {
+              "name": "group1Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group1ColourCall"
+            },
+            {
+              "name": "group2Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group2ColourCall"
+            },
+            {
+              "name": "group3Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group3ColourCall"
+            },
+            {
+              "name": "group4Colour",
+              "callee": "render.outlineColour",
+              "symbol": "outline/Palette1.Group1.Group4ColourCall"
             }
           ]
         },
@@ -33184,6 +33257,13 @@
               "mutatesMemory": true,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "tryStep",
+              "callee": "players.jumpStep",
+              "symbol": "players/JumpTypeChooser.TryStepCall"
+            }
           ]
         },
         "quests.knowledgeInputPush": {
@@ -35340,6 +35420,18 @@
               "order": {
                 "priority": -100
               }
+            }
+          ],
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "visuals/DynamicRenderModel.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "visuals/DynamicRenderModel.NextRowCall"
             }
           ]
         },
@@ -38245,57 +38337,6 @@
           "callingConvention": "win64",
           "sret": false
         },
-        "render.instanceCreate": {
-          "id": 722,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "render/InstanceCreate",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "any",
-          "params": [
-            "scene:opaquePtr@rcx",
-            "model:constOpaquePtr@rdx",
-            "transform:constOpaquePtr@r8"
-          ],
-          "returns": "u32",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [],
-          "capability": "",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
-        },
-        "render.instanceDelete": {
-          "id": 723,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "render/InstanceDelete",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "any",
-          "params": [
-            "scene:opaquePtr@rcx",
-            "handles:constOpaquePtr@rdx"
-          ],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [],
-          "capability": "",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
-        },
         "render.instanceBind": {
           "id": 724,
           "since": "1.0.0",
@@ -38422,7 +38463,50 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "world/PlayerSystem.FirstRowCall"
+            },
+            {
+              "name": "sleepingCheck",
+              "callee": "combat.actorStateTest",
+              "symbol": "world/PlayerSystem.SleepingCheckCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "world/PlayerSystem.NextRowCall"
+            },
+            {
+              "name": "jumpPressed",
+              "callee": "players.buttonHeld",
+              "symbol": "world/PlayerSystem.JumpPressedCall"
+            },
+            {
+              "name": "updraftCheck",
+              "callee": "abilities.abilityTest",
+              "symbol": "world/PlayerSystem.UpdraftCheckCall"
+            },
+            {
+              "name": "updraftStart",
+              "callee": "abilities.startSequence",
+              "symbol": "world/PlayerSystem.UpdraftStartCall"
+            },
+            {
+              "name": "glidePressed",
+              "callee": "players.buttonHeld",
+              "symbol": "world/PlayerSystem.GlidePressedCall"
+            },
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "world/PlayerSystem.TravelCheckCall",
+              "side": "client"
+            }
+          ]
         },
         "world.physicsRay": {
           "id": 729,
@@ -38587,7 +38671,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "lootSearch",
+              "callee": "world.spatialQuery",
+              "symbol": "items/AreaLootSystem.LootSearchCall"
+            }
+          ]
         },
         "items.lootAction": {
           "id": 735,
@@ -38611,7 +38702,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "sourceInventory",
+              "callee": "items.lootSourceInventory",
+              "symbol": "items/LootAction.SourceInventoryCall"
+            }
+          ]
         },
         "players.fallDamage": {
           "id": 736,
@@ -38635,7 +38733,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDamageSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDamageSystem.NextRowCall"
+            }
+          ]
         },
         "players.fallDetection": {
           "id": 737,
@@ -38659,7 +38769,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDetectionSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDetectionSystem.NextRowCall"
+            }
+          ]
         },
         "players.gravity": {
           "id": 738,
@@ -38683,7 +38805,24 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GravitySystem.FirstRowCall"
+            },
+            {
+              "name": "terminalSpeed",
+              "callee": "players.terminalFallSpeed",
+              "symbol": "players/GravitySystem.TerminalSpeedCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GravitySystem.NextRowCall"
+            }
+          ]
         },
         "players.motion": {
           "id": 739,
@@ -38707,7 +38846,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/MotionSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/MotionSystem.NextRowCall"
+            }
+          ]
         },
         "players.glider": {
           "id": 740,
@@ -38731,7 +38882,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GliderSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GliderSystem.NextRowCall"
+            }
+          ]
         },
         "world.groundQuery": {
           "id": 741,
@@ -39256,7 +39419,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "ui/MapMarkerMenu.TravelCheckCall"
+            }
+          ]
         },
         "markers.mapPlayers": {
           "id": 761,
@@ -39711,7 +39881,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "jumpLearned",
+              "callee": "skills.isUnlocked",
+              "symbol": "players/JumpStep.JumpLearnedCall"
+            }
+          ]
         },
         "players.terminalFallSpeed": {
           "id": 778,
@@ -39894,7 +40071,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "world/GuardedTeleportUpdate.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "world/GuardedTeleportUpdate.NextRowCall"
+            }
+          ]
         },
         "world.despawnCheck": {
           "id": 785,
@@ -40407,7 +40596,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/InstanceFlag",
+          "symbol": "visuals/SetUnanimated",
           "modes": [
             "call"
           ],
@@ -41421,6 +41610,1696 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "world.actorRotation": {
+          "id": 1030,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ActorRotationSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "gliderItem",
+              "callee": "content.itemRegistryFind",
+              "symbol": "world/ActorRotationSystem.GliderItemCall"
+            }
+          ]
+        },
+        "items.areaDepositTrigger": {
+          "id": 1031,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/AreaDepositTriggerSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "depositEvents",
+              "callee": "world.collectEvents",
+              "symbol": "items/AreaDepositTriggerSystem.DepositEventsCall"
+            },
+            {
+              "name": "stationProp",
+              "callee": "world.entityRecord",
+              "symbol": "items/AreaDepositTriggerSystem.StationPropCall"
+            }
+          ]
+        },
+        "players.controlLocomotion": {
+          "id": 1032,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "players/ControlLocomotionSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "glidingCheck",
+              "callee": "combat.actorStateTest",
+              "symbol": "players/ControlLocomotionSystem.GlidingCheckCall"
+            },
+            {
+              "name": "firstGlideRoll",
+              "callee": "abilities.triggerSequence",
+              "symbol": "players/ControlLocomotionSystem.FirstGlideRollCall"
+            },
+            {
+              "name": "secondGlideRoll",
+              "callee": "abilities.triggerSequence",
+              "symbol": "players/ControlLocomotionSystem.SecondGlideRollCall"
+            }
+          ]
+        },
+        "world.locomotionImpulse": {
+          "id": 1033,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/LocomotionImpulseSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "world/LocomotionImpulseSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "world/LocomotionImpulseSystem.NextRowCall"
+            }
+          ]
+        },
+        "items.lootSourceInventory": {
+          "id": 1034,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/LootSourceInventory",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "context:opaquePtr@rcx",
+            "source:opaquePtr@rdx",
+            "reader:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.bufferFill": {
+          "id": 1035,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/BufferFill",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "buffer:opaquePtr@rdx",
+            "offset:u64@r8",
+            "size:u64@r9",
+            "value:u32@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.cullPixelScale": {
+          "id": 1036,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/CullPixelScale",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "matrix:constOpaquePtr@rcx",
+            "targetSize:u64@rdx",
+            "factor:f32@xmm2"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.cullViewCopy": {
+          "id": 1037,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/CullViewCopy",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "viewOut:opaquePtr@rcx",
+            "view:opaquePtr@rdx",
+            "arg2:u64@r8",
+            "arg3:u64@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneInstanceTransform": {
+          "id": 1038,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneInstanceTransform",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "handles:constOpaquePtr@rdx",
+            "transforms:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.matrixClear": {
+          "id": 1039,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/MatrixClear",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "matrixOut:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.vfxPass": {
+          "id": 1040,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/VfxPass",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "state:opaquePtr@rdx",
+            "description:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "client.inputDigital": {
+          "id": 1041,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "client/InputDigital",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "input:opaquePtr@rcx",
+            "arg1:u64@rdx",
+            "arg2:u64@r8",
+            "arg3:u64@r9",
+            "arg4:u64@stack0",
+            "arg5:u64@stack1",
+            "arg6:u64@stack2",
+            "mode:u64@stack3",
+            "arg8:u64@stack4",
+            "arg9:u64@stack5",
+            "arg10:u64@stack6",
+            "arg11:u64@stack7"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "players.isLocalPlayer": {
+          "id": 1042,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "IsLocalPlayer",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "player:u32@ecx",
+            "localPlayers:constOpaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "combat.graphNodeEval": {
+          "id": 1043,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "combat/GraphNodeEval",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "node:u32@ecx",
+            "context:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.perspectiveProjection": {
+          "id": 1044,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PerspectiveProjection",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "projectionOut:opaquePtr@rcx",
+            "viewAngle:f32@xmm1",
+            "aspect:f32@xmm2",
+            "nearDistance:f32@xmm3",
+            "farDistance:f32@stack0"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.voxelReadBatch": {
+          "id": 1045,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "build/VoxelReadBatch",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "regions:opaquePtr@rcx",
+            "grid:opaquePtr@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.sceneMesher": {
+          "id": 1046,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/SceneMesher",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "mesher:opaquePtr@rcx",
+            "focus:constOpaquePtr@rdx",
+            "parameters:opaquePtr@r8",
+            "arg3:u64@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.brickFocus": {
+          "id": 1047,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/BrickFocus",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "arg0:opaquePtr@rcx",
+            "arg1:opaquePtr@rdx",
+            "focus:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.waterRaster": {
+          "id": 1048,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/WaterRaster",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "object:opaquePtr@rdx",
+            "description:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.preWater": {
+          "id": 1049,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PreWater",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "object:opaquePtr@rdx",
+            "description:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.glowPre": {
+          "id": 1050,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/GlowPre",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "object:opaquePtr@rdx",
+            "description:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.veinProcess": {
+          "id": 1051,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/VeinProcess",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "mesher:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.hideThreshold": {
+          "id": 1052,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/HideThreshold",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.viewCulling": {
+          "id": 1053,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ViewCulling",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "cameraPixelScale",
+              "callee": "render.cullPixelScale",
+              "symbol": "render/ViewCulling.CameraPixelScaleCall"
+            },
+            {
+              "name": "subViewCopy",
+              "callee": "render.cullViewCopy",
+              "symbol": "render/ViewCulling.SubViewCopyCall"
+            }
+          ]
+        },
+        "render.sceneDraw": {
+          "id": 1054,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "preview/SceneRender",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "sceneProjection",
+              "callee": "render.projectionMatrix",
+              "symbol": "preview/SceneRender.SceneProjectionCall"
+            },
+            {
+              "name": "firstEffectPass",
+              "callee": "render.vfxPass",
+              "symbol": "preview/SceneRender.FirstEffectPassCall"
+            },
+            {
+              "name": "secondEffectPass",
+              "callee": "render.vfxPass",
+              "symbol": "preview/SceneRender.SecondEffectPassCall"
+            },
+            {
+              "name": "thirdEffectPass",
+              "callee": "render.vfxPass",
+              "symbol": "preview/SceneRender.ThirdEffectPassCall"
+            }
+          ]
+        },
+        "vfx.effectTick": {
+          "id": 1055,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "vfx/EffectTick",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "out:opaquePtr@rcx",
+            "viewPart:opaquePtr@rdx",
+            "scope:opaquePtr@r8",
+            "viewParameters:opaquePtr@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "tableReset",
+              "callee": "render.bufferFill",
+              "symbol": "vfx/EffectTick.TableResetCall"
+            }
+          ]
+        },
+        "render.viewSetup": {
+          "id": 1056,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/ViewSetup",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "projectionClear",
+              "callee": "render.matrixClear",
+              "symbol": "render/ViewSetup.ProjectionClearCall"
+            },
+            {
+              "name": "cameraProjection",
+              "callee": "render.projectionMatrix",
+              "symbol": "render/ViewSetup.CameraProjectionCall"
+            }
+          ]
+        },
+        "build.voxelMeshJob": {
+          "id": 1057,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "build/VoxelMeshJob",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "regionRead",
+              "callee": "build.voxelReadBatch",
+              "symbol": "build/VoxelMeshJob.RegionReadCall"
+            }
+          ]
+        },
+        "client.cursorEntity": {
+          "id": 1058,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "client/CursorEntitySystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "client/CursorEntitySystem.RowsBeginCall"
+            }
+          ]
+        },
+        "client.interactionToggle": {
+          "id": 1059,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "client/InteractionToggleSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "client/InteractionToggleSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "camera.playerTransform": {
+          "id": 1060,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "camera/PlayerCameraSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "camera/PlayerCameraSystem.FirstRowCall"
+            },
+            {
+              "name": "localPlayerCheck",
+              "callee": "players.isLocalPlayer",
+              "symbol": "camera/PlayerCameraSystem.LocalPlayerCheckCall"
+            },
+            {
+              "name": "cameraView",
+              "callee": "camera.transform",
+              "symbol": "camera/PlayerCameraSystem.CameraViewCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "camera/PlayerCameraSystem.NextRowCall"
+            }
+          ]
+        },
+        "players.useInteraction": {
+          "id": 1061,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "players/UseInteraction",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "useEvent",
+              "callee": "gameplay.emitEvent",
+              "symbol": "players/UseInteraction.UseEventCall"
+            }
+          ]
+        },
+        "combat.rangedAimSnap": {
+          "id": 1062,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "combat/RangedAimSnapSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "aimProjection",
+              "callee": "render.perspectiveProjection",
+              "symbol": "combat/RangedAimSnapSystem.AimProjectionCall"
+            }
+          ]
+        },
+        "world.renderTransformLerp": {
+          "id": 1063,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "world/LerpRenderTransformSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "world/LerpRenderTransformSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "visuals.moveModel": {
+          "id": 1064,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/MoveModelSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "modelTransform",
+              "callee": "render.sceneInstanceTransform",
+              "symbol": "visuals/MoveModelSystem.ModelTransformCall"
+            }
+          ]
+        },
+        "visuals.renderTransform": {
+          "id": 1065,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/RenderTransformSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "visuals/RenderTransformSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "visuals.staticRenderModel": {
+          "id": 1066,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/StaticRenderModelSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "visuals/StaticRenderModelSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "visuals/StaticRenderModelSystem.NextRowCall"
+            }
+          ]
+        },
+        "ui.possibleInteractions": {
+          "id": 1067,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PossibleInteractionsSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "ui/PossibleInteractionsSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "visuals.animationPose": {
+          "id": 1068,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/AnimationPoseSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "poseSubmit",
+              "callee": "render.skeletonSubmit",
+              "symbol": "visuals/AnimationPoseSystem.PoseSubmitCall"
+            }
+          ]
+        },
+        "ui.dataUpdate": {
+          "id": 1069,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UpdateDataSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "ui/UpdateDataSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "client.inputSample": {
+          "id": 1070,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "client/InputSample",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "digitalInput",
+              "callee": "client.inputDigital",
+              "symbol": "client/InputSample.DigitalInputCall"
+            }
+          ]
+        },
+        "ui.entityScreenMarkers": {
+          "id": 1071,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/EntityScreenMarkers",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "markerProjection",
+              "callee": "render.perspectiveProjection",
+              "symbol": "ui/EntityScreenMarkers.MarkerProjectionCall"
+            }
+          ]
+        },
+        "render.graphFrameView": {
+          "id": 1072,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/GraphFrameView",
+          "modes": [],
+          "taps": [],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "viewProjection",
+              "callee": "render.perspectiveProjection",
+              "symbol": "render/GraphFrameView.ViewProjectionCall"
+            }
+          ]
+        },
+        "camera.viewRecordRefresh": {
+          "id": 1073,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "camera/ViewRecordRefresh",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "projection",
+              "callee": "render.perspectiveProjection",
+              "symbol": "camera/ViewRecordRefresh.ProjectionCall"
+            }
+          ]
+        },
+        "camera.viewRecordRead": {
+          "id": 1074,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "camera/ViewRecordRead",
+          "modes": [],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "projection",
+              "callee": "render.perspectiveProjection",
+              "symbol": "camera/ViewRecordRead.ProjectionCall"
+            }
+          ]
+        },
+        "ui.airborneHints": {
+          "id": 1075,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/AirborneHints",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "cancelHint",
+              "callee": "ui.hintRow",
+              "symbol": "ui/AirborneHints.CancelHintCall"
+            }
+          ]
+        },
+        "ui.collectionMenu": {
+          "id": 1076,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/CollectionMenu",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/CollectionMenu.HintBarCall"
+            }
+          ]
+        },
+        "ui.survivalMeters": {
+          "id": 1077,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/SurvivalMeters",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "shroudTimer",
+              "callee": "ui.hudShroudTimer",
+              "symbol": "ui/SurvivalMeters.ShroudTimerCall"
+            }
+          ]
+        },
+        "ui.itemDetailFooter": {
+          "id": 1078,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ItemDetailFooter",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/ItemDetailFooter.HintBarCall"
+            }
+          ]
+        },
+        "ui.travelPrompt": {
+          "id": 1079,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/TravelPrompt",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "ui/TravelPrompt.TravelCheckCall"
+            }
+          ]
+        },
+        "ui.loreMenu": {
+          "id": 1080,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/LoreMenu",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/LoreMenu.HintBarCall"
+            }
+          ]
+        },
+        "ui.mainMenu": {
+          "id": 1081,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PregameMainMenu",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "playEntry",
+              "callee": "ui.mainMenuEntry",
+              "symbol": "ui/PregameMainMenu.PlayEntryCall"
+            }
+          ]
+        },
+        "ui.mapControlHints": {
+          "id": 1082,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapControlHints",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "ui/MapControlHints.TravelCheckCall"
+            }
+          ]
+        },
+        "ui.mapTravelNote": {
+          "id": 1083,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MapTravelNote",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "ui/MapTravelNote.TravelCheckCall"
+            }
+          ]
+        },
+        "ui.materialCatalog": {
+          "id": 1084,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/MaterialCatalog",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/MaterialCatalog.HintBarCall"
+            }
+          ]
+        },
+        "ui.playSelectMenu": {
+          "id": 1085,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlaySelectMenu",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "tileFocus",
+              "callee": "ui.focusGroupBegin",
+              "symbol": "ui/PlaySelectMenu.TileFocusCall"
+            },
+            {
+              "name": "tileSize",
+              "callee": "ui.frameSetSize",
+              "symbol": "ui/PlaySelectMenu.TileSizeCall"
+            },
+            {
+              "name": "joinTileSize",
+              "callee": "ui.frameSetSize",
+              "symbol": "ui/PlaySelectMenu.JoinTileSizeCall"
+            },
+            {
+              "name": "sessionStarterTile",
+              "callee": "ui.uiScopeOpen",
+              "symbol": "ui/PlaySelectMenu.SessionStarterTileCall"
+            }
+          ]
+        },
+        "ui.savedWorldInspector": {
+          "id": 1086,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/SavedWorldInspector",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "hintBar",
+              "callee": "ui.actionHints",
+              "symbol": "ui/SavedWorldInspector.HintBarCall"
+            }
+          ]
+        },
+        "ui.textInputDialog": {
+          "id": 1087,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/TextInputDialog",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstFieldState",
+              "callee": "chat.textInputState",
+              "symbol": "ui/TextInputDialog.FirstFieldStateCall"
+            },
+            {
+              "name": "secondFieldState",
+              "callee": "chat.textInputState",
+              "symbol": "ui/TextInputDialog.SecondFieldStateCall"
+            },
+            {
+              "name": "thirdFieldState",
+              "callee": "chat.textInputState",
+              "symbol": "ui/TextInputDialog.ThirdFieldStateCall"
+            },
+            {
+              "name": "buttonRowEnd",
+              "callee": "ui.uiScopeClose",
+              "symbol": "ui/TextInputDialog.ButtonRowEndCall"
+            },
+            {
+              "name": "fourthFieldState",
+              "callee": "chat.textInputState",
+              "symbol": "ui/TextInputDialog.FourthFieldStateCall"
+            },
+            {
+              "name": "fifthFieldState",
+              "callee": "chat.textInputState",
+              "symbol": "ui/TextInputDialog.FifthFieldStateCall"
+            }
+          ]
+        },
+        "players.localTravelRefusal": {
+          "id": 1088,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "players/LocalTravelRefusal",
+          "modes": [],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "travelCheck",
+              "callee": "players.travelRefusal",
+              "symbol": "players/LocalTravelRefusal.TravelCheckCall"
+            }
+          ]
         }
       },
       "retired": {},

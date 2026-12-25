@@ -116,14 +116,6 @@
         }
       ]
     },
-    "render/InstanceFlag": {
-      "comment": "Sets the one-byte switch at 0x13c of a render instance. What the switch does is not known.",
-      "find": [
-        {
-          "pattern": "48 89 5C 24 08 57 48 83 EC 20 41 0F B6 F8 48 8B D9"
-        }
-      ]
-    },
     "render/SkeletonSubmit": {
       "comment": "Gives a skeleton group of a view its joints for the frame: render.groupPose on the view's scene. Observe only. The function is a load and a jump to render.groupPose, 12 bytes long.",
       "find": [
