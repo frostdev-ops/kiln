@@ -33,8 +33,8 @@ internal static class BodyPlaceCatalog
     /// <summary>The engine raises at most this many blend shapes on one model, its own (Female, Hood, Tight ...) among them.</summary>
     internal const int MaxHiddenPerSlot = 4;
 
-    /// <summary>What native's list of parts holds: parts of all mods, and models of one part (body_places_core.h).</summary>
-    internal const int MaxParts = 4096, MaxModels = 256;
+    /// <summary>The models native holds for one part (body_places_core.h).</summary>
+    internal const int MaxModels = 256;
 
     /// <summary>Where the parts go after a change (native; tests capture it).</summary>
     internal static Action<IReadOnlyList<PlacedPartDef>> Publish = BodyPartNative.SetDefs;
@@ -178,7 +178,7 @@ internal static class BodyPlaceCatalog
                 // native refuses the whole list for one part it can't hold: that part stays out, by name
                 var why = def.Models.Count > MaxModels ? $"{def.Models.Count} models, the most is {MaxModels}"
                     : def.Regions.Count > BodyPartNative.MaxList ? $"hides {def.Regions.Count} regions, the most is {BodyPartNative.MaxList}"
-                    : list.Count == MaxParts ? $"all mods' parts in places together are more than {MaxParts}" : null;
+                    : null;
                 if (why is null) list.Add(def);
                 else if (CrowdsTold.Add($"part {p.Mod}:{p.Block}")) (left ??= []).Add($"{p.Mod}:{p.Block} ({why})");
             }

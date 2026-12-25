@@ -134,7 +134,7 @@ BodyPlaces.Set(player.Entity, "my-mod:braids", "my-mod:iron-braids", new PartCol
 | Field of a `bodyParts` entry with `place` | What |
 |---|---|
 | `place` | A place of this mod (its block name) or another mod's (`mod-id:name`; the part waits while that mod is missing) |
-| `hiddenWith` | Body parts: not drawn while the game hides any of them (a chest piece covers the waist) |
+| `hiddenWith` | Body parts: not drawn while what the character wears hides any of them (a chest piece covers the waist). What the part hides itself doesn't count, so a head with `hides: [ "head" ]` and `hiddenWith: [ "head" ]` stands in place of the game's, and not under a hood |
 | `hiddenBy` | Equipment slots: not drawn while one of them draws something |
 | `hiddenFor` | Fits: not drawn while one is raised (`hat`, `hood`, ...) |
 | `hideInFirstPerson` | Not drawn on your own character in first person |
@@ -144,6 +144,8 @@ Nothing given, the part is always drawn. The look is a `WornLook` as everywhere:
 `materials`, `hides`, `hidesRegions`, `bones`, `attach`. A `bones` set may be any skeleton for a part in a place; in one
 of the game's 15 slots only a set whose bones all swing is drawn.
 
+- **What it hides** (`hides` in the look) is hidden while the part is there. While its model loads or is missing, or something
+  worn covers the part, the game's own body shows again, so there is never a hole.
 - **What follows by itself:** the character's animation and size, skin and hair colours, the fit variant (female, hat,
   hood, jaw shape: of a part's variants the one with the most raised fits is drawn, whatever the slot), invisibility,
   teleport, shadows and death. A part with `like` takes that item's models; what it hides and which fits it raises come
@@ -159,7 +161,7 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   replaces keeps its own shape.
 - **Costs:** one more model per part and character, about as much as a piece of equipment. No cost while nobody wears a
   part in a place.
-- **Limits:** 255 places with a part on one character, 4,096 parts in places from all mods, 256 bones in a model, 32 blend
+- **Limits:** 255 places with a part on one character, 256 models (variants) in one part, 256 bones in a model, 32 blend
   shapes in a model with 4 raised at once. For regions that means at most 4 hidden on one character **per body slot**, and the
   shapes the game raises on that slot's model itself (`Female`, `Hood`, `Tight` ...) take their room first. Then come the
   regions code hides, in the order it hid them, then those of the worn parts; what has no room stays visible, and the

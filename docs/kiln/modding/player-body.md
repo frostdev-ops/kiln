@@ -78,11 +78,13 @@ CharacterBody.Set(player.Entity, shape with { Proportions = null });
 - **The server's hits, reach and collision** go by the game's own pose and body. `BodyShape`'s height and width also scale the
   capsule; proportions, parts, clips and turns change nothing there.
 - **Without the mod** a character keeps what it wears in its save. It isn't drawn meanwhile, and is there again with the mod.
+  **A Kiln before 0.2.0-dev.33.34 does lose it:** once the character has been in a world of an older Kiln (a server, or your own
+  game after going back), that Kiln saves the look without the places, hidden regions and proportions it doesn't know.
 
 ## What a mod needs
 
 - `"clients": "mod"` as soon as a file of yours is drawn or a region is hidden: every player's PC makes its files from its own
-  game. A part that is `like` a game item's, proportions and clips started by code of a server mod need `kiln`.
+  game. Bone sets and clips are such files. A part that is `like` a game item's, and proportions, need `kiln`.
 - `"apiVersion": "0.2.79"` in a data-only mod that uses `bodyPlaces`, `bodyRegions`, `boneSets`, `boneClips` or a part with a
   `place`. Older Kilns then say that the mod needs a newer Kiln. Without it they load the rest of the mod and log one error for
   each of these sections. A mod with code gets this from the SDK it is built with.

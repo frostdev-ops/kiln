@@ -319,11 +319,6 @@ public sealed class BodyPlacesTests : IDisposable
             new PlacedPartDef(0x51a0d00f, Number("back"), 0, 0, 0, 0, 0, 0,
                 [.. Enumerable.Range(0, BodyPlaceCatalog.MaxModels + 1).Select(i => new PlacedModelDef((uint)i, Guid.Empty, 0))], []), []));
         Assert.Equal([Pack, Cape, Ears], given.Select(d => d.Item));
-
-        for (uint i = 0; given.Count < BodyPlaceCatalog.MaxParts; i++) Part($"p{i}", 0x52000000 + i, "back");
-        Part("one-more", 0x53000000, "back");
-        Assert.Equal(BodyPlaceCatalog.MaxParts, given.Count);
-        Assert.DoesNotContain(given, d => d.Item == 0x53000000);
         BodyPlaceCatalog.Forget("m");
         Assert.Empty(given);
     }

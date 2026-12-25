@@ -302,6 +302,26 @@ public sealed class CharacterBonesTests : IDisposable
     }
 
     [Fact]
+    public void Two_mods_with_one_clip_name_and_one_set_name_keep_apart()
+    {
+        Frill();                                              // m:frill
+        BoneEntries.Set("n", "frill", ["frill.1"]);
+        BoneEntries.Clip("m", "walk");
+        BoneEntries.Clip("n", "walk");
+        Assert.True(CharacterBones.Play(P, "walk"));          // the short name is the calling mod's
+        Assert.Equal(["m:walk"], CharacterBones.Playing(P).Select(c => c.Clip));
+        Assert.True(CharacterBones.Play(P, "n:walk"));
+        Assert.True(CharacterBones.Set(P, "frill/frill.1", BoneTurn.Euler(1, 0, 0)));
+        Assert.Empty(CharacterBones.Of(P, "n:frill/frill.1"));
+        Assert.Equal(2, _player.Clip[10].Select(r => r.Clip).Distinct().Count());
+
+        BoneCatalog.Forget("n");
+        Assert.Equal(["m:walk"], CharacterBones.Playing(P).Select(c => c.Clip));
+        Assert.Single(CharacterBones.Of(P, "m:frill/frill.1"));
+        Assert.Equal(["m:frill"], CharacterBones.Sets.Select(s => s.Name));
+    }
+
+    [Fact]
     public void A_mod_that_goes_takes_its_turns_and_its_clips()
     {
         Frill();

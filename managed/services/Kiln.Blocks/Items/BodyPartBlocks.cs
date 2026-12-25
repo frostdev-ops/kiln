@@ -53,8 +53,9 @@ public sealed record BodyPartBlock : IBlock, ITweakable
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public BodyPlaceRef? Place { get; init; }
 
-    /// <summary>A part in a place: not drawn while the game hides any of these body parts on the character (a chest piece
-    /// that covers the waist hides what is there). Null: never for that. Since 0.2.0-dev.33.34 (experimental).</summary>
+    /// <summary>A part in a place: not drawn while what the character wears hides any of these body parts (a chest piece that
+    /// covers the waist hides what is there). What the part's own look hides doesn't count, what the character's other parts
+    /// hide does. Null: never for that. Since 0.2.0-dev.33.34 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [JsonConverter(typeof(NamedEnumListConverter<BodyPart>))]
     public IReadOnlyList<BodyPart>? HiddenWith { get; init; }
