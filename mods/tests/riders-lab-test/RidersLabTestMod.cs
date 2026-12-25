@@ -1191,32 +1191,46 @@ public sealed class RidersLabTestMod : Mod
         _attacker = default;
     }
 
-    private sealed record Offer(ulong Step, bool Repeat);
+    private sealed record Offer(ulong Step, bool Repeat, int Amount);
+
+    /// <summary>What one phase saw: per blow (impact) the landings, the damage they did, and the handler's calls.</summary>
+    private sealed class Seen
+    {
+        public readonly Dictionary<uint, int> Landed = [];
+        public readonly Dictionary<uint, List<int>> Damage = [];
+        public readonly Dictionary<uint, List<Offer>> Offers = [];
+        public int Knocks;
+        public ulong[] Kiln = [0, 0, 0, 0, 0];  // kiln.combat meanwhile: saw, held, let go, canceled, repeats
+        public int Blows => Landed.Count;
+        public int Most => Landed.Count == 0 ? 0 : Landed.Values.Max();
+        public List<int> Amounts => Damage.Values.SelectMany(a => a).ToList();
+    }
 
     private async Task Attacks()
     {
+        const int chosen = 7;
         var home = Pos(_bot);
         var foes = new List<EntityId>();
         foreach (var away in new[] { 2.5, 3.5 }) foes.Add(await Put(Fighter, await Beside(home, away), 270));
-        Dictionary<uint, int> damaged = [];
-        Dictionary<uint, List<Offer>> offers = [];
+        var seen = new Seen();
         var how = "watch";
-        var doubled = Plant("double");
+        bool Ours(EntityId target, EntityId attacker) => target == _bot && attacker != _bot && !attacker.IsNone;
         // any creature's blow counts, a wild one's as much as the two the lab put there
         using var landed = Events.On<EntityDamagedEvent>(e =>
         {
-            if (e.Target != _bot || e.Attacker == _bot || e.Attacker.IsNone) return;
-            damaged[e.ImpactId] = damaged.GetValueOrDefault(e.ImpactId) + (doubled && how == "through" ? 2 : 1);
+            if (!Ours(e.Target, e.Attacker)) return;
+            seen.Landed[e.ImpactId] = seen.Landed.GetValueOrDefault(e.ImpactId) + (Plant("double") && how == "through" ? 2 : 1);
+            if (!seen.Damage.TryGetValue(e.ImpactId, out var list)) seen.Damage[e.ImpactId] = list = [];
+            list.Add(e.Amount);
         });
 
         // what kiln.combat saw and did meanwhile: whether the attackers swung at all, and where a hit went
         static ulong[] Counts() => Combat.Status is { } s ? [s.HitsSeen, s.HitsHeld, s.HitsReleased, s.HitsCanceled, s.RepeatHits] : [0, 0, 0, 0, 0];
-        ulong[] last = [0, 0, 0, 0, 0];
-        async Task Phase(string name, int seconds)
+        async Task<Seen> Phase(string name, int seconds)
         {
+            await Steps(5);  // a blow already on its way lands before the count starts
             how = name;
-            damaged = [];
-            offers = [];
+            var now = seen = new Seen();
             var was = Counts();
             double t = 0;
             await Drive((i, dt) =>
@@ -1233,70 +1247,97 @@ public sealed class RidersLabTestMod : Mod
                 t += dt;
                 return t >= seconds;
             });
-            Say("INFO", $"{name}: the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}, the attackers " +
-                        string.Join(" and ", foes.Select(f => World.Exists(f) ? $"{F(Flat(Pos(f), Pos(_bot)))} m off" : "gone")));
-            var d = Counts().Zip(was, (now, then) => now - then).ToArray();
-            Say("INFO", $"{name}: kiln.combat saw {d[0]} hit(s), held {d[1]}, let {d[2]} go, canceled {d[3]}, {d[4]} repeat(s); {damaged.Count} blow(s) landed");
-            last = d;
-            await Steps(10);
+            await Steps(3);  // the last blow held is put back
+            now.Kiln = Counts().Zip(was, (after, before) => after - before).ToArray();
+            Say("INFO", $"{name}: {now.Blows} blow(s) landed, damage [{string.Join(" ", now.Amounts.Order())}], {now.Offers.Count} offered; " +
+                        $"kiln.combat held {now.Kiln[1]}, let {now.Kiln[2]} go, canceled {now.Kiln[3]}, {now.Kiln[4]} repeat(s); " +
+                        $"the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}");
+            seen = new Seen();  // what comes between two phases belongs to neither
+            return now;
         }
 
-        // no EntityHurtEvent handler at all: what the game does by itself
-        await Phase("watch", 20);
-        var (blows, most) = (damaged.Count, damaged.Count == 0 ? 0 : damaged.Values.Max());
-        Say("INFO", $"no hurt handler, 20 s: {blows} blows landed, at most {most} damaged event(s) per blow");
+        // no handler at all: what the game does by itself
+        var watch = await Phase("watch", 20);
 
         void Handler(EntityHurtEvent e)
         {
-            if (e.Target != _bot || e.Attacker == _bot || e.Attacker.IsNone) return;
-            if (!offers.TryGetValue(e.ImpactId, out var list)) offers[e.ImpactId] = list = [];
-            list.Add(new Offer(e.Step, Plant("repeat") ? !e.IsRepeat : e.IsRepeat));
-            if (how == "cancel") e.Cancel();
+            if (!Ours(e.Target, e.Attacker)) return;
+            if (!seen.Offers.TryGetValue(e.ImpactId, out var list)) seen.Offers[e.ImpactId] = list = [];
+            list.Add(new Offer(e.Step, Plant("repeat") ? !e.IsRepeat : e.IsRepeat, e.Amount));
+            if (how == "cancel" || (how == "through" && Plant("eat"))) e.Cancel();
+            else if (how == "set") e.Amount = Plant("amount") ? chosen + 1 : chosen;
             else if (how == "zero") e.Amount = 0;
         }
 
-        var sub = Events.On<EntityHurtEvent>(Handler);
-        await Phase("through", 30);
-        var offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
-        var hit = damaged.Count == 0 ? 0 : damaged.Values.Max();
-        var repeats = offers.Values.SelectMany(l => l).Count(o => o.Repeat);
-        var text = $"a handler that lets the blow through, 30 s: {damaged.Count} blows, at most {offered} hurt event(s) and {hit} damaged event(s) per blow, " +
-                   $"{offers.Values.Count(l => l.Count > 1)} blows offered twice or more, {damaged.Values.Count(v => v > 1)} landed twice or more, {repeats} marked IsRepeat";
-        if (damaged.Count < 3) Say("SKIP", "one blow lands once: fewer than 3 blows came, nothing was asked: " + text);
-        else Check(offered == 1 && hit == 1 && repeats == 0, text);
-        var (through, held, gone) = (damaged.Count, last[1], last[2] + last[3]);
+        Seen through, cancel, changed, zero;
+        using (Events.On<EntityHurtEvent>(Handler))
+        {
+            through = await Phase("through", 30);
+            cancel = await Phase("cancel", 20);
+            changed = await Phase("set", 20);
+            zero = await Phase("zero", 20);
+        }
+        var again = await Phase("again", 20);
+        Seen knock;
+        using (Events.On<EntityKnockbackEvent>(e => { if (Ours(e.Target, e.Attacker)) seen.Knocks++; }))
+            knock = await Phase("knock", 20);
 
-        await Phase("cancel", 20);
+        var bare = watch.Blows + again.Blows;
+        var plain = watch.Amounts.Concat(again.Amounts).ToHashSet();
+        var text = $"a handler that does nothing keeps no blow from the player: without one {watch.Blows} and {again.Blows} blows in 2 x 20 s, " +
+                   $"with one {through.Blows} in 30 s; meanwhile kiln.combat held {through.Kiln[1]} hit(s) and let {through.Kiln[2] + through.Kiln[3]} go";
+        if (bare < 4) Say("SKIP", "blows under a handler: fewer than 4 came without one, nothing was asked: " + text);
+        else Check(through.Blows / 30.0 >= bare / 40.0 / 3 && (through.Kiln[1] == 0 || through.Kiln[2] + through.Kiln[3] > 0), text);
+
+        var offered = through.Offers.Count == 0 ? 0 : through.Offers.Values.Max(l => l.Count);
+        var unseen = through.Landed.Keys.Count(k => !through.Offers.ContainsKey(k));
+        var unlanded = through.Offers.Keys.Count(k => !through.Landed.ContainsKey(k));
+        var repeats = through.Offers.Values.SelectMany(l => l).Count(o => o.Repeat);
+        var most = new[] { watch, through, changed, again, knock }.Max(x => x.Most);
+        text = $"one blow lands once and the handler is asked once: {through.Blows} blows with it, at most {offered} hurt event(s) per blow and " +
+               $"{through.Most} landing(s) ({most} in any phase), {unseen} landed unasked, {unlanded} asked and not landed, {repeats} marked IsRepeat";
+        if (through.Blows < 3) Say("SKIP", "one blow lands once: fewer than 3 blows came, nothing was asked: " + text);
+        else Check(offered == 1 && most == 1 && repeats == 0 && unseen == 0 && unlanded <= 1, text);
+
+        var other = through.Amounts.Count(a => !plain.Contains(a));
+        var unequal = through.Landed.Keys.Count(k => through.Offers.TryGetValue(k, out var o) && through.Damage[k][0] != o[0].Amount);
+        text = $"under the handler a blow does the damage it does without: without [{string.Join(" ", plain.Order())}], with [{string.Join(" ", through.Amounts.Distinct().Order())}], " +
+               $"{other} blow(s) with another amount, {unequal} that landed with another amount than the handler was shown";
+        if (through.Blows < 3 || bare < 4) Say("SKIP", "damage under a handler: too few blows, nothing was asked: " + text);
+        else Check(other == 0 && unequal == 0, text);
+
+        text = $"a canceled blow does no damage: {cancel.Offers.Count} blows offered, {cancel.Blows} landed";
+        if (cancel.Offers.Count < 3) Say("SKIP", "cancel: fewer than 3 blows were offered, nothing was asked: " + text);
+        else Check(cancel.Blows == 0, text);
         var wrong = 0;
-        var again = 0;
-        foreach (var list in offers.Values)
+        var again2 = 0;
+        foreach (var list in cancel.Offers.Values)
             for (var i = 0; i < list.Count; i++)
             {
                 var soon = i > 0 && list[i].Step - list[i - 1].Step <= 2;
-                if (soon) again++;
+                if (soon) again2++;
                 if (list[i].Repeat != soon) wrong++;
             }
-        text = $"a handler that cancels, 20 s: {offers.Count} blows, {offers.Values.Sum(l => l.Count)} offers, {again} of them again within 2 steps, " +
-               $"{wrong} with the wrong IsRepeat, {damaged.Count} blows landed";
-        if (offers.Count < 3) Say("SKIP", "IsRepeat: fewer than 3 blows came, nothing was asked: " + text);
-        else if (again == 0 && wrong == 0 && damaged.Count == 0) Say("SKIP", "IsRepeat true: no canceled blow was offered again, only false was seen: " + text);
-        else Check(wrong == 0 && damaged.Count == 0, text);
+        text = $"a handler that cancels, 20 s: {cancel.Offers.Count} blows, {cancel.Offers.Values.Sum(l => l.Count)} offers, {again2} of them again within 2 steps, {wrong} with the wrong IsRepeat";
+        if (cancel.Offers.Count < 3) Say("SKIP", "IsRepeat: fewer than 3 blows came, nothing was asked: " + text);
+        else if (again2 == 0 && wrong == 0) Say("SKIP", "IsRepeat true: no canceled blow was offered again, only false was seen: " + text);
+        else Check(wrong == 0, text);
 
-        await Phase("zero", 20);
-        offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
-        var unmarked = offers.Values.Sum(l => (l.Count > 0 && l[0].Repeat ? 1 : 0) + l.Skip(1).Count(o => !o.Repeat));
-        text = $"a handler that sets Amount = 0, 20 s: {offers.Count} blows, at most {offered} offer(s) per blow, {offers.Values.Count(l => l.Count > 1)} offered twice, {unmarked} with the wrong IsRepeat";
-        if (offers.Count < 3) Say("SKIP", "Amount = 0: fewer than 3 blows came, nothing was asked: " + text);
+        text = $"an amount the handler sets is the damage done: set to {chosen}, {changed.Offers.Count} blows offered, {changed.Blows} landed with [{string.Join(" ", changed.Amounts.Order())}]";
+        if (changed.Offers.Count < 3) Say("SKIP", "a changed amount: fewer than 3 blows were offered, nothing was asked: " + text);
+        else Check(changed.Blows >= changed.Offers.Count - 1 && changed.Amounts.All(a => a == chosen), text);
+
+        offered = zero.Offers.Count == 0 ? 0 : zero.Offers.Values.Max(l => l.Count);
+        var unmarked = zero.Offers.Values.Sum(l => (l.Count > 0 && l[0].Repeat ? 1 : 0) + l.Skip(1).Count(o => !o.Repeat));
+        text = $"a handler that sets Amount = 0, 20 s: {zero.Offers.Count} blows, at most {offered} offer(s) per blow, {zero.Offers.Values.Count(l => l.Count > 1)} offered twice, {unmarked} with the wrong IsRepeat";
+        if (zero.Offers.Count < 3) Say("SKIP", "Amount = 0: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered <= 2 && unmarked == 0, text);
 
-        // the handler gone again: blows that come now and did not under it were kept from the player by it
-        sub.Dispose();
-        await Phase("again", 20);
-        var bare = blows + damaged.Count;
-        text = $"a handler that does nothing keeps no blow from the player: without one {blows} and {damaged.Count} blows in 2 x 20 s, " +
-               $"with one {through} in 30 s; meanwhile kiln.combat held {held} hit(s) and let {gone} go";
-        if (bare < 4) Say("SKIP", "blows under a handler: fewer than 4 came without one, nothing was asked: " + text);
-        else Check(through / 30.0 >= bare / 40.0 / 3 && (held == 0 || gone > 0), text);
+        var strange = knock.Amounts.Count(a => !plain.Contains(a));
+        text = $"a handler for knockbacks alone keeps no blow from the player: {knock.Blows} blows in 20 s, {knock.Knocks} knockback event(s), at most {knock.Most} landing(s) per blow, " +
+               $"{strange} with another amount than without it; kiln.combat held {knock.Kiln[1]} and let {knock.Kiln[2] + knock.Kiln[3]} go";
+        if (bare < 4) Say("SKIP", "blows under a knockback handler: fewer than 4 came without one, nothing was asked: " + text);
+        else Check(knock.Blows / 20.0 >= bare / 40.0 / 3 && knock.Most <= 1 && strange == 0, text);
         Clear();
     }
 
