@@ -234,6 +234,23 @@ fn over_budget_judges_the_whole_step_pre_step_and_post() {
 }
 
 #[test]
+fn an_empty_servers_pause_is_no_step_over_the_budget() {
+    // a dedicated server without players, in the numbers of a real line: it starts a step every 41 ms (`interval_ms`, start
+    // to start) and each takes 1 (Pre + step + Post): the 40 between two steps are in none of the parts a step is judged by
+    let line = r#"{"time":"t","steps":1453,"rate":24.22,"clock_rate":60.0,"step_ms":{"p50":0.675,"p99":0.997,"max":2.388},"pre_ms":{"p50":0.3295,"p99":0.6,"max":1.2},"post_ms":{"p50":0.0735,"p99":0.1,"max":0.4},"interval_ms":{"p50":41.19,"p99":47.0,"max":52.0},"worst":{"at":"12:00:00.000","pre":0.5,"step":2.388,"post":0.1,"post_subs":[],"pre_subs":[]}}"#;
+    let (stats, bad) = parse_text(line);
+    assert_eq!((stats.len(), bad), (1, 0));
+    let s = summarize("empty", &stats, 0);
+    let w = &s.worlds[&key()];
+    close(w.tick_mean_ms, 1.078);
+    close(w.tick_max_ms, 2.988);
+    assert_eq!((w.windows_over_budget, w.steps_over_budget_min), (0, 0));
+    // the report says how often it stepped, so nobody compares it with a run that had players
+    let text = kiln_manage::tick_compare::render_text(&compare(s.clone(), s));
+    assert!(text.contains("before: 1 windows, 1453 steps at 24.2 a second, over budget >= 0 steps in 0 windows"), "{text}");
+}
+
+#[test]
 fn rollbacks_and_gc_pauses_beside_a_file_without_them_and_a_cut_last_line() {
     // since 0.2.0-dev.33.28; the last line is cut, as after a crash
     let new = concat!(

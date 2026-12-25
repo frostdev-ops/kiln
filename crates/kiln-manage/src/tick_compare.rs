@@ -32,9 +32,10 @@
 //!
 //! Budget: 16.7 ms, a step's time at the 60 steps a second a server makes with players, for a dedicated server's
 //! lines (no `world`) and a hosting client's server world (`"world":"server"`) alike. An empty dedicated server waits
-//! 40.9 ms between steps (24.5 a second): a pause, not a budget. The lines hold no player count, so the report gives
-//! each side's steps a second ([`WorldSummary::rate`]) and the reader sees which run was empty. Other worlds (`client`,
-//! `prediction`) get no budget: none is defined for them.
+//! 40.9 ms between steps (24.5 a second): a pause, not a budget, and in `interval_ms` alone (start to start), never in a
+//! step's parts. The lines hold no player count, so the report gives each side's steps a second
+//! ([`WorldSummary::rate`]) and the reader sees which run was empty. Other worlds (`client`, `prediction`) get no
+//! budget: none is defined for them.
 //!
 //! `pre_parts` lists only the eight Pre subscribers with the longest call of a window, so a Pre owner missing from
 //! a window was slower than eight others there (or had no Pre subscriber), not necessarily idle; its mean and
