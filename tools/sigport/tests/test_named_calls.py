@@ -100,7 +100,9 @@ class Exe:
             with self.subTest(name):
                 site = self.rva(call["symbol"])
                 self.assertEqual(0xE8, self.image.img[site], "a call instruction")
-                self.assertEqual(self.rva(entry["symbol"]), self.function_of(site), "inside the function it is listed under")
+                # A few entries are anchored inside their function, so compare the functions both places are in.
+                self.assertEqual(self.function_of(self.rva(entry["symbol"])), self.function_of(site),
+                                 "inside the function it is listed under")
                 target, start = rel_target(self.image, site), self.rva(callee["symbol"])
                 if target != start:
                     self.assertEqual(0xE9, self.image.img[target], "not its callee, so a jump to it")

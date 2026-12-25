@@ -7642,6 +7642,16 @@
           ],
           "notes": "Entry MidHook2 (install_checked when mid2_checked is available). Scales low float of xmm3 when r8b == 0 for bound animation graph instances."
         }
+      ],
+      "calls": [
+        {
+          "name": "nodeEval",
+          "displayName": "Animation Graph Evaluator: Node Evaluation",
+          "callee": "combat.graphNodeEval",
+          "symbol": "speed/GraphEval.NodeEvalCall",
+          "side": "client",
+          "notes": "Evaluates a node of the animation graph."
+        }
       ]
     },
     {
@@ -31261,6 +31271,1477 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "render.bufferFill",
+      "displayName": "Buffer Range Fill",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/BufferFill",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Fills size bytes of a graphics buffer from offset with a 32-bit value, inside a command scope.",
+      "params": [
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "buffer",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "offset",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "size",
+          "type": "u64",
+          "reg": "r9"
+        },
+        {
+          "name": "value",
+          "type": "u32",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.cullPixelScale",
+      "displayName": "Cull Pixel Scale",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/CullPixelScale",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Works out, from a view's matrix and its target's size (two u32, width first), the scale the culling uses, times factor.",
+      "params": [
+        {
+          "name": "matrix",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "targetSize",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "factor",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "f32"
+    },
+    {
+      "id": "render.cullViewCopy",
+      "displayName": "Cull View Copy",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/CullViewCopy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Copies a culling view's 0x60 bytes from view to viewOut.",
+      "params": [
+        {
+          "name": "viewOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "view",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "arg2",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "arg3",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.sceneInstanceTransform",
+      "displayName": "Scene Instance Transform",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/SceneInstanceTransform",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The render scene's way to render.instanceTransform: it passes scene's renderer and no teleport on. handles and transforms are slices {pointer, count}.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handles",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "transforms",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.matrixClear",
+      "displayName": "Matrix Clear",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/MatrixClear",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Writes zero over the 64 bytes of a matrix and returns it.",
+      "params": [
+        {
+          "name": "matrixOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.vfxPass",
+      "displayName": "Effect Pass",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/VfxPass",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Records one pass of the effects into a command scope.",
+      "params": [
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "description",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "client.inputDigital",
+      "displayName": "Input Buttons",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "client/InputDigital",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Builds the buttons of the local player's input for a frame into input. Twelve arguments; only the first is known.",
+      "params": [
+        {
+          "name": "input",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "arg1",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "arg2",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "arg3",
+          "type": "u64",
+          "reg": "r9"
+        },
+        {
+          "name": "arg4",
+          "type": "u64",
+          "reg": "stack0"
+        },
+        {
+          "name": "arg5",
+          "type": "u64",
+          "reg": "stack1"
+        },
+        {
+          "name": "arg6",
+          "type": "u64",
+          "reg": "stack2"
+        },
+        {
+          "name": "mode",
+          "type": "u64",
+          "reg": "stack3"
+        },
+        {
+          "name": "arg8",
+          "type": "u64",
+          "reg": "stack4"
+        },
+        {
+          "name": "arg9",
+          "type": "u64",
+          "reg": "stack5"
+        },
+        {
+          "name": "arg10",
+          "type": "u64",
+          "reg": "stack6"
+        },
+        {
+          "name": "arg11",
+          "type": "u64",
+          "reg": "stack7"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "id": "players.isLocalPlayer",
+      "displayName": "Is Local Player",
+      "side": "client",
+      "thread": "any",
+      "symbol": "IsLocalPlayer",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Whether the player number is the one of the player at this machine.",
+      "params": [
+        {
+          "name": "player",
+          "type": "u32",
+          "reg": "ecx"
+        },
+        {
+          "name": "localPlayers",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "combat.graphNodeEval",
+      "displayName": "Animation Graph Node Evaluator",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "combat/GraphNodeEval",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Evaluates one node of an animation graph into context. False when the node cannot be read.",
+      "params": [
+        {
+          "name": "node",
+          "type": "u32",
+          "reg": "ecx"
+        },
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "render.perspectiveProjection",
+      "displayName": "Perspective Projection",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/PerspectiveProjection",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Builds a perspective projection matrix into projectionOut and returns it.",
+      "params": [
+        {
+          "name": "projectionOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "viewAngle",
+          "type": "f32",
+          "reg": "xmm1"
+        },
+        {
+          "name": "aspect",
+          "type": "f32",
+          "reg": "xmm2"
+        },
+        {
+          "name": "nearDistance",
+          "type": "f32",
+          "reg": "xmm3"
+        },
+        {
+          "name": "farDistance",
+          "type": "f32",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "build.voxelReadBatch",
+      "displayName": "Voxel Region Read Batch",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "build/VoxelReadBatch",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Reads a slice of voxel regions {pointer, count} from a voxel grid.",
+      "params": [
+        {
+          "name": "regions",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "grid",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "render.sceneMesher",
+      "displayName": "Scene Mesher",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/SceneMesher",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Runs the terrain mesher for a frame, around the focus point. Has one caller.",
+      "params": [
+        {
+          "name": "mesher",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "focus",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "parameters",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "arg3",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.brickFocus",
+      "displayName": "Brick Detail Focus",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/BrickFocus",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Updates where the voxel world's fine detail is centred. Has one caller.",
+      "params": [
+        {
+          "name": "arg0",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "arg1",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "focus",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.waterRaster",
+      "displayName": "Water Raster Pass",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/WaterRaster",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Records the water raster pass. Has one caller.",
+      "params": [
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "object",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "description",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.preWater",
+      "displayName": "Pre Water Pass",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/PreWater",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Records the pass drawn before the water. Has one caller.",
+      "params": [
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "object",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "description",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.glowPre",
+      "displayName": "Glow Preparation Pass",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/GlowPre",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Records the preparation of the glow. Has one caller.",
+      "params": [
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "object",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "description",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.veinProcess",
+      "displayName": "Mesher Surface Processing",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/VeinProcess",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Processes the terrain mesher's surface after it has run. Has one caller.",
+      "params": [
+        {
+          "name": "mesher",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.hideThreshold",
+      "displayName": "Hide Threshold",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/HideThreshold",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The threshold below which the renderer hides an instance. Has one caller.",
+      "params": [],
+      "returns": "f32"
+    },
+    {
+      "id": "render.viewCulling",
+      "displayName": "View Culling Setup",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/ViewCulling",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Sets up the culling of a frame's views. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "cameraPixelScale",
+          "displayName": "View Culling Setup: Camera Pixel Scale",
+          "callee": "render.cullPixelScale",
+          "symbol": "render/ViewCulling.CameraPixelScaleCall",
+          "notes": "Works out the culling scale for the camera view."
+        },
+        {
+          "name": "subViewCopy",
+          "displayName": "View Culling Setup: Sub View Copy",
+          "callee": "render.cullViewCopy",
+          "symbol": "render/ViewCulling.SubViewCopyCall",
+          "notes": "Copies a culling sub view's camera into the list of views."
+        }
+      ]
+    },
+    {
+      "id": "render.sceneDraw",
+      "displayName": "Scene Draw",
+      "side": "client",
+      "thread": "render",
+      "symbol": "preview/SceneRender",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws a view's scene for a frame. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "sceneProjection",
+          "displayName": "Scene Draw: Scene Projection",
+          "callee": "render.projectionMatrix",
+          "symbol": "preview/SceneRender.SceneProjectionCall",
+          "notes": "Builds a projection matrix for the frame being drawn."
+        },
+        {
+          "name": "firstEffectPass",
+          "displayName": "Scene Draw: First Effect Pass",
+          "callee": "render.vfxPass",
+          "symbol": "preview/SceneRender.FirstEffectPassCall",
+          "notes": "Records the first of the three effect passes."
+        },
+        {
+          "name": "secondEffectPass",
+          "displayName": "Scene Draw: Second Effect Pass",
+          "callee": "render.vfxPass",
+          "symbol": "preview/SceneRender.SecondEffectPassCall",
+          "notes": "Records the second of the three effect passes."
+        },
+        {
+          "name": "thirdEffectPass",
+          "displayName": "Scene Draw: Third Effect Pass",
+          "callee": "render.vfxPass",
+          "symbol": "preview/SceneRender.ThirdEffectPassCall",
+          "notes": "Records the third of the three effect passes."
+        }
+      ]
+    },
+    {
+      "id": "vfx.effectTick",
+      "displayName": "Effect Frame Tick",
+      "side": "client",
+      "thread": "render",
+      "symbol": "vfx/EffectTick",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Steps the effects for a frame's view. Has one caller.",
+      "params": [
+        {
+          "name": "out",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "viewPart",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "scope",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "viewParameters",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr",
+      "calls": [
+        {
+          "name": "tableReset",
+          "displayName": "Effect Frame Tick: Table Reset",
+          "callee": "render.bufferFill",
+          "symbol": "vfx/EffectTick.TableResetCall",
+          "notes": "Fills an effect table's buffer with 0xFFFFFFFF before it is written."
+        }
+      ]
+    },
+    {
+      "id": "render.viewSetup",
+      "displayName": "View Projection Setup",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/ViewSetup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Builds a view's projection for a frame. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "projectionClear",
+          "displayName": "View Projection Setup: Projection Clear",
+          "callee": "render.matrixClear",
+          "symbol": "render/ViewSetup.ProjectionClearCall",
+          "notes": "Clears the frame's projection matrix before it is built."
+        },
+        {
+          "name": "cameraProjection",
+          "displayName": "View Projection Setup: Camera Projection",
+          "callee": "render.projectionMatrix",
+          "symbol": "render/ViewSetup.CameraProjectionCall",
+          "notes": "Builds the camera's projection matrix."
+        }
+      ]
+    },
+    {
+      "id": "build.voxelMeshJob",
+      "displayName": "Voxel Mesh Job",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "build/VoxelMeshJob",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The job that meshes voxels. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "regionRead",
+          "displayName": "Voxel Mesh Job: Region Read",
+          "callee": "build.voxelReadBatch",
+          "symbol": "build/VoxelMeshJob.RegionReadCall",
+          "notes": "Reads the voxel regions a mesh is built from: the first of two places."
+        }
+      ]
+    },
+    {
+      "id": "client.cursorEntity",
+      "displayName": "Cursor Entity System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "client/CursorEntitySystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program client_cursor_entity. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Cursor Entity System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "client/CursorEntitySystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "client.interactionToggle",
+      "displayName": "Interaction Toggle System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "client/InteractionToggleSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program client_interaction_toggle_new. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Interaction Toggle System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "client/InteractionToggleSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "camera.playerTransform",
+      "displayName": "Player Camera System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "camera/PlayerCameraSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program player_camera_transform. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Player Camera System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "camera/PlayerCameraSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "localPlayerCheck",
+          "displayName": "Player Camera System: Local Player Check",
+          "callee": "players.isLocalPlayer",
+          "symbol": "camera/PlayerCameraSystem.LocalPlayerCheckCall",
+          "notes": "Whether the row's player is the one at this machine."
+        },
+        {
+          "name": "cameraView",
+          "displayName": "Player Camera System: Camera View",
+          "callee": "camera.transform",
+          "symbol": "camera/PlayerCameraSystem.CameraViewCall",
+          "notes": "Works out where the player's camera is."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Player Camera System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "camera/PlayerCameraSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
+    },
+    {
+      "id": "players.useInteraction",
+      "displayName": "Player Use Interaction",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "players/UseInteraction",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The part of the player system that carries out a use of something in the world. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "useEvent",
+          "displayName": "Player Use Interaction: Use Event",
+          "callee": "gameplay.emitEvent",
+          "symbol": "players/UseInteraction.UseEventCall",
+          "notes": "Sends the event of the use."
+        }
+      ]
+    },
+    {
+      "id": "combat.rangedAimSnap",
+      "displayName": "Ranged Aim Snap System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "combat/RangedAimSnapSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program server_player_ranged_weapon_aim_snap. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "aimProjection",
+          "displayName": "Ranged Aim Snap System: Aim Projection",
+          "callee": "render.perspectiveProjection",
+          "symbol": "combat/RangedAimSnapSystem.AimProjectionCall",
+          "notes": "Builds the projection the aim snap works with."
+        }
+      ]
+    },
+    {
+      "id": "world.renderTransformLerp",
+      "displayName": "Render Transform Smoothing",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "world/LerpRenderTransformSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program lerp_render_transform. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Render Transform Smoothing: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "world/LerpRenderTransformSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "visuals.moveModel",
+      "displayName": "Model Movement System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/MoveModelSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program move_model. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "modelTransform",
+          "displayName": "Model Movement System: Model Transform",
+          "callee": "render.sceneInstanceTransform",
+          "symbol": "visuals/MoveModelSystem.ModelTransformCall",
+          "notes": "Writes a moved model's transform to the render scene."
+        }
+      ]
+    },
+    {
+      "id": "visuals.renderTransform",
+      "displayName": "Render Transform System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/RenderTransformSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program render_transform. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Render Transform System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "visuals/RenderTransformSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "visuals.staticRenderModel",
+      "displayName": "Static Render Model System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/StaticRenderModelSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program static_render_model. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Static Render Model System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "visuals/StaticRenderModelSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Static Render Model System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "visuals/StaticRenderModelSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
+    },
+    {
+      "id": "ui.possibleInteractions",
+      "displayName": "Possible Interactions System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/PossibleInteractionsSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program ui_possible_interactions. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Possible Interactions System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "ui/PossibleInteractionsSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "visuals.animationPose",
+      "displayName": "Animation Pose System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/AnimationPoseSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program update_animation_graph_pose_2. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "poseSubmit",
+          "displayName": "Animation Pose System: Pose Submit",
+          "callee": "render.skeletonSubmit",
+          "symbol": "visuals/AnimationPoseSystem.PoseSubmitCall",
+          "notes": "Sends an entity's finished pose to the renderer."
+        }
+      ]
+    },
+    {
+      "id": "ui.dataUpdate",
+      "displayName": "UI Data System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/UpdateDataSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program update_ui_data. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "UI Data System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "ui/UpdateDataSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "client.inputSample",
+      "displayName": "Input Sample",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "client/InputSample",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Takes the local player's input for a frame. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "digitalInput",
+          "displayName": "Input Sample: Button Input",
+          "callee": "client.inputDigital",
+          "symbol": "client/InputSample.DigitalInputCall",
+          "notes": "Builds the buttons of the frame's input."
+        }
+      ]
+    },
+    {
+      "id": "ui.entityScreenMarkers",
+      "displayName": "Entity Screen Markers",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/EntityScreenMarkers",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Places the markers drawn over entities on the screen. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "markerProjection",
+          "displayName": "Entity Screen Markers: Marker Projection",
+          "callee": "render.perspectiveProjection",
+          "symbol": "ui/EntityScreenMarkers.MarkerProjectionCall",
+          "notes": "Builds the projection the markers are placed with."
+        }
+      ]
+    },
+    {
+      "id": "render.graphFrameView",
+      "displayName": "Frame Graph View",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/GraphFrameView",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Prepares a view's camera numbers for the render graph. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "viewProjection",
+          "displayName": "Frame Graph View: View Projection",
+          "callee": "render.perspectiveProjection",
+          "symbol": "render/GraphFrameView.ViewProjectionCall",
+          "notes": "Builds the view's projection for the render graph."
+        }
+      ]
+    },
+    {
+      "id": "camera.viewRecordRefresh",
+      "displayName": "View Record Refresh",
+      "side": "client",
+      "thread": "any",
+      "symbol": "camera/ViewRecordRefresh",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Refreshes a view's camera record. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "projection",
+          "displayName": "View Record Refresh: Projection",
+          "callee": "render.perspectiveProjection",
+          "symbol": "camera/ViewRecordRefresh.ProjectionCall",
+          "notes": "Builds the record's projection."
+        }
+      ]
+    },
+    {
+      "id": "camera.viewRecordRead",
+      "displayName": "View Record Read",
+      "side": "client",
+      "thread": "any",
+      "symbol": "camera/ViewRecordRead",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Reads a view's camera record into a copy. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "projection",
+          "displayName": "View Record Read: Projection",
+          "callee": "render.perspectiveProjection",
+          "symbol": "camera/ViewRecordRead.ProjectionCall",
+          "notes": "Builds the copy's projection."
+        }
+      ]
+    },
+    {
+      "id": "ui.airborneHints",
+      "displayName": "Airborne Action Hints",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/AirborneHints",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the key hints shown in the air. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "cancelHint",
+          "displayName": "Airborne Action Hints: Cancel Hint",
+          "callee": "ui.hintRow",
+          "symbol": "ui/AirborneHints.CancelHintCall",
+          "notes": "Draws the second of the four key hints: cancel."
+        }
+      ]
+    },
+    {
+      "id": "ui.collectionMenu",
+      "displayName": "Collection Menu",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CollectionMenu",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the Collection Menu. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "hintBar",
+          "displayName": "Collection Menu: Hint Bar",
+          "callee": "ui.actionHints",
+          "symbol": "ui/CollectionMenu.HintBarCall",
+          "notes": "Draws the window's key hints."
+        }
+      ]
+    },
+    {
+      "id": "ui.survivalMeters",
+      "displayName": "Survival Meters",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/SurvivalMeters",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the survival meters and their warnings. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "shroudTimer",
+          "displayName": "Survival Meters: Shroud Timer",
+          "callee": "ui.hudShroudTimer",
+          "symbol": "ui/SurvivalMeters.ShroudTimerCall",
+          "notes": "Draws the Shroud timer: the first of the two places."
+        }
+      ]
+    },
+    {
+      "id": "ui.itemDetailFooter",
+      "displayName": "Item Detail Footer",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ItemDetailFooter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the bottom area of an item's details. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "hintBar",
+          "displayName": "Item Detail Footer: Hint Bar",
+          "callee": "ui.actionHints",
+          "symbol": "ui/ItemDetailFooter.HintBarCall",
+          "notes": "Draws the window's key hints."
+        }
+      ]
+    },
+    {
+      "id": "ui.travelPrompt",
+      "displayName": "Travel Prompt",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/TravelPrompt",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the prompt of a fast travel, with why it is refused. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "travelCheck",
+          "displayName": "Travel Prompt: Travel Check",
+          "callee": "players.travelRefusal",
+          "symbol": "ui/TravelPrompt.TravelCheckCall",
+          "notes": "Whether the player may fast travel now."
+        }
+      ]
+    },
+    {
+      "id": "ui.loreMenu",
+      "displayName": "Lore Menu",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/LoreMenu",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the lore menu. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "hintBar",
+          "displayName": "Lore Menu: Hint Bar",
+          "callee": "ui.actionHints",
+          "symbol": "ui/LoreMenu.HintBarCall",
+          "notes": "Draws the window's key hints."
+        }
+      ]
+    },
+    {
+      "id": "ui.mainMenu",
+      "displayName": "Main Menu",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PregameMainMenu",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the main menu before a game. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "playEntry",
+          "displayName": "Main Menu: Play Entry",
+          "callee": "ui.mainMenuEntry",
+          "symbol": "ui/PregameMainMenu.PlayEntryCall",
+          "notes": "Draws the main menu's Play entry."
+        }
+      ]
+    },
+    {
+      "id": "ui.mapControlHints",
+      "displayName": "Map Control Hints",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapControlHints",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the control hints at the bottom of the map. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "travelCheck",
+          "displayName": "Map Control Hints: Travel Check",
+          "callee": "players.travelRefusal",
+          "symbol": "ui/MapControlHints.TravelCheckCall",
+          "notes": "Whether the player may fast travel now."
+        }
+      ]
+    },
+    {
+      "id": "ui.mapTravelNote",
+      "displayName": "Map Travel Note",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MapTravelNote",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the map menu's note about fast travel. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "travelCheck",
+          "displayName": "Map Travel Note: Travel Check",
+          "callee": "players.travelRefusal",
+          "symbol": "ui/MapTravelNote.TravelCheckCall",
+          "notes": "Whether the player may fast travel now."
+        }
+      ]
+    },
+    {
+      "id": "ui.materialCatalog",
+      "displayName": "Material Catalog",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/MaterialCatalog",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the material catalog. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "hintBar",
+          "displayName": "Material Catalog: Hint Bar",
+          "callee": "ui.actionHints",
+          "symbol": "ui/MaterialCatalog.HintBarCall",
+          "notes": "Draws the window's key hints."
+        }
+      ]
+    },
+    {
+      "id": "ui.playSelectMenu",
+      "displayName": "Play Menu",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlaySelectMenu",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the menu in which a game is picked. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "tileFocus",
+          "displayName": "Play Menu: Tile Focus Group",
+          "callee": "ui.focusGroupBegin",
+          "symbol": "ui/PlaySelectMenu.TileFocusCall",
+          "notes": "Starts the focus group of the tiles."
+        },
+        {
+          "name": "tileSize",
+          "displayName": "Play Menu: Tile Size",
+          "callee": "ui.frameSetSize",
+          "symbol": "ui/PlaySelectMenu.TileSizeCall",
+          "notes": "Sets the size of a tile."
+        },
+        {
+          "name": "joinTileSize",
+          "displayName": "Play Menu: Join Tile Size",
+          "callee": "ui.frameSetSize",
+          "symbol": "ui/PlaySelectMenu.JoinTileSizeCall",
+          "notes": "Sets the size of the Join tile."
+        }
+      ]
+    },
+    {
+      "id": "ui.savedWorldInspector",
+      "displayName": "Saved World Inspector",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/SavedWorldInspector",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the window with a saved world's details. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "hintBar",
+          "displayName": "Saved World Inspector: Hint Bar",
+          "callee": "ui.actionHints",
+          "symbol": "ui/SavedWorldInspector.HintBarCall",
+          "notes": "Draws the window's key hints."
+        }
+      ]
+    },
+    {
+      "id": "ui.textInputDialog",
+      "displayName": "Text Input Dialog",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/TextInputDialog",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Draws the dialog that asks for a text. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "firstFieldState",
+          "displayName": "Text Input Dialog: First Field State",
+          "callee": "chat.textInputState",
+          "symbol": "ui/TextInputDialog.FirstFieldStateCall",
+          "notes": "Fetches the text field's state, the first of five places in the dialog that do."
+        },
+        {
+          "name": "secondFieldState",
+          "displayName": "Text Input Dialog: Second Field State",
+          "callee": "chat.textInputState",
+          "symbol": "ui/TextInputDialog.SecondFieldStateCall",
+          "notes": "Fetches the text field's state, the second of five places in the dialog that do."
+        },
+        {
+          "name": "thirdFieldState",
+          "displayName": "Text Input Dialog: Third Field State",
+          "callee": "chat.textInputState",
+          "symbol": "ui/TextInputDialog.ThirdFieldStateCall",
+          "notes": "Fetches the text field's state, the third of five places in the dialog that do."
+        },
+        {
+          "name": "buttonRowEnd",
+          "displayName": "Text Input Dialog: Button Row End",
+          "callee": "ui.uiScopeClose",
+          "symbol": "ui/TextInputDialog.ButtonRowEndCall",
+          "notes": "Closes the row of the dialog's buttons."
+        },
+        {
+          "name": "fourthFieldState",
+          "displayName": "Text Input Dialog: Fourth Field State",
+          "callee": "chat.textInputState",
+          "symbol": "ui/TextInputDialog.FourthFieldStateCall",
+          "notes": "Fetches the text field's state, the fourth of five places in the dialog that do."
+        },
+        {
+          "name": "fifthFieldState",
+          "displayName": "Text Input Dialog: Fifth Field State",
+          "callee": "chat.textInputState",
+          "symbol": "ui/TextInputDialog.FifthFieldStateCall",
+          "notes": "Fetches the text field's state, the fifth of five places in the dialog that do."
+        }
+      ]
+    },
+    {
+      "id": "players.localTravelRefusal",
+      "displayName": "Local Travel Refusal",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "players/LocalTravelRefusal",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Whether the player at this machine may fast travel now. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "travelCheck",
+          "displayName": "Local Travel Refusal: Travel Check",
+          "callee": "players.travelRefusal",
+          "symbol": "players/LocalTravelRefusal.TravelCheckCall",
+          "notes": "Whether the player may fast travel now."
+        }
+      ]
     }
   ]
 }
