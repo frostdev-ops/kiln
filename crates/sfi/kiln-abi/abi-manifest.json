@@ -17689,7 +17689,7 @@
           "size": 72
         }
       },
-      "sha256": "e93bbe2b8c425277cb53b4fae4ee155161484a0e6e083985a79a71d447060918"
+      "sha256": "f4ccd1410f39b815d28864b71a34e236ba16b26406de2a6fe01bf260187a3c36"
     },
     "native/core/abi/services/kiln_world_area.h": {
       "function_macros": [],
@@ -17949,7 +17949,7 @@
           "size": 24
         }
       },
-      "sha256": "cb18e08f9e884884e271e8429012eb363e80092ea82745705e06650ca062e9a6"
+      "sha256": "a81687585ddb1e848b8cade090785d933a5d5b6e4f84b9686e28fd94f0f579bc"
     },
     "native/core/abi/services/kiln_worldtables.h": {
       "function_macros": [],

@@ -1149,10 +1149,10 @@
           "literals": [
             "native/services/world/teleport.cpp:33 keen::ecs::Teleport hash 0x23384d40",
             "native/services/world/teleport.cpp:39 Teleport size 80",
-            "native/services/world/teleport.cpp:763 checkpoint record kind 0x10, size 0x10, entity at +0xC",
+            "native/services/world/teleport.cpp:775 checkpoint record kind 0x10, size 0x10, entity at +0xC",
             "native/services/world/teleport.cpp:294 CurrentTransform at least 52 bytes"
           ],
-          "at": "native/services/world/teleport.cpp:746-762",
+          "at": "native/services/world/teleport.cpp:758-774",
           "layouts": [
             "keen::ecs::CurrentTransform.transform",
             "keen::ecs::Teleport.targetTransform",
@@ -1173,7 +1173,7 @@
         "native/services/world/world.cpp:87",
         "native/services/world/world.cpp:131-135",
         "native/services/world/teleport.cpp:327-345",
-        "native/services/world/teleport.cpp:746-762",
+        "native/services/world/teleport.cpp:758-774",
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
@@ -1377,7 +1377,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:308-333"
+          "at": "native/services/world/area.cpp:330-355"
         }
       ],
       "api": [
@@ -1392,9 +1392,9 @@
         "World.KeepAreaLoaded"
       ],
       "evidence": [
-        "native/services/world/area.cpp:373-408",
-        "native/services/world/area.cpp:505-507",
-        "native/services/world/area.cpp:635-637",
+        "native/services/world/area.cpp:395-430",
+        "native/services/world/area.cpp:527-529",
+        "native/services/world/area.cpp:657-659",
         "native/core/abi/services/kiln_world_area.h:1-30"
       ],
       "confidence": "checked",
@@ -1438,7 +1438,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:339-365"
+          "at": "native/services/world/area.cpp:361-387"
         }
       ],
       "api": [
@@ -1447,7 +1447,7 @@
         "AreaLease"
       ],
       "evidence": [
-        "native/services/world/area.cpp:339-365",
+        "native/services/world/area.cpp:361-387",
         "managed/services/Kiln.World/KeepArea.cs:186-231",
         "managed/services/Kiln.World/WorldRows.cs:39-42"
       ],
@@ -1477,7 +1477,7 @@
         {
           "symbol": "world/SceneCellUnload",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:274-291"
+          "at": "native/services/world/area.cpp:296-313"
         }
       ],
       "writes": [
@@ -1492,7 +1492,7 @@
             "world/cell.index",
             "world/scene_cell.size"
           ],
-          "at": "native/services/world/area.cpp:287"
+          "at": "native/services/world/area.cpp:309"
         }
       ],
       "api": [
@@ -1501,7 +1501,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:60-71",
         "sigdb/symbols/server.d/world-area.json:147-157",
-        "native/services/world/area.cpp:262-290",
+        "native/services/world/area.cpp:284-312",
         "native/services/world/area_core.h:308-327"
       ],
       "confidence": "checked",
@@ -1531,7 +1531,7 @@
         {
           "symbol": "world/DespawnGather",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:239-253"
+          "at": "native/services/world/area.cpp:261-275"
         }
       ],
       "writes": [
@@ -1556,9 +1556,9 @@
             "keen::Quaternion.w"
           ],
           "literals": [
-            "native/services/world/area.cpp:228 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
+            "native/services/world/area.cpp:250 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
           ],
-          "at": "native/services/world/area_core.h:465-478"
+          "at": "native/services/world/area_core.h:480-493"
         }
       ],
       "api": [
@@ -1567,8 +1567,8 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:30-59",
         "sigdb/symbols/server.d/world-area.json:133-146",
-        "native/services/world/area.cpp:218-255",
-        "native/services/world/area.cpp:575-603"
+        "native/services/world/area.cpp:240-277",
+        "native/services/world/area.cpp:597-625"
       ],
       "confidence": "checked",
       "note": "The transform's fields come from kiln.types by name at on_ready; without them the part is off. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1598,7 +1598,7 @@
         {
           "symbol": "world/ObserverList",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:192-208"
+          "at": "native/services/world/area.cpp:210-226"
         }
       ],
       "writes": [
@@ -1621,10 +1621,10 @@
             "world/send_state.factor"
           ],
           "literals": [
-            "native/services/world/area_core.h:458 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
+            "native/services/world/area_core.h:473 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
             "native/services/world/area_core.h:338 a send state's in-use byte at +0"
           ],
-          "at": "native/services/world/area_core.h:452-460"
+          "at": "native/services/world/area_core.h:467-475"
         }
       ],
       "api": [
@@ -2144,12 +2144,12 @@
         {
           "symbol": "players/TravelRefusal",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:114-124"
+          "at": "native/services/world/travel.cpp:113-123"
         },
         {
           "symbol": "world/TravelGateRet",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:130-141"
+          "at": "native/services/world/travel.cpp:129-140"
         }
       ],
       "writes": [
@@ -2163,7 +2163,7 @@
             "world/travel.mask",
             "storage.kind"
           ],
-          "at": "native/services/world/travel.cpp:130-134"
+          "at": "native/services/world/travel.cpp:129-133"
         }
       ],
       "api": [
@@ -2204,7 +2204,7 @@
         {
           "symbol": "world/TravelStateTest",
           "mode": "steer",
-          "at": "native/services/world/travel.cpp:149-166"
+          "at": "native/services/world/travel.cpp:148-165"
         }
       ],
       "writes": [
@@ -2217,7 +2217,7 @@
           "constants": [
             "world/travel.actor"
           ],
-          "at": "native/services/world/travel.cpp:149-166"
+          "at": "native/services/world/travel.cpp:148-165"
         }
       ],
       "api": [
@@ -2226,7 +2226,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-travel.json:42-50",
-        "native/services/world/travel.cpp:149-166"
+        "native/services/world/travel.cpp:148-165"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first grant asks for it."
@@ -2256,7 +2256,7 @@
         {
           "symbol": "world/ObserverList",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:189-202"
+          "at": "native/services/world/area.cpp:207-220"
         }
       ],
       "writes": [
@@ -2283,7 +2283,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:102-114",
         "native/services/world/area_core.h:386-448",
-        "native/services/world/area.cpp:462-498"
+        "native/services/world/area.cpp:484-520"
       ],
       "confidence": "checked",
       "note": "Hooked only at the first resend (or lease with a player); the read hooks nothing. Server world only. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed that a player's factor held at 0 makes the game send everything near again; docs/re/world.md 'Sending a player everything near again'."
@@ -2383,17 +2383,17 @@
         {
           "symbol": "world/TravelStarted",
           "mode": "observe",
-          "at": "native/services/world/cast.cpp:143-160"
+          "at": "native/services/world/cast.cpp:144-161"
         },
         {
           "symbol": "world/TravelPassEnd",
           "mode": "steer",
-          "at": "native/services/world/cast.cpp:162-174"
+          "at": "native/services/world/cast.cpp:167-179"
         },
         {
           "symbol": "world/TravelGateRet",
           "mode": "steer",
-          "at": "native/services/world/cast.cpp:384-391"
+          "at": "native/services/world/cast.cpp:391-398"
         }
       ],
       "writes": [
@@ -2413,7 +2413,7 @@
           "constants": [
             "world/travel.mask"
           ],
-          "at": "native/services/world/cast.cpp:384-391"
+          "at": "native/services/world/cast.cpp:391-398"
         },
         {
           "what": "the game's pending Teleport component at the landing: the cast's target (with yaw and ground search), or applied, so nobody is moved",
@@ -2425,7 +2425,7 @@
           "layouts": [
             "keen::ecs::Teleport.targetTransform"
           ],
-          "at": "native/services/world/cast.cpp:261-285"
+          "at": "native/services/world/cast.cpp:262-286"
         }
       ],
       "api": [
@@ -2437,7 +2437,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world-travel.json:60-63",
         "native/services/world/cast_core.h:48-83",
-        "native/services/world/cast.cpp:218-245"
+        "native/services/world/cast.cpp:223-250"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first cast or watcher asks. A request is in the input only between two places of one player's pass. Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way; docs/re/world.md 'The travel action'."

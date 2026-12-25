@@ -44,8 +44,8 @@
     }
   },
   "declared": {
-    "symbols": 1573,
-    "constants": 1596,
+    "symbols": 1575,
+    "constants": 1597,
     "features": 362
   },
   "features": {
@@ -1093,8 +1093,10 @@
     "routines/UpdateImportantLocations": "0x1fdeb0",
     "routines/VillagerWorker": "0x1fb350",
     "rules/ActorStateTest": "0x3c620",
+    "rules/AirJumpActionMotion": "0xcd5b6",
     "rules/AirJumpCommit": "0x1c5969",
     "rules/AirJumpGlideOffer": "0x1c53cd",
+    "rules/AirJumpGlidePress": "0xcdc7f",
     "rules/AirJumpImpulse": "0x1c56f5",
     "rules/AirJumpOffer": "0x1c81ef",
     "rules/AirJumpSkill": "0x1c6bba",
@@ -2542,6 +2544,7 @@
     "routines/phase.exit": "0x2",
     "routines/state.count": "0x12",
     "routines/time.now": "0x48",
+    "rules/action.motion": "0x228",
     "rules/altar.bounds": "0x50",
     "rules/altar.bounds_end": "0x68",
     "rules/altar.helper_frame": "-0x158",
@@ -6573,8 +6576,10 @@
       "date": "2026-12-25",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "rules/AirJumpActionMotion": "static",
         "rules/AirJumpCommit": "static",
         "rules/AirJumpGlideOffer": "static",
+        "rules/AirJumpGlidePress": "static",
         "rules/AirJumpImpulse": "static",
         "rules/AirJumpOffer": "static",
         "rules/AirJumpSkill": "static",
@@ -6588,7 +6593,8 @@
         "players/motion.jumpCount": "static",
         "players/motion.jumpTime": "static",
         "players/motion.jumpType": "static",
-        "players/motion.state": "static"
+        "players/motion.state": "static",
+        "rules/action.motion": "static"
       },
       "features": {
         "rules.air_jumps": "static"

@@ -423,7 +423,7 @@ enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Unsupported, Changed, To
 - `FromGame { get; } -> bool` — True for the game's own travel (the map, an altar), false for one asked for with `Teleport.Cast`.
 - `Player { get; } -> EntityId` — The player who travels.
 - `Reason { get; } -> string` — For a cast that never started: why, in words.
-- `Refused { get; } -> TravelRefusals` — With `TeleportCastEnd.Refused`: the travel rules that refused it (`TravelRefusals.None`: the character was busy).
+- `Refused { get; } -> TravelRefusals` — With `TeleportCastEnd.Refused`: what refused it, a travel rule of the game or the glide or fall the character was in...
 - `Running { get; } -> bool` — True until the player arrived or it was canceled.
 - `SetTarget(WorldPosition target) -> bool` — Sends the travel somewhere else, the game's own too.
 - `State { get; } -> TeleportCastState` — Where it is now.
@@ -441,7 +441,7 @@ enum: None, Refused, ByMod, Hit, Moved, Interrupted, Died, Left, Mounted, Stoppe
 ## TeleportCastOptions `1.0.0` — Options for `Teleport.Cast`.
 - `static readonly Default -> TeleportCastOptions` — The defaults: a running cast is left alone, the game's travel rules don't apply, the player lands at the target and...
 - `FindGround { get; init; } -> bool` — The game's ground search near the target.
-- `GroundWait { get; init; } -> TimeSpan?` — With `TeleportCastOptions.WaitForGround`: the longest wait, up to 60 s.
+- `GroundWait { get; init; } -> TimeSpan?` — With `TeleportCastOptions.WaitForGround`: the longest wait, as `TeleportOptions.GroundWait`.
 - `OnGroundTimeout { get; init; } -> TeleportGroundTimeout` — With `TeleportCastOptions.WaitForGround`: what happens when the destination has not loaded in time.
 - `Replace { get; init; } -> bool` — A travel action the player already has goes to this cast's target instead.
 - `RespectTravelRules { get; init; } -> bool` — The game may refuse the cast as it refuses a travel from the map (in the Shroud, falling, under water).
@@ -462,7 +462,7 @@ enum: Stay, Land
 - `static readonly Default -> TeleportOptions` — The defaults: no ground search, the orientation is kept, no replication checkpoint.
 - `Exact { get; init; } -> bool` `1.0.0` — Land exactly on the target: no ground search (`TeleportOptions.FindGround` is ignored), nothing beside the target...
 - `FindGround { get; init; } -> bool` — The game's ground search: the nearest walkable spot within about 10 m (up or down) of the target.
-- `GroundWait { get; init; } -> TimeSpan?` `1.0.0` — With `TeleportOptions.WaitForGround`: the longest wait, up to 60 s.
+- `GroundWait { get; init; } -> TimeSpan?` `1.0.0` — With `TeleportOptions.WaitForGround`: the longest wait, from 1 ms.
 - `OnGroundTimeout { get; init; } -> TeleportGroundTimeout` `1.0.0` — With `TeleportOptions.WaitForGround`: what happens when the destination has not loaded in time.
 - `WaitForGround { get; init; } -> bool` `1.0.0` — The entity is moved only once the destination is loaded on the server, so that it is never put into unloaded ground.
 - `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the current orientation.
