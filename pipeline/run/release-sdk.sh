@@ -46,7 +46,7 @@ if [[ $1 == library-check-pack ]]; then
   exit
 fi
 if [[ $1 == vsix ]]; then
-  export KILN_OUT=$KILN_OUT/vscode
+  export KILN_OUT=$KILN_OUT/vscode SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1577836800}   # vsce packs with this time, else with now. Any fixed day (pack-env.sh)
   # the pinned debugger where fetch-netcoredbg.mjs keeps it: it checks the file and loads nothing
   debugger=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' tools/vscode/scripts/fetch-netcoredbg.mjs)
   mkdir -p "$KILN_OUT/netcoredbg/$debugger"
@@ -84,6 +84,7 @@ case $1 in
     if grep '^pack: WARNING:' "$work/pack.log"; then echo "release-sdk: a release's packages have to be whole (the warnings above)" >&2; exit 1; fi
     mkdir -p "$PIPE_OUT/release/sdk"
     cp "$KILN_OUT"/nuget/*."$version".nupkg "$PIPE_OUT/release/sdk/"
+    python3 pipeline/run/steady-nupkg.py "$PIPE_OUT"/release/sdk/*.nupkg
     keep mdk-stage testkit-stage ;;
   samples)
     others=$(grep -l 'Sdk="Kiln.Sdk' mods/samples/*/*.csproj) || true
