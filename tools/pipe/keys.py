@@ -65,15 +65,32 @@ class Tree:
         t.git("add", "-A", "--", ".")
         t.tree = t.git("write-tree").strip()
         t.dirty = t.tree != head
-        for line in t.git("ls-tree", "-r", "-z", "--full-tree", t.tree).split("\0"):
+        t._list()
+        t._conversions()
+        return t
+
+    @classmethod
+    def at(cls, repo, commit, scratch):
+        """The files of one commit, whatever is checked out."""
+        t = cls(repo, scratch)
+        os.makedirs(f"{scratch}/objects", exist_ok=True)
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"], capture_output=True, text=True, env=git_env())
+        t.env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = r.stdout.strip()
+        if r.returncode or subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, env=t.env).returncode:
+            raise PipeError(f"the commit {commit[:12]} is not in {os.path.abspath(repo)}: git fetch it there first")
+        t.commit, t.tree = commit, t.git("rev-parse", f"{commit}^{{tree}}").strip()
+        t._list()
+        t._conversions(f"--source={t.tree}")
+        return t
+
+    def _list(self):
+        for line in self.git("ls-tree", "-r", "-z", "--full-tree", self.tree).split("\0"):
             if line:
                 meta, path = line.split("\t", 1)
                 mode, _, blob = meta.split()
-                t.files[path] = (mode, blob)
+                self.files[path] = (mode, blob)
                 if mode == SUBMODULE:
-                    t.files[f"{path}.commit"] = (PIN, blob)
-        t._conversions()
-        return t
+                    self.files[f"{path}.commit"] = (PIN, blob)
 
     def git(self, *args, data=None, raw=False, sub=""):
         """sub: in this submodule, with an index of its own."""
@@ -92,11 +109,11 @@ class Tree:
             if paths:
                 self.git("update-index", option, "-z", "--stdin", data="\0".join(paths).encode("utf-8", "surrogateescape") + b"\0")
 
-    def _conversions(self):
+    def _conversions(self, *source):
         rules = [p for p in self.files if p.rpartition("/")[2] == ".gitattributes"]
         if not any(re.search(rb"crlf|filter|ident|working-tree-encoding", self.read(p)) for p in rules):
             return
-        said = self.git("check-attr", "-z", "--stdin", *CONVERTS, data="\0".join(self.files).encode("utf-8", "surrogateescape") + b"\0").split("\0")
+        said = self.git("check-attr", *source, "-z", "--stdin", *CONVERTS, data="\0".join(self.files).encode("utf-8", "surrogateescape") + b"\0").split("\0")
         for path, name, value in zip(said[::3], said[1::3], said[2::3]):
             if value not in ("unspecified", "unset") and (name, value) not in (("eol", "lf"), ("crlf", "input")):
                 self.converted[path] = " ".join([*self.converted.get(path, "").split(), f"{name}={value}"])

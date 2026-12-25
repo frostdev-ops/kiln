@@ -128,7 +128,7 @@ class Far:
                 self.shared.offer(e.tasks[d].result, False)
             if missing or not e.mine(t):
                 return False
-            if t.state == "done":  # another engine of this machine had just made it
+            if t.state == "done" or e.held(t):  # another engine of this machine had just made it, or somebody stops the run
                 return True
             n, ram = os.urandom(8).hex(), s.ram_gb * t.next[1]
             h.tasks[n] = (t, cores, ram, time.monotonic())
