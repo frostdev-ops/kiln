@@ -21,6 +21,7 @@ public sealed unsafe class BodyFootingTests : IDisposable
     private static readonly Dictionary<uint, ulong> Bodies = [];
     private static uint _wanted;
     private static int _scans;
+    private static bool _seeksGround;
 
     private readonly IKilnBackend _backend = Backend.Current;
     private readonly FakeBackend _fake = new();
@@ -30,6 +31,7 @@ public sealed unsafe class BodyFootingTests : IDisposable
     {
         Bodies.Clear();
         _scans = 0;
+        _seeksGround = true;
         _table = (PlayerStates.Native.Table*)NativeMemory.AllocZeroed((nuint)sizeof(PlayerStates.Native.Table));
         _table->Header = new ServiceHeader { Size = (uint)sizeof(PlayerStates.Native.Table), Version = 1 };
         _table->GetStatus = &PlayerStateTestTable.GetStatus;
@@ -76,7 +78,7 @@ public sealed unsafe class BodyFootingTests : IDisposable
         Assert.Equal(BodyFooting.Standing, Of(Set("Grounded")));  // the flag itself is the proof
         Assert.Equal(BodyFooting.Standing, Of(Set("Grounded", "FloatingOnWater", "IsReadyForGameplay")));
         Assert.Equal(3, _scans);  // one read for each answer
-        Assert.Equal(1u, _wanted);  // the actor alone (WantActor)
+        Assert.Equal(65u, _wanted);  // the actor (WantActor), and whether the game looks for its ground (WantGround)
     }
 
     [Theory]
@@ -109,6 +111,17 @@ public sealed unsafe class BodyFootingTests : IDisposable
     {
         Assert.Equal(BodyFooting.InAir, Of(Set("IsReadyForGameplay")));
         Assert.Equal(BodyFooting.Unknown, Of(0));
+    }
+
+    // A villager who stands has no Grounded flag, and neither has a body without a mover: no flag says nothing about them.
+    [Fact]
+    public void A_body_the_game_looks_for_no_ground_under_is_unknown_not_in_the_air()
+    {
+        _seeksGround = false;
+        Assert.Equal(BodyFooting.Unknown, Of(Set("IsReadyForGameplay")));
+        Assert.Equal(BodyFooting.Standing, Of(Set("Grounded", "IsReadyForGameplay")));  // where the flag is, it counts
+        Assert.Equal(BodyFooting.InAir, Of(Set("Jumping", "IsReadyForGameplay")));
+        Assert.Equal(BodyFooting.Swimming, Of(Set("FloatingOnWater", "IsReadyForGameplay")));
     }
 
     [Theory]
@@ -179,7 +192,7 @@ public sealed unsafe class BodyFootingTests : IDisposable
         var s = snapshots;
         s->Entity = entities[0];
         if (!Bodies.TryGetValue(entities[0], out var flags)) { s->Known = 0; return PlayerStates.Native.Ok; }
-        s->Known = 1u << (int)PlayerStateSource.Actor;
+        s->Known = 1u << (int)PlayerStateSource.Actor | (_seeksGround ? 1u << PlayerStates.Native.KnownSeeksGround : 0);
         s->Values[(int)PlayerStateSource.Actor] = flags;
         return PlayerStates.Native.Ok;
     }

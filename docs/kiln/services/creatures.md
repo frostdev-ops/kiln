@@ -190,7 +190,10 @@ rest stay its own where they are below. It can be above the creature's own sprin
 
 `CreatureRef.Footing` (and `Creatures.FootingOf` for any body, a player's too, on the server and on a player's game) says
 `Standing`, `InAir`, `Swimming` or `Unknown`, from the game's own state of the body. `Unknown` also means dead, climbing,
-hanging on a hook or riding something, so it is never a guess. On a player's game it is a step behind the server.
+hanging on a hook or riding something, so it is never a guess. The mount of a rider reads as any other body.
+A villager who stands is `Unknown` too: the game raises no flag for that on one. A flying creature that Kiln
+[walks along the ground](creature-control.md#walking-an-order-that-stays-on-the-ground) is `InAir`, because to the game it
+flies: ask `FlightReading.Walk` there. On a player's game it is a step behind the server.
 
 Not yet seen in the game: how a jump at speed looks, and the footing on a player's game.
 

@@ -8,7 +8,8 @@ public enum BodyFooting
 {
     /// <summary>Kiln can't tell: no such body here, the call isn't on the world's thread, the game isn't simulating the body
     /// yet, it is dead, or it is climbing, hanging from a hook or attached to something, which is none of the other
-    /// three.</summary>
+    /// three. Also a body the game doesn't look for ground under, a villager above all: it raises no flag for one who
+    /// stands.</summary>
     Unknown = 0,
 
     /// <summary>The ground carries it: it stands, walks, runs or slides.</summary>
@@ -33,7 +34,8 @@ public static unsafe partial class PlayerStates
         Native.Snapshot s = default;
         s.Size = (uint)sizeof(Native.Snapshot);
         var e = body.Value;
-        return t->Scan(&e, 1, Native.WantActor, &s) != Native.Ok || s.Known == 0 ? BodyFooting.Unknown : FootingFrom(in s);
+        return t->Scan(&e, 1, Native.WantActor | Native.WantGround, &s) != Native.Ok || s.Known == 0
+            ? BodyFooting.Unknown : FootingFrom(in s);
     }
 
     // The order matters: a flying body over water flies, a body wading on the ground stands, and only a body the game is
@@ -50,7 +52,9 @@ public static unsafe partial class PlayerStates
         if (grounded) return BodyFooting.Standing;
         if (Flag(in s, PlayerStateId.FloatingOnWater) == true || Flag(in s, PlayerStateId.UnderWater) == true)
             return BodyFooting.Swimming;
-        return Flag(in s, PlayerStateId.IsReadyForGameplay) == true ? BodyFooting.InAir : BodyFooting.Unknown;
+        // No flag at all: it falls, if the game looks for ground under it in the first place (it doesn't under a villager).
+        return Flag(in s, PlayerStateId.IsReadyForGameplay) == true && (s.Known & (1u << Native.KnownSeeksGround)) != 0
+            ? BodyFooting.InAir : BodyFooting.Unknown;
     }
 
     private static bool? Flag(in Native.Snapshot s, PlayerStateId state) => Evaluate(in s, 0, 0, state);
