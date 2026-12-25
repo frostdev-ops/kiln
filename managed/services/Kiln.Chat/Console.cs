@@ -64,6 +64,7 @@ internal static class ConsoleControl
         CommandIndexNetwork.StartServer();
         ChatCompletionNetwork.StartServer(); // optional completion channel, player-scoped tick checks
         ChatLinesNetwork.StartTick();         // optional kiln:chatlines (rich lines, issue 44 phase 2): Caps in, RichLine out
+        HiddenLines.Start();  // chat.json "hiddenLines" on a server, and what a joined server says about it
         AdminCommands.Register();  // /kick, /ban, /unban, /bans (dev.27)
         NativeCommands.Start();  // kiln.chat.commands: native owners' commands (kiln-emf's) as ordinary commands
         Commands.EnsureSummarySubscription();

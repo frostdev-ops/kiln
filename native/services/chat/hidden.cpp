@@ -633,7 +633,9 @@ KilnResult KILN_CALL subscribe(KilnOwner owner, uint32_t side, uint32_t flags, K
         return KILN_ERR_INVALID_ARGUMENT;
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (side == KILN_SIDE_CLIENT) {
-        if (!ensure_client()) return KILN_ERR_UNAVAILABLE;
+        // a dedicated server has no game client: the subscription is taken and nothing ever arrives, so that a mod for
+        // both sides can subscribe in one place
+        if (g_is_client && !ensure_client()) return KILN_ERR_UNAVAILABLE;
     } else if (!g_host.can_receive() || !g_host.need_add_hook()) {
         return KILN_ERR_UNAVAILABLE;
     }

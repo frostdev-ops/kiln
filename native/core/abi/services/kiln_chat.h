@@ -95,7 +95,8 @@ typedef struct KilnChatLineInfo {
 enum { /* KilnChatHidden.from */
     KILN_CHAT_HIDDEN_FROM_PLAYER = 0, /* another player (always so on a server) */
     KILN_CHAT_HIDDEN_FROM_ECHO = 1,   /* this game's own message, come back through the server */
-    KILN_CHAT_HIDDEN_FROM_SERVER = 2, /* in this player's own name but not sent by this game: the server's answer */
+    KILN_CHAT_HIDDEN_FROM_SERVER = 2, /* in this player's own name but not sent by Kiln in this game: the server's answer
+                                         (another loader's mod in this game, sending on the same channel, reads so too) */
 };
 
 enum { /* hidden_subscribe flags */
@@ -189,7 +190,8 @@ typedef struct KilnChatApi {
     KilnResult(KILN_CALL* hidden_send_to)(KilnOwner owner, KilnEntity to, KilnStr channel, KilnStr data);
     /* The messages of one channel that reach one side (`side` = KILN_SIDE_CLIENT or KILN_SIDE_SERVER). `flags` =
      * KILN_CHAT_HIDDEN_KEEP or 0. Any thread. A faulting subscriber is removed, as the line subscribers are, and a
-     * revoked owner's subscriptions and waiting lines go. */
+     * revoked owner's subscriptions and waiting lines go. A KILN_SIDE_CLIENT subscription on a dedicated server is taken
+     * and never called. */
     KilnResult(KILN_CALL* hidden_subscribe)(KilnOwner owner, uint32_t side, uint32_t flags, KilnStr channel,
                                             KilnChatHiddenFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* hidden_unsubscribe)(KilnHandle handle);
