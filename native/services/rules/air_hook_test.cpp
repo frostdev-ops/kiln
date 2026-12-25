@@ -88,7 +88,8 @@ struct Character {
         r.rsp = reinterpret_cast<uintptr_t>(stack);
         kiln_rules_air::kBody[kiln_rules_air::kOffer](r);
         if (!double_jump(reinterpret_cast<const uint8_t*>(r.rdx), learned)) return false;
-        // the game's bookkeeping: the impulse brings the speed to the jump's, then the hook, then the count
+        // the game's bookkeeping: the impulse brings the speed to the jump's, then the hook, then the count. A double jump
+        // writes lastJumpTime (0xb8) and leaves takeOffTime (0xb0, what the game's window is measured from)
         const float impulse = impulse_to - velocity[1];
         velocity[1] += impulse;
         set_time(0xb8, now);

@@ -19,6 +19,7 @@
 // and the game's own jump stands.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
@@ -99,7 +100,10 @@ bool air_rules(void* ctx, KilnRulesPlayer* out) {
 const uint8_t* copy_offer(const uint8_t* motion, int64_t now, uint32_t jumps) {
     std::memset(t_motion, 0, sizeof t_motion);
     std::memcpy(t_motion, motion, static_cast<size_t>(O.count) + 1);
-    const auto o = kiln_air::offer(motion[O.count], load<int64_t>(reinterpret_cast<uintptr_t>(motion) + O.from), now, jumps);
+    // the game measures from the take-off, which a double jump does not write; lastJumpTime is written by every jump
+    const auto at = reinterpret_cast<uintptr_t>(motion);
+    const int64_t last = std::max(load<int64_t>(at + O.from), load<int64_t>(at + O.time));
+    const auto o = kiln_air::offer(motion[O.count], last, now, jumps);
     t_motion[O.count] = o.count;
     std::memcpy(t_motion + O.from, &o.from, sizeof o.from);
     if (o.allowed) S.offered.fetch_add(1, std::memory_order_relaxed);
@@ -189,7 +193,8 @@ uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off) {
               cst("players/jump.impulseY", &O.impulse_y);
     // the copy the double jump is shown ends at the count: every byte it reads is before it
     ok = ok && O.count >= 0x100 && O.count < static_cast<int64_t>(kCopy) && O.type >= 0 && O.type < O.count && O.state >= 0 &&
-         O.state < O.count && O.from >= 0 && O.from + 8 <= O.count && O.impulse_y >= 0 && O.impulse_y < 0x80;
+         O.state < O.count && O.from >= 0 && O.from + 8 <= O.count && O.time >= 0 && O.time + 8 <= O.count &&
+         O.impulse_y >= 0 && O.impulse_y < 0x80;
     for (int i = 0; i < kSites; ++i) ok = ok && sym(kSiteName[i], &g_site[i]);
     if (!ok) {
         off += off.empty() ? "jumps in the air (rules.air_jumps)" : ", jumps in the air (rules.air_jumps)";

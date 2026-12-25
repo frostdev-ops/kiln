@@ -522,7 +522,9 @@ falling. Not seen at runtime: a client prediction falling slowly.
 ### 7.4 Jumps in the air: `players/JumpStep` **[dis] [cap]**
 Since 1.0 (`rules/AirJump*`, sigdb/symbols/server.d/rules-air.json). The game's one jump in the air is `players/JumpStep`
 (rcx = its answer, byte 0 = 0 for a jump and 0x1e for none; rdx = the character's `DynamicLocomotion`): it wants
-`jumpCount` (+0x155) at most 1, the skill, and 0.2 to 0.85 s since `airJumpFrom` (+0xb0). It only reads the component.
+`jumpCount` (+0x155) at most 1, the skill, and 0.2 to 0.85 s since `airJumpFrom` (+0xb0, `takeOffTime`). It only reads the
+component. The bookkeeping writes `lastJumpTime` (+0xb8) for every jump and `takeOffTime` only for jump types 10 to 13
+(not the double jumps, 2 to 4), so the time Kiln offers is the later of the two, and at most 0.5 s ago.
 Two callers: the jump-type chooser, and `player_can_trigger_glider`, which keeps the glider shut while it answers a jump.
 The bookkeeping after a jump adds one to `jumpCount` (+0x155) and the jump's impulse to the velocity. Kiln's four mid
 hooks:

@@ -11,8 +11,8 @@ namespace kiln_air {
 
 // The game counts jumps in a byte; from here on the count stops going up, so a rule of this many or more never runs out
 inline constexpr uint32_t kCountCeiling = 250;
-// The game takes its double jump 0.2 to 0.85 s after the time it measures from: the middle, so 0.2 s after the last jump
-// at the soonest and at any time later
+// The game takes its double jump 0.2 to 0.85 s after the time it measures from (the take-off). Offered: the later of the
+// last jump and half a second ago, so a jump is taken 0.2 s after the last one at the soonest and at any time later
 inline constexpr int64_t kWindowBack = 500'000'000;
 inline constexpr uint8_t kStateFalling = 2;  // keen::ecs::LocomotionState
 // keen::actor::JumpType 2..4: DoubleDefault, DoubleSprint, DoubleMountain
