@@ -2,6 +2,7 @@
 // Host unit tests for bone_layer_core.h over made-up game memory: which evaluation the layer acts in, what it never
 // touches, how clips and turns by code lie over the game's pose, the matrices and pose store walks, and the published
 // table under a writer (--threads-only, built with ThreadSanitizer).
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -270,6 +271,10 @@ void two_mods_on_one_bone() {
     KilnBoneTurnRow own = turn_row(5, b);
     own.set = 9;
     check(same_turn(coded({own}), a, 1e-3f), "rows of a mod's own bone set are not these");
+    KilnBoneTurnRow far = turn_row(5, b);
+    check(kbl::usable(far), "a turn");
+    far.offset[1] = 1e30f;
+    check(!kbl::usable(far), "a number no body has is refused, or the character would be drawn at the end of the world");
     check(layer_of({turn_row(102, b)})->empty(), "a joint after the player's is not one of these");
 }
 
@@ -338,6 +343,11 @@ void a_handle_names_its_pose() {
     check(!kbl::find_pose(store.data(), 0, at, &r) && !kbl::find_pose(nullptr, handle, at, &r), "no handle, no store");
 }
 
+void the_state_the_game_goes_by() {
+    check(kbl::effective({5, 8, 1, false}) == 5, "no sequence runs: the actor's own");
+    check(kbl::effective({5, 8, 1, true}) == 12, "with one: what it sets, without what it takes away");
+}
+
 void where_a_bone_was_drawn() {
     skel::Body b;
     b.turn(1, skel::about(0, 1, 0, 40));
@@ -369,10 +379,13 @@ void the_published_table() {
     table.publish({{6, std::make_shared<const int>(61)}});
     check(!table.find(5) && *table.find(6) == 61, "a row that is gone is gone");
     std::vector<kbl::Published<int>::Row> many;
-    for (uint32_t i = 1; i <= kbl::kMaxRows + 50; ++i) many.push_back({i, std::make_shared<const int>(int(i))});
+    for (uint32_t i = 1; i <= 5000; ++i) many.push_back({i, std::make_shared<const int>(int(i))});
     table.publish(many);
-    check(table.live() == kbl::kMaxRows && *table.find(kbl::kMaxRows) == int(kbl::kMaxRows) && !table.find(kbl::kMaxRows + 1),
-          "no more than the table holds");
+    bool all = table.live() == 5000 && !table.find(5001);
+    for (uint32_t i = 1; i <= 5000; ++i) all = all && table.find(i) && *table.find(i) == int(i);
+    check(all, "it grows with what it is given");
+    table.publish({{6, std::make_shared<const int>(62)}});
+    check(table.live() == 1 && *table.find(6) == 62 && !table.find(5000), "and takes little again");
     table.publish({});
     check(!table.live() && !table.find(1), "emptied");
 }
@@ -395,16 +408,27 @@ void swapped_while_read() {
                     }
             }
         });
+    // key 1 is in every table: a reader that misses it was told so by a table the writer was in
+    std::atomic<uint64_t> missed{0};
+    table.publish({{1, std::make_shared<const std::vector<int>>(64, 100)}});
+    readers.emplace_back([&] {
+        while (!stop.load())
+            if (!table.find(1)) ++missed;
+    });
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
     for (int round = 0; std::chrono::steady_clock::now() < until; ++round) {
         std::vector<kbl::Published<std::vector<int>>::Row> rows;
         for (uintptr_t key = 1; key <= 8; ++key)
-            if ((round + key) % 3) rows.push_back({key, std::make_shared<const std::vector<int>>(64, int(key * 100 + round % 100))});
+            if (key == 1 || (round + key) % 3) rows.push_back({key, std::make_shared<const std::vector<int>>(64, int(key * 100 + round % 100))});
+        // every now and then far more than before: it grows while it is read
+        for (uintptr_t key = 100; round % 50 == 49 && key < 100 + uintptr_t(std::min(round, 3000)); ++key)
+            rows.push_back({key, rows.front().second});
         table.publish(rows);
     }
     stop.store(true);
     for (auto& t : readers) t.join();
     check(torn.load() == 0 && seen.load() > 0, "no reader saw a torn or a wrong value");
+    check(missed.load() == 0, "what is in every table is found in every look");
 }
 
 }  // namespace
@@ -421,6 +445,7 @@ int main(int argc, char** argv) {
         a_fault_leaves_the_table_free();
         matrices_by_their_locals();
         a_handle_names_its_pose();
+        the_state_the_game_goes_by();
         where_a_bone_was_drawn();
         the_published_table();
         swapped_while_read();

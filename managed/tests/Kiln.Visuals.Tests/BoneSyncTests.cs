@@ -245,19 +245,6 @@ public sealed class BoneSyncTests : IDisposable
         Assert.Single(_host.Broadcasts);                                 // a clip in motion sends nothing
     }
 
-    // The sinks hand times to native as they are, and native counts with GetTickCount64 (kiln_own_bones.h, kiln_bone_layer.h).
-    [Fact]
-    public void The_live_clock_is_the_one_native_counts_by()
-    {
-        var until = Environment.TickCount64 + 50;
-        while (Environment.TickCount64 < until)
-        {
-            var before = Environment.TickCount64;
-            var now = BoneSync.LiveHost.Instance.NowMs;
-            Assert.InRange(now, before, Environment.TickCount64);
-        }
-    }
-
     [Fact]
     public void A_joined_clients_mod_that_makes_its_blocks_again_gets_the_servers_clips_back()
     {

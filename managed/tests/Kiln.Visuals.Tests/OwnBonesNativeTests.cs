@@ -9,21 +9,26 @@ using Xunit;
 
 namespace VisualsTests;
 
+[Collection("VisualsRuntime")]
 public sealed unsafe class OwnBonesNativeTests : IDisposable
 {
     // what the fake native side was given: per call, the file numbers, or the rows
     private static readonly List<uint[]> SetCalls = [], ClipCalls = [];
+    private static readonly List<string> Names = [];
     private static readonly List<OwnBonesNative.ClipRow> Clips = [];
     private static readonly List<OwnBonesNative.TurnRow> Turns = [];
     private static ushort[] _parents = [];
     private static uint _entity, _playing, _turning;
 
     private readonly OwnBonesNative.Table* _table;
+    private readonly FakeBoneHost _host = new();
     private readonly string _folder = Directory.CreateTempSubdirectory("kiln-own-bones").FullName;
 
     public OwnBonesNativeTests()
     {
+        BoneRuntime.Reset(_host);
         SetCalls.Clear();
+        Names.Clear();
         ClipCalls.Clear();
         Clips.Clear();
         Turns.Clear();
@@ -41,6 +46,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
 
     public void Dispose()
     {
+        BoneRuntime.Reset();
         NativeMemory.Free(_table);
         Directory.Delete(_folder, recursive: true);
     }
@@ -54,6 +60,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         {
             var f = (OwnBonesNative.FileRow*)((byte*)files + i * rowSize);
             numbers[i] = f->Number;
+            Names.Add(System.Text.Encoding.UTF8.GetString(f->Name, (int)f->NameLength));
             broken |= f->Size == 0 || f->Bytes[0] == (byte)'X';
         }
         calls.Add(numbers);
@@ -79,7 +86,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         _playing = entity;
         Clips.Clear();
         for (var i = 0; i < count; i++) Clips.Add(*(OwnBonesNative.ClipRow*)((byte*)rows + i * rowSize));
-        return OwnBonesNative.Ok;
+        return Clips.Any(r => float.IsInfinity(r.Speed)) ? 1 : OwnBonesNative.Ok;  // KILN_ERR_INVALID_ARGUMENT
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -88,7 +95,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         _turning = entity;
         Turns.Clear();
         for (var i = 0; i < count; i++) Turns.Add(*(OwnBonesNative.TurnRow*)((byte*)rows + i * rowSize));
-        return OwnBonesNative.Ok;
+        return Turns.Any(r => r.Offset.X > 1000) ? 1 : OwnBonesNative.Ok;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -116,7 +123,8 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
     [Fact]
     public void LayoutsAreTheAbis()
     {
-        Assert.Equal(16, sizeof(OwnBonesNative.FileRow));
+        Assert.Equal(32, sizeof(OwnBonesNative.FileRow));
+        Assert.Equal(16, (int)Marshal.OffsetOf<OwnBonesNative.FileRow>(nameof(OwnBonesNative.FileRow.Name)));
         Assert.Equal(48, sizeof(OwnBonesNative.ClipRow));
         Assert.Equal(56, sizeof(OwnBonesNative.TurnRow));
         Assert.Equal(88, sizeof(OwnBonesNative.DrawnRow));
@@ -134,6 +142,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
             new(4, File("c", "good too"))]);
         // the whole list, each alone, then the good ones
         Assert.Equal([[1u, 2u, 4u], [1u], [2u], [4u], [1u, 4u]], SetCalls);
+        Assert.Equal(["a", "b", "c"], Names.Distinct());  // no set of the catalog: named after the file, for native's log
         sink.Sets([]);
         Assert.Empty(SetCalls[^1]);
     }
@@ -162,10 +171,26 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         Assert.Equal((5u, 1u, (ushort)102, (ushort)9, 4, 0.25f, turn, new Vector3(1, 2, 3), new Vector3(2, 2, 2)),
             (_turning, t.Set, t.Joint, t.Flags, t.Order, t.Weight, t.Turn, t.Offset, t.Scale));
 
-        var many = Enumerable.Range(0, 70).Select(i => new BoneClipRow((uint)i + 1, 69 - i, 1, 1, float.NaN, 0, 0, 0, 0)).ToList();
-        sink.Playing(5, many);
-        Assert.Equal(64, Clips.Count);
-        Assert.Equal(6, Clips.Min(r => r.Order));  // the highest orders are kept
+        // however many there are
+        sink.Playing(5, [.. Enumerable.Range(0, 3000).Select(i => new BoneClipRow((uint)i + 1, i, 1, 1, float.NaN, 0, 0, 0, 0))]);
+        Assert.Equal(3000, Clips.Count);
+        sink.Turns(5, [.. Enumerable.Range(0, 3000).Select(i => new BoneTurnRow(1, 102, 1, i, 1, turn, default, Vector3.One))]);
+        Assert.Equal(3000, Turns.Count);
+        Assert.Empty(_host.Logs);
+    }
+
+    [Fact]
+    public void AListNativeRefusesIsSaidOnce()
+    {
+        var sink = new OwnBonesNative(_table);
+        for (var i = 0; i < 2; i++)
+        {
+            sink.Playing(5, [new(7, 2, 1, float.PositiveInfinity, float.NaN, 0, 0, 0, 0)]);
+            sink.Turns(5, [new(9, 102, 2, 0, 1, Quaternion.Identity, new(5000, 0, 0), Vector3.One)]);
+        }
+        Assert.Collection(_host.Logs,
+            l => Assert.Contains("the clips of character 5 are not drawn, a number in them can't be used: number 7", l),
+            l => Assert.Contains("the turned bones of character 5 are not drawn, a number in them can't be used: number 9 bone 102", l));
     }
 
     [Fact]

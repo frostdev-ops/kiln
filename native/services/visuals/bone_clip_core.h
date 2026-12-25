@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace kbc {
@@ -93,6 +94,7 @@ struct Value {
 
 class Clip {
 public:
+    std::string name;  // "mod:clip" from the managed side, for the log; no reader sets it
     uint16_t fps = 0, frames = 0, flags = 0;
     float seconds = 0;
     uint8_t set_skeleton[16] = {};
@@ -241,18 +243,21 @@ private:
     }
 };
 
+// Milliseconds from one time to another, for any two 64-bit numbers.
+inline double ms_between(int64_t from, int64_t to) { return static_cast<double>(to) - static_cast<double>(from); }
+
 // The moment of a row that plays or is held: `place` NaN = it runs, from `start_ms` at `speed`.
 inline Frame frame_of(const Clip& c, int64_t now_ms, int64_t start_ms, float speed, float place) {
     if (!std::isnan(place)) return c.held(place);
-    return c.at(static_cast<double>(now_ms - start_ms) * speed / 1000.0);
+    return c.at(ms_between(start_ms, now_ms) * speed / 1000.0);
 }
 
 // How much of a row's weight shows now: in over `fade_in` seconds from its start, out over `fade_out` from `end_ms` (0: it plays).
 inline float fade_of(int64_t now_ms, int64_t start_ms, int64_t end_ms, float fade_in, float fade_out) {
-    const int64_t played = (end_ms && end_ms < now_ms ? end_ms : now_ms) - start_ms;
-    const float in = fade_in > 0 ? unit_range(static_cast<float>(played) / 1000.f / fade_in) : 1.f;
+    const double played = ms_between(start_ms, end_ms && end_ms < now_ms ? end_ms : now_ms);
+    const float in = fade_in > 0 ? unit_range(static_cast<float>(played / 1000.0 / fade_in)) : 1.f;
     if (!end_ms || now_ms < end_ms) return in;
-    return fade_out > 0 ? in * (1.f - unit_range(static_cast<float>(now_ms - end_ms) / 1000.f / fade_out)) : 0.f;
+    return fade_out > 0 ? in * (1.f - unit_range(static_cast<float>(ms_between(end_ms, now_ms) / 1000.0 / fade_out))) : 0.f;
 }
 
 // A bone as the game lays it out: turn (x, y, z, w), place and size. Both the player's pose frame and the finished joints have

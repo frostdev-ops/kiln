@@ -18,7 +18,7 @@ internal interface IBoneHost
     uint ClientWorldSession { get; }
     uint ServerWorldSession { get; }
     int MaxMessageBytes { get; }
-    /// <summary>The clock the sinks count by: <see cref="Environment.TickCount64"/>, which is native's GetTickCount64
+    /// <summary>The clock the sinks count by, in milliseconds: the performance counter, which is native's steady clock
     /// (kiln_own_bones.h, kiln_bone_layer.h). Another clock would put every clip at another place than this side thinks.</summary>
     long NowMs { get; }
     /// <summary><see cref="Environment.TickCount64"/>: what a mod reads.</summary>

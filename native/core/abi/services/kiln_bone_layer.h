@@ -53,9 +53,11 @@ typedef struct KilnBoneClipFile {
     uint32_t set;  /* its bone set's number, 0: the player's bones only */
     const uint8_t* bytes;
     uint64_t size;
+    KilnStr name; /* "mod:clip", for the log; may be empty; read during the call only */
 } KilnBoneClipFile;
 
-/* One clip a character plays. Times are GetTickCount64 / Environment.TickCount64 milliseconds of this PC. */
+/* One clip a character plays. Times are milliseconds of this PC's steady clock (std::chrono::steady_clock: the performance
+ * counter; not GetTickCount64, which runs apart from it). */
 typedef struct KilnBoneClipRow {
     uint32_t clip;
     int32_t order;
@@ -85,8 +87,8 @@ typedef struct KilnBoneTurnRow {
 typedef struct KilnBoneSizeRow {
     uint16_t joint; /* 1 to 101 */
     uint16_t reserved;
-    float length;    /* finite, over 0; 1: the game's */
-    float thickness; /* finite, over 0; 1: the game's */
+    float length;    /* over 0, up to 1000; 1: the game's */
+    float thickness; /* over 0, up to 1000; 1: the game's */
 } KilnBoneSizeRow;
 
 /* Where a bone was drawn last. */
@@ -110,13 +112,12 @@ typedef struct KilnBoneStatus {
 typedef struct KilnBoneLayerApi {
     KilnServiceHeader header; /* { sizeof(KilnBoneLayerApi), KILN_BONE_LAYER_VERSION } */
     /* The clips of all loaded mods. A file that isn't a clip Kiln can read is left out and named in the log; the call
-     * still succeeds. KILN_ERR_INVALID_ARGUMENT: files NULL with count > 0, row_size smaller than the row, clip 0, or
-     * over 1024 files. */
+     * still succeeds. KILN_ERR_INVALID_ARGUMENT: files NULL with count > 0, row_size smaller than the row, or clip 0. */
     KilnResult (KILN_CALL* clips)(KilnOwner owner, const KilnBoneClipFile* files, uint32_t count, uint32_t row_size);
-    /* The clips one character plays (at most 32). A row whose clip isn't known does nothing until it is. */
+    /* The clips one character plays. A row whose clip isn't known does nothing until it is. */
     KilnResult (KILN_CALL* playing)(KilnOwner owner, uint32_t entity, const KilnBoneClipRow* rows, uint32_t count,
                                     uint32_t row_size);
-    /* The bones turned by code on one character (at most 1024 rows). */
+    /* The bones turned by code on one character. KILN_ERR_INVALID_ARGUMENT: a number that is none or over 1000 either way. */
     KilnResult (KILN_CALL* turns)(KilnOwner owner, uint32_t entity, const KilnBoneTurnRow* rows, uint32_t count,
                                   uint32_t row_size);
     /* One bone as it was drawn last. KILN_ERR_NOT_FOUND: not drawn (yet): asking keeps the character watched for two
@@ -130,7 +131,8 @@ typedef struct KilnBoneLayerApi {
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(KilnBoneClipFile) == 24 && offsetof(KilnBoneClipFile, bytes) == 8, "KilnBoneClipFile layout (x64)");
+static_assert(sizeof(KilnBoneClipFile) == 40 && offsetof(KilnBoneClipFile, bytes) == 8 && offsetof(KilnBoneClipFile, name) == 24,
+              "KilnBoneClipFile layout (x64)");
 static_assert(sizeof(KilnBoneClipRow) == 48 && offsetof(KilnBoneClipRow, place) == 16 && offsetof(KilnBoneClipRow, start_ms) == 32,
               "KilnBoneClipRow layout (x64)");
 static_assert(sizeof(KilnBoneTurnRow) == 56 && offsetof(KilnBoneTurnRow, turn) == 16 && offsetof(KilnBoneTurnRow, scale) == 44,

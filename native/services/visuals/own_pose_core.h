@@ -22,6 +22,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -35,11 +37,9 @@ constexpr uint32_t kGameJoints = kbc::kGameJoints;
 constexpr uint32_t kMaxOwn = kbc::kMaxJoints - kGameJoints;
 // kiln-game-value: not a game value: the .kbones format's own sizes
 constexpr size_t kSetHeaderBytes = 48, kSetBoneBytes = 48;
-// kiln-game-value: not a game value: characters with their sets Kiln keeps at once (the world scene has room for 4,096 poses,
-// and the game's own creatures need most of them)
-constexpr size_t kMaxEntries = 1024;
-// kiln-game-value: not a game value: steps after a refused pose before the next try
-constexpr uint64_t kRetrySteps = 60;
+// kiln-game-value: not a game value: steps after a refused pose before the next try, twice as many after each one, up to
+// the second (the game itself writes a line in its log for a skeleton it can't open)
+constexpr uint64_t kRetrySteps = 60, kMaxRetrySteps = 3840;
 // kiln-game-value: not a game value: steps a pose_for counts as wanting the pose
 constexpr uint64_t kAskedSteps = 2;
 
@@ -56,6 +56,7 @@ using Uuid = std::array<uint8_t, 16>;
 
 struct Set {
     uint32_t number = 0;
+    std::string name;  // "mod:set" from the managed side, for the log; empty: unknown
     bool swings_only = false;
     Uuid skeleton{}, cloth{};
     std::vector<uint16_t> parents;  // one per own joint, numbers in the set's skeleton
@@ -63,6 +64,7 @@ struct Set {
     std::vector<Joint> rest;        // one per own joint
 
     uint32_t own() const { return static_cast<uint32_t>(rest.size()); }
+    std::string called() const { return name.empty() ? "number " + std::to_string(number) : name; }
 
     // False with a reason: the file is refused whole and `out` is left as it was.
     static bool parse(const uint8_t* data, size_t size, Set& out, const char** why) {
@@ -161,7 +163,7 @@ inline void build(const Joint* game, const Set& set, const Clips& all, const std
         if (found == all.end()) continue;
         const kbc::Clip& clip = *found->second;
         if (!clip.has_set() || std::memcmp(clip.set_skeleton, set.skeleton.data(), 16) != 0) continue;
-        const float weight = r.weight * kbc::fade_of(now_ms, r.start_ms, r.end_ms, r.fade_in, r.fade_out);
+        const float weight = kbc::unit_range(r.weight) * kbc::fade_of(now_ms, r.start_ms, r.end_ms, r.fade_in, r.fade_out);
         if (!(weight > 0)) continue;
         const kbc::Frame frame = kbc::frame_of(clip, now_ms, r.start_ms, r.speed, r.place);
         for (const kbc::Track& t : clip.tracks) {
@@ -192,7 +194,8 @@ inline void build(const Joint* game, const Set& set, const Clips& all, const std
 //                                                            them only when that is at most `capacity`
 //   uint32_t create(const Uuid& skeleton, const Uuid& cloth) a new pose of that skeleton; 0: refused
 //   void submit(uint32_t pose, const Joint*, uint32_t count)
-// and, for any character, `void release(uint32_t pose)`.
+// and, for any character, `void release(uint32_t pose)`. They are called with the lock held: every one of them comes back,
+// also when the game's code faults (own_pose.cpp guards each), or the lock would never be free again.
 //
 // Every method takes the one lock: the stage (two slices of the program can run at once), the parts' stage and the service's
 // callers all come here.
@@ -243,12 +246,12 @@ public:
     uint32_t pose_for(uint32_t entity, uint32_t set) {
         std::lock_guard lock(mu_);
         const auto s = find_set(set);
-        Entry* e = s ? entry(entity, set) : nullptr;
-        if (!e) return 0;
-        e->asked = true;
-        if (s->swings_only) return e->normal;
+        if (!s) return 0;
+        Entry& e = entries_[{entity, set}];
+        e.asked = true;
+        if (s->swings_only) return e.normal;
         // one the game has no joints for yet would draw its skeleton's rest, far from the character
-        return e->drawn.empty() ? 0 : e->pose;
+        return e.drawn.empty() ? 0 : e.pose;
     }
     bool own_poses(uint32_t entity, OwnPoseRef* out, uint32_t capacity, uint32_t* count) {
         std::lock_guard lock(mu_);
@@ -256,7 +259,7 @@ public:
         for (auto it = entries_.lower_bound({entity, 0}); it != entries_.end() && it->first.first == entity; ++it) {
             const Entry& e = it->second;
             if (!e.pose || e.drawn.empty()) continue;  // none, or not filled yet (pose_for)
-            if (out && n < capacity) out[n] = {it->first.second, e.pose, e.set->own(), e.set->parents.data()};
+            if (out && n < capacity) out[n] = {it->first.second, e.pose, e.set->own(), e.set->parents.data(), e.set};
             ++n;
         }
         if (count) *count = n;
@@ -265,13 +268,14 @@ public:
 
     // ---- the stage ----
 
-    // Before the first character of every slice: in a new step, releases what nothing wants and what wasn't seen in the step
+    // Before the first character of every slice: in a new step, lets go of what nothing wants and what wasn't seen in the step
     // before. `world`: the client world's session, `scene`: its RenderScene; another one means every pose is gone already.
     template <class Game>
     void begin_step(Game& game, uint64_t step, uint64_t world, uintptr_t scene) {
         std::lock_guard lock(mu_);
         if (world != world_ || scene != scene_) {
             for (auto& [key, e] : entries_) forget(e);
+            leaving_.clear();
             world_ = world;
             scene_ = scene;
             step_ = 0;
@@ -279,6 +283,14 @@ public:
         if (step == step_) return;
         const uint64_t last = step_;
         step_ = step;
+        ++begun_;
+        // The game doesn't unlink what is still bound to a pose it takes back (client 0x1096e0), and the parts' stage lets go
+        // of one only as it runs next: a pose stays for kAskedSteps after it was last handed out.
+        std::erase_if(leaving_, [&](const Leaving& l) {
+            if (begun_ - l.since < kAskedSteps) return false;
+            game.release(l.pose);
+            return true;
+        });
         for (auto it = entries_.begin(); it != entries_.end();) {
             Entry& e = it->second;
             if (e.asked) e.asked_at = step, e.asked = false;
@@ -286,7 +298,7 @@ public:
             const bool wanted = set && e.asked_at && step - e.asked_at <= kAskedSteps;
             // another file for the set (its mod was loaded again), or the character was not in the last step: the pose goes
             if (e.pose && (!wanted || set != e.set || e.seen < last)) {
-                game.release(e.pose);
+                leaving_.push_back({e.pose, begun_});
                 forget(e);
             }
             if (!wanted) {
@@ -309,12 +321,27 @@ public:
         const auto it = entries_.lower_bound({entity, 0});
         return it != entries_.end() && it->first.first == entity;
     }
-    // Whether one of the character's poses was not updated in the step before this one (it waited for time).
-    bool behind(uint32_t entity) {
+    // The step the character's poses were last updated in; ~0: it has none.
+    uint64_t updated(uint32_t entity) {
         std::lock_guard lock(mu_);
+        uint64_t oldest = ~uint64_t{0};
         for (auto it = entries_.lower_bound({entity, 0}); it != entries_.end() && it->first.first == entity; ++it)
-            if (it->second.updated + 1 < step_) return true;
-        return false;
+            oldest = std::min(oldest, it->second.updated);
+        return oldest;
+    }
+    // The sets whose pose the game refused since the last call, each once per life of the table, and every wanted set's name.
+    std::vector<std::string> refused_sets() {
+        std::lock_guard lock(mu_);
+        return std::exchange(refused_, {});
+    }
+    std::string wanted_sets() {
+        std::lock_guard lock(mu_);
+        std::vector<std::string> names;
+        for (const auto& [key, e] : entries_)
+            if (e.set && std::find(names.begin(), names.end(), e.set->called()) == names.end()) names.push_back(e.set->called());
+        std::string all;
+        for (const std::string& n : names) all += (all.empty() ? "" : ", ") + n;
+        return all;
     }
     // One character: creates, fills and submits its poses. `scratch` belongs to the calling slice.
     template <class Game>
@@ -333,7 +360,9 @@ public:
                 if (step_ < e.retry_at) continue;
                 e.pose = game.create(e.set->skeleton, e.set->cloth);
                 if (!e.pose) {
-                    e.retry_at = step_ + kRetrySteps;
+                    e.retry_at = step_ + e.retry_in;
+                    e.retry_in = std::min(e.retry_in * 2, kMaxRetrySteps);
+                    if (told_.insert(e.set->number).second) refused_.push_back(e.set->called());
                     continue;
                 }
             }
@@ -351,13 +380,13 @@ public:
     }
     bool idle() {
         std::lock_guard lock(mu_);
-        return entries_.empty();
+        return entries_.empty() && leaving_.empty();
     }
     // The world is gone or the service unloads: every handle is forgotten, none released.
     void forget_all() {
         std::lock_guard lock(mu_);
-        for (auto& [key, e] : entries_) forget(e);
         entries_.clear();
+        leaving_.clear();
         world_ = 0;
         scene_ = 0;
         step_ = 0;
@@ -428,25 +457,26 @@ private:
         std::shared_ptr<const Set> set;  // as of this step: own_poses hands out its parents
         uint32_t pose = 0, normal = 0;
         bool asked = false;
-        uint64_t asked_at = 0, seen = 0, updated = 0, retry_at = 0;
+        uint64_t asked_at = 0, seen = 0, updated = 0, retry_at = 0, retry_in = kRetrySteps;
         std::vector<Joint> drawn;
+    };
+
+    struct Leaving {  // a pose nothing gets any more, and the step it left in
+        uint32_t pose;
+        uint64_t since;
     };
 
     static void forget(Entry& e) {
         e.pose = 0;
         e.normal = 0;
         e.retry_at = 0;
+        e.retry_in = kRetrySteps;
         e.drawn.clear();
     }
     std::shared_ptr<const Set> find_set(uint32_t number) const {
         for (auto o = owners_.rbegin(); o != owners_.rend(); ++o)
             if (const auto found = o->second.sets.find(number); found != o->second.sets.end()) return found->second;
         return nullptr;
-    }
-    Entry* entry(uint32_t entity, uint32_t set) {
-        const auto found = entries_.find({entity, set});
-        if (found != entries_.end()) return &found->second;
-        return entries_.size() < kMaxEntries ? &entries_[{entity, set}] : nullptr;
     }
     void merge_clips() {
         clips_.clear();
@@ -468,7 +498,10 @@ private:
     Clips clips_;  // every owner's
     std::vector<uint16_t> player_;
     std::map<Key, Entry> entries_;
-    uint64_t world_ = 0, step_ = 0;
+    std::set<uint32_t> told_;  // sets in refused_ once
+    std::vector<std::string> refused_;
+    std::vector<Leaving> leaving_;
+    uint64_t world_ = 0, step_ = 0, begun_ = 0;  // begun_: how many steps the stage has run in
     uintptr_t scene_ = 0;
 };
 

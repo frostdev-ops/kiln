@@ -1177,10 +1177,11 @@
           "fields": {
             "bytes": 8,
             "clip": 0,
+            "name": 24,
             "set": 4,
             "size": 16
           },
-          "size": 24
+          "size": 40
         },
         "KilnBoneClipRow": {
           "align": 8,
@@ -1259,7 +1260,7 @@
           "size": 56
         }
       },
-      "sha256": "9dd259ae357690fb24996b997e6cc629d32026f03dabd1e50cb8ffe7ae859e91"
+      "sha256": "0418e16da7c682251f0894742322135cec95e844be5fde01820522fa8db6348b"
     },
     "native/core/abi/services/kiln_boot.h": {
       "function_macros": [],
@@ -9108,10 +9109,11 @@
           "align": 8,
           "fields": {
             "bytes": 8,
+            "name": 16,
             "number": 0,
             "size": 4
           },
-          "size": 16
+          "size": 32
         },
         "KilnOwnBonesStatus": {
           "align": 4,
@@ -9141,7 +9143,7 @@
           "size": 56
         }
       },
-      "sha256": "48a69d9dab4f0c9b4659fd133332ad2cb668787a6abd4c6a1c7193716ffc1297"
+      "sha256": "871297ac1f205e2547f0a4c8a6a9298b28f3a2310cc1b196c39fbcfb4e08fad8"
     },
     "native/core/abi/services/kiln_pacing.h": {
       "function_macros": [],
@@ -17582,7 +17584,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "393f96cac21f7b8d9332db90186f02c69aa5c71b2152627cd641ae0165603427",
+    "src/layout.rs": "13b2f3f20ca03ff4a5d82abacb76139e927abe523ac54d4dc66b1229b1df3823",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17593,7 +17595,7 @@
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
-    "src/services/kiln_bone_layer.rs": "b6c429fc5f2b458638462cf2c49b094ee4adca7e611a15563f5412048fa73e6c",
+    "src/services/kiln_bone_layer.rs": "6e9de8c146d93491404c9ecbf8095fc75e6eaceaed75789db6336bbf905a533d",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
     "src/services/kiln_build.rs": "f1dd43d0d4f943d3dcf77a4338dde88a39facc06f8f992487cefa3d03f4ecc83",
     "src/services/kiln_camera.rs": "8af97302b7e427983ef469bca79e3bc026b8cf49eea82f26b3c028d59bca053a",
@@ -17662,7 +17664,7 @@
     "src/services/kiln_nightlight.rs": "e1566a22a868a2ed24875b7a4e99d1adff4f508d5e69dfc3dc24be8e7ac69252",
     "src/services/kiln_npcai.rs": "eb967055d2786da5ce015622875740e9efbe9f1c5f3b6d58d00240094907a7f9",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
-    "src/services/kiln_own_bones.rs": "a30752a00c5c4343da46a74146c74e94de7ba6577e0c9b975b3e4af834ce1d00",
+    "src/services/kiln_own_bones.rs": "6bfc5d1d3ffac3743d7bca7ff37e7be3e736eb494c8e0b54c757f5193039712d",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
     "src/services/kiln_pets.rs": "d83830cfcd2c90f03e29afd4e7ab06f06764e9d0e97fcf821213151cc2416d7b",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",

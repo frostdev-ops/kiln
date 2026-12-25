@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -64,6 +65,7 @@ std::shared_ptr<const kop::Set> set_of(const std::vector<uint8_t>& bytes) {
     kop::Set s;
     const char* why = nullptr;
     check(kop::Set::parse(bytes.data(), bytes.size(), s, &why), why ? why : "the set parses");
+    s.name = "mymod:line";
     return std::make_shared<const kop::Set>(std::move(s));
 }
 
@@ -210,21 +212,22 @@ void builds_and_keeps_the_pose() {
           "own_poses");
     check(t.own_poses(5, nullptr, 0, &n) && n == 1 && t.own_poses(6, refs, 2, &n) && n == 0, "a count without room");
 
-    // asked every step: it stays; no longer asked: gone after two steps, released once
+    // asked every step: it stays; no longer asked: given to nobody after two steps, released two later, once
     for (uint64_t i = 2; i <= 6; ++i) {
         step(t, s, i, {5});
         check(t.pose_for(5, 1) == pose, "kept while asked");
     }
     step(t, s, 7, {5});
     step(t, s, 8, {5});
-    check(s.releases == 0, "two steps without asking");
-    step(t, s, 9, {5});
-    step(t, s, 10, {5});
+    check(s.releases == 0 && t.own_poses(5, refs, 2, &n) && n == 1, "two steps without asking");
+    const auto kept = refs[0];  // whoever draws by it holds on to the set's parents
+    check(kept.set_file && kept.parents[1] == 102, "with the file its parents are in");
+    for (uint64_t i = 9; i <= 13; ++i) step(t, s, i, {5});
     check(s.releases == 1 && s.live.empty() && t.idle() && s.creates == 1, "released once, and nothing left");
 
     // asked again: made again
     s.asks = {{5, 1}};
-    for (uint64_t i = 11; i <= 20; ++i) step(t, s, i, {5});
+    for (uint64_t i = 14; i <= 23; ++i) step(t, s, i, {5});
     check(s.live.size() == 1 && s.creates == 2 && s.bad == 0, "wanted again");
 }
 
@@ -256,12 +259,12 @@ void gone_entities_worlds_and_refusals() {
     check(s.live.size() == 1, "made");
     step(t, s, 2, {});  // the character is not there in step 2
     step(t, s, 3, {});
-    check(s.releases == 1 && s.live.empty() && s.bad == 0, "one release for a character that went");
+    check(s.releases == 0 && t.pose_for(5, 1) == 0, "nobody gets the pose of a character that went");
     step(t, s, 4, {});
     step(t, s, 5, {});
-    check(s.releases == 1, "and only one");
+    check(s.releases == 1 && s.live.empty() && s.bad == 0, "one release for it");
     step(t, s, 6, {5});
-    check(s.live.size() == 1 && s.creates == 2, "back: made again");
+    check(s.releases == 1 && s.live.size() == 1 && s.creates == 2, "back: made again");
     // steps that the stage never ran do not count against it
     step(t, s, 30, {5});
     check(s.releases == 1 && s.creates == 2, "a gap in the steps");
@@ -280,11 +283,23 @@ void gone_entities_worlds_and_refusals() {
     s.asks = {{5, 1}};
     step(t, s, 1, {5});
     check(s.creates == 1 && s.submits == 0 && t.counts().refused == 1, "refused");
+    check(t.refused_sets() == std::vector<std::string>{"mymod:line"} && t.refused_sets().empty(), "told once, by the set's name");
     for (uint64_t i = 2; i < 1 + kop::kRetrySteps; ++i) step(t, s, i, {5});
     check(s.creates == 1, "not tried again yet");
     s.refuse = false;
     step(t, s, 1 + kop::kRetrySteps, {5});
     check(s.creates == 2 && s.submits == 1 && s.bad == 0, "tried again");
+    {  // one that never comes is tried less and less often
+        kop::Table never;
+        Scene n;
+        never.set_sets(1, {tail()});
+        n.refuse = true;
+        n.asks = {{5, 1}};
+        for (uint64_t i = 1; i <= 60 * (1 + 2 + 4 + 8) + 1; ++i) step(never, n, i, {5});
+        check(n.creates == 5, "after 60 steps, then 120, 240, 480");
+        for (uint64_t i = 902; i <= 902 + 10 * kop::kMaxRetrySteps; ++i) step(never, n, i, {5});
+        check(n.creates >= 5 + 10 && never.refused_sets().size() == 1, "and at least every kMaxRetrySteps, without another word");
+    }
 
     // another skeleton than the player's in the graph, or not ready: nothing is sent
     const uint32_t before = static_cast<uint32_t>(s.submits);
@@ -304,12 +319,20 @@ void sets_change_and_swing() {
     s.asks = {{5, 1}};
     step(t, s, 1, {5});
     check(s.creates == 1, "made");
+    const uint32_t old = t.pose_for(5, 1);
     t.set_sets(1, {tail(1, 8)});  // the mod was loaded again: another skeleton
     step(t, s, 2, {5});
-    check(s.releases == 1 && s.creates == 2 && s.live.size() == 1, "the old pose released, a new one made");
-    t.set_sets(1, {});
+    check(s.creates == 2 && t.pose_for(5, 1) != old && s.live.count(old), "a new pose; the parts are on the old one still");
     step(t, s, 3, {5});
-    check(s.releases == 2 && t.idle() && s.bad == 0, "the set is gone");
+    check(s.releases == 0, "they let go of it as their stage runs next");
+    step(t, s, 4, {5});
+    check(s.releases == 1 && !s.live.count(old) && s.live.size() == 1, "then the old one is released");
+    t.set_sets(1, {});
+    step(t, s, 5, {5});
+    check(s.releases == 1 && !t.idle() && t.pose_for(5, 1) == 0, "the set is gone, its pose goes after it");
+    step(t, s, 6, {5});
+    step(t, s, 7, {5});
+    check(s.releases == 2 && t.idle() && s.bad == 0, "and is released");
 
     // a set whose bones all swing hangs on the character's own pose: no pose of its own
     s = Scene{};
@@ -364,6 +387,7 @@ void clips_and_turns() {
     check(near(z_degrees(play({row(2, 1, 1, 1), row(1, 1, 0, 1)}, 5000)[102]), 0, 0.01f), "the second by order wins");
     check(near(z_degrees(play({row(2, 1, 0, 1), row(1, 1, 1, 1)}, 5000)[102]), 90, 0.01f), "whichever way the list is");
     check(near(z_degrees(play({row(1, 1, 0, 1), row(2, 0.5f, 1, 1)}, 5000)[102]), 45, 0.01f), "blended by its weight");
+    check(near(z_degrees(play({row(1, 40, 0, 1)}, 5000)[102]), 90, 0.01f), "a weight over 1 is 1");
     // fading: in over a second from its start
     kop::ClipRow in = row(1, 1, 0, 1);
     in.fade_in = 1;
@@ -431,6 +455,25 @@ void where_a_bone_is() {
     check(!t.drawn(5, 1, 105, &d) && !t.drawn(6, 1, 102, &d) && !t.drawn(5, 2, 102, &d), "no such bone, character or set");
 }
 
+// Nothing is cut: every character and set that is asked for gets its pose.
+void as_many_as_are_asked_for() {
+    kop::Table t;
+    Scene s;
+    std::vector<std::shared_ptr<const kop::Set>> sets;
+    for (uint32_t n = 1; n <= 40; ++n) sets.push_back(tail(n));
+    t.set_sets(1, sets);
+    std::vector<uint32_t> here;
+    for (uint32_t e = 1; e <= 60; ++e) {
+        here.push_back(e);
+        for (uint32_t n = 1; n <= 40; ++n) s.asks.push_back({e, n});
+    }
+    for (uint64_t i = 1; i <= 3; ++i) step(t, s, i, here);
+    check(s.live.size() == 2400 && s.bad == 0 && t.counts().poses == 2400, "60 characters with 40 sets each");
+    std::vector<kop::OwnPoseRef> refs(40);
+    uint32_t n = 0;
+    check(t.own_poses(60, refs.data(), 40, &n) && n == 40 && refs[39].set == 40 && refs[39].pose, "the last one's too");
+}
+
 // The service's callers and the parts' stage against the stage itself (TSan).
 void racing() {
     kop::Table t;
@@ -478,6 +521,7 @@ int main(int argc, char** argv) {
         sets_change_and_swing();
         clips_and_turns();
         where_a_bone_is();
+        as_many_as_are_asked_for();
         racing();
     }
     if (g_fail) {

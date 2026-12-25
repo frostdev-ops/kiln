@@ -35,6 +35,7 @@ typedef struct KilnOwnBonesFile {
     uint32_t number;      /* the set's or clip's number (FNV-1a 32 of "mod:name"), never 0 */
     uint32_t size;        /* bytes at `bytes` */
     const uint8_t* bytes; /* the whole file; read during the call only */
+    KilnStr name;         /* "mod:set" or "mod:clip", for the log; may be empty; read during the call only */
 } KilnOwnBonesFile;
 
 /* A clip one character plays. */
@@ -45,8 +46,9 @@ typedef struct KilnOwnBonesClip {
     float place;            /* 0 to 1: held there; NaN: it runs */
     float fade_in, fade_out; /* seconds */
     uint32_t reserved;       /* 0 */
-    int64_t start_ms;        /* GetTickCount64 when it began */
-    int64_t end_ms;          /* GetTickCount64 when it began to end; 0: it plays */
+    int64_t start_ms;        /* when it began, in milliseconds of this PC's steady clock (std::chrono::steady_clock: the
+                                performance counter; not GetTickCount64, which runs apart from it) */
+    int64_t end_ms;          /* when it began to end, by the same clock; 0: it plays */
 } KilnOwnBonesClip;
 
 /* A bone of a set turned by code: added in the bone's own frame, or replacing. Per bone and channel the last by order
@@ -85,16 +87,18 @@ typedef struct KilnOwnBonesStatus {
 typedef struct KilnOwnBonesApi {
     KilnServiceHeader header; /* { sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION } */
     /* This owner's bone sets (count 0: none). KILN_ERR_INVALID_ARGUMENT: files NULL with count > 0, row_size smaller than
-     * sizeof(KilnOwnBonesFile), more than 1024 files, a file that is refused, or a set whose own number isn't the row's. */
+     * sizeof(KilnOwnBonesFile), a file that is refused (it is named in the log; one over 32 MiB is), or a set whose own
+     * number isn't the row's. */
     KilnResult (KILN_CALL* set_sets)(KilnOwner owner, const KilnOwnBonesFile* files, uint32_t count, uint32_t row_size);
     /* This owner's clips, the same way. */
     KilnResult (KILN_CALL* set_clips)(KilnOwner owner, const KilnOwnBonesFile* files, uint32_t count, uint32_t row_size);
     /* The parents of the player skeleton's 102 joints (0xffff: none), for where a bone is in the character. */
     KilnResult (KILN_CALL* set_player_skeleton)(KilnOwner owner, const uint16_t* parents, uint32_t count);
-    /* The clips this owner plays on one character (count 0: none). At most 64. */
+    /* The clips this owner plays on one character (count 0: none). KILN_ERR_INVALID_ARGUMENT: a number that is none. */
     KilnResult (KILN_CALL* set_playing)(KilnOwner owner, KilnEntity entity, const KilnOwnBonesClip* rows, uint32_t count,
                                         uint32_t row_size);
-    /* The bones this owner turns on one character (count 0: none). At most 1024. */
+    /* The bones this owner turns on one character (count 0: none). KILN_ERR_INVALID_ARGUMENT: a number that is none or over
+     * 1000 either way. */
     KilnResult (KILN_CALL* set_turns)(KilnOwner owner, KilnEntity entity, const KilnOwnBonesTurn* rows, uint32_t count,
                                       uint32_t row_size);
     /* Where a bone of one character's set is. KILN_ERR_NOT_FOUND: no pose of that set for that character now, or no such
@@ -107,7 +111,8 @@ typedef struct KilnOwnBonesApi {
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(KilnOwnBonesFile) == 16 && offsetof(KilnOwnBonesFile, bytes) == 8, "KilnOwnBonesFile layout (x64)");
+static_assert(sizeof(KilnOwnBonesFile) == 32 && offsetof(KilnOwnBonesFile, bytes) == 8 && offsetof(KilnOwnBonesFile, name) == 16,
+              "KilnOwnBonesFile layout (x64)");
 static_assert(sizeof(KilnOwnBonesClip) == 48 && offsetof(KilnOwnBonesClip, fade_out) == 24 &&
                   offsetof(KilnOwnBonesClip, start_ms) == 32 && offsetof(KilnOwnBonesClip, end_ms) == 40,
               "KilnOwnBonesClip layout (x64)");

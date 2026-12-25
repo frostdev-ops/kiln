@@ -13,8 +13,7 @@
 //    what was drawn of a character somebody asks about.
 // The tap, the link and both stages are only in while somebody has a row. The tap and the link run on the game's workers
 // for every animated thing: they read one published table (bone_layer_core.h) and nothing else.
-#include <windows.h>
-
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -30,6 +29,7 @@
 
 #include "bone_layer.h"
 #include "bone_layer_core.h"
+#include "bone_run.h"
 #include "game_functions/combat.g.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
@@ -48,10 +48,12 @@ using PoseTap = gf::combat::graphEval::tap_poseReady;
 constexpr char kLayerRow[] = "visuals.bone_layer";
 constexpr char kSizeRow[] = "visuals.body_proportions";
 // kiln-game-value: not a game value: how long drawn() keeps a character watched (ms), how many steps a character whose rows
-// are gone waits for its stage, how often the wraps are looked at, the clip files and own bone sets taken at once
-constexpr uint64_t kWatchMs = 2000;
-constexpr uint32_t kReleaseSteps = 120, kCheckEvery = 30, kMaxClipFiles = 1024, kMaxOwnSets = 16;
-// kiln-game-value: not a game value: the largest NetworkActor read (its size is the build's own, from kiln.types)
+// are gone waits for its stage, how often the wraps are looked at
+constexpr int64_t kWatchMs = 2000;
+constexpr uint32_t kReleaseSteps = 120, kCheckEvery = 30;
+// kiln-game-value: not a game value: how long the hips take from the legs' height to a seat's and back (ms)
+constexpr float kHipsMs = 250;
+// kiln-game-value: not a game value: the largest actor component read (its size is the build's own, from kiln.types)
 constexpr uint32_t kActorBytes = 8192;
 
 const KilnApi* g_api = nullptr;
@@ -78,8 +80,14 @@ void* g_matrices_orig = nullptr;  // written by the first link, before the link 
 struct Reflected {
     uint32_t graph_handle = 0, pose_handle = 0;            // in AnimationGraphComponent2
     uint32_t position = 0, orientation = 0, scale = 0;     // in RenderTransform
-    uint32_t actor_state = 0, actor_size = 0;              // in NetworkActor; 0: hips always follow the legs
-    uint64_t sitting = 0, climbing = 0;
+    // Where the state of an actor is, in the component the client goes by and in what the server sent; hash 0: not on
+    // this build. None: the hips always follow the legs
+    struct Actor {
+        uint32_t hash = 0, size = 0, state = 0, set = 0, unset = 0, plays = 0;
+    } actors[2];
+    uint8_t playing = 0;  // in `plays`: a sequence runs
+    uint64_t rests = 0;   // the states in which the game has put the hips on something
+    uint32_t attachment = 0, attachment_size = 0, attached_to = 0;  // EntityAttachment: whoever rides or is carried
 } g_types;
 std::atomic<bool> g_types_ok{false};
 
@@ -90,17 +98,23 @@ struct Character {
     std::vector<KilnBoneTurnRow> turns;
     bool sized = false;
     Sizes sizes;
-    uint64_t watched_until = 0;
+    float hips = 1;  // how far the hips follow the legs now
+    int64_t hips_at = 0;  // when that was last looked at, 0: never
+    int64_t watched_until = 0;
+    uint64_t version = 0;  // of its rows
     bool layered() const { return !playing.empty() || !turns.empty() || sized; }
 };
 struct Live {
     uintptr_t instance = 0;
     std::shared_ptr<const Layer> layer;
-    uint64_t step = 0;
+    uint64_t step = 0, built = 0;  // seen in, made in
+    uint64_t version = 0;          // of the rows it was made of
 };
 struct Mesh {
     uintptr_t locals = 0;
     std::shared_ptr<const Thickness> thickness;
+    std::shared_ptr<const void> set_file;  // whose parents it was made with; null: the player's own pose
+    bool operator==(const Mesh&) const = default;
 };
 struct Meshes {
     std::vector<Mesh> poses;
@@ -110,17 +124,22 @@ struct Seen {
     Placed at;
     bool placed = false;
     std::vector<float> matrices, locals;
-    uint64_t when = 0;
+    int64_t when = 0;
 };
 
 std::mutex g_mu;
-Clips& g_clips = *new Clips();
+std::shared_ptr<const Clips>& g_clips = *new std::shared_ptr<const Clips>(std::make_shared<const Clips>());
 KilnOwner g_clips_owner = 0;
+uint64_t g_versions = 0;
 std::unordered_map<uint32_t, Character>& g_characters = *new std::unordered_map<uint32_t, Character>();
 std::unordered_map<uint32_t, Live>& g_live = *new std::unordered_map<uint32_t, Live>();
 std::unordered_map<uint32_t, Meshes>& g_meshes = *new std::unordered_map<uint32_t, Meshes>();
 std::unordered_map<uint32_t, Seen>& g_seen = *new std::unordered_map<uint32_t, Seen>();
 std::unordered_map<uint32_t, uint32_t>& g_release = *new std::unordered_map<uint32_t, uint32_t>();  // entity -> steps left
+
+std::atomic<bool> g_busy{false};  // somebody has a row or asked for a bone, or something of ours is in the game still
+std::atomic<uint64_t> g_crowded{0};  // the last step a character was left over in, plus one
+std::atomic<uint32_t> g_waited{0};
 
 enum Phase : int { kOff = 0, kOn = 1, kFailed = 2 };
 std::atomic<int> g_layer_phase{kOff}, g_size_phase{kOff};
@@ -162,19 +181,8 @@ void fail_all(const std::string& why) {
     fail(g_size_phase, kSizeRow, why);
 }
 
-// ---- guarded touches of the game's memory ----
-__declspec(noinline) bool run_guarded(void (*fn)(void*), void* context) {
-    __try {
-        fn(context);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-template <class F>
-bool guarded(F&& f) {
-    return run_guarded([](void* context) { (*static_cast<std::remove_reference_t<F>*>(context))(); }, &f);
-}
+using kbr::guarded;
+using kbr::run_guarded;
 
 // A worker met a fault: nothing is drawn any more, and the client's Pre takes the tap and the link out and says so.
 void faulted() noexcept {
@@ -238,7 +246,8 @@ void expire_locked(uint64_t step) {
 void changed_locked(uint32_t entity) {
     const auto found = g_characters.find(entity);
     if (found == g_characters.end()) return;
-    const Character& c = found->second;
+    Character& c = found->second;
+    c.version = ++g_versions;
     if (!c.layered()) {
         const bool was = g_live.erase(entity) != 0;
         if (g_meshes.erase(entity)) publish_meshes_locked();
@@ -251,20 +260,27 @@ void changed_locked(uint32_t entity) {
     publish_wanted_locked();
 }
 
-Character* character_locked(uint32_t entity) {
-    const auto found = g_characters.find(entity);
-    if (found != g_characters.end()) return &found->second;
-    if (g_characters.size() >= kMaxRows) return nullptr;
-    return &g_characters[entity];
+Character& character_locked(uint32_t entity) {
+    g_busy.store(true, std::memory_order_release);
+    return g_characters[entity];
 }
 
 // ---- the stages (client world slices: its thread or workers; two can run at once) ----
 struct Walk {
     KilnGameSlice* slice;
     const Stage* stage;
-    uint64_t now;
+    int64_t now;
     bool changed = false;
     void* system = nullptr;
+    // While the time of a step isn't enough for every layer, the ones that waited longest are made first, in a walk of
+    // their own; `done`: whom that walk took.
+    bool longest_only = false;
+    uint64_t oldest = 0;
+    std::vector<uint32_t> done{};
+    uint32_t left = 0;  // characters there was no time for
+    kbr::Clock::time_point began = kbr::Clock::now();
+    bool any = false;   // one was made: the first always is, however long it takes, or it would never get its turn
+    bool late() const { return any && kbr::Clock::now() - began > kbr::kSliceTime; }
 };
 
 void* slot(Walk& w, uint64_t* iter, int32_t list, int32_t index, uint32_t need) {
@@ -282,22 +298,38 @@ uint32_t component_u32(Walk& w, uint64_t* iter, uint32_t offset) {
     return v;
 }
 
-// False while the character sits or climbs: the game has put the hips on something.
-bool hips_follow(uint32_t entity) {
-    if (!g_types.actor_size) return true;
+// 1: the hips follow the legs' length. 0: the game has put them on something, and there they stay: a seat, a bed, a wall, a
+// rope, a glider (the actor's state), or a mount or whatever else carries the character (EntityAttachment, which no state
+// tells of). -1: it can't be told now.
+int hips_follow(uint32_t entity) {
     const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
     KilnObjectRef ref{};
     ref.size = sizeof ref;
-    if (!session || g_world->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, session, entity, &ref) != KILN_OK) return true;
-    static const uint32_t actor = g_world->component_hash(ks("NetworkActor"));
+    if (!session || g_world->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, session, entity, &ref) != KILN_OK) return -1;
     uint8_t bytes[kActorBytes];
-    uint32_t n = 0;
-    if (g_world->ecs_snapshot(g_owner, &ref, actor, bytes, sizeof bytes, &n) != KILN_OK || n > sizeof bytes ||
-        uint64_t{g_types.actor_state} + 8 > n)
-        return true;
-    uint64_t state = 0;
-    std::memcpy(&state, bytes + g_types.actor_state, sizeof state);
-    return !(state & (g_types.sitting | g_types.climbing));
+    const auto component = [&](uint32_t hash, uint32_t size) {
+        uint32_t n = 0;
+        const KilnResult rc = g_world->ecs_snapshot(g_owner, &ref, hash, bytes, sizeof bytes, &n);
+        return rc == KILN_OK && n != size ? static_cast<KilnResult>(KILN_ECS_ERR_UNREADABLE) : rc;
+    };
+    if (g_types.attachment) {
+        const KilnResult rc = component(g_types.attachment, g_types.attachment_size);
+        if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND) return -1;
+        // an entity id, 0 and all ones: none
+        if (rc == KILN_OK && read<uint32_t>(bytes + g_types.attached_to) + 1u > 1u) return 0;
+    }
+    bool known = false;
+    for (const Reflected::Actor& a : g_types.actors) {
+        if (!a.hash) continue;
+        known = true;
+        const KilnResult rc = component(a.hash, a.size);
+        if (rc == KILN_ERR_NOT_FOUND) continue;
+        if (rc != KILN_OK) return -1;
+        const ActorState now{read<uint64_t>(bytes + a.state), read<uint64_t>(bytes + a.set), read<uint64_t>(bytes + a.unset),
+                             (bytes[a.plays] & g_types.playing) != 0};
+        return effective(now) & g_types.rests ? 0 : 1;
+    }
+    return known ? -1 : 1;
 }
 
 bool placed_of(Walk& w, uint64_t* iter, Placed* out) {
@@ -319,22 +351,42 @@ bool placed_of(Walk& w, uint64_t* iter, Placed* out) {
     return true;
 }
 
+// How far the hips follow the legs at `now`: on the way to where the game has them, never in one jump.
+float hips_of(Character& c, int follow, int64_t now) {
+    if (follow >= 0) {
+        const float want = follow ? 1.f : 0.f, way = static_cast<float>(now - c.hips_at) / kHipsMs;
+        c.hips = !c.hips_at ? want : c.hips < want ? std::min(want, c.hips + way) : std::max(want, c.hips - way);
+    }
+    c.hips_at = now;
+    return c.hips;
+}
+
 // After client_update_animation_graph_2: this step's layer of every character in the slice.
 uint32_t KILN_CALL graph_one(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     Walk& w = *static_cast<Walk*>(user);
     if (!g_wanted.find(entity)) return 0;
-    bool layered = false, sized = false, watched = false, released = false;
+    Character rows;  // as they are now
+    std::shared_ptr<const Clips> clips;
+    Live had;
+    bool released = false;
     {
         std::lock_guard lock(g_mu);
-        const auto c = g_characters.find(entity);
-        if (c != g_characters.end())
-            layered = c->second.layered(), sized = c->second.sized, watched = c->second.watched_until != 0;
+        if (const auto live = g_live.find(entity); live != g_live.end()) had = live->second;
+        if (const auto c = g_characters.find(entity); c != g_characters.end()) {
+            if (w.longest_only && (!c->second.layered() || had.built != w.oldest)) return 0;
+            rows = c->second;
+        } else if (w.longest_only) {
+            return 0;
+        }
+        clips = g_clips;
         released = g_release.count(entity) != 0;
     }
+    if (w.longest_only) w.done.push_back(entity);
+    else if (std::find(w.done.begin(), w.done.end(), entity) != w.done.end()) return 0;
     Placed at;
-    const bool placed = watched && placed_of(w, iter, &at);
+    const bool placed = rows.watched_until && placed_of(w, iter, &at);
     uint8_t* instance = nullptr;
-    if (layered || released) {
+    if (rows.layered() || released) {
         if (!w.system)
             w.system = g_world->game_slice_slot(w.slice, iter, KILN_GAME_LIST_SYS_WRITE,
                                                 w.stage->system.load(std::memory_order_relaxed), nullptr, nullptr);
@@ -344,7 +396,26 @@ uint32_t KILN_CALL graph_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
             faulted();
         }
     }
-    const bool follow = !sized || hips_follow(entity);
+    std::shared_ptr<const Layer> layer;
+    uint64_t built = w.slice->step, version = rows.version;
+    if (instance && rows.layered()) {
+        const bool same = had.layer && had.instance == reinterpret_cast<uintptr_t>(instance);
+        if (rows.sized && rows.sizes.moves_feet()) (void)hips_of(rows, hips_follow(entity), w.now);
+        if (same && had.version == rows.version && rows.playing.empty() && (!had.layer->sized || had.layer->hips_follow == rows.hips)) {
+            layer = had.layer;  // nothing about it moves
+        } else if (w.late()) {
+            // no time left in this step: it keeps the bones it had, and is among the first of the next
+            ++w.left;
+            built = had.built, version = had.version;
+            if (same) layer = had.layer;
+        } else {
+            auto made = std::make_shared<Layer>();
+            build_layer(*clips, rows.playing, rows.turns, w.now, *made);
+            w.any = true;
+            if (rows.sized) made->sized = true, made->sizes = rows.sizes, made->hips_follow = rows.hips;
+            layer = std::move(made);
+        }
+    }
 
     std::lock_guard lock(g_mu);
     if (placed) {
@@ -358,15 +429,11 @@ uint32_t KILN_CALL graph_one(uint64_t* iter, uint32_t, KilnEntity entity, void* 
         publish_wanted_locked();
     }
     const auto c = g_characters.find(entity);
-    std::shared_ptr<Layer> layer;
-    if (instance && c != g_characters.end() && c->second.layered()) {
-        layer = std::make_shared<Layer>();
-        build_layer(g_clips, c->second.playing, c->second.turns, static_cast<int64_t>(w.now), *layer);
-        if (c->second.sized) layer->sized = true, layer->sizes = c->second.sizes, layer->hips_follow = follow;
-    }
-    if (layer && !layer->empty()) {
-        g_live[entity] = {reinterpret_cast<uintptr_t>(instance), std::move(layer), w.slice->step};
-        w.changed = true;
+    if (c != g_characters.end()) c->second.hips = rows.hips, c->second.hips_at = rows.hips_at;
+    if (layer && !layer->empty() && c != g_characters.end() && c->second.layered()) {
+        Live& live = g_live[entity];
+        w.changed |= live.layer != layer || live.instance != reinterpret_cast<uintptr_t>(instance);
+        live = {reinterpret_cast<uintptr_t>(instance), std::move(layer), w.slice->step, built, version};
     } else if (g_live.erase(entity)) {
         w.changed = true;
     }
@@ -379,6 +446,8 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
     if (!g_wanted.find(entity)) return 0;
     Sizes sizes;
     bool thick = false, watched = false;
+    std::vector<Mesh> had;
+    uint64_t version = 0;
     {
         std::lock_guard lock(g_mu);
         const auto c = g_characters.find(entity);
@@ -386,6 +455,8 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
         thick = c->second.sized && c->second.sizes.any_thickness() && g_size_phase.load() == kOn;
         if (thick) sizes = c->second.sizes;
         watched = c->second.watched_until != 0;
+        version = c->second.version;
+        if (const auto m = g_meshes.find(entity); m != g_meshes.end()) had = m->second.poses;
     }
     if (!thick && !watched) return 0;
     if (!w.system)
@@ -412,25 +483,34 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
     Meshes meshes;
     meshes.step = w.slice->step;
     if (thick && found) {
-        auto own = std::make_shared<Thickness>();
-        thickness_of(sizes, kJoints, nullptr, *own);
-        meshes.poses.push_back({reinterpret_cast<uintptr_t>(record.locals), std::move(own)});
-        // the poses of the character's own bone sets: their first joints are the player's
-        kop::OwnPoseRef refs[kMaxOwnSets];
-        uint32_t count = 0;
-        if (!kop::own_poses(entity, refs, kMaxOwnSets, &count)) count = 0;
-        for (uint32_t i = 0; i < count && i < kMaxOwnSets; ++i) {
-            PoseRecord set;
+        // one made in an earlier step serves as long as the pose, its joints and the sizes are the same
+        const auto add = [&](const PoseRecord& pose, const uint16_t* parents, std::shared_ptr<const void> set_file) {
+            const auto locals_at = reinterpret_cast<uintptr_t>(pose.locals);
+            for (const Mesh& m : had)
+                if (m.locals == locals_at && m.set_file == set_file && m.thickness->joints == pose.joints) {
+                    meshes.poses.push_back(m);
+                    return;
+                }
             auto t = std::make_shared<Thickness>();
+            if (thickness_of(sizes, pose.joints, parents, *t)) meshes.poses.push_back({locals_at, std::move(t), std::move(set_file)});
+        };
+        add(record, nullptr, nullptr);
+        // the poses of the character's own bone sets: their first joints are the player's
+        std::vector<kop::OwnPoseRef> refs(4);
+        uint32_t count = 0;
+        for (;;) {
+            if (!kop::own_poses(entity, refs.data(), static_cast<uint32_t>(refs.size()), &count)) count = 0;
+            if (count <= refs.size()) break;
+            refs.resize(count);
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            PoseRecord set;
             bool ok = false;
-            if (!guarded([&] {
-                    ok = find_pose(store, refs[i].pose, g_store_layout, &set) && set.joints == kJoints + refs[i].own_joints &&
-                         thickness_of(sizes, set.joints, refs[i].parents, *t);
-                })) {
+            if (!guarded([&] { ok = find_pose(store, refs[i].pose, g_store_layout, &set) && set.joints == kJoints + refs[i].own_joints; })) {
                 faulted();
                 return 0;
             }
-            if (ok) meshes.poses.push_back({reinterpret_cast<uintptr_t>(set.locals), std::move(t)});
+            if (ok) add(set, refs[i].parents, refs[i].set_file);
         }
     }
 
@@ -440,9 +520,10 @@ uint32_t KILN_CALL pose_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
         seen.matrices = std::move(matrices), seen.locals = std::move(locals), seen.when = w.now;
     }
     const auto c = g_characters.find(entity);
-    if (!meshes.poses.empty() && c != g_characters.end() && c->second.sized) {
-        g_meshes[entity] = std::move(meshes);
-        w.changed = true;
+    if (!meshes.poses.empty() && c != g_characters.end() && c->second.sized && c->second.version == version) {
+        Meshes& now = g_meshes[entity];
+        w.changed |= now.poses != meshes.poses;
+        now = std::move(meshes);
     } else if (g_meshes.erase(entity)) {
         w.changed = true;
     }
@@ -454,10 +535,50 @@ bool walkable(const KilnGameSlice* slice) {
            g_types_ok.load(std::memory_order_acquire) && !g_fault.load(std::memory_order_acquire);
 }
 
+// The step in which the longest waiting layer of the slice's characters was made.
+uint64_t longest_waiting(const KilnGameSlice* slice) {
+    uint64_t oldest = ~uint64_t{0};
+    const auto* id = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+    std::lock_guard lock(g_mu);
+    for (uint32_t i = 0; i < slice->count; ++i, id += slice->entity_stride) {
+        const auto c = g_characters.find(read<uint32_t>(id));
+        if (c == g_characters.end() || !c->second.layered()) continue;
+        const auto live = g_live.find(c->first);
+        oldest = std::min(oldest, live == g_live.end() ? 0 : live->second.built);
+    }
+    return oldest;
+}
+
+// Characters whose bones wait for the next step: said once, with the clips that take the time.
+void say_who_waits(uint64_t step, uint32_t left) {
+    g_crowded.store(step + 1, std::memory_order_relaxed);
+    const uint32_t waited = g_waited.fetch_add(left, std::memory_order_relaxed);
+    if (waited >= kbr::kSayWaiting || waited + left < kbr::kSayWaiting) return;
+    std::string names;
+    {
+        std::lock_guard lock(g_mu);
+        std::unordered_set<uint32_t> named;
+        for (const auto& [entity, c] : g_characters)
+            for (const KilnBoneClipRow& r : c.playing)
+                if (const auto clip = g_clips->find(r.clip); clip != g_clips->end() && named.insert(r.clip).second)
+                    names += (names.empty() ? "" : ", ") + clip->second->name;
+    }
+    logf(KILN_LOG_WARN, "visuals: more characters play bone clips or have bones turned by code here than a step has time for "
+                        "(%d us): their bones move less often. Clips: %.200s",
+         static_cast<int>(kbr::kSliceTime.count()), names.empty() ? "none" : names.c_str());
+}
+
 void KILN_CALL stage_graph(KilnGameSlice* slice, void* user) {
     if (!walkable(slice)) return;
-    Walk w{slice, static_cast<const Stage*>(user), GetTickCount64()};
+    Walk w{slice, static_cast<const Stage*>(user), kbr::clock_ms()};
+    if (const uint64_t last = g_crowded.load(std::memory_order_relaxed); last == slice->step || last == slice->step + 1) {
+        w.oldest = longest_waiting(slice);
+        w.longest_only = true;
+        g_world->game_slice_iterate(slice, &graph_one, &w);
+        w.longest_only = false;
+    }
     g_world->game_slice_iterate(slice, &graph_one, &w);
+    if (w.left) say_who_waits(slice->step, w.left);
     if (!w.changed) return;
     std::lock_guard lock(g_mu);
     expire_locked(slice->step);
@@ -466,7 +587,7 @@ void KILN_CALL stage_graph(KilnGameSlice* slice, void* user) {
 
 void KILN_CALL stage_pose(KilnGameSlice* slice, void* user) {
     if (!walkable(slice)) return;
-    Walk w{slice, static_cast<const Stage*>(user), GetTickCount64()};
+    Walk w{slice, static_cast<const Stage*>(user), kbr::clock_ms()};
     g_world->game_slice_iterate(slice, &pose_one, &w);
     if (!w.changed) return;
     std::lock_guard lock(g_mu);
@@ -604,21 +725,52 @@ void resolve_types() {
     }
     transform = static_cast<uint32_t>(at);
     r.position = transform + position, r.orientation = transform + orientation, r.scale = transform + scale;
-    // Sitting and climbing keep the hips where the game put them. Without these the hips follow the legs always.
-    r.sitting = kiln::game_enum::bit(t, "keen::actor::StateFlag", "Sitting", 64);
-    r.climbing = kiln::game_enum::bit(t, "keen::actor::StateFlag", "Climbing", 64);
-    const uint32_t actor = kiln::game_enum::type_size(t, "keen::ecs::NetworkActor");
-    if (r.sitting && r.climbing && actor && actor <= kActorBytes && field("keen::ecs::NetworkActor", "currentState", 8, &r.actor_state))
-        r.actor_size = actor;
-    else
-        logf(KILN_LOG_INFO, "visuals: a character's sitting or climbing can't be read here: shorter or longer legs move the hips then too");
+    // Where the game has put the hips on something they stay. Without these they follow the legs always.
+    for (const char* state : {"Sitting", "Sleeping", "Dead", "Climbing", "ClimbingTransition", "Attached", "AttachedToHook", "HangGliding"})
+        r.rests |= kiln::game_enum::bit(t, "keen::actor::StateFlag", state, 64);
+    r.playing = static_cast<uint8_t>(kiln::game_enum::bit(t, "keen::actor::ActionSequenceFlags", "IsActive", 8));
+    const auto actor = [&](const char* name, const Reflected::Actor& at) {
+        const uint32_t bytes = kiln::game_enum::type_size(t, std::string("keen::ecs::") + name);
+        for (uint32_t last : {at.state + 8, at.set + 8, at.unset + 8, at.plays + 1})
+            if (last > bytes) return Reflected::Actor{};
+        Reflected::Actor a = at;
+        if (r.rests && r.playing && bytes <= kActorBytes) a.hash = g_world->component_hash(ks(name)), a.size = bytes;
+        return a;
+    };
+    // the client's own actor: its base has the state, the running action sequence what that adds and takes away
+    constexpr const char *kBase = "keen::ecs::BaseActor", *kPlayback = "keen::actor::ActionSequencePlaybackContext";
+    Reflected::Actor own, sent;
+    uint64_t action = 0, playback = 0;
+    uint32_t bytes = 0;
+    if (field(kBase, "currentState", 8, &own.state) && kiln::game_enum::field(t, kBase, "currentAction", &action, &bytes) &&
+        kiln::game_enum::field(t, "keen::actor::ActionSequence", "playbackContext", &playback, &bytes) &&
+        field(kPlayback, "setStateMask", 8, &own.set) && field(kPlayback, "unsetStateMask", 8, &own.unset) &&
+        field(kPlayback, "state", 1, &own.plays)) {
+        const uint32_t context = static_cast<uint32_t>(action + playback);
+        own.set += context, own.unset += context, own.plays += context;
+        r.actors[0] = actor("ClientActor", own);
+    }
+    constexpr const char* kSent = "keen::ecs::NetworkActor";
+    if (field(kSent, "currentState", 8, &sent.state) && field(kSent, "setStateMask", 8, &sent.set) &&
+        field(kSent, "unsetStateMask", 8, &sent.unset) && field(kSent, "currentActionState", 1, &sent.plays))
+        r.actors[1] = actor("NetworkActor", sent);
+    constexpr const char* kAttachment = "keen::ecs::EntityAttachment";
+    if (field(kAttachment, "attachedToEntityId", 4, &r.attached_to)) {
+        r.attachment_size = kiln::game_enum::type_size(t, kAttachment);
+        if (r.attached_to + 4 <= r.attachment_size && r.attachment_size <= kActorBytes)
+            r.attachment = g_world->component_hash(ks("EntityAttachment"));
+    }
+    if ((!r.actors[0].hash && !r.actors[1].hash) || !r.attachment)
+        logf(KILN_LOG_INFO, "visuals: whether a character sits, rides, sleeps or climbs can't be read here in full: shorter or "
+                            "longer legs may move the hips then too");
     g_types = r;
     g_types_ok.store(true, std::memory_order_release);
 }
 
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (!tick) return;
-    resolve_types();
+    resolve_types();  // once: whether this game has what the rows need shows in the capabilities before the first of them
+    if (!g_busy.load(std::memory_order_acquire)) return;  // nobody uses it, and nothing of ours is in the game
     std::lock_guard arm(g_arm_mu);
     if (g_fault.load(std::memory_order_acquire)) {
         fail_all("a read or write in the game faulted; bones stay the game's");
@@ -626,6 +778,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         arm_link(false);
         arm_stage(g_graph, false, &stage_graph);
         arm_stage(g_pose, false, &stage_pose);
+        g_busy.store(false, std::memory_order_release);  // off for good
         return;
     }
     bool want_tap = false, want_link = false, watched = false, release = false;
@@ -638,7 +791,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             publish_layers_locked();
             publish_meshes_locked();
         }
-        const uint64_t now = GetTickCount64();
+        const int64_t now = kbr::clock_ms();
         for (auto it = g_characters.begin(); it != g_characters.end();) {
             Character& c = it->second;
             if (c.watched_until && now > c.watched_until) {
@@ -658,6 +811,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         release = !g_release.empty();
         expire_locked(tick->step);
         publish_wanted_locked();
+        // the last one is gone: everything goes out below, and nothing is looked at until somebody comes
+        if (g_characters.empty() && !release && g_live.empty() && g_meshes.empty()) g_busy.store(false, std::memory_order_release);
     }
     const bool layer = g_layer_phase.load() == kOn && g_types_ok.load();
     want_tap &= layer;
@@ -676,8 +831,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
 
 // ---- kiln.internal.bone_layer ----
 template <class Row>
-bool copy_rows(const Row* rows, uint32_t count, uint32_t row_size, uint32_t most, std::vector<Row>* out) {
-    if (count > most || (count && (!rows || row_size < sizeof(Row)))) return false;
+bool copy_rows(const Row* rows, uint32_t count, uint32_t row_size, std::vector<Row>* out) {
+    if (count && (!rows || row_size < sizeof(Row))) return false;
     out->resize(count);
     for (uint32_t i = 0; i < count; ++i)
         std::memcpy(&(*out)[i], reinterpret_cast<const uint8_t*>(rows) + size_t{i} * row_size, sizeof(Row));
@@ -692,8 +847,7 @@ KilnResult put_rows(KilnOwner owner, uint32_t entity, uint32_t count, const std:
     std::lock_guard lock(g_mu);
     Character* c = nullptr;
     if (count) {
-        c = character_locked(entity);
-        if (!c) return KILN_ERR_INVALID_ARGUMENT;
+        c = &character_locked(entity);
     } else {
         const auto found = g_characters.find(entity);
         if (found == g_characters.end()) return KILN_OK;
@@ -706,31 +860,35 @@ KilnResult put_rows(KilnOwner owner, uint32_t entity, uint32_t count, const std:
 
 KilnResult KILN_CALL api_clips(KilnOwner owner, const KilnBoneClipFile* files, uint32_t count, uint32_t row_size) {
     std::vector<KilnBoneClipFile> rows;
-    if (!owner || !copy_rows(files, count, row_size, kMaxClipFiles, &rows)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !copy_rows(files, count, row_size, &rows)) return KILN_ERR_INVALID_ARGUMENT;
     for (const KilnBoneClipFile& f : rows)
         if (!f.clip || !f.bytes) return KILN_ERR_INVALID_ARGUMENT;
     if (count && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (count && g_layer_phase.load() != kOn) return KILN_ERR_UNAVAILABLE;
-    Clips read;
-    uint32_t refused = 0;
+    auto read = std::make_shared<Clips>();
     for (const KilnBoneClipFile& f : rows) {
         auto clip = std::make_shared<kbc::Clip>();
+        const std::string name = f.name.ptr && f.name.len ? std::string(f.name.ptr, f.name.len) : "number " + std::to_string(f.clip);
         const char* why = "";
-        if (kbc::Clip::parse(f.bytes, static_cast<size_t>(f.size), *clip, &why))
-            read[f.clip] = std::move(clip);
-        else if (++refused <= 8)
-            logf(KILN_LOG_WARN, "visuals: bone clip %08x is left out: %s", f.clip, why);
+        if (kbc::Clip::parse(f.bytes, static_cast<size_t>(f.size), *clip, &why)) {
+            clip->name = name;
+            (*read)[f.clip] = std::move(clip);
+        } else {
+            logf(KILN_LOG_WARN, "visuals: the bone clip %.200s is left out: %s", name.c_str(), why);
+        }
     }
     std::lock_guard lock(g_mu);
     g_clips = std::move(read);
     g_clips_owner = owner;
+    ++g_versions;
+    for (auto& [entity, c] : g_characters) c.version = g_versions;
     return KILN_OK;
 }
 
 KilnResult KILN_CALL api_playing(KilnOwner owner, uint32_t entity, const KilnBoneClipRow* rows, uint32_t count,
                                  uint32_t row_size) {
     std::vector<KilnBoneClipRow> in;
-    if (!owner || !entity || !copy_rows(rows, count, row_size, kMaxPlaying, &in)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !entity || !copy_rows(rows, count, row_size, &in)) return KILN_ERR_INVALID_ARGUMENT;
     for (const KilnBoneClipRow& r : in)
         if (!usable(r)) return KILN_ERR_INVALID_ARGUMENT;
     return put_rows(owner, entity, count, g_layer_phase,
@@ -740,7 +898,7 @@ KilnResult KILN_CALL api_playing(KilnOwner owner, uint32_t entity, const KilnBon
 KilnResult KILN_CALL api_turns(KilnOwner owner, uint32_t entity, const KilnBoneTurnRow* rows, uint32_t count,
                                uint32_t row_size) {
     std::vector<KilnBoneTurnRow> in;
-    if (!owner || !entity || !copy_rows(rows, count, row_size, kMaxTurns, &in)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !entity || !copy_rows(rows, count, row_size, &in)) return KILN_ERR_INVALID_ARGUMENT;
     for (const KilnBoneTurnRow& r : in)
         if (!usable(r)) return KILN_ERR_INVALID_ARGUMENT;
     std::erase_if(in, [](const KilnBoneTurnRow& r) { return r.set != 0; });  // a mod's own bones are not drawn here
@@ -751,7 +909,7 @@ KilnResult KILN_CALL api_turns(KilnOwner owner, uint32_t entity, const KilnBoneT
 KilnResult KILN_CALL api_proportions(KilnOwner owner, uint32_t entity, const KilnBoneSizeRow* rows, uint32_t count,
                                      uint32_t row_size) {
     std::vector<KilnBoneSizeRow> in;
-    if (!owner || !entity || !copy_rows(rows, count, row_size, kJoints, &in)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !entity || !copy_rows(rows, count, row_size, &in)) return KILN_ERR_INVALID_ARGUMENT;
     Sizes sizes;
     for (const KilnBoneSizeRow& r : in)
         if (!sizes.set(r.joint, r.length, r.thickness)) return KILN_ERR_INVALID_ARGUMENT;
@@ -765,11 +923,10 @@ KilnResult KILN_CALL api_drawn(uint32_t entity, uint32_t joint, KilnBoneDrawn* o
     if (!entity || joint >= kJoints || !out) return KILN_ERR_INVALID_ARGUMENT;
     if (g_layer_phase.load() != kOn) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
-    Character* c = character_locked(entity);
-    if (!c) return KILN_ERR_NOT_FOUND;
-    const uint64_t now = GetTickCount64();
-    const bool fresh = !c->watched_until;
-    c->watched_until = now + kWatchMs;
+    Character& c = character_locked(entity);
+    const int64_t now = kbr::clock_ms();
+    const bool fresh = !c.watched_until;
+    c.watched_until = now + kWatchMs;
     if (fresh) publish_wanted_locked();
     const auto seen = g_seen.find(entity);
     if (seen == g_seen.end() || !seen->second.placed || seen->second.matrices.empty() || now - seen->second.when > kWatchMs)
@@ -793,7 +950,7 @@ KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
     {
         std::lock_guard lock(g_mu);
         for (const auto& [entity, c] : g_characters) s.characters += c.layered();
-        s.clips = static_cast<uint32_t>(g_clips.size());
+        s.clips = static_cast<uint32_t>(g_clips->size());
     }
     std::memcpy(out, &s, sizeof s);
     return KILN_OK;
@@ -903,7 +1060,7 @@ void layer_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 void layer_retire(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lock(g_mu);
-    if (g_clips_owner == owner) g_clips.clear(), g_clips_owner = 0;
+    if (g_clips_owner == owner) g_clips = std::make_shared<const Clips>(), g_clips_owner = 0;
     std::vector<uint32_t> changed;
     for (auto& [entity, c] : g_characters) {
         bool mine = false;
@@ -929,7 +1086,9 @@ void layer_unload() {
         arm_stage(g_pose, false, &stage_pose);
     }
     std::lock_guard lock(g_mu);
-    g_characters.clear(), g_live.clear(), g_meshes.clear(), g_seen.clear(), g_release.clear(), g_clips.clear();
+    g_characters.clear(), g_live.clear(), g_meshes.clear(), g_seen.clear(), g_release.clear();
+    g_clips = std::make_shared<const Clips>();
+    g_busy.store(false, std::memory_order_release);
 }
 
 }  // namespace kbl

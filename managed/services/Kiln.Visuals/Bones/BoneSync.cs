@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln:bones and the live game behind BoneRuntime (the form of BodyShapeSync and CreatureModelSync): the channel, the server's
 // step, a joined client's step and disconnect.
+using System.Diagnostics;
+
 namespace Kiln;
 
 internal static class BoneSync
@@ -89,7 +91,7 @@ internal static class BoneSync
         public uint ClientWorldSession => Client.Available && Client.InGame ? Client.ClientWorldSession : 0u;
         public uint ServerWorldSession => !Client.Available ? 1u : Client.IsClient && !Client.IsHosting ? 0u : Client.ServerWorldSession;
         public int MaxMessageBytes => _channel is { } ch ? Math.Min(ch.MaxMessageBytes, BoneWire.MaxMessageBytes) : BoneWire.MaxMessageBytes;
-        public long NowMs => Environment.TickCount64;
+        public long NowMs => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
         public long TickMs => Environment.TickCount64;
 
         public bool Exists(EntityId entity) => World.Available && World.Exists(entity);
