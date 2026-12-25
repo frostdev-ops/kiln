@@ -271,9 +271,12 @@ public sealed class PackageUnpackedReadTests : ModsFixture
         using var held = lease;
         var expected = package.Names.ToDictionary(n => n, package.ReadBytes);
         Assert.False(memory.Freed);
+        Assert.Equal(memory.Length, package.HeldBytes);
         package.ReadFrom(root);
         Assert.True(memory.Freed);
         Assert.True(package.Released);
+        // the memory line counts this package's bytes no more
+        Assert.Equal(0, package.HeldBytes);
         Assert.Equal(HashOf(Package), package.Hash);
         foreach (var (name, bytes) in expected)
         {

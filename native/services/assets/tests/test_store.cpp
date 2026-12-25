@@ -2305,7 +2305,11 @@ int main(int argc, char** argv) {
         // admission: every registered blob is in the file at its offset before the store switches over
         auto* mem = new MemFile;
         auto* box = new disk::Container(std::unique_ptr<disk::File>(mem), "mem.dat");
+        const auto counted = [] { return nlohmann::json::parse(store_memory_json()).at("cooked").get<uint64_t>(); };
+        const uint64_t counted_before = counted();
         check(store_disk_admit(box, &why) && disk::active().load() == box, "disk.admit: the container is admitted");
+        check(counted_before >= counted() + B.size() + C.size() + D.size() + 4,
+              "ram.released: the memory line counts the freed copies no more (" + std::to_string(counted_before) + " before, " + std::to_string(counted()) + " after)");
         check(mem->bytes(offset_of(b), B.size()) == B && mem->bytes(offset_of(c), C.size()) == C &&
                   mem->bytes(offset_of(d), D.size()) == D && mem->bytes(offset_of(game), 4) == "NEW2",
               "disk.admit: every blob the content map lists is in the file at its offset");

@@ -9667,6 +9667,13 @@
           "area": "content",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "Where the memory goes",
+          "text": "The log says once a minute what the game, Kiln and the mods use, and how much is free.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
         }
       ]
     },
