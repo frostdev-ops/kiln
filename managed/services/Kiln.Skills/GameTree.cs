@@ -606,9 +606,11 @@ public sealed record GameTreeSimResult(GameTreeSimOp Op, uint Node, bool Ok, boo
         (Op is GameTreeSimOp.Strip or GameTreeSimOp.Repair ? $", stripped {Stripped}" : "");
 }
 
-/// <summary>A player joined with game-tree nodes the tree does not know (a mod that added them is gone): kiln.skills
-/// removed them before the game's own check (which would reset the whole tree). Their points are free again; the
-/// rest of the tree stays. Posted on the tick thread (Pre); observe only.</summary>
+/// <summary>A player joined with a skill tree the game would have reset whole, and Kiln took out only what the game's own
+/// check would refuse: nodes the tree does not know (a mod that added them is gone), nodes and levels that no longer fit the
+/// tree and, since 1.0.0, levels that cost more than the player's skill points. Their points are free again; the rest of the
+/// tree stays. One event names up to 16 nodes; a longer list comes as several. Posted on the tick thread (Pre); observe
+/// only.</summary>
 public sealed class GameNodesRefundedEvent : KilnEvent
 {
     internal GameNodesRefundedEvent(EntityId player, IReadOnlyList<(uint Id, int Level)> nodes, ulong step)
@@ -620,12 +622,13 @@ public sealed class GameNodesRefundedEvent : KilnEvent
 
     /// <summary>The player (None when Kiln could not tell which player it was).</summary>
     public EntityId Player { get; }
-    /// <summary>The removed node ids and their levels.</summary>
+    /// <summary>The node ids, each with the levels taken back: all of them when the node left the tree, 1 or more of them when
+    /// it is still learned at a lower level (<c>Progression.UnlockedNodes</c> tells what is left).</summary>
     public IReadOnlyList<(uint Id, int Level)> Nodes { get; }
     /// <summary>The server world's step the removal happened in; 0 when unknown.</summary>
     public ulong Step { get; }
-    /// <summary>How many nodes of which entity were refunded, for logs.</summary>
-    public override string ToString() => $"{Nodes.Count} unknown game-tree node(s) of entity {Player} refunded";
+    /// <summary>How many nodes of which entity gave something back, for logs.</summary>
+    public override string ToString() => $"{Nodes.Count} node(s) or level(s) of the skill tree of entity {Player} given back";
 }
 
 /// <summary>Nodes in the game's own skill tree. Definitions take effect when a world next reads its tree: on a client,
@@ -867,15 +870,18 @@ public static unsafe partial class GameTree
         if (t == null) return list;
         var buf = new SkillsNative.Strip[32];
         uint n;
-        fixed (SkillsNative.Strip* b = buf) t->Strips(_stripSeq, b, (uint)buf.Length, &n);
-        for (var i = 0; i < Math.Min(n, (uint)buf.Length); ++i)
+        do
         {
-            ref var s = ref buf[i];
-            var nodes = new List<(uint, int)>();
-            for (var k = 0; k < Math.Min(16, (int)s.Count); ++k) nodes.Add((s.Ids[k], s.Levels[k] >> 5));
-            list.Add(new GameNodesRefundedEvent(new EntityId(s.Entity), nodes, s.Step));
-            _stripSeq = Math.Max(_stripSeq, s.Seq);
-        }
+            fixed (SkillsNative.Strip* b = buf) t->Strips(_stripSeq, b, (uint)buf.Length, &n);
+            for (var i = 0; i < Math.Min(n, (uint)buf.Length); ++i)
+            {
+                ref var s = ref buf[i];
+                var nodes = new List<(uint, int)>();
+                for (var k = 0; k < Math.Min(16, (int)s.Count); ++k) nodes.Add((s.Ids[k], s.Levels[k] >> 5));
+                list.Add(new GameNodesRefundedEvent(new EntityId(s.Entity), nodes, s.Step));
+                _stripSeq = Math.Max(_stripSeq, s.Seq);
+            }
+        } while (n > (uint)buf.Length);  // the oldest come first: a whole server that joined at once leaves more
         return list;
     }
 }

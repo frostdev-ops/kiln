@@ -181,6 +181,7 @@ struct Session {
     List after;   // what the last round left
     int rounds = 0;
     uint8_t gone[kSlots] = {};  // levels given back, per slot (a removed node without levels counts as one)
+    std::string copy;  // where the login guard wrote `before`
     std::vector<std::pair<uint32_t, uint8_t>> kiln;  // Kiln nodes (id, level) that went with the game node that held them
 
     void take(const Step& s) {

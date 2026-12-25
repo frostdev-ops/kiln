@@ -660,9 +660,15 @@ join check judges the tree again each step, until it passes. The rest of the tre
 
 - **What goes first:** the node farthest from a root, then the last one learned. A node with several levels loses its top one.
   A node leaves the tree only when nothing learned hangs on it. A node that would give no points back (a free one, or one paid
-  from a mod's [point pool](#named-point-pools-gametreedefinepool-pool)) is skipped, unless a dearer node hangs on it.
+  from a mod's [point pool](#named-point-pools-gametreedefinepool-pool)) stays, unless it hangs on a node that has to go. When
+  only such nodes are left to choose from, the one with the least hanging on it goes.
+- **Nodes past the game's caps:** a game node that holds one of a mod's own shadow nodes goes last of all. The shadow node then
+  goes with it (`GameNodesRefundedEvent` names both).
+- **How long it takes:** one level a server step, about 30 a second, while the player is still joining. A tree 60 levels over
+  its points waits about two seconds.
 - **A copy first:** before anything changes, the tree as it was is written to `kiln.log` and to
-  `kiln/data/kiln.skills/trees/<date>-<time>-<n>.txt` (node id and level per line).
+  `kiln/data/kiln.skills/trees/<date>-<time>-<n>.txt` (node id and level per line). The line "player entity N joined with a
+  skill tree over its points" says which file is whose.
 - **What is reported:** `GameNodesRefundedEvent` and `strips()` say which nodes and how many levels, and the player reads "Your
   skills now cost more than your skill points, so N skill levels were given back" (in their own language on a Kiln 1.0 client;
   a vanilla or older client gets it in chat, in the server's language).

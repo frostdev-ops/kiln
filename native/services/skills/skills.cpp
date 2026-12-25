@@ -55,6 +55,7 @@
 #include "login_diagnostic.h"
 #include "save_repair.h"
 #include "tree.h"
+#include "strip_ring.h"
 #include "trim_afford.h"
 
 namespace fs = std::filesystem;
@@ -1107,19 +1108,19 @@ void on_tree_load_after(gf::skills::treeLoad::AfterEvent& ev) {
 
 // ---- login guard ----
 std::mutex g_strip_mu;
-std::vector<KilnSkillsStrip> g_strips;  // ring of 32
+StripRing g_strips;
 struct StripPending {
     uint64_t seq;
     uintptr_t comp;
     bool repair = false;  // kiln#236: the repair of a saved tree for the edited tree (not unknown ids)
     bool trimmed = false;  // levels given back from a tree over its points (trim_afford.h)
+    std::string copy = {};  // trimmed: where the tree as it was is written (keep_copy)
 };
 std::vector<StripPending> g_strip_pending;
 std::vector<uintptr_t> g_reset_notice_pending;  // over-budget login resets when shadow::owner_of was idle
 std::vector<std::pair<uintptr_t, int>> g_trim_notice_pending;  // the same for trees that only gave levels back (list, levels)
 std::mutex g_trim_mu;
 trim::Sessions g_trim;  // trees over their points, while their levels are given back one by one (g_trim_mu)
-uint64_t g_strip_seq = 0;
 std::atomic<uint64_t> g_stripped{0};
 std::atomic<uint64_t> g_step{0};
 
@@ -1211,14 +1212,10 @@ int apply_plan(uint8_t* iter, uint8_t* u, const repair::Plan& plan, const uint32
     if (r < 0) return r;
     g_stripped.fetch_add(static_cast<uint64_t>(ns));
     std::lock_guard lock(g_strip_mu);
-    KilnSkillsStrip s{};
-    s.seq = ++g_strip_seq;
-    s.step = g_step.load();
+    KilnSkillsStrip& s = g_strips.add(g_step.load());
     for (int k = 0; k < ns && s.count < 16; ++k, ++s.count) s.ids[s.count] = ids[strip[k]], s.levels[s.count] = levels[strip[k]];
     for (int k = 0; k < nl && s.count < 16; ++k, ++s.count)
         s.ids[s.count] = ids[lslots[k]], s.levels[s.count] = static_cast<uint8_t>(((levels[lslots[k]] >> 5) - (lbytes[k] >> 5)) << 5);
-    if (g_strips.size() < 32) g_strips.push_back(s);
-    else g_strips[s.seq % 32] = s;
     g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), true});
     return r;
 }
@@ -1347,8 +1344,9 @@ std::optional<int> spent_now(uint8_t* ui, uint8_t* u, void* tree) {
     return spent.value;
 }
 
-// The copy, before anything of a tree is given back: a file under Kiln's data folder, and kiln.log.
-void keep_copy(const trim::List& l) {
+// The copy, before anything of a tree is given back: a file under Kiln's data folder (its path is returned), and kiln.log.
+// Whose tree it is, kiln.log says once the player is in the world (on_pre).
+std::string keep_copy(const trim::List& l) {
     const std::string text = trim::copy_text(l);
     std::string path = "not written";
     try {
@@ -1380,6 +1378,7 @@ void keep_copy(const trim::List& l) {
             line.clear();
         }
     }
+    return path;
 }
 
 // The join check says no for the points alone. True: the list is one level shorter and the check is to be asked again (it judges,
@@ -1398,7 +1397,7 @@ bool trim_one(uint8_t* iter, uint8_t* u, void* tree, uint8_t* ui) {
     std::lock_guard lock(g_trim_mu);
     bool fresh = false;
     trim::Session& session = g_trim.open(at, now, &fresh);
-    if (fresh) keep_copy(now);
+    if (fresh) session.copy = keep_copy(now);
     if (session.rounds >= trim::kMaxRounds || !take_write(iter, u)) {
         g_trim.drop(at);
         return false;
@@ -1453,14 +1452,10 @@ void trim_passed(uint8_t* iter) {
     std::lock_guard lock(g_strip_mu);
     if (!told && g_trim_notice_pending.size() < 64) g_trim_notice_pending.emplace_back(reinterpret_cast<uintptr_t>(u), levels);
     for (size_t first = 0; first < given.size(); first += 16) {
-        KilnSkillsStrip s{};
-        s.seq = ++g_strip_seq;
-        s.step = g_step.load();
+        KilnSkillsStrip& s = g_strips.add(g_step.load());
         for (size_t k = first; k < given.size() && s.count < 16; ++k, ++s.count)
             s.ids[s.count] = given[k].first, s.levels[s.count] = given[k].second;
-        if (g_strips.size() < 32) g_strips.push_back(s);
-        else g_strips[s.seq % 32] = s;
-        g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), false, true});
+        g_strip_pending.push_back({s.seq, reinterpret_cast<uintptr_t>(u), false, true, done->copy});
     }
 }
 
@@ -1587,14 +1582,10 @@ void on_login_before(gf::skills::loginCheck::BeforeEvent& ev) {
         } else if (n > 0) {
             g_stripped.fetch_add(static_cast<uint64_t>(n));
             std::lock_guard lock(g_strip_mu);
-            KilnSkillsStrip s{};
-            s.seq = ++g_strip_seq;
-            s.step = g_step.load();
+            KilnSkillsStrip& s = g_strips.add(g_step.load());
             s.count = static_cast<uint32_t>(n);
             std::memcpy(s.ids, ids, sizeof ids);
             std::memcpy(s.levels, levels, sizeof levels);
-            if (g_strips.size() < 32) g_strips.push_back(s);
-            else g_strips[s.seq % 32] = s;
             g_strip_pending.push_back({s.seq, comp});
         }
     }
@@ -1683,7 +1674,7 @@ KilnResult KILN_CALL t_status(KilnSkillsStatus* o) {
     }
     {
         std::lock_guard lock(g_strip_mu);
-        o->strip_seq = g_strip_seq;
+        o->strip_seq = g_strips.newest();
     }
     std::lock_guard lock(g_reason_mu);
     std::snprintf(o->reason, sizeof o->reason, "%s", g_reason.empty() ? shadow::why_off().c_str() : g_reason.c_str());
@@ -2056,10 +2047,7 @@ KilnResult KILN_CALL t_simulate(const KilnSkillsSimStep* steps, uint32_t count, 
 
 KilnResult KILN_CALL t_strips(uint64_t after, KilnSkillsStrip* out, uint32_t capacity, uint32_t* out_count) {
     std::lock_guard lock(g_strip_mu);
-    std::vector<KilnSkillsStrip> v;
-    for (auto& s : g_strips)
-        if (s.seq > after) v.push_back(s);
-    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.seq < b.seq; });
+    const std::vector<KilnSkillsStrip> v = g_strips.after(after);
     if (out_count) *out_count = static_cast<uint32_t>(v.size());
     for (uint32_t i = 0; i < v.size() && i < capacity && out; ++i) out[i] = v[i];
     return v.size() > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
@@ -2537,15 +2525,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         KilnSkillsStrip s{};
         {
             std::lock_guard lock(g_strip_mu);
-            for (auto& r : g_strips)
-                if (r.seq == p.seq) r.entity = who, s = r;
+            if (KilnSkillsStrip* r = g_strips.find(p.seq)) r->entity = who, s = *r;
         }
         std::string ids;
         for (uint32_t k = 0; k < s.count && k < 16; ++k) ids += (k ? ", " : "") + hex32(s.ids[k]) + " L" + std::to_string(s.levels[k] >> 5);
         if (p.trimmed)
             SI("player entity %u joined with a skill tree over its points: %s (levels given back) are taken out so the game's "
-               "check passes; the rest of the tree stays",
-               who, ids.c_str());
+               "check passes; the rest of the tree stays (as it was: %s)",
+               who, ids.c_str(), p.copy.c_str());
         else if (p.repair)
             SI("player entity %u joined with a tree the game's join check would reset whole (saved under other edits of the skill tree: "
                "a mod's that changed or is gone): %s (levels taken back) are taken out so it passes; their points are free again, the "

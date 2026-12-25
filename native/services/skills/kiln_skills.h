@@ -76,7 +76,8 @@ typedef struct KilnSkillsStatus {
     char reason[160];          /* why something is off ("" when everything works) */
 } KilnSkillsStatus;
 
-/* One login-guard record: a player's saved tree had ids the tree does not know. */
+/* One login-guard record: what it took out of a joining player's saved tree (ids the tree does not know, nodes and levels its
+ * check would refuse, or that cost more than the player's points). A longer list goes on in the next record. */
 typedef struct KilnSkillsStrip {
     uint64_t seq;
     uint64_t step;        /* server-world step (0 when unknown) */
@@ -225,7 +226,8 @@ typedef struct KilnSkillsApi {
     KilnResult(KILN_CALL* tree)(uint32_t flags, char* buffer, size_t cap, size_t* out_len);
     /* Diagnostics, tick thread: `count` steps with the game's skill functions on a scratch node list. */
     KilnResult(KILN_CALL* simulate)(const KilnSkillsSimStep* steps, uint32_t count, KilnSkillsSimResult* out);
-    /* Login-guard records with seq > after_seq (a ring of the last 32). */
+    /* Login-guard records with seq > after_seq, oldest first (the last 256 are kept). KILN_ERR_BUFFER_TOO_SMALL: `out` holds
+     * the first `capacity` of them; ask again after the last one. */
     KilnResult(KILN_CALL* strips)(uint64_t after_seq, KilnSkillsStrip* out, uint32_t capacity, uint32_t* out_count);
     /* The resource Kiln serves (or would build now): `which` 0 = the expanded bytes, 1 = the game's own bytes, 2 = the copy
      * path with nothing added, 3 (kiln#236) = the tree this process's next world loads (a new build when definitions changed
