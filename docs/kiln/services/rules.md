@@ -88,7 +88,7 @@ Every member is optional (null: no opinion).
 | `MinShroudTime` | fraction 0..1 | the Shroud timer is kept at least this full (below it, it recovers at the game's 25 s per second) | server |
 | `UnlimitedGliding` | switch | gliding costs no stamina, so the glider is never forced down for lack of it | server + client |
 | `GlideSink` | multiplier | how fast the glider sinks (0 = holds altitude unless it points down) | server + client |
-| `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding"). `MaxStrength` (since 0.2.0-dev.32.17): in the server's creative preset only, the highest boost strength its players may pick (1-50; left out = 50; see "Glider boost strength") | server + client |
+| `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding"). Since 1.0 `MinSpeed`, `DiveThrust` and `DiveMaxSpeed` (all 0; "A lowest speed, and more speed in a dive"). `MaxStrength` (since 0.2.0-dev.32.17): in the server's creative preset only, the highest boost strength its players may pick (1-50; left out = 50; see "Glider boost strength") | server + client |
 | `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Only for a player whose game confirms it steers too; others glide as before | server + client |
 | `NoGlider` | switch | the glider cannot be opened: the game's own "may the glider open" check answers no each step (one already open ends as in the game). The server's answer holds for every game; a game with Kiln's hook also keeps it closed on the player's screen (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
@@ -109,7 +109,7 @@ Every member is optional (null: no opinion).
 - multipliers multiply (two half-cost rules make a quarter); the tool radii multiply too, then are held to 0.25..4 (0,
   negative and NaN factors have no say);
 - floors take the highest;
-- `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed` and `Climb`; a
+- `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed`, `Climb`, `MinSpeed` and `DiveMaxSpeed`; a
   Creative player's boost strength then multiplies the boost, and a `maxGlideSpeed` the server set itself holds the
   result too, see "Glider boost strength");
 - `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it);
@@ -826,6 +826,39 @@ stamina drain. Hits, landing, water and letting go still end a glide, as in the 
 the fly mode only, so a glide that ends on the ground never snaps the character anywhere. Without `GlideBoost` the glide
 is the game's (with `GlideSink` and `UnlimitedGliding`).
 
+### A lowest speed, and more speed in a dive
+Since 1.0 `GlideBoostRule` has three more values. Each is 0 by default, which changes nothing: Creative's boost and every
+rule that does not set them fly as before.
+
+```csharp
+Rules.Apply(player, new PlayerRules
+{
+    GlideBoost = new GlideBoostRule
+    {
+        MinSpeed = 14,      // never slower than this over the ground
+        DiveThrust = 10,    // nose down: this much more, m/s²
+        DiveMaxSpeed = 55,  // up to this
+    },
+});
+```
+
+- **`MinSpeed`** (m/s): a slower glider speeds up to it at 15 m/s², with or without sprint, along the way it already
+  goes. It is let go of in a fall: in full up to 9 m/s down, not at all from 15 m/s down, so a steep dive keeps its
+  shape. A glider that has stopped against something is not pushed.
+- **`DiveThrust`** (m/s²): added while the glider's nose is 15 degrees or more below level and it is falling, with or
+  without sprint, up to `DiveMaxSpeed` (0: twice `MaxSpeed`). It never slows a faster glider. What happens to the speed
+  after the dive is the boost's own `Coast`.
+- They work with the boost's two forms: the plane path above and `GlideSteer`'s own nose.
+- Of each value the largest among rule sets wins. `maxGlideSpeed` in rules.json holds `MinSpeed` and `DiveMaxSpeed` as
+  it holds `MaxSpeed` (60 m/s unless the server changes it). The boost strength multiplies all three. The glide step
+  itself holds speeds at 120 m/s and accelerations at 100 m/s² without a strength; a larger number is taken, with a line
+  in the log.
+- **Who gets it.** The same numbers go to the server's world and the player's own prediction, so both fly one path. A
+  player whose Kiln is older (33.x) gets the boost without these three; a player without Kiln gets no boost at all, as
+  before.
+- **Not seen in a running game yet:** the three values are tested on the build machine
+  (`glide_math_test.cpp`, `GlideShapeTests`), not flown.
+
 ### Glider boost strength
 Since 0.2.0-dev.32.17 Creative's **Glider boost** has a strength slider: F7 > **Powers** > **Glider boost**, under its
 switch. x1 is the boost as before; the slider goes up to x50.
@@ -834,7 +867,7 @@ switch. x1 is the boost as before; the slider goes up to x50.
   x50: 750 m/s² up to 1750 m/s (about 2.3 s from a plain glide to the top), climbs up to 750 m/s, and slows by 400 m/s²
   after letting go (about 4.5 s back to a plain glide). Above 120 m/s a dive gains nothing beyond the boost's own top.
 - **In which order.** Rule sets merge as before (the most generous of each value, and of the strength); the server's
-  `maxGlideSpeed` holds `MaxSpeed` and `Climb` as before; then the strength multiplies every value (the accelerations
+  `maxGlideSpeed` holds `MaxSpeed`, `Climb`, `MinSpeed` and `DiveMaxSpeed`; then the strength multiplies every value (the accelerations
   from at most 100 m/s², what the native step holds them to without a strength).
 - **The server's cap.** The creative preset's `glideBoost.maxStrength` (1-50, left out = 50; see "As data") caps the
   strength. `maxGlideSpeed` in rules.json: at its default (60 m/s) it holds the boost before the strength, and only the
