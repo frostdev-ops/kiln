@@ -16,6 +16,7 @@ experimental (`KILNX037`): opt in with
 | Mod looks | `CharacterColorBlock`, `CharacterPresetBlock` (Kiln.Blocks `Items/CharacterLookBlocks.cs`), `HairBlock` / `BeardBlock` `Colors`, `Unlock`, `Preview`; `Looks/ModLooks.cs` | A mod's named colours, presets ("races") and hairstyles in Kiln's look layer; `LookUnlock` |
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
 | `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
+| `BodyProportions`, `BoneSize` | `Looks/BodyProportions.cs`, `Looks/ProportionSync.cs` | The length and thickness of parts of the body and of single bones: `BodyShape.Proportions` ([below](#proportions-since-020-dev3334)) |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
 | Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
 | Creator & barber | [character-editor.md](character-editor.md) | `CharacterEditor`, `EditorTab`, `EditorRow`, `CharacterEditorOpenedEvent` / `FinishedEvent`: native creator/barber tabs, 3D draft preview and live draft edits |
@@ -130,7 +131,7 @@ CharacterBody.Reset(player.Entity);                                       // the
 | Factor | Effect |
 |---|---|
 | `Height` | The drawn body's size on every axis, about its feet, with its worn gear and held items; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
-| `Width` | Saved with the look and sent to Kiln clients. Null follows `Height`. **Width is not drawn** and has no effect on collision. The game and launcher preview use `Height` on every axis. When the two differ, the client logs this once. |
+| `Width` | How wide the body is; null follows `Height`. Since 0.2.0-dev.33.34 it is drawn, as the thickness of the body's bones against the height ([Proportions](#proportions-since-020-dev3334)); before, it was saved and not drawn, so widths saved earlier show now. No effect on collision. The launcher's preview uses `Height` on every axis. |
 | `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (`UiOffsets`); null follows `Height` (`visuals.body_labels`). |
 | `Colliders` | Server Jolt hit/push colliders (`visuals.body_colliders`) and server/client movement collider width and height (`visuals.body_step`), without writing `CurrentTransform.scale`; null follows `Height`. |
 | `Step` | Maximum step-up height over voxels and props on the server and Kiln client movement prediction (`visuals.body_step`); null follows `Height`. |
@@ -176,6 +177,51 @@ What stays vanilla, by design:
 `visuals.body_colliders`, `visuals.body_step` and `visuals.body_camera` report availability on each side: `Capabilities.Why`
 tells why a piece is off on a given build.
 
+### Proportions (since 0.2.0-dev.33.34)
+
+A shape can also change how long and how thick parts of the body are. Experimental (`KILNX037`), and **not yet seen in a
+real game**: what follows is how it is built to look.
+
+```csharp
+// a dwarf
+CharacterBody.Set(player.Entity, BodyShape.Uniform(0.8f) with { Proportions = new()
+{
+    Legs = new(Length: 0.75f, Thickness: 1.3f), Arms = new(0.9f, 1.3f), Torso = new(0.95f, 1.25f), Head = new(1.15f, 1.15f),
+} });
+
+// single bones and groups by name, on top of what the character has: a longer left arm and a thin neck
+var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;
+CharacterBody.Set(player.Entity, shape with { Proportions = new()
+{
+    Bones = new Dictionary<string, BoneSize> { ["ArmL"] = new(Length: 1.2f), ["j16"] = new(Thickness: 0.7f) },
+} });
+var legs = CharacterBody.Of(player.Entity)?.Proportions?.Legs;               // what is set now (null: the game's)
+```
+
+- **`BoneSize(Length, Thickness)`** is two factors of the game's, each 1 by default, finite and above 0. Length is along
+  the bone: how far the bones that follow it sit. Thickness is how thick the body is drawn around the bone; the bones
+  that follow don't inherit it.
+- **Parts:** `Head`, `Neck`, `Torso` (spine and shoulders), `Arms`, `Hands`, `Legs`, `Feet`. A part left null has the
+  game's length.
+- **`Bones`** names single bones (`j40`, `j17_Head`, as `kiln skeleton player` writes them) and groups: `Hips`, `Spine`,
+  `Shoulders`, `Neck`, `Head`, `ArmL`, `ArmR`, `HandL`, `HandR`, `LegL`, `LegR`, `FootL`, `FootR`, `Arms`, `Hands`,
+  `Legs`, `Feet` and `Body` (all of them). Names are case-sensitive. A name wins over the part, a narrower group over a
+  wider one, a single bone over every group. A name the body doesn't have is an `ArgumentException`. Bones of a mod's
+  own are not named here.
+- **Width.** `Width` against `Height` is the thickness of every bone that has no `BoneSize`. A part or bone that has one
+  has exactly its thickness, also 1.
+- **Legs and hips.** Other leg lengths lower or raise the hips while the character stands, walks or swims, so that the
+  feet stay on the ground. Sitting, riding and climbing leave the hips where the game has them.
+- **What does not follow:** colliders, step height, camera and labels go by `BodyShape`'s factors as before, never by the
+  proportions, and the server keeps the game's pose, so hits and reach are the game's.
+- **What is not corrected:** with other arm lengths a two-handed grip lets go; with other leg lengths the feet can slide,
+  and float or sink a little on slopes; armour stretches with the body, and thick limbs can poke through it.
+- **Like the rest of the shape** it is part of the look: the same events, saved with the character, and compared by value
+  (two shapes with the same names and sizes are equal). Proportions that name nothing read back as null.
+- **Kiln clients** get a list per bone on `kiln:body-proportions` (a channel of its own: a Kiln without it draws the
+  height alone); a host draws its own world. Players without Kiln see the game's body. It is drawn where
+  `CharacterBody.ProportionsCapability` (`visuals.body_proportions`) is available. Mods that use none of it cost nothing.
+
 ## Mod looks
 
 A mod adds looks of its own as blocks: named colours (`CharacterColorBlock`), presets (`CharacterPresetBlock`) and
@@ -214,7 +260,7 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new Chara
 | Block | Fields |
 |---|---|
 | `CharacterColorBlock` (`characterColors`) | `Kind` (`skin`, `hair`, `beard`, `eyes`, `eyeBrows`), `Color` (`#rrggbb`), `Tips` (hair and beard: the colour at the tips; default the colour), `Base` (the game colour of the kind the bytes keep; default the closest), `Unlock`, `Was` |
-| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet items, kept for a later phase: nothing draws them yet), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
+| `CharacterPresetBlock` (`characterPresets`) | `Base` (a game preset, required: every field left out is its), `Group` (the mod's word for it: "Race", "Ancestry"; Kiln gives it no meaning), `Body`, `Voice`, `Hair`, `Beard` (`none` for none), `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes` (a mod's block or a game name), `Parts` (head and neck to feet items, kept for a later phase: nothing draws them yet), `Places` (parts in mods' [places](#places-and-parts), since 0.2.0-dev.33.34: `{ "my-mod:back": "my-mod:pack" }`, or block names of this mod), `Preview`, `Unlock`, `Data` (any JSON: the mod's own, read back as `CharacterPresetInfo.Data`), `Was` |
 | `HairBlock`, `BeardBlock` | `Colors` (the colours a picker offers it in: mod colours or the game's), `Unlock`, `Preview` |
 
 Colours and presets are server data (`clients: none`): a Kiln client draws a mod's colour from the colour itself, sent with
@@ -239,6 +285,45 @@ files are; a missing or broken one is left out with an error, and the block stay
 
 A block removed from a mod leaves the layer's id in place: nothing draws it until the mod is back, and the bytes show its
 base. Body shape is not part of a preset yet.
+
+## Places and parts
+
+Since 0.2.0-dev.33.34, experimental (`KILNX037`), not yet seen in a real game. A mod can put parts of its own on the
+character beside the game's 15 body slots, any number of them: a **place** holds one part, a mod makes as many places as
+it wants, and any mod can offer parts for any place. A part is a `BodyPartBlock` that names a `Place` instead of one of
+the game's slots. How to write the blocks and make the models: [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037).
+
+```csharp
+var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
+var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
+BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
+BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack",
+    new PartColors { Main = new Color(184, 69, 44) });         // with a colour of the part's own
+var worn = BodyPlaces.Of(player.Entity);                       // server and client
+BodyPlaces.Clear(player.Entity, "my-mod:back");
+
+BodyPlaces.TryOn(player.Entity, "my-mod:back", parts[0].Id);   // client: only on this PC, not saved
+BodyPlaces.EndTryOn(player.Entity);
+var state = BodyPlaces.StateOf(player.Entity, "my-mod:back");  // client: drawn, or why not
+
+BodyRegions.Hide(player.Entity, "my-mod:ears");                // server: a region of the game's own body
+BodyRegions.Show(player.Entity, "my-mod:ears");
+var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
+```
+
+- **Saved and sent.** What a character wears is in Kiln's look layer: saved with the character, restored on join and
+  respawn, sent to players who have Kiln. The game's own bytes don't change, so players without Kiln, and an older Kiln,
+  see the plain character. A layer without places is saved byte for byte as before. The parts of a mod that isn't loaded
+  stay saved and come back with it.
+- **A change of the look.** `Set`, `Clear` and `ClearAll` go through `CharacterLookChangingEvent` (a handler may edit
+  `CharacterLook.Places` or cancel) and `CharacterLookChangedEvent`, like `Appearance.Set`. `CharacterLook.Places`,
+  `WithPlace`, `WithoutPlace` and `WithoutPlaces` change them with the rest of a look. A preset change (the barber's too)
+  takes the places' parts off; `WithPreset` with a mod's preset puts that preset's own `Places` on. Hidden regions asked
+  for with `BodyRegions.Hide` stay until `Show`.
+- **On a client**, `BodyPartsShownEvent` says when what a character shows on this PC changed: the server's list, or a
+  `TryOn`.
+- **Capabilities:** `visuals.body_places` (drawing parts) and `visuals.body_regions` (hiding regions). `Capabilities.Why`
+  tells why one is off on a given game build. Saving and sending work without them.
 
 ## Server characters
 
@@ -276,7 +361,10 @@ choices, the mods' by block name, so a mod that isn't loaded on the server shows
 
 `shape` sets the [body shape](#body-shape): `"appearance": {"set": {"preset": "Preset 07", "shape": {"height": 1.2,
 "width": 1.1}}}`. Its fields are `height` (default 1), `width`, `labels`, `colliders`, `step` and `camera` (left out:
-follows `height`), each finite and above 0. Kiln saves `width` but draws only `height`. A shape alone keeps the character's own 38 bytes. It is saved to the
+follows `height`), each finite and above 0, and since 0.2.0-dev.33.34 [`proportions`](#proportions-since-020-dev3334):
+`"shape": {"height": 0.8, "proportions": {"legs": {"length": 0.75, "thickness": 1.3}, "bones": {"j40": {"length": 1.2}}}}`
+(`head`, `neck`, `torso`, `arms`, `hands`, `legs`, `feet` and `bones`; a `length` or `thickness` left out is 1; a name
+the body doesn't have fails the profile). A shape alone keeps the character's own 38 bytes. It is saved to the
 character's look layer when the upload is committed, after the named looks; without a `shape` the character keeps the
 one it has. A captured profile carries the character's shape.
 
@@ -290,7 +378,7 @@ each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle
 name (`mod:block`) shows as a card with the block's name made readable and its mod's name and icon, and can be taken
 off; it is not a name "from a newer game". The `parts` show as cards on the Body parts tab (each can be taken off; the
 launcher has no catalog of mod parts to add one from); the `shape`'s height and width are picked from figure tiles on
-the Body size tab. The preview uses height on every axis and the editor saves width for later use. A preset tile takes the other game names out; the mod looks
+the Body size tab. The preview uses height on every axis; the game draws the width too (since 0.2.0-dev.33.34). A preset tile takes the other game names out; the mod looks
 (`mod:block` names), the `parts`, the `shape` and any member the launcher doesn't know stay, as the server applies the
 preset first and then each named look and part. The Body type tab says so when there are mod looks.
 
@@ -326,7 +414,7 @@ shows each slot on a small figure; a slot offers "The game's" (no part set), "Hi
 game's own (the parts table Kiln ships, `character-looks.json` `parts`); a pick writes the layer's `Parts`. The Body
 size tab has the profile editor's height and width figure tiles; a pick writes the layer's `Shape` height and width and
 keeps every other factor and any member the launcher doesn't know; "Normal size" takes `Shape` out. The 3D view uses
-height on every axis. Changing width updates the saved look only. An enabled mod Kiln has not read yet is named in one sentence ("Start the game once so Kiln can read
+height on every axis: since 0.2.0-dev.33.34 the game draws the width, the view does not. Proportions a look holds are kept. An enabled mod Kiln has not read yet is named in one sentence ("Start the game once so Kiln can read
 the looks of ..."). Each layer field needs a game Kiln that reads it (a mod hairstyle or beard 0.2.0-dev.33.17; colours,
 races, body parts and size 0.2.0-dev.33.18, which keeps them when it writes the layer again): with an older one the
 tiles stay off and one sentence opens the Runtime page (on the Mod looks tab also while a mod Kiln has not read yet
@@ -340,6 +428,14 @@ with what was read (a character with no sidecar yet: none there), both backed up
 `revision` one higher so a server takes the copy; a new sidecar starts at revision 1, and none is made while the
 character's Kiln data is only in its older `<id>.json.prev`, which Kiln reads when `<id>.json` is missing). A read-only
 save stays as it is.
+
+**Parts in mods' places** (since 0.2.0-dev.33.34). Above the slots, the Body parts tab has every place of an installed
+mod (`bodyPlaces` blocks) with "None" and each part a mod has for it, then the worn part's three colours: the
+character's own, a swatch, or on the desktop any colour. A pick writes the layer's `Places`, as Kiln saves it
+(`{"mod-id:place": {"part": item, "colors": [0xRRGGBB or null, ...]}}`); hidden regions the save already holds stay.
+The 3D view draws the part beside the game's, and bones of a mod's own at rest. Clothes and gear don't hide it there,
+and hidden regions stay drawn: one line under the part says so (also for a mod's hairstyle or beard that hides one). A
+game Kiln older than 0.2.0-dev.33.34 gets no places offered, and the server character profile editor has none.
 
 ## The byte forms
 
@@ -388,7 +484,9 @@ save editor that shows a character's look puts the layer's set fields over the b
   one a character joins with gets its base).
 - No picker of Kiln's shows `Preview`s or asks `Unlock` yet: today only mods read them, through `CharacterCatalog` (a
   mod's `EditorTab` can show them).
-- A preset's `Parts` are kept, not drawn.
+- A preset's `Parts` are kept, not drawn (its `Places` are).
+- Parts in mods' places and hidden regions are drawn in the world only: the equipment screen's paper doll,
+  `Ui.CreateCharacterPreview`, the character creator and the barber show the character without them.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
 RE: [character-editor-body.md](../../re/character-editor-body.md) (body colours, scale),

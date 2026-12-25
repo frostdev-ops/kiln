@@ -73,6 +73,8 @@ const std::string kRow = "visuals.creature_model", kDrawRow = "visuals.attachmen
 const std::string kMasksRow = "visuals.body_masks";
 constexpr uintptr_t kSelectModelAddr = 0xeb0d50, kSlotMaskAddr = 0xeacd00;
 bool g_body_masks = false;
+bool g_masks_feature = true;            // false: a game build whose sigdb feature is off
+int64_t g_masks_item_slot = 0x104;      // another value: a build whose ItemInfo moved away from what sigdb read
 std::atomic<std::thread::id> g_worker_tid{};
 std::atomic<int> g_worker_side_effects{0};
 struct RawHookRec {
@@ -559,7 +561,7 @@ void start() {
         return (n == "qualified/visuals.creature_model" && g_qualified) || n == "qualified/visuals.attachment_draw" ||
                (n == "qualified/visuals.creature_model_loading" && g_model_calls) ||
                (n == "qualified/visuals.creature_model_static" && g_once_calls) ||
-               (n == "visuals.body_masks" && g_body_masks);
+               (n == "visuals.body_masks" && g_body_masks && g_masks_feature);
     };
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string, int64_t> values = {
@@ -575,7 +577,7 @@ void start() {
                 {"body_masks/vm.stride", 20}, {"body_masks/vm.model_off", 4}, {"body_masks/result.ok_off", 16},
             };
             if (const auto mit = mask_csts.find(text_of(name)); mit != mask_csts.end()) {
-                *out = mit->second;
+                *out = mit->first == "body_masks/item.slot" ? g_masks_item_slot : mit->second;
                 return KILN_OK;
             }
         }
@@ -1614,6 +1616,25 @@ void body_masks() {
     g_hooks_api.subscribe_owner_retiring = [](KilnOwner, KilnOwnerRetiringFn, void*, KilnHandle*) -> KilnResult {
         return KILN_ERR_UNAVAILABLE;
     };
+
+    // A build Kiln doesn't know (the feature off), or one whose items lie elsewhere: a reason in the row, and no hook, worn or not.
+    for (const bool known : {false, true}) {
+        g_masks_feature = known;
+        g_masks_item_slot = known ? 0x108 : 0x104;
+        start();
+        assert(is(kMasksRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+        KilnVisualOverride brow{};
+        brow.size = sizeof brow;
+        brow.entity_id = 42;
+        brow.slot = KILN_VISUAL_BODY_EYEBROW;
+        brow.mode = KILN_VISUAL_ITEM;
+        brow.item_id = 2001;
+        assert(g_visuals->set(kMod, &brow) == KILN_OK);
+        assert(g_raw_installs == 0 && g_raw_hooks.empty());
+        assert(g_visuals->clear_owner(kMod) == KILN_OK);
+        stop();
+    }
+    g_masks_item_slot = 0x104;
 
     start();
     // Ready on this build, but ZERO hooks installed until a custom hair or body-part item override exists!

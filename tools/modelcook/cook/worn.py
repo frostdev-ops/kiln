@@ -15,6 +15,11 @@ from pathlib import Path
 
 from kfc import modjson as J
 
+
+class WornError(Exception):
+    pass
+
+
 LOOK_KEYS = ("attach", "bones", "lods", "pixelSizes", "materials")
 
 
@@ -55,9 +60,19 @@ def _in_mod(mod_dir, f):
     return p.is_relative_to(root) and p.is_file()
 
 
-def steps_from_blocks(mod_dir):
-    """The worn steps of every look in a mod's blocks/*.json, each file once, in file and name order. Files that aren't in the mod's folder are left out."""
+def _set_name(bones):
+    return str(bones).rpartition(":")[2] if bones is not None else None
+
+
+def _said(bones):
+    return f"the bone set {bones!r}" if bones else "no \"bones\""
+
+
+def steps_from_blocks(mod_dir, said=()):
+    """The worn steps of every look in a mod's blocks/*.json, each file once, in file and name order. Files that aren't in the mod's folder are left out.
+    said: the recipe's own worn steps, which a block's look of the same file has to agree with about "bones": a file is cooked on one skeleton."""
     out, seen = [], set()
+    on = {st.get("model"): (_set_name(st.get("bones")), "assets/cook.json") for st in said}
     for f in J.files(Path(mod_dir) / "blocks"):
         try:
             doc = J.read(f)
@@ -78,6 +93,10 @@ def steps_from_blocks(mod_dir):
                     st.pop("lods", None)
                 if not _in_mod(mod_dir, st["model"]):
                     continue
+                bones, first = on.setdefault(st["model"], (_set_name(st.get("bones")), f"blocks/{f.name}"))
+                if bones != _set_name(st.get("bones")):
+                    raise WornError(f"{st['model']}: {first} wears it with {_said(bones)}, blocks/{f.name} with {_said(_set_name(st.get('bones')))}: "
+                                    "one file is cooked on one skeleton, so give the other look a copy of the file")
                 if st["model"] not in seen:
                     seen.add(st["model"])
                     out.append(st)
@@ -95,7 +114,7 @@ def as_model_step(st, base_dir, mod_dir):
     rel = lambda f: os.path.relpath(Path(mod_dir) / f, base_dir)  # noqa: E731
     out = {"op": "model", "gltf": rel(st["model"]), "lods": [rel(f) for f in st.get("lods", [])], "skeleton": st.get("skeleton", "@player"),
            "name": name_of(st["model"]), "stem": stem_of(st["model"]), "mode": "new"}
-    for k in ("pixelSizes", "attach", "globalScale"):
+    for k in ("pixelSizes", "attach", "bones", "globalScale"):
         if k in st:
             out[k] = st[k]
     mapping = dict(st.get("materials") or {})

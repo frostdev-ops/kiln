@@ -99,7 +99,9 @@ native/services/vfx/texture_pool_hook.cpp	raw_hook 1, symbol_lookup 2
 native/services/visuals/body_masks.cpp	raw_hook 2, symbol_lookup 2
 native/services/visuals/body_places.cpp	symbol_lookup 12
 native/services/visuals/body_regions.cpp	symbol_lookup 3
+native/services/visuals/bone_layer.cpp	fn_cast 1, raw_hook 1, symbol_lookup 3
 native/services/visuals/creature_model.cpp	symbol_lookup 1
+native/services/visuals/own_pose.cpp	symbol_lookup 1
 native/services/world/area.cpp	symbol_lookup 2
 native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1

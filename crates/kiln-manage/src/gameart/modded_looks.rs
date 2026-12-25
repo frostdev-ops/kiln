@@ -4,7 +4,8 @@
 //!
 //! Made from what Kiln.Blocks reports for each mod, `data/blocks/<mod>.json` two folders above the mod ([`report_of`]; each
 //! block's lowered JSON, written when the game loads the mod): a hair or beard block (`bodyLook`), a body part
-//! (`bodyPart`), a character colour (`characterColor`) and a character preset (`characterPreset`). A look's `worn.model` and `worn.visualModels[].model`
+//! (`bodyPart`, or `placedPart` for one in a mod's place), a place (`bodyPlace`), a region of the body (`bodyRegion`), a
+//! character colour (`characterColor`) and a character preset (`characterPreset`). A look's `worn.model` and `worn.visualModels[].model`
 //! are either `item:<name>` (a game item's model) or the GUID Kiln derives from the mod's glTF path
 //! (`BlockIds.Derive(mod, "model", path without the extension)`, CosmeticCompiler.WornModelGuid, tools/modelcook
 //! cook/worn.py). The GUID is matched against the cooked models' sidecars (`assets/cooked/<stem>.model.json`: `guid`,
@@ -16,6 +17,10 @@
 //! `attach` is what the mod's own cook recipe or blocks files say, which the cook takes it from (Kiln.Blocks refuses a look
 //! whose cooked model says another): it is right before any cook. Where they say none (a model step of the recipe), the
 //! cooked sidecar does; a package's are in the folder the game unpacks it into ([`content_cooked`]), not in it.
+//!
+//! A model weighted to a bone set of the mod's own (a look's `bones`, or the `boneSet` its cooked sidecar has) is marked
+//! `bones`: the preview draws its own bones at rest. Where the blocks files give the set's model (`boneSets.<name>.model`),
+//! it goes with it as `rig`, so that a rigid model on an own bone finds where that bone is.
 //!
 //! No report (the game has not loaded the mod yet, or there is no game): the mod has no looks here. A look (or one of its
 //! `visualModels`) whose model is not found has `model: null`; the preview then draws the game's own look there
@@ -199,17 +204,24 @@ fn read_materials(v: Option<&Value>) -> BTreeMap<String, String> {
     out
 }
 
+type NamedModel = (String, Option<String>, Option<BTreeMap<String, String>>);
+/// A model a mod's files name: [`NamedModel`] by its name as written, and what a worn step or look says of its bones
+/// (None: nothing, a model step; Some(None): the player's; Some(set): bones of the mod's own).
+type Named = (String, Option<String>, Option<BTreeMap<String, String>>, Option<Option<String>>);
+
 /// The models the mod's own files name, each name as written (the game derives a model's GUID from that, whatever case
-/// the file has) with the `attach` and `materials` mapping they give it: the look in a blocks file that names the file,
-/// or a "worn" / "model" step of its cook recipe (tools/modelcook cook/worn.py: what the cooked sidecar says is from these).
-fn named_models(tree: &ModTree) -> Vec<(String, Option<String>, BTreeMap<String, String>)> {
-    fn take(out: &mut Vec<(String, Option<String>, BTreeMap<String, String>)>, look: &Value) {
+/// the file has) with the `attach`, `materials` mapping and `bones` they give it: the look in a blocks file that names the
+/// file, or a "worn" / "model" step of its cook recipe (tools/modelcook cook/worn.py: what the cooked sidecar says is from
+/// these). The mapping is None where the file doesn't tell it: a model step that leaves the materials to its base model.
+fn named_models(tree: &ModTree) -> Vec<Named> {
+    fn take(out: &mut Vec<Named>, look: &Value) {
         let attach = look.get("attach").and_then(Value::as_str);
         let mats = read_materials(look.get("materials"));
+        let bones = look.get("bones").and_then(Value::as_str).map(str::trim).filter(|b| !b.is_empty());
         let files = [look.get("model"), look.get("female")];
         let variants = look.get("variants").and_then(Value::as_object).into_iter().flat_map(Map::values);
         for f in files.into_iter().flatten().chain(variants).filter_map(Value::as_str) {
-            out.push((model_name(f), attach.map(str::to_string), mats.clone()));
+            out.push((model_name(f), attach.map(str::to_string), Some(mats.clone()), Some(bones.map(str::to_string))));
         }
     }
     let mut out = Vec::new();
@@ -227,7 +239,7 @@ fn named_models(tree: &ModTree) -> Vec<(String, Option<String>, BTreeMap<String,
                 let file = step.get("gltf").and_then(|g| g.as_str().or_else(|| g.as_array().and_then(|a| a.first()).and_then(Value::as_str)));
                 let name = step.get("name").and_then(Value::as_str).map(model_name).or_else(|| file.map(model_name));
                 if let Some(n) = name {
-                    out.push((n, attach, mats));
+                    out.push((n, attach, (!mats.is_empty() || step.get("base").is_none()).then_some(mats), None));
                 }
             }
             _ => {}
@@ -241,6 +253,20 @@ fn named_models(tree: &ModTree) -> Vec<(String, Option<String>, BTreeMap<String,
             entries(sec).filter_map(|c| c.get("look")).for_each(|v| take(&mut out, v));
         }
         entries("armorSets").filter_map(Value::as_object).flat_map(Map::values).for_each(|v| take(&mut out, v));
+    }
+    out
+}
+
+/// The model file of each of the mod's bone sets its blocks files give (`boneSets.<name>.model`).
+fn bone_set_models(tree: &ModTree) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for f in block_files(tree) {
+        let Some(doc) = read_jsonc(tree, &f, MAX_BLOCKS) else { continue };
+        for (name, set) in doc.get("boneSets").and_then(Value::as_object).into_iter().flatten() {
+            if let Some(m) = set.get("model").and_then(Value::as_str) {
+                out.entry(name.clone()).or_insert_with(|| m.to_string());
+            }
+        }
     }
     out
 }
@@ -288,24 +314,20 @@ fn sidecars(tree: &ModTree, mod_id: &str, data: Option<&Path>) -> Vec<Value> {
     texts.iter().filter_map(|b| serde_json::from_slice(b).ok()).collect()
 }
 
-/// If a cooked sidecar's `materials` array names exactly one unique material GUID, map `"*"` to it as a fallback for
-/// mods whose block report predates `worn.materials` and whose block is defined in C# rather than JSON.
-fn sidecar_single_material(v: &Value) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    let Some(arr) = v.get("materials").and_then(Value::as_array) else { return out };
-    let mut first: Option<String> = None;
+/// If a cooked sidecar's `materials` array names exactly one unique material GUID, map `"*"` to it, for a model whose
+/// materials no file of the mod tells. Several (which glTF material has which is not in the sidecar): None.
+fn sidecar_single_material(v: &Value) -> Option<BTreeMap<String, String>> {
+    let arr = v.get("materials").and_then(Value::as_array)?;
+    let mut first: Option<&str> = None;
     for item in arr {
-        let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) else { return out };
-        match &first {
-            None => first = Some(s.to_string()),
+        let s = item.as_str().map(str::trim).filter(|s| !s.is_empty())?;
+        match first {
+            None => first = Some(s),
             Some(prev) if prev.eq_ignore_ascii_case(s) => {}
-            Some(_) => return out,
+            Some(_) => return None,
         }
     }
-    if let Some(m) = first {
-        out.insert("*".into(), m);
-    }
-    out
+    first.map(|m| BTreeMap::from([("*".to_string(), m.to_string())]))
 }
 
 /// One mod's models: its glTF files by derived GUID and the cooked sidecars', copied once each.
@@ -314,10 +336,14 @@ struct Models<'a> {
     tree: Rc<ModTree>,
     dest: PathBuf,
     url: String,
-    /// GUID (lower case) -> (file relative to the mod, attach, material hints from recipe/blocks/sidecar)
-    by_guid: HashMap<String, (String, Option<String>, BTreeMap<String, String>)>,
+    /// GUID (lower case) -> (file relative to the mod, attach, the materials its cook takes: the recipe's step for the
+    /// file, else the first look in a blocks file that names it, else the cooked sidecar's; None: none of them says)
+    by_guid: HashMap<String, NamedModel>,
     /// GUID a look of this mod has for a model -> the model's name and the other GUID its cooked file says
     strays: HashMap<String, (String, String)>,
+    /// GUID of a model on bones of the mod's own -> the set's name (empty: only its cooked file says so)
+    boned: HashMap<String, String>,
+    rigs: HashMap<String, String>,
     done: HashMap<String, Value>,
     copied: HashSet<String>,
     files: usize,
@@ -328,18 +354,28 @@ struct Models<'a> {
 impl<'a> Models<'a> {
     fn new(tree: Rc<ModTree>, mod_id: &'a str, folder: &str, out: &Path, data: Option<&Path>) -> Self {
         let files = tree.gltf_files(MAX_WALK, MAX_DEPTH);
-        let mut by_guid: HashMap<String, (String, Option<String>, BTreeMap<String, String>)> = HashMap::new();
+        let mut by_guid: HashMap<String, NamedModel> = HashMap::new();
         let lower: HashMap<String, String> = files.iter().map(|f| (model_name(f).to_ascii_lowercase(), f.clone())).collect();
         let mut hints: HashMap<String, String> = HashMap::new();
         let mut mat_hints: HashMap<String, BTreeMap<String, String>> = HashMap::new();
         let named = named_models(&tree);
-        for (name, attach, mats) in &named {
+        let mut bone_hints: HashMap<String, Option<String>> = HashMap::new();
+        let mut boned: HashMap<String, String> = HashMap::new();
+        for (name, attach, mats, bones) in &named {
             let key = name.to_ascii_lowercase();
             if let Some(a) = attach {
                 hints.entry(key.clone()).or_insert_with(|| a.clone());
             }
-            if !mats.is_empty() {
-                mat_hints.entry(key).or_insert_with(|| mats.clone());
+            // as in the cook, the first worn step or look to name the file says, also that it is on the player's bones
+            if let Some(b) = bones {
+                bone_hints.entry(key.clone()).or_insert_with(|| b.clone());
+                if let Some(set) = &bone_hints[&key] {
+                    boned.entry(derive_guid(mod_id, "model", name)).or_insert_with(|| set.clone());
+                }
+            }
+            // the first to name the file, as in the cook, also when it maps nothing (the glTF's own are cooked then)
+            if let Some(m) = mats {
+                mat_hints.entry(key).or_insert_with(|| m.clone());
             }
         }
         let mut strays: HashMap<String, (String, String)> = HashMap::new();
@@ -350,7 +386,11 @@ impl<'a> Models<'a> {
             let key = name.replace('\\', "/").to_ascii_lowercase();
             let Some(file) = lower.get(&key) else { continue };
             let attach = hints.get(&key).cloned().or_else(|| v.get("attach").and_then(Value::as_str).map(str::to_string));
-            let mats = mat_hints.get(&key).cloned().unwrap_or_else(|| sidecar_single_material(&v));
+            let mats = mat_hints.get(&key).cloned().or_else(|| sidecar_single_material(&v));
+            let set = bone_hints.get(&key).cloned().flatten();
+            if set.is_some() || v.get("boneSet").is_some_and(Value::is_object) {
+                boned.insert(guid.to_ascii_lowercase(), set.unwrap_or_default());
+            }
             by_guid.insert(guid.to_ascii_lowercase(), (file.clone(), attach, mats));
             let ours = derive_guid(mod_id, "model", &name.replace('\\', "/"));
             if !guid.eq_ignore_ascii_case(&ours) {
@@ -359,21 +399,25 @@ impl<'a> Models<'a> {
         }
         // one that fits is there too (a package's own beside those the cook made)
         strays.retain(|ours, _| !by_guid.contains_key(ours));
-        for (name, _, _) in &named {
+        for (name, _, _, _) in &named {
             let key = name.to_ascii_lowercase();
             if let Some(file) = lower.get(&key) {
                 by_guid.entry(derive_guid(mod_id, "model", name)).or_insert_with(|| {
-                    (file.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned().unwrap_or_default())
+                    (file.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned())
                 });
             }
         }
         for f in &files {
             let name = model_name(f);
             let key = name.to_ascii_lowercase();
+            if let Some(Some(b)) = bone_hints.get(&key) {
+                boned.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| b.clone());
+            }
             by_guid.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| {
-                (f.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned().unwrap_or_default())
+                (f.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned())
             });
         }
+        let rigs = if boned.is_empty() { HashMap::new() } else { bone_set_models(&tree) };
         Models {
             mod_id,
             tree,
@@ -381,6 +425,8 @@ impl<'a> Models<'a> {
             url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(folder)),
             by_guid,
             strays,
+            boned,
+            rigs,
             done: HashMap::new(),
             copied: HashSet::new(),
             files: 0,
@@ -388,8 +434,11 @@ impl<'a> Models<'a> {
         }
     }
 
-    /// A model entry as look-parts.js reads it: `{item}`, `{gltf, morphs, attach[, materials]}`, or null (not found, not copied).
-    /// `item_mats` are the look block's own `worn.materials` (from the block report), which take precedence over hints.
+    /// A model entry as look-parts.js reads it: `{item}`, `{gltf, morphs, attach[, materials][, bones, rig]}`, or null (not
+    /// found, not copied).
+    /// The materials are the ones the model's cook takes ([`Models::by_guid`]: one cooked model per file, whichever looks
+    /// have it). `item_mats`, the look block's own `worn.materials` (from the block report), count where none of those says:
+    /// a look in code whose file has no step yet.
     fn entry(&mut self, v: Option<&Value>, what: &str, item_mats: &BTreeMap<String, String>, problems: &mut Vec<String>) -> Value {
         let Some(s) = v.and_then(Value::as_str) else { return Value::Null };
         if let Some(name) = s.strip_prefix("item:") {
@@ -407,7 +456,18 @@ impl<'a> Models<'a> {
             }
             let e = match self.by_guid.get(&guid).cloned() {
                 Some((file, attach, _)) => match self.copy(&file, problems) {
-                    Some((url, morphs)) => json!({ "gltf": url, "morphs": morphs, "attach": attach }),
+                    Some((url, morphs)) => {
+                        let mut e = json!({ "gltf": url, "morphs": morphs, "attach": attach });
+                        if let Some(set) = self.boned.get(&guid).cloned() {
+                            e["bones"] = json!(true);
+                            // where the set's bones are, for a rigid model on one of them
+                            let rig = self.rigs.get(&set).cloned().filter(|_| e["attach"].is_string());
+                            if let Some((url, _)) = rig.and_then(|f| self.copy(&f, problems)) {
+                                e["rig"] = json!(url);
+                            }
+                        }
+                        e
+                    }
                     None => Value::Null,
                 },
                 None => {
@@ -420,12 +480,8 @@ impl<'a> Models<'a> {
         };
         let mut e = base;
         if let Some(obj) = e.as_object_mut() {
-            let mats = if !item_mats.is_empty() {
-                Some(item_mats)
-            } else {
-                self.by_guid.get(&guid).map(|(_, _, m)| m).filter(|m| !m.is_empty())
-            };
-            if let Some(mats) = mats {
+            let mats = self.by_guid.get(&guid).and_then(|(_, _, m)| m.as_ref()).unwrap_or(item_mats);
+            if !mats.is_empty() {
                 obj.insert("materials".into(), json!(mats));
             }
         }
@@ -544,10 +600,12 @@ const MAX_BLOCKS: u64 = 4 << 20;
 const MAX_DLL: u64 = 64 << 20;
 /// The largest preview picture copied.
 const MAX_PICTURE: u64 = 8 << 20;
-/// The block sections of `blocks/*.json` that make looks (FurnitureModel's hair, beards and bodyParts; CharacterLookBlocks).
-const LOOK_SECTIONS: [&str; 5] = ["characterColors", "characterPresets", "hair", "beards", "bodyParts"];
+/// The block sections of `blocks/*.json` that make looks (FurnitureModel's hair, beards, bodyParts and bodyPlaces;
+/// CharacterLookBlocks).
+const LOOK_SECTIONS: [&str; 6] = ["characterColors", "characterPresets", "hair", "beards", "bodyParts", "bodyPlaces"];
 /// The block types a mod's code makes looks with: their names in its entry DLL's metadata say it has looks to read.
-const LOOK_TYPES: [&[u8]; 5] = [b"HairBlock\0", b"BeardBlock\0", b"BodyPartBlock\0", b"CharacterColorBlock\0", b"CharacterPresetBlock\0"];
+const LOOK_TYPES: [&[u8]; 6] = [b"HairBlock\0", b"BeardBlock\0", b"BodyPartBlock\0", b"BodyPlaceBlock\0", b"CharacterColorBlock\0",
+    b"CharacterPresetBlock\0"];
 
 /// The game's hairstyles and beards by debug name (lower case): a mod style that is `like` one has it as its base, the
 /// style the game's bytes keep under it (Kiln.Blocks HairBlocks: CharacterCatalog.GameStyleNamed).
@@ -669,8 +727,9 @@ fn unlock_of(v: Option<&Value>) -> Value {
 /// The looks of the installed mods (the first of an id wins, any case; an id that is not a plain file name is skipped
 /// with a problem), their models and preview pictures copied into `<out>/looks/<folder>/` ([`look_dir`]). `mods` are the
 /// overlay's mods and the enabled ones without content (`ModdedInputs::looks`), in the order [`super::modded::look_sources`]
-/// gives (enabled first). Returns `looks.json`'s content: `{format: 1, mods, items, colors, presets, problems}`
-/// (look-parts.js readModLooks). `mods[]` says for each mod whether the game loads it (`enabled`: not only in the library),
+/// gives (enabled first). Returns `looks.json`'s content: `{format: 1, mods, items, placed, places, regions, colors,
+/// presets, problems}` (look-parts.js readModLooks): `items` are the looks of the game's own slots, `placed` the parts in
+/// mods' places. `mods[]` says for each mod whether the game loads it (`enabled`: not only in the library),
 /// whether its looks are known (`report`) and, when not, whether it has looks Kiln has not read yet (`pending`: start the
 /// game once with it on).
 pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
@@ -681,6 +740,9 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
 /// problems it found before them.
 fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out: &Path, trees: &mut Trees, found: &[String]) -> Value {
     let mut items = Vec::new();
+    let mut placed = Vec::new();
+    let mut places = Vec::new();
+    let mut regions = Vec::new();
     let mut colors = Vec::new();
     let mut presets = Vec::new();
     let mut listed = Vec::new();
@@ -739,10 +801,11 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
         let named = |name: &str| files.names.get(name).map(|n| json!(n)).unwrap_or(Value::Null);
         for (name, b) in blocks {
             let key = format!("{mid}:{name}");
+            let in_place = b.get("placedPart").filter(|p| p.get("place").is_some_and(Value::is_string));
             let look = match (b.get("bodyLook").and_then(Value::as_str), b.get("bodyPart").and_then(Value::as_str)) {
                 (Some(k @ ("hair" | "beard")), _) => Some(k),
                 (_, Some(_)) => Some("part"),
-                _ => None,
+                _ => in_place.map(|_| "placed"),
             };
             if let Some(kind) = look {
                 let item = b.pointer("/items/0");
@@ -790,7 +853,39 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
                 if let Some(f) = names(worn.get("fits")) {
                     o.insert("fits".into(), f);
                 }
-                items.push(Value::Object(o));
+                // the regions of the body it hides, by full name
+                if let Some(r) = names(worn.get("hidesRegions")) {
+                    o.insert("regions".into(), r);
+                }
+                let Some(p) = in_place else {
+                    items.push(Value::Object(o));
+                    continue;
+                };
+                // a part in a place: no slot of the game's, and what hides it and which gradient it takes
+                for k in ["kind", "slot", "base", "colors", "unlock"] {
+                    o.remove(k);
+                }
+                o.insert("place".into(), p["place"].clone());
+                for k in ["hiddenWith", "hiddenBy", "hiddenFor"] {
+                    if let Some(v) = names(p.get(k)) {
+                        o.insert(k.into(), v);
+                    }
+                }
+                if let Some(g @ ("hair" | "beard")) = p.get("gradient").and_then(Value::as_str) {
+                    o.insert("gradient".into(), json!(g));
+                }
+                placed.push(Value::Object(o));
+                continue;
+            }
+            if let Some(p) = b.get("bodyPlace").filter(|p| p.is_object()) {
+                // its full name is the block's report key (a renamed block keeps its earlier one)
+                let key = p.get("key").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| key.clone());
+                places.push(json!({ "key": key, "mod": mid, "name": p.get("name"), "description": p.get("description"),
+                    "unlock": unlock_of(p.get("unlock")), "enabled": enabled }));
+            }
+            if let Some(r) = b.get("bodyRegion").filter(|r| r.is_object()) {
+                let key = r.get("key").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| key.clone());
+                regions.push(json!({ "key": key, "mod": mid, "name": r.get("name"), "of": r.get("of"), "enabled": enabled }));
             }
             if let Some(c) = b.get("characterColor").filter(|c| c.is_object()) {
                 colors.push(json!({ "id": c.get("id"), "key": key, "mod": mid, "kind": c.get("kind"), "color": c.get("color"),
@@ -808,7 +903,8 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
         }
     }
     problems.truncate(50);
-    json!({ "format": 1, "mods": listed, "items": items, "colors": colors, "presets": presets, "problems": problems })
+    json!({ "format": 1, "mods": listed, "items": items, "placed": placed, "places": places, "regions": regions,
+        "colors": colors, "presets": presets, "problems": problems })
 }
 
 /// Writes `<out>/looks.json` (and the models under `<out>/looks/`): `out` is the new `modded/` folder being made.
@@ -896,6 +992,76 @@ mod tests {
             "name": "Kiln_Hair" }], "bodyLook": "hair", "worn": { "model": derive_guid(id, "model", "models/hair") } } } });
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         build(&[ModSource { id: id.into(), dir: dir.to_path_buf(), origin: "profile".into() }], Some(&game), &root.join("out/modded"))
+    }
+
+    #[test]
+    fn places_parts_in_places_regions_and_own_bones_are_read() {
+        let root = tmp("places");
+        let game = root.join("game");
+        let dir = root.join("mods/fox");
+        let id = "fox";
+        let model = glb(&json!({ "asset": { "version": "2.0" } }));
+        for m in ["tail", "tail-set", "ears", "wing", "plain"] {
+            put(&dir.join(format!("models/{m}.glb")), &model);
+        }
+        put(&dir.join("blocks/fox.json"), br#"{ "boneSets": { "tail-bones": { "model": "models/tail-set.glb" } },
+            "bodyPlaces": { "tail": { "name": "Tail" } },
+            "bodyParts": { "fox-tail": { "name": "Fox Tail", "place": "tail",
+                "look": { "model": "models/tail.glb", "bones": "tail-bones", "attach": "tail_2" } } },
+            "wornLooks": { "fox-plain": { "model": "models/plain.glb", "bones": "tail-bones" } } }"#);
+        // the recipe's step for a file says how it is cooked, so also that this one is on the player's bones
+        put(&dir.join("assets/cook.json"), br#"{ "format": 1, "tool": "modelcook", "steps": [{ "op": "worn", "model": "models/plain.glb" }] }"#);
+        let g = |p: &str| derive_guid(id, "model", p);
+        // a wing cooked on bones of its own, named by no blocks file (a mod's code made its block)
+        let wing = "61111111-2222-5333-8444-555555555555";
+        put(&dir.join("assets/cooked/models_wing.model.json"), serde_json::to_vec(&json!({ "format": 1, "guid": wing,
+            "name": "models/wing", "boneSet": { "number": 7 } })).unwrap().as_slice());
+        let report = json!({ "format": 1, "mod": id, "blocks": {
+            "tail": { "bodyPlace": { "key": "fox:tail", "name": "Tail", "description": null, "unlock": "Always" } },
+            "ears": { "bodyPlace": { "key": "fox:old-ears", "name": "Ears", "unlock": "Mods only" } },
+            "human-ears": { "bodyRegion": { "key": "fox:human-ears", "name": "Ears", "of": "Head", "shape": "0" } },
+            "fox-tail": { "items": [{ "guid": "41111111-2222-3333-4444-555555555555", "name": "Kiln_FoxTail", "displayName": "Fox Tail" }],
+                "worn": { "model": g("models/tail") },
+                "placedPart": { "place": "fox:tail", "hiddenWith": ["Waist"], "gradient": "hair" } },
+            "fox-ears": { "items": [{ "guid": "51111111-2222-3333-4444-555555555555", "name": "Kiln_FoxEars" }],
+                "worn": { "model": g("models/ears"), "hides": [], "fits": [], "hidesRegions": ["fox:human-ears"] },
+                "placedPart": { "place": "fox:old-ears", "hiddenFor": ["Hood"] } },
+            "fox-wing": { "items": [{ "guid": "71111111-2222-3333-4444-555555555555", "name": "Kiln_FoxWing" }],
+                "worn": { "model": wing }, "placedPart": { "place": "other:back" } },
+            "fox-plain": { "items": [{ "guid": "81111111-2222-3333-4444-555555555555", "name": "Kiln_FoxPlain" }],
+                "worn": { "model": g("models/plain") }, "placedPart": { "place": "fox:tail" } } } });
+        put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
+        let v = build(&[ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }], Some(&game), &root.join("out/modded"));
+        assert_eq!(v["items"], json!([]), "{v}");
+        assert_eq!(v["places"], json!([
+            { "key": "fox:old-ears", "mod": "fox", "name": "Ears", "description": null, "unlock": "Mods only", "enabled": true },
+            { "key": "fox:tail", "mod": "fox", "name": "Tail", "description": null, "unlock": null, "enabled": true }]), "{v}");
+        assert_eq!(v["regions"], json!([{ "key": "fox:human-ears", "mod": "fox", "name": "Ears", "of": "Head", "enabled": true }]), "{v}");
+        let placed = v["placed"].as_array().unwrap();
+        let by = |k: &str| placed.iter().find(|p| p["key"] == format!("fox:{k}")).unwrap_or_else(|| panic!("{k}: {v}"));
+        assert_eq!(placed.len(), 4, "{v}");
+        assert_eq!(by("fox-plain")["model"], json!({ "gltf": "modded/looks/fox/models/plain.glb", "morphs": [], "attach": null }), "{v}");
+        let tail = by("fox-tail");
+        assert_eq!((tail["place"].as_str(), tail["displayName"].as_str(), tail["gradient"].as_str()), (Some("fox:tail"), Some("Fox Tail"), Some("hair")));
+        assert_eq!(tail["hiddenWith"], json!(["Waist"]));
+        assert_eq!(tail["model"], json!({ "gltf": "modded/looks/fox/models/tail.glb", "morphs": [], "attach": "tail_2", "bones": true,
+            "rig": "modded/looks/fox/models/tail-set.glb" }), "{v}");
+        assert!(root.join("out/modded/looks/fox/models/tail-set.glb").is_file());
+        for gone in ["kind", "slot", "base", "colors", "unlock"] {
+            assert!(tail.get(gone).is_none(), "{gone}: {tail}");
+        }
+        let ears = by("fox-ears");
+        assert_eq!((ears["regions"].clone(), ears["hiddenFor"].clone()), (json!(["fox:human-ears"]), json!(["Hood"])));
+        assert_eq!(ears["model"], json!({ "gltf": "modded/looks/fox/models/ears.glb", "morphs": [], "attach": null }));
+        // another mod's place; the cooked file alone says the model has bones of its own
+        assert_eq!(by("fox-wing")["place"], "other:back");
+        assert_eq!(by("fox-wing")["model"]["bones"], json!(true), "{v}");
+        // a mod that only makes places has looks Kiln has not read yet
+        let only = root.join("mods/stands");
+        put(&only.join("blocks/a.json"), br#"{ "bodyPlaces": { "back": { "name": "Back" } } }"#);
+        let v = build(&[ModSource { id: "stands".into(), dir: only, origin: "profile".into() }], Some(&game), &root.join("out2/modded"));
+        assert_eq!(v["mods"][0]["pending"], json!(true), "{v}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A folder link inside the mod that leads out of it: a .gltf naming a file through it is refused and nothing outside
@@ -1265,11 +1431,11 @@ mod tests {
         let skin_guid = "00000000-0000-0000-0000-00000000b0d1";
         let face_guid = "00000000-0000-0000-0000-00000000fac3";
         let blank = glb(&json!({ "asset": { "version": "2.0" } }));
-        for name in ["brow", "brow_jaw3", "ears", "horns", "claws", "multi", "shared", "shared_hint"] {
+        for name in ["brow", "brow_jaw3", "ears", "horns", "claws", "multi", "shared", "shared_hint", "bare", "based"] {
             put(&dir.join(format!("models/{name}.glb")), &blank);
         }
         // blocks/*.json gives `ears` its materials and gives `horns` one that assets/cook.json overrides;
-        // `shared_override` gives `shared` a named hint that must NOT bleed into another block's own `worn.materials: {"*": ...}`
+        // `shared_hint` is a file two blocks use: the cook makes one model of it, with the data file's materials
         put(&dir.join("blocks/parts.json"), serde_json::to_vec(&json!({
             "format": 1,
             "bodyParts": {
@@ -1281,7 +1447,11 @@ mod tests {
         // cook.json overrides `horns`
         put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({
             "format": 1, "tool": "modelcook",
-            "steps": [{ "op": "worn", "model": "models/horns.glb", "materials": { "*": skin_guid } }]
+            "steps": [
+                { "op": "worn", "model": "models/horns.glb", "materials": { "*": skin_guid } },
+                { "op": "worn", "model": "models/bare.glb" },
+                { "op": "model", "gltf": "../models/based.glb", "name": "models/based", "base": "body" }
+            ]
         })).unwrap().as_slice());
         // sidecars: single unique material falls back to "*", multiple distinct materials do not guess
         let claws_guid = derive_guid(id, "model", "models/claws");
@@ -1292,6 +1462,10 @@ mod tests {
         put(&dir.join("assets/cooked/models_multi.model.json"), serde_json::to_vec(&json!({
             "format": 1, "guid": multi_guid, "name": "models/multi", "materials": [skin_guid, face_guid]
         })).unwrap().as_slice());
+        let based_guid = derive_guid(id, "model", "models/based");
+        put(&dir.join("assets/cooked/models_based.model.json"), serde_json::to_vec(&json!({
+            "format": 1, "guid": based_guid, "name": "models/based", "materials": [skin_guid]
+        })).unwrap().as_slice());
         let g = |p: &str| derive_guid(id, "model", p);
         let report = json!({ "format": 1, "mod": id, "blocks": {
             "brow": { "items": [{ "guid": "10000001-0000-4000-8000-000000000001", "name": "Kiln_Brow" }], "bodyPart": "EyeBrow",
@@ -1300,7 +1474,7 @@ mod tests {
             "ears": { "items": [{ "guid": "10000002-0000-4000-8000-000000000002", "name": "Kiln_Ears" }], "bodyPart": "EyeBrow",
                 "worn": { "model": g("models/ears") } },
             "horns": { "items": [{ "guid": "10000003-0000-4000-8000-000000000003", "name": "Kiln_Horns" }], "bodyPart": "Head",
-                "worn": { "model": g("models/horns") } },
+                "worn": { "model": g("models/horns"), "materials": { "*": face_guid } } },
             "claws": { "items": [{ "guid": "10000004-0000-4000-8000-000000000004", "name": "Kiln_Claws" }], "bodyPart": "Hands",
                 "worn": { "model": claws_guid } },
             "multi": { "items": [{ "guid": "10000005-0000-4000-8000-000000000005", "name": "Kiln_Multi" }], "bodyPart": "Hands",
@@ -1310,7 +1484,11 @@ mod tests {
             "shared_b": { "items": [{ "guid": "10000007-0000-4000-8000-000000000007", "name": "Kiln_SharedB" }], "bodyPart": "Hands",
                 "worn": { "model": g("models/shared") } },
             "shared_own": { "items": [{ "guid": "10000008-0000-4000-8000-000000000008", "name": "Kiln_SharedOwn" }], "bodyPart": "Hands",
-                "worn": { "model": g("models/shared_hint"), "materials": { "*": skin_guid } } }
+                "worn": { "model": g("models/shared_hint"), "materials": { "*": skin_guid } } },
+            "bare": { "items": [{ "guid": "10000009-0000-4000-8000-000000000009", "name": "Kiln_Bare" }], "bodyPart": "Hands",
+                "worn": { "model": g("models/bare"), "materials": { "*": skin_guid } } },
+            "based": { "items": [{ "guid": "1000000a-0000-4000-8000-00000000000a", "name": "Kiln_Based" }], "bodyPart": "Hands",
+                "worn": { "model": based_guid, "materials": { "*": face_guid } } }
         } });
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
@@ -1326,8 +1504,12 @@ mod tests {
         // item-level worn.materials does not leak through the per-model cache onto another block using the same glTF
         assert_eq!(item("shared_a")["model"]["materials"], json!({ "*": skin_guid }));
         assert!(item("shared_b")["model"].get("materials").is_none());
-        // item-level worn.materials replaces fallback per-model hints instead of merging under another block's named key
-        assert_eq!(item("shared_own")["model"]["materials"], json!({ "*": skin_guid }));
+        // what the cook takes them from counts, not what a look in code says: the data file that names the file first ...
+        assert_eq!(item("shared_own")["model"]["materials"], json!({ "Skin": face_guid }));
+        // ... a recipe step without materials (the cook makes them from the glTF's own) ...
+        assert!(item("bare")["model"].get("materials").is_none());
+        // ... and for a step that only names a base model, the cooked file
+        assert_eq!(item("based")["model"]["materials"], json!({ "*": skin_guid }));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

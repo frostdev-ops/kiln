@@ -215,13 +215,21 @@ internal sealed class LookShapeValue
     public float? Colliders { get; set; }
     public float? Step { get; set; }
     public float? Camera { get; set; }
+    /// <summary>Since 0.2.0-dev.33.34. Not written without them, so a shape without proportions saves as before.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LookProportionsValue? Proportions { get; set; }
 
-    internal LookShapeValue Copy() => (LookShapeValue)MemberwiseClone();
+    internal LookShapeValue Copy()
+    {
+        var copy = (LookShapeValue)MemberwiseClone();
+        copy.Proportions = Proportions?.Copy();
+        return copy;
+    }
 
     internal static LookShapeValue? From(BodyShape shape) => shape.IsNormal ? null : new LookShapeValue
     {
         Height = shape.Height, Width = shape.Width, Labels = shape.Labels, Colliders = shape.Colliders, Step = shape.Step,
-        Camera = shape.Camera,
+        Camera = shape.Camera, Proportions = LookProportionsValue.From(shape.Proportions),
     };
 
     /// <summary>The shape; a saved factor that isn't finite and above 0 (an edited file) reads as the game's size there.</summary>
@@ -229,6 +237,7 @@ internal sealed class LookShapeValue
     {
         Height = BodyShape.Valid(Height) ? Height : 1f,
         Width = Opt(Width), Labels = Opt(Labels), Colliders = Opt(Colliders), Step = Opt(Step), Camera = Opt(Camera),
+        Proportions = Proportions?.ToProportions(),
     };
 
     private static float? Opt(float? v) => v is { } f && BodyShape.Valid(f) ? f : null;
@@ -430,6 +439,7 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         try
         {
             BodyShapeSync.Set(entity, shape);
+            ProportionSync.Set(entity, shape);   // its proportions and width (kiln:body-proportions)
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -441,7 +451,11 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
 
     private bool _shapeFaultLogged;
 
-    public void ClearShapes() => BodyShapeSync.ClearAll();
+    public void ClearShapes()
+    {
+        BodyShapeSync.ClearAll();
+        ProportionSync.ClearAll();
+    }
 
     public void DrawPlaces(EntityId entity, PlacedDraw? draw)
     {

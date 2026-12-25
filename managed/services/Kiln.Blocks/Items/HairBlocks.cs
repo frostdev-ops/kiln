@@ -145,7 +145,7 @@ internal static partial class Compiler
         }
         if (look.Model is { } model)
         {
-            var m = WornModel(ctx, low, look, owner, model, "look.model", null, true);
+            var m = WornModel(ctx, low, look, owner, model, "look.model", null, true, gameSlot: true);
             worn["model"] = m;
             if (m.StartsWith("item:", StringComparison.Ordinal))
             {
@@ -162,14 +162,14 @@ internal static partial class Compiler
         var heard = FitsOf(kind);
         var variants = new List<(uint Mask, string Model)>();
         var files = new Dictionary<Fit, string>();
-        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false);
+        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false, gameSlot: true);
         foreach (var (fit, file) in look.Variants)
         {
             var p = $"look.variants[{FitConverter.Text(fit)}]";
             if (fit == Fit.None) throw new BlockError(ctx.Block, "look.variants", "a variant says which fit it is for: the plain case is model");
             if ((fit & ~heard) != 0) throw new BlockError(ctx.Block, p, $"{(kind == BodyLook.Hair ? "hair" : "a beard")} is never drawn for {string.Join(", ", FitNames(fit & ~heard))}, only for {string.Join(", ", FitNames(heard))}");
             if (files.ContainsKey(fit)) throw new BlockError(ctx.Block, p, "says the same as female");
-            files[fit] = WornModel(ctx, low, look, owner, file, p, null, false);
+            files[fit] = WornModel(ctx, low, look, owner, file, p, null, false, gameSlot: true);
         }
         if (files.Count > 0)
         {
@@ -193,6 +193,7 @@ internal static partial class Compiler
             if (icon.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
             d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
         }
+        WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
         low.Json["worn"] = worn;
         low.Json["bodyLook"] = kind == BodyLook.Hair ? "hair" : "beard";

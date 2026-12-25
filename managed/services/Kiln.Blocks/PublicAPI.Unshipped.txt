@@ -1,6 +1,4 @@
 #nullable enable
-[KILNX037]Kiln.WornLook.Bones.get -> string?
-[KILNX037]Kiln.WornLook.Bones.init -> void
 [KILNX037]Kiln.BodyPartBlock.Gradient.get -> Kiln.PartGradient
 [KILNX037]Kiln.BodyPartBlock.Gradient.init -> void
 [KILNX037]Kiln.BodyPartBlock.HiddenBy.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPart>?
@@ -43,6 +41,14 @@
 [KILNX037]Kiln.BodyRegionBlock.Was.init -> void
 [KILNX037]Kiln.CharacterPresetBlock.Places.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, string!>!
 [KILNX037]Kiln.CharacterPresetBlock.Places.init -> void
+[KILNX037]Kiln.ModelChainBlock.AngleLimit.get -> double?
+[KILNX037]Kiln.ModelChainBlock.AngleLimit.init -> void
+[KILNX037]Kiln.ModelChainBlock.GravityScale.get -> double?
+[KILNX037]Kiln.ModelChainBlock.GravityScale.init -> void
+[KILNX037]Kiln.ModelChainBlock.Inertia.get -> double?
+[KILNX037]Kiln.ModelChainBlock.Inertia.init -> void
+[KILNX037]Kiln.ModelChainBlock.Reach.get -> System.Collections.Generic.IReadOnlyList<double>?
+[KILNX037]Kiln.ModelChainBlock.Reach.init -> void
 [KILNX037]Kiln.PartGradient
 [KILNX037]Kiln.PartGradient.Beard = 2 -> Kiln.PartGradient
 [KILNX037]Kiln.PartGradient.Hair = 1 -> Kiln.PartGradient
@@ -57,6 +63,8 @@
 [KILNX037]Kiln.RegionVolume.Radii.get -> System.Collections.Generic.IReadOnlyList<double>!
 [KILNX037]Kiln.RegionVolume.Radii.init -> void
 [KILNX037]Kiln.RegionVolume.RegionVolume() -> void
+[KILNX037]Kiln.WornLook.Bones.get -> string?
+[KILNX037]Kiln.WornLook.Bones.init -> void
 [KILNX037]Kiln.WornLook.HidesRegions.get -> System.Collections.Generic.IReadOnlyList<string!>?
 [KILNX037]Kiln.WornLook.HidesRegions.init -> void
 [KILNX037]override Kiln.BodyPlaceBlock.Equals(object? obj) -> bool

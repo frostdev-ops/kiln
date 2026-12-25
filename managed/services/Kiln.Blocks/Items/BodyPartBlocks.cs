@@ -327,6 +327,7 @@ internal static partial class Compiler
                 ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
             d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
         }
+        WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
         low.Json["worn"] = worn;
         low.Json["bodyPart"] = bp.Part.ToString();
@@ -339,6 +340,14 @@ internal static partial class Compiler
         low.AfterCommit(() => CharacterCatalog.RegisterPart(partId, partSlot, blockKey, displayName, modId));
         if (regions.Length > 0) low.AfterCommit(() => BodyPlaceCatalog.RegisterSlotRegions(modId, name, partId.Value, regions));
         return new BlockHandle<BodyPartBlock>(ctx.Mod.Id, name, d.Guid, d.Game, bp);
+    }
+
+    // worn["bones"] of the block report: the set by its full name, as the report's other names are, only where a look has one
+    private static void WriteWornBones(JsonObject worn, WornLook look, string owner)
+    {
+        if (string.IsNullOrWhiteSpace(look.Bones)) return;
+        var set = look.Bones.Trim();
+        worn["bones"] = set.Contains(':') ? set : $"{owner}:{set}";
     }
 
     private static JsonArray Names(IEnumerable<string> names) => new(names.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray());
@@ -474,6 +483,7 @@ internal static partial class Compiler
                 ctx.Need(ClientsLevel.Mod, "look.icon", "a PNG icon has to be on every player's game: nothing can send it (an item's icon, \"item:<name>\", asks no more than kiln)");
             d.Icon = BlockIcons.ItemIcon(ctx, icon, "look.icon", owner);
         }
+        WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
         low.Json["worn"] = worn;
         var placed = new JsonObject { ["place"] = place };

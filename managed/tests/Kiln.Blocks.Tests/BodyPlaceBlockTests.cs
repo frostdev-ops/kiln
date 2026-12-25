@@ -62,6 +62,63 @@ public sealed class BodyPlaceBlockTests : IDisposable
 
     private static string[] Strings(JsonNode? node) => node!.AsArray().Select(n => (string)n!).ToArray();
 
+    // ---- the sample ----
+
+    [Fact]
+    public void The_character_looks_samples_place_and_its_two_parts_compile()
+    {
+        // the runners build outside the checkout: the repository is found from this file, not from the test's folder
+        File_("blocks/places.json", File.ReadAllBytes(Path.Combine(BlockRangeTests.Repo(), "mods", "samples", "CharacterLooks", "blocks", "places.json")));
+        var mod = Mod("character-looks", "kiln");
+
+        var loaded = BlockJson.LoadMod(mod, _dir);
+        Assert.True(mod.Errors.Count == 0, string.Join(" | ", mod.Errors));
+        Assert.Equal(3, loaded);
+
+        Assert.Equal(["pixie-layer", "stubble-layer"], BodyPlaceCatalog.PartsOf("character-looks:layer").Select(p => p.Block));
+    }
+
+    // ---- kiln:bodyPlaces ----
+
+    [Fact]
+    public void The_registry_gets_the_mods_places_and_how_many_parts_go_there()
+    {
+        var prior = BodyPlaceRegistry.Give;
+        var given = new List<string>();
+        string? refuse = "no declared registry here, not here";
+        BodyPlaceRegistry.ResetForTests();
+        BodyPlaceRegistry.Give = (_, entries) =>
+        {
+            if (refuse is { } why) return why;
+            given.Add(entries.ToJsonString());
+            return null;
+        };
+        try
+        {
+            BodyPlaceRegistry.Retry();   // no place of a mod's: the game's slots are the declaration's own
+            Assert.Empty(given);
+
+            var mod = Mod();
+            Compiler.Define(mod, "back", new BodyPlaceBlock { Name = "Back" });
+            Compiler.Define(mod, "pack", new BodyPartBlock { Name = "Pack", Place = "back", Look = Like });
+            BodyPlaceRegistry.Retry();   // not taken: the same places are given again later
+            refuse = null;
+            BodyPlaceRegistry.Retry();
+            Assert.Equal($$$"""{"{{{ModId}}}:back":{"game":false,"parts":1}}""", Assert.Single(given));
+            BodyPlaceRegistry.Retry();
+            Assert.Single(given);
+
+            mod.Reset();
+            BodyPlaceRegistry.Retry();
+            Assert.Equal("{}", given[^1]);
+        }
+        finally
+        {
+            BodyPlaceRegistry.Give = prior;
+            BodyPlaceRegistry.ResetForTests();
+        }
+    }
+
     // ---- where a part goes ----
 
     [Theory]
@@ -90,6 +147,7 @@ public sealed class BodyPlaceBlockTests : IDisposable
         Compiler.Define(mod, "also", new BodyPartBlock { Name = "Also", Place = $"{ModId}:back", Look = Like });
 
         Assert.Equal($"{ModId}:spine", (string?)mod.Lowered["pack"]["placedPart"]!["place"]);
+        Assert.False(mod.Lowered["pack"]["worn"]!.AsObject().ContainsKey("bones"));
         Assert.Equal(["also", "pack"], BodyPlaceCatalog.PartsOf($"{ModId}:spine").Select(p => p.Block).Order());
         Assert.Equal("far", Assert.Single(BodyPlaceCatalog.PartsOf("other-mod:back")).Block);
         Assert.All(_published.Where(d => d.Item != BodyPlaceCatalog.FindPart("far")!.Item),
@@ -202,6 +260,8 @@ public sealed class BodyPlaceBlockTests : IDisposable
             Look = new WornLook { Model = "models/wing.glb", Bones = "wing-bones", Attach = "wing_root" },
         });
         Assert.Equal(BodyPlaceCatalog.NumberOf($"{ModId}:wing-bones"), Assert.Single(_published).Models[0].BoneSet);
+        // the launcher reads the set's full name from the report; a look without bones has no key at all
+        Assert.Equal($"{ModId}:wing-bones", (string?)mod.Lowered["wing"]["worn"]!["bones"]);
         var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "no-model", new BodyPartBlock
             { Name = "N", Place = "back", Look = new WornLook { Like = "VC_Hair_04_01_pixie", Bones = "wing-bones" } }));
         Assert.Equal("bones", e.Field);
