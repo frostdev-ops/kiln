@@ -8613,12 +8613,13 @@
         "KilnModelRefApi": {
           "align": 8,
           "fields": {
+            "describe": 32,
             "generation": 16,
             "header": 0,
             "resolve": 8,
             "status": 24
           },
-          "size": 32
+          "size": 40
         },
         "KilnModelRefStatus": {
           "align": 8,
@@ -8635,7 +8636,7 @@
           "size": 184
         }
       },
-      "sha256": "62d8a0487808dd2b7b2e4d73c2eece36c98909c7ac7bed50711843d374ca4880"
+      "sha256": "331a0d99e4f12eccb92ca2615b66ca59e8db1fa9d2e8a0d9fe236cebd11889c8"
     },
     "native/core/abi/services/kiln_native_image.h": {
       "function_macros": [],
@@ -17584,7 +17585,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "13b2f3f20ca03ff4a5d82abacb76139e927abe523ac54d4dc66b1229b1df3823",
+    "src/layout.rs": "3d3c12dc919077e95d20c710b424a8ebe68a50fc6897e6d71109295c1a58ebde",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17657,7 +17658,7 @@
     "src/services/kiln_markers_lab.rs": "e03f1722b7550af2260b4c0092d25a8df38d98222faa6d1b5b2980dbb35e0c3e",
     "src/services/kiln_markers_map.rs": "c01bcf1efd9dbd3e0679eb58d9c38ac7ad787982d7cdcf2322d210f2d30de764",
     "src/services/kiln_mod_values.rs": "b8ffa4c778b215cf6b6a9137e8b1ec0925ccdc0a9b23a916c352d9aeee00af90",
-    "src/services/kiln_model_ref.rs": "8bcfd56c2c1c3b022adf1e52842430c30c9a445ff2c281c73d805e623464d336",
+    "src/services/kiln_model_ref.rs": "031893b4de92fcfad4e075e898ec042ba54480740ba0e71fd9a1824536a4cc95",
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",

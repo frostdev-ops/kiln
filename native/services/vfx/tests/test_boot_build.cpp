@@ -25,7 +25,11 @@ static const char* fingerprint = "ok";
 static void set_status(const char*, const std::string&, const kvb::CookResult*) {}
 static void refuse_required(bool, bool, const std::string&) { ++refusals; }
 void build_forget();
-namespace kvx::mp { void forget() { ++mp_forgets; } }
+namespace kvx::mp {
+void forget() { ++mp_forgets; }
+static std::vector<std::string> served_effects;  // the effects serve() hands on to the check for missing models
+static void served(const std::string&, const std::string& what, const kvb::Guid&, const kvb::Bytes&) { served_effects.push_back(what); }
+}
 // boot.cpp tells the effect texture pool what it served (texture_pool_hook.h): a taken-back build must clear it
 static unsigned pool_clears = 0;
 namespace texpool { struct None {}; static void set_mods(const std::vector<None>& textures) { pool_clears += textures.empty(); } }
@@ -93,6 +97,7 @@ int main() {
     std::vector<BuildFailure> serving_failures;
     check(serve(r, nullptr, &serving_failures) && serving_failures.size() == 1 &&
           serving_failures.front().mod == "required-vfx", "ordinary serving retains the originating mod for its required prepare");
+    check(kvx::mp::served_effects.empty(), "an effect kiln.assets refused is not looked at again");
     build_serve(r, &required);
     check(refusals == 1, "failed serving reaches the required-participant refusal check");
     check(resources.empty() && blobs.empty(), "failed serving rolls back before returning");
@@ -111,7 +116,9 @@ int main() {
     build_forget();
     fail_type = 0;
     for (int round = 0; round < 3; ++round) {
+        kvx::mp::served_effects.clear();
         check(serve(r), "retry serves its resources");
+        check(kvx::mp::served_effects.size() == 1, "each effect kiln.assets took goes to the check for missing models");
         subscribe_reskins(&api, 1);
         g_material_records[{"reskin", "m"}] = {};
         g_reskin_watch.store(true); g_late_done.store(false); g_off.store(true);

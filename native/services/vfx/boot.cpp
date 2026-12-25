@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -35,6 +36,7 @@
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
 #include "lookup.h"
+#include "model_missing.h"
 #include "model_particle.h"
 #include "resource_read.h"
 #include "services/kiln_assets.h"
@@ -463,6 +465,49 @@ std::vector<std::string> mod_folders() {
     return out;
 }
 
+// The models the installed mods' files name (model_claims.h): content packs, blocks files, and the cooked models assets.json
+// ships. Model particles read it at the first model asked (model_particle.cpp), with read_mod's containment and limits.
+kvx::mp::Installed installed_models(const std::set<std::string>& excluded) {
+    kvx::mp::Installed out;
+    for (const std::string& dir : mod_folders()) {
+        try {
+            const fs::path d = to_path(dir);
+            std::error_code ec;
+            const fs::path manifest = d / L"kiln.mod.json";
+            const bool package = kiln::mod_files::package_content(g_api, d);
+            if (!fs::exists(manifest, ec) || (package && !kiln::mod_files::plain_package_path(d, manifest))) continue;
+            const ojson j = kvb::parse_relaxed(read_text(manifest));
+            if (!j.is_object() || !j.contains("id") || !j["id"].is_string()) continue;
+            kvb::ModInput files;
+            files.id = j["id"].get<std::string>();
+            if (excluded.count(files.id)) continue;
+            const std::optional<std::wstring> root = kvx_generated::containment_root(package, [&] {
+                OwnedHandle rh(open_for_read(d, true));
+                return rh.ok() ? final_path(rh.h) : std::wstring();
+            });
+            if (!root) continue;
+            add_limited(d, package, *root, d / L"content", "content", kvx_generated::kBlocks, &files);
+            add_limited(d, package, *root, d / L"blocks", "blocks", kvx_generated::kBlocks, &files);
+            add_limited(d, package, *root, d / L"blocks" / L"generated", "blocks/generated", kvx_generated::kGenerated, &files);
+            for (const auto& [name, text] : files.documents) {
+                const ojson doc = kvb::parse_relaxed(text);
+                if (name.rfind("content/", 0) == 0) out.pack(doc);
+                else out.blocks(files.id, doc);
+            }
+            const fs::path list = d / L"assets" / L"assets.json";
+            const auto size = fs::file_size(list, ec);
+            if (ec || size > kvx_generated::kBlocks.file_bytes || (package && !kiln::mod_files::plain_package_path(d, list))) continue;
+            const std::string text = read_text(list);
+            if (kvx_generated::depth_ok(text, kvx_generated::kBlocks.depth))
+                out.manifest(to_utf8(d / L"assets"), kvb::parse_relaxed(text),
+                             [&](const std::string& file) { return !package || kiln::mod_files::plain_package_path(d, to_path(file)); });
+        } catch (const std::exception& e) {  // one mod's files: its own models draw once a world has learned them
+            KV_W("vfx: %s: its files could not be read for its models: %s", dir.c_str(), e.what());
+        }
+    }
+    return out;
+}
+
 // "shaders": false turns every mod's own particle module off (Kiln's sprite draws those particles); "skipShaderMods" lists mods to do that for.
 void shader_switches(kvb::CookOptions* opt) {
     const std::string dir = api_path(KILN_PATH_CONFIG);
@@ -838,9 +883,11 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             if (failures && !s.mod.empty())
                 failures->push_back({s.mod, "vfx", s.what, "kiln.assets refused the VFX resource " + s.what + "; see kiln.log"});
             if (boot) return false;  // ordinary on_ready keeps its per-VFX fallback
-        } else if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0) {
-            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
+            continue;
         }
+        kvx::mp::served(s.mod, s.what, s.guid, s.data);
+        if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0)
+            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
     }
     return true;
 }
@@ -1171,8 +1218,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             g_modules = modules;
         }
         opt.modules = &modules;
-        // model particles (api-appearance D): the models an earlier session learned (model_particle.cpp)
-        kvx::mp::load(api, self);
+        // model particles (api-appearance D): the models an earlier session learned, or the mods' own files name (model_particle.cpp)
+        kvx::mp::load(api, self, [excluded = boot ? boot->excluded : std::set<std::string>{}] { return installed_models(excluded); });
         if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
         const char* fingerprint = diff.empty() && material_diff.empty() ? "ok" : "changed";
         const std::string fingerprint_detail = diff.empty() ? material_diff : diff;
@@ -1345,6 +1392,11 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         if (r.blocks.empty()) return;
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start
+        kvx::mp::check_served(api, self, [](const kvb::Guid& vfx, const Bytes& data) {  // an effect without a model nobody has
+            std::lock_guard lk(g_mu);
+            if (const auto it = g_built.find(vfx); it != g_built.end())
+                it->second.served = bytes_hash(data.data(), data.size()), it->second.served_size = static_cast<uint32_t>(data.size());
+        });
         g_late_done.store(false);
         if (r.mod_modules) KV_I("vfx: %u particle shader(s) of mods passed their checks and are served (kiln/config/vfx.json \"shaders\": false turns them off)", r.mod_modules);
         KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%s%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",
