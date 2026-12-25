@@ -448,8 +448,12 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
       });
     }
 
-    // Installed library mods: open the mod on Play, its row picked and its inspector open
+    // Installed library mods: open the mod on Play, its row picked and its inspector open. A settings part is in its
+    // mod's entry (the Mods list's pairing), found by either's name or id.
     for (const m of lib.data ?? []) {
+      const key = `${m.kind}/${m.id}`;
+      if (mods.rows.some((r) => r.key === key && r.pairedInto)) continue;
+      const part = mods.rows.find((r) => r.pairedInto === key);
       const name = m.name || m.id;
       items.push({
         id: `mod:${m.kind}:${m.id}`,
@@ -459,7 +463,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
         showSub: true,
         desc: m.versions[0]?.version ? `v${m.versions[0].version}` : m.id,
         badge: badge.mod,
-        keywords: `mod ${m.id} ${m.kind}`,
+        keywords: `mod ${m.id} ${m.kind}` + (part ? ` ${part.id} ${part.name}` : ""),
         icon: <ModIcon kind={m.kind} entry={iconRef(m.kind, m, null)} />,
         run: () => go(`/?filter=${encodeURIComponent(name)}&inspect=${encodeURIComponent(`${m.kind}/${m.id}`)}`),
       });
