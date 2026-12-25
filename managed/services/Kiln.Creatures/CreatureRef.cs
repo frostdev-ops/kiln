@@ -517,9 +517,8 @@ public readonly unsafe partial struct CreatureRef
             {
                 // The speed itself was checked above. A core that reads top speeds refuses only what a speed factor makes of it.
                 var read = new CreaturesNative.Value();
-                throw t->Get(Entity.Value, CreaturesNative.TopSpeed, 0, &read) == CreaturesNative.InvalidArgument
-                    ? OlderTopSpeed()
-                    : new ArgumentOutOfRangeException(nameof(value), value, $"entity {Entity}: with its speed factor this top speed is no number a body can have");
+                if (t->Get(Entity.Value, CreaturesNative.TopSpeed, 0, &read) == CreaturesNative.InvalidArgument) throw OlderTopSpeed();
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"entity {Entity}: with its speed factor this top speed is no number a body can have");
             }
             if (rc == CreaturesNative.Unavailable)
                 throw new NotSupportedException($"entity {Entity}: no top speed: it has no speeds of its own (a prop or a part), or this game build keeps them in another shape");
