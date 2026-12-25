@@ -150,6 +150,11 @@ target_include_directories(sfi-stamp-check PRIVATE core/abi "${KILN_GENERATED_DI
 set_target_properties(sfi-stamp-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
 add_dependencies(sfi-stamp-check kiln-build-stamp)
 
+# The crash guard's Windows side under Wine: core/tests/test-start-guard-wine.sh builds and runs it (never staged).
+add_executable(start-guard-check EXCLUDE_FROM_ALL core/tests/start_guard_win.cpp core/src/start_guard.cpp core/src/common.cpp)
+target_include_directories(start-guard-check PRIVATE core/abi core/src third_party "${KILN_GENERATED_DIR}")
+set_target_properties(start-guard-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests")
+
 # clr_apc.h under Wine: core/tests/test-clr-wine-apc.sh builds and runs it (never staged).
 # Its stress mode stops threads with the hook writer's own code, cut out of hooks_chain.cpp here.
 set(KILN_HOOKS_CHAIN "${CMAKE_SOURCE_DIR}/core/src/services/hooks_chain.cpp")
