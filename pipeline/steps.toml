@@ -456,7 +456,7 @@ src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli
            "branding/logo/kiln.ico", "launcher/src/data/kiln-json.snapshot.json", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
            "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/character-looks.tsv",
            "mods/Kiln.Admin/kiln.mod.json", "native/core/gates/sfi.json", "native/services/vfx/expand.h", "native/services/vfx/cook/vfxcook.h",
-           "schema/**", "templates/**", "tools/package/admin.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/winres/winres.rs"]
+           "schema/**", "!schema/tests/**", "templates/**", "tools/package/admin.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/winres/winres.rs"]
 kind    = "pack"
 out     = ["sources.tar"]
 est_s   = 2
