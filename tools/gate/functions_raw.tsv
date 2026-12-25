@@ -68,6 +68,7 @@ native/services/rules/air.cpp	raw_hook 1, symbol_lookup 1
 native/services/rules/base_count.cpp	symbol_lookup 4
 native/services/rules/creative.cpp	symbol_lookup 5
 native/services/rules/cursor.cpp	symbol_lookup 2
+native/services/rules/glide_input.cpp	raw_hook 1, symbol_lookup 1
 native/services/rules/roll.cpp	raw_hook 1, symbol_lookup 1
 native/services/rules/rules.cpp	symbol_lookup 2
 native/services/rules/steer.cpp	symbol_lookup 2

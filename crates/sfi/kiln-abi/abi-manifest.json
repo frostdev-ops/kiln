@@ -12193,10 +12193,12 @@
             "glide_lift": 40,
             "glide_max_speed": 36,
             "glide_min_speed": 112,
+            "glide_options": 132,
             "glide_pull_up": 124,
             "glide_sink": 28,
             "glide_steer_limit": 52,
             "glide_thrust": 32,
+            "glide_turn": 128,
             "overgrowth_radius": 84,
             "player_compass_distance": 56,
             "player_nameplate_distance": 60,
@@ -12207,7 +12209,7 @@
             "size": 0,
             "updrafts": 108
           },
-          "size": 128
+          "size": 136
         },
         "KilnRulesStatus": {
           "align": 8,
@@ -12236,7 +12238,7 @@
           "size": 288
         }
       },
-      "sha256": "0cc43843354287a4227288bf97f295f71b83811270e18545a7aa43614e5745c2"
+      "sha256": "eb0a5edda23089f3a32fffbd9012a2c874cd1b04d11332ea290c3986668dd8c0"
     },
     "native/core/abi/services/kiln_saves.h": {
       "function_macros": [],
@@ -18667,7 +18669,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "a46f2d4069a7d83731b452764a6da2bb36907969597b81f8eeef7f6ca8dd56cf",
+    "src/layout.rs": "213fa648d7981f4988ea29cb8f59a198235e6a342aa60ac22c233d9e2cbe2ec7",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18770,7 +18772,7 @@
     "src/services/kiln_render.rs": "c6c498daa9d99f9f2aaab709c34a87f06a9a3df709879ba076aa361e64ff2e12",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
-    "src/services/kiln_rules.rs": "9977fc836ccc791f022bcc4a1d115f233b239a1785451e1abba85f140be15506",
+    "src/services/kiln_rules.rs": "d6405943f990280c9d3ad6afd20fd1669cf626b6d9188bd0dd4124b77bf7d50d",
     "src/services/kiln_saves.rs": "2c0c1cc27b8cce1280c41b30913a9450605decbcfe5d02e7e14a2ade07d08f03",
     "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",

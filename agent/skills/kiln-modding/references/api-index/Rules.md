@@ -187,8 +187,10 @@ enum: Superman, Hover, None, Levitate `0.2.57`
 ## GlideSteerRule — Steering the glider's own nose (`PlayerRules.GlideSteer`): S raises it, a centred stick holds the pitch, W dives as in the game.
 - `const AngleLimit = 85 -> double` — The highest `GlideSteerRule.MaxClimbAngle`, degrees: never straight up, where the game's pitch measure folds over.
 - `static Default { get; } -> GlideSteerRule` — The default steering: every value at its default.
+- `DiveOnHeldForward { get; init; } -> bool` `1.0.0` — Whether Forward that is already held when the glider opens makes it dive.
 - `MaxClimbAngle { get; init; } -> double` — How far above level the nose may rise, degrees (0..85; default 85; 0 = up to level flight).
-- `PullUpFactor { get; init; } -> double` `1.0.0` — x the game's pitch rate while S raises the nose (default 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
+- `PullUpFactor { get; init; } -> double?` `1.0.0` — x the game's pitch rate while S raises the nose (null or 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
+- `TurnFactor { get; init; } -> double?` `1.0.0` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
 
 ## NoClip `0.2.2` — NoClip: a player's character flies through terrain, blocks and props (`PlayerRules.NoClip`).
 - `static Available { get; } -> bool` — True when this build can do it (the capability `NoClip.Capability`).
@@ -472,8 +474,10 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `FlyAllowed { get; init; } -> ulong` — Fly-gate decisions turned to allowed.
 - `FreeCrafting { get; init; } -> bool` — The recipe-payment hooks (FreeCrafting): crafts pay nothing inside the game's own transaction.
 - `GlideChanged { get; init; } -> ulong` — Glider steps changed (sink, stamina, boost).
+- `GlideDive { get; init; } -> bool` `1.0.0` — The hook behind a dive on a held forward (`GlideSteerRule.DiveOnHeldForward`) is available on this build.
 - `GlideSteer { get; init; } -> bool` — The glider's pitch step (GlideSteer; actor_rotation).
 - `GlideSteered { get; init; } -> ulong` — Glider pitch steps steered so far.
+- `GlideTurn { get; init; } -> bool` `1.0.0` — The hook behind a steered glider's turn factor (`GlideSteerRule.TurnFactor`) is available on this build.
 - `Gliding { get; init; } -> bool` — The glider's hooks (UnlimitedGliding, GlideSink, GlideBoost).
 - `KeptConsumables { get; init; } -> bool` — The two consume removals (KeepConsumables: fired arrows, thrown items, staff ammunition).
 - `KeptFoodAndPotions { get; init; } -> bool` — The buff item's consume removal (KeepConsumables: food, drinks, potions, bandages).

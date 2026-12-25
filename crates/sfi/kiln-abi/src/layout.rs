@@ -8497,7 +8497,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, settle_job) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, travel_flags) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, worker_rests) == 136);
-    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 136);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, flags) == 4);
@@ -8531,6 +8531,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, glide_dive_thrust) == 116);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, glide_dive_max) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, glide_pull_up) == 124);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, glide_turn) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, glide_options) == 132);
     assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesCreative>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesCreative>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesCreative, size) == 0);

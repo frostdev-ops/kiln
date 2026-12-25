@@ -160,6 +160,15 @@ int main() {
     check(st::tick() == 0 && st::active() && g_gf.attempts.load() == attempts_at_boot + 1, "placed once");
     check(std::fabs(step(0, 5 * kD) + max) < 1e-7f && st::steered() == 1,
           "the rule's player: S raises the nose at the game's max step (xmm6 written, counted)");
+    rule.glide_options = KILN_RULES_GLIDE_PULL_UP_SET;
+    set_rule(3, &rule);
+    check(step(-max, 5 * kD) == 0, "a set pull-up factor of 0: S does not raise the nose");
+    rule.glide_pull_up = -1;
+    set_rule(3, &rule);
+    check(std::fabs(step(-max, 5 * kD) - max) < 1e-7f, "a pull-up factor of -1: S lowers it");
+    rule.glide_pull_up = 0, rule.glide_options = 0;
+    set_rule(3, &rule);
+    check(std::fabs(step(0, 5 * kD) + max) < 1e-7f, "a pull-up of 0 nobody marked as set: the game's rate");
     z(0);
     check(step(max, -30 * kD) == 0, "the rule's player, centred above 5 degrees: the levelling step is dropped");
     z(1);
