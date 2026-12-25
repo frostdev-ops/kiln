@@ -110,6 +110,21 @@ public sealed unsafe class ClientPlacesContractTests : FakeTableTest
     }
 
     [Fact]
+    public void A_chest_this_client_cannot_read_is_unknown_never_not_looted()
+    {
+        Assert.False(ClientPlaces.Looted(true, true, [1, 0]));
+        Assert.True(ClientPlaces.Looted(true, true, [1, 1]));
+        Assert.Null(ClientPlaces.Looted(false, true, [1, 1]));  // not a loot chest of the world
+        Assert.Null(ClientPlaces.Looted(true, false, [1, 0]));  // not loaded here, or not read
+        Assert.Null(ClientPlaces.Looted(true, true, [0, 0]));   // not what a chest's state looks like
+        Assert.Null(ClientPlaces.Looted(true, true, [1, 7]));
+        (_rc, _player) = (0, 0);
+        Serve(there: true);
+        Assert.Null(ClientPlaces.IsChestLooted(new EntityId(500)));  // no character in a world
+        Assert.Null(ClientPlaces.IsChestLooted(default));
+    }
+
+    [Fact]
     public void Off_the_main_thread_it_throws()
     {
         (_rc, _graves, _altars, _player) = (4, 1, 1, 7);

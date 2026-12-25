@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // ClientPlaces (1.0): the player's graves and the flame altars a game client knows, for a player who joined someone else's
 // world as much as for a host. Native: kiln.places.client (native/core/abi/services/kiln_client_places.h, in
-// kiln-items.dll), whose lists are the ones GreeneyeDS's Embervale Teleport and Town Portals read (MIT, Copyright (c) 2026
-// Greeneye0).
+// kiln-items.dll), whose lists are the ones GreeneyeDS's Embervale Teleport and Town Portals read; whether a chest is looted
+// is read from the client world's entity, as GreeneyeDS's Worst Map reads it (all MIT, Copyright (c) 2026 Greeneye0).
 using System.Globalization;
 using System.Runtime.InteropServices;
 
@@ -21,9 +21,9 @@ public sealed record ClientAltar(EntityId Entity, WorldPosition Position, bool I
         : string.Create(CultureInfo.InvariantCulture, $"Flame Altar at {Position.X:0}, {Position.Z:0}");
 }
 
-/// <summary>Places a game client knows of the player's own: graves and flame altars, hosting or joined, without Kiln or the
-/// mod on the server. The game's other map markers are <c>Kiln.MapGameMarkers</c>. Nothing is hooked or kept: every call
-/// reads what the game has now. Since 1.0.</summary>
+/// <summary>Places a game client knows: the player's graves, the flame altars and whether a chest has been looted, hosting or
+/// joined, without Kiln or the mod on the server. The game's other map markers are <c>Kiln.MapGameMarkers</c>. Nothing is
+/// hooked or kept: every call reads what the game has now. Since 1.0.</summary>
 public static unsafe class ClientPlaces
 {
     /// <summary>The capability row: a game client's graves and altars can be read on this game build. Since 1.0.</summary>
@@ -95,6 +95,33 @@ public static unsafe class ClientPlaces
         altars = list;
         return true;
     }
+
+    /// <summary>Whether a chest of the world has been looted, as this client knows it: true when the game says it is
+    /// empty, false while it still holds its loot, null when this client cannot tell (the chest is not loaded here, it is
+    /// not a loot chest of the world, or the game's entities cannot be read on this build). A chest outside the loaded area
+    /// is unknown, never "not looted". The game's main thread. Since 1.0.</summary>
+    /// <exception cref="InvalidOperationException">Not in a mod's code on the game's main thread, or a Kiln task.</exception>
+    /// <example><code>
+    /// if (ClientPlaces.IsChestLooted(chest) == false)
+    ///     compass.Add("Not looted yet", at);
+    /// </code></example>
+    [ClientOnly]
+    public static bool? IsChestLooted(EntityId chest)
+    {
+        if (chest.IsNone || Client.LocalPlayer.IsNone) return null;
+        var opened = WorldConcurrent.Open(chest, WorldKind.Client);
+        if (!opened.IsOk) return null;
+        Span<byte> node = stackalloc byte[4], state = stackalloc byte[2];
+        // a loot chest of the world has a loot node (0 on a pearl clam) beside the game's "is empty" state
+        var loot = WorldConcurrent.ReadBytes(opened.Value, "SceneLootNodeId", node);
+        var empty = WorldConcurrent.ReadBytes(opened.Value, "InventoryEmptyState", state);
+        return Looted(loot.Status == ReadStatus.Ok && loot.Written == node.Length,
+            empty.Status == ReadStatus.Ok && empty.Written == state.Length, state);
+    }
+
+    // InventoryEmptyState {toggleVFX, isEmpty}; GreeneyeDS's Worst Map trusts isEmpty only beside a set toggleVFX.
+    internal static bool? Looted(bool lootChest, bool read, ReadOnlySpan<byte> state) =>
+        lootChest && read && state[0] == 1 && state[1] <= 1 ? state[1] == 1 : null;
 
     // The altar's name where the client can read it; a name that cannot be read is no reason to lose the altar.
     private static string? NameOf(EntityId entity)

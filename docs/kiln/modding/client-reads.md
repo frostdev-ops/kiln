@@ -80,3 +80,13 @@ null when nobody named it, and also while the altar is not loaded on this client
 show. Who placed an altar is not known on a joined client. The game's other map markers (points of interest, quests,
 players' pins) are `MapGameMarkers` of `Kiln.Map`.
 
+Whether a chest of the world has been looted is `ClientPlaces.IsChestLooted`:
+
+```csharp
+if (ClientPlaces.IsChestLooted(chest) == false)
+    PointAt("Not looted yet", at);
+```
+
+It answers null, not false, when this client cannot tell: a chest that is not loaded here (the server has not sent it),
+an entity that is not a loot chest of the world, or a game build on which the entities cannot be read.
+
