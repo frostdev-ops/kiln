@@ -10,7 +10,7 @@ import subprocess
 import tomllib
 import unittest
 
-from tests.made_up import PIPE, MadeUp
+from tests.made_up import PIPE, MadeUp, release_steps
 
 import graph as graphs
 import keys
@@ -45,8 +45,11 @@ class TheCatalogue(MadeUp):
         super().setUp()
         for p in ("pipeline/steps.toml", "pipeline/checks/release.toml"):
             os.makedirs(os.path.dirname(f"{self.repo}/{p}"), exist_ok=True)
-            shutil.copy(f"{KILN}/{p}", f"{self.repo}/{p}")
-            with open(f"{KILN}/{p}", "rb") as f:
+            if p == "pipeline/steps.toml":
+                self.write(p, release_steps())
+            else:
+                shutil.copy(f"{KILN}/{p}", f"{self.repo}/{p}")
+            with open(f"{self.repo}/{p}", "rb") as f:
                 entries = tomllib.load(f)
             for e in (*entries.get("step", {}).values(), *entries.get("check", {}).values()):
                 for x in (e["run"].split()[0], *e["src"]):  # a file for each pattern: what is in it does not matter here

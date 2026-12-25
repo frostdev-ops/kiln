@@ -20,7 +20,7 @@ import types
 import urllib.parse
 from pathlib import Path
 
-from tests.made_up import GIT, PIPE
+from tests.made_up import GIT, PIPE, release_steps
 
 import execute
 import formats
@@ -424,7 +424,8 @@ class World:
 
     def _checkout(self):
         """The parts of Kiln's own repository that publishing reads: the real scripts, and small made-up sources."""
-        for p in ("pipeline/steps.toml", "pipeline/checks/publish.toml", "docker/server/scripts/oci_push.py", "launcher/src-tauri/tauri.conf.json", "tools/pipe/release.py",
+        put(f"{self.kiln}/pipeline/steps.toml", release_steps())
+        for p in ("pipeline/checks/publish.toml", "docker/server/scripts/oci_push.py", "launcher/src-tauri/tauri.conf.json", "tools/pipe/release.py",
                   "tools/pipe/formats.py", "tools/release/nexus.py", "tools/release/roadmap.py", "tools/release/github-draft.sh", "tools/status/feed.py", "tools/docs-site/latest.py",
                   *(str(p.relative_to(KILN)) for g in ("pipeline/run/*.sh", "tools/release/templates/*", "tools/release/lib/*.py", "tools/release/lib/*.sh") for p in Path(KILN).glob(g))):
             os.makedirs(os.path.dirname(f"{self.kiln}/{p}"), exist_ok=True)
