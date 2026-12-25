@@ -21,12 +21,14 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "body_places_core.h"
+#include "body_regions.h"
 #include "game_functions/content.g.h"
 #include "game_functions/visuals.g.h"
 #include "kiln_game_enum.hpp"
@@ -91,6 +93,7 @@ struct Layout {
     uint32_t transform, teleported, hair_color, beard_color;
     uint32_t input_size, input_mask;
     uint16_t first_person;  // 0: the flag isn't known; parts "not in first person" are drawn then
+    uint32_t last_models;   // the model each slot draws (24 GUIDs); 0: not known, no region is hidden
 } g_lay{};
 std::atomic<bool> g_layout_ok{false};
 bool g_layout_tried = false;  // Pre only
@@ -114,6 +117,7 @@ std::mutex g_stage_mu;
 Runner& g_runner = *new Runner();
 std::vector<std::pair<const void*, void*>> g_leftover;  // model references of a world that went, with their manager
 std::map<std::pair<uint32_t, uint32_t>, Guid> g_item_models;  // (item, fits) -> the item's own model (zero: none)
+std::set<uint32_t> g_raised;  // characters whose slot instances carry a region's shape (body_regions.cpp)
 void* g_models_seen = nullptr;
 int g_makes = 0;
 
@@ -333,6 +337,35 @@ bool character_of(Pass& p, const uint64_t* iter, const PlanEntity& planned, Char
     return true;
 }
 
+// Hidden regions: the character's own, and those of every part drawn on it now, raised on the slots' instances (the
+// game's own list of the step is already on them). A character that wants none any more has Kiln's shapes taken off.
+void hide_regions(Pass& p, const uint64_t* iter, const PlanEntity* planned, uint32_t entity) {
+    if (!g_lay.last_models) return;
+    std::vector<Guid> wanted;
+    if (planned) {
+        wanted = planned->regions;
+        for (const Seen& s : g_runner.seen(entity))
+            for (const PlanPart& part : planned->parts)
+                if (s.state == kDrawn && part.part.place == s.place && part.def)
+                    wanted.insert(wanted.end(), part.def->regions.begin(), part.def->regions.end());
+    }
+    if (wanted.empty() && !g_raised.count(entity)) return;
+    uint32_t size = 0;
+    const auto equipment = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.equipment, &size));
+    uint32_t handles[kSlots]{};
+    uint8_t models[kSlots][16]{};
+    if (!equipment || size < g_lay.equipment_end || !kvis::seh::copy_in(equipment + g_lay.handles, handles, sizeof handles) ||
+        !kvis::seh::copy_in(equipment + g_lay.last_models, models, sizeof models))
+        return;
+    bool carried = false;
+    for (uint32_t i = 0; i < kSlots; ++i)
+        if (handles[i]) carried |= kbr::regions_apply(p.game.renderer, handles[i], models[i], wanted);
+    if (carried)
+        g_raised.insert(entity);
+    else
+        g_raised.erase(entity);
+}
+
 uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     Pass& p = *static_cast<Pass*>(user);
     if (!p.have_scene) {
@@ -343,10 +376,11 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         if (p.begin) g_runner.begin(p.slice->step, p.plan, p.game);
     }
     const PlanEntity* planned = p.plan ? p.plan->find(entity) : nullptr;
-    if (planned) {
+    if (planned || g_raised.count(entity)) {
         if (p.left) --p.left;
         Character c;
-        if (character_of(p, iter, *planned, &c)) g_runner.step(*planned, c, p.game);
+        if (planned && character_of(p, iter, *planned, &c)) g_runner.step(*planned, c, p.game);
+        if (kbr::regions_active()) hide_regions(p, iter, planned, entity);
     }
     return p.left == 0;
 }
@@ -357,12 +391,14 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
         return;
     std::lock_guard lock(g_stage_mu);
     const std::shared_ptr<const Plan> plan = g_table.plan();
-    if (!plan && !g_runner.instances()) return;
+    if (!plan && !g_runner.instances() && g_raised.empty()) return;
     Pass pass{slice, plan.get(), 0, !g_runner.begun(slice->step), {}};
     // most slices hold no character with a list: the ids are looked at before the program's iterator is set up
     const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
-    for (uint32_t i = 0; plan && i < slice->count; ++i)
-        pass.left += plan->find(*reinterpret_cast<const uint32_t*>(ids + size_t{i} * slice->entity_stride)) != nullptr;
+    for (uint32_t i = 0; (plan || !g_raised.empty()) && i < slice->count; ++i) {
+        const uint32_t id = *reinterpret_cast<const uint32_t*>(ids + size_t{i} * slice->entity_stride);
+        pass.left += (plan && plan->find(id)) || g_raised.count(id);
+    }
     if (!pass.left && !pass.begin) return;
     if (pass.begin) g_makes = 0;
     (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
@@ -411,6 +447,13 @@ void resolve_layout() {
         l.input_mask = static_cast<uint32_t>(client + mask);
         l.first_person = static_cast<uint16_t>(bit);
     }
+    // hidden regions need to know which model each slot draws; parts are drawn without it
+    uint64_t last = 0;
+    uint32_t last_size = 0;
+    if (kiln::game_enum::field(t, kEquipment, "lastModels", &last, &last_size) && last_size == kSlots * 16)
+        l.last_models = static_cast<uint32_t>(last);
+    else
+        kbr::regions_fail("the game's reflection does not have RenderEquipment.lastModels as Kiln knows it on this build");
     g_lay = l;
     g_layout_ok.store(true, std::memory_order_release);
 }
@@ -529,8 +572,9 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             g_session = session;
             g_runner.world_gone([](const void* model) { g_leftover.emplace_back(model, g_models_seen); });
             g_item_models.clear();
+            g_raised.clear();
         }
-        drawn = g_runner.instances();
+        drawn = g_runner.instances() + g_raised.size();
     }
     if (g_table.wanted() || drawn) {
         watch_first_person();
@@ -623,6 +667,8 @@ void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
            : !g_can_select ? "parts that take the item's own model are not drawn on this build"
                            : "");
 }
+
+bool places_drawn() { return g_ready.load(std::memory_order_acquire); }
 
 void places_retire(KilnOwner owner) { g_table.retire(owner); }
 

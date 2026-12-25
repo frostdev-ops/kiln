@@ -29,6 +29,7 @@
 #include "body_masks.h"
 #include "body_physics.h"
 #include "body_places.h"
+#include "body_regions.h"
 #include "body_scale.h"
 #include "creature_attachments.h"
 #include "creature_model.h"
@@ -1061,6 +1062,7 @@ void KILN_CALL on_unload(void*) {
     kba::attach_unload();
     kbm::body_masks_unload();
     kbp::physics_unload();
+    kbr::regions_unload();
     kpl::places_unload();
     kiln::retire::shut_down();
 }
@@ -1090,6 +1092,7 @@ void KILN_CALL on_ready(void*) {
     kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     kcm::creatures_ready(g_caps);
     kpl::places_ready(g_caps, g_world);  // parts in mods' places (client only)
+    kbr::regions_ready(g_caps, kpl::places_drawn());  // hidden body regions (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1554,6 +1557,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
     kpl::places_init(api, owner);
+    kbr::regions_init(api, owner);
     g_store.set_placed_masks(&kpl::places_masks, nullptr);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);

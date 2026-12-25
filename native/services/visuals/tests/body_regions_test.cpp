@@ -195,6 +195,16 @@ int main(int argc, char** argv) {
     CHECK(join(l, model, blob, {&a, &a, &b, &a}, &j, &left, &no) && left.empty());
     check_join(model, blob, {&a, &b}, j);
 
+    // two regions that move the same vertex are named; two apart are not
+    Region twin = a;
+    twin.shape.lo ^= 1;
+    CHECK(join(l, model, blob, {&a, &twin}, &j, &left, &no) && left.empty());
+    CHECK((j.overlaps == std::vector<std::pair<Guid, Guid>>{{a.shape, twin.shape}}));
+    bool shared = false;
+    for (const Moved& x : a.moved)
+        for (const Moved& y : b.moved) shared |= x.vertex == y.vertex;
+    CHECK(join(l, model, blob, {&a, &b}, &j, &left, &no) && j.overlaps.empty() == !shared);
+
     // ---- what is left out ----
     Region other = a;
     other.base_hash[5] ^= 1;

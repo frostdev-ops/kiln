@@ -99,6 +99,18 @@
         }
       ]
     },
+    "@body/InstanceSetBlendShapes": {
+      "comment": "The setter reads the instance's own list: the count (a byte) and the entries of 20 bytes {shape GUID, weight}; the instance comes from a lookup by handle (a leaf that only reads).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceSetBlendShapes",
+            "size": 128
+          },
+          "pattern": "49 83 78 08 04 49 8B F8 48 8B E9 0F 87 ?? ?? ?? ?? 41 B0 01 48 89 74 24 38 E8 {body/InstanceLookup:rel32} 48 8B F0 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 47 08 0F B6 8E {body/instance.blend_count:d32} 48 3B C8 75 ?? 4C 8D 04 89 48 8D 04 80 49 C1 E0 02 48 C1 E0 02 4C 3B C0 75 ?? 48 8B 17 48 8D 8E {body/instance.blend_entries:d32} E8"
+        }
+      ]
+    },
     "@body/InstanceSetVisibilityThunk.target": {
       "comment": "27410447 0xf8e00 -> 0x100c20",
       "find": [
@@ -148,10 +160,13 @@
       "symbols": [
         "body/EquipmentWorker",
         "@body/EquipmentWorker.blend",
-        "@body/InstanceSetBlendShapesThunk.target"
+        "@body/InstanceSetBlendShapesThunk.target",
+        "@body/InstanceSetBlendShapes"
       ],
       "constants": [
-        "body/render.instances"
+        "body/render.instances",
+        "body/instance.blend_count",
+        "body/instance.blend_entries"
       ]
     }
   }

@@ -13,6 +13,8 @@ namespace kpl {
 void places_init(const KilnApi* api, KilnOwner owner);
 // Reports visuals.body_places; on a player's game with everything there, follows the client world.
 void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world);
+// Whether parts are drawn here (after places_ready): the stage also hides regions (body_regions.cpp).
+bool places_drawn();
 void places_retire(KilnOwner owner);
 void places_unload();
 

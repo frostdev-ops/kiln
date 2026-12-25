@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -139,6 +140,7 @@ struct Layout {
 struct Joined {
     Bytes model, blob;         // the model's new resource and renderData (the caller puts the blob's hash into the model)
     std::vector<Guid> shapes;  // the shapes added, in the model's order
+    std::vector<std::pair<Guid, Guid>> overlaps;  // pairs of added shapes that move a vertex of the model both
 };
 
 namespace detail {
@@ -428,8 +430,9 @@ inline bool join(const Layout& l, const Bytes& model, const Bytes& blob, const s
         put_u32(p + l.vertex_offset, moved_to.at(m.vertex_offset));
         put_u32(p + l.skin_offset, skin_to.at(m.vertex_offset));
         put_u32(p + l.blend_offset, blend_to.at(m.vertex_offset));
-        const auto* bytes = reinterpret_cast<const uint8_t*>(m.indices.data());
-        data.insert(data.end(), bytes, bytes + m.indices.size() * 2);
+        const size_t end = data.size();
+        data.resize(end + m.indices.size() * 2);
+        if (!m.indices.empty()) std::memcpy(data.data() + end, m.indices.data(), m.indices.size() * 2);
         indices += static_cast<uint32_t>(m.indices.size());
     }
     const auto set = [&](uint32_t field, uint32_t start, uint32_t count) {
@@ -455,6 +458,25 @@ inline bool join(const Layout& l, const Bytes& model, const Bytes& blob, const s
     put_u32(resource.data() + l.shapes + 4, total_shapes);
     const uint64_t bits = ((uint64_t{1} << added.size()) - 1) << shape_count;
     put_u32(resource.data() + l.shape_mask, u32(resource.data() + l.shape_mask) | static_cast<uint32_t>(bits));
+
+    // two regions that move the same vertex add up wrongly when both are raised: the caller says so
+    out->overlaps.clear();
+    for (const auto& [offset, g] : groups) {
+        std::vector<std::vector<uint32_t>> moved;
+        for (const size_t f : g.files) {
+            std::vector<uint32_t> v;
+            v.reserve(in[f]->moved.size());
+            for (const Moved& m : in[f]->moved) v.push_back(m.vertex);
+            std::sort(v.begin(), v.end());
+            moved.push_back(std::move(v));
+        }
+        for (size_t a = 0; a < moved.size(); ++a)
+            for (size_t b = a + 1; b < moved.size(); ++b) {
+                std::vector<uint32_t> both;
+                std::set_intersection(moved[a].begin(), moved[a].end(), moved[b].begin(), moved[b].end(), std::back_inserter(both));
+                if (!both.empty()) out->overlaps.emplace_back(in[g.files[a]]->shape, in[g.files[b]]->shape);
+            }
+    }
 
     out->model = std::move(resource);
     out->blob = std::move(data);

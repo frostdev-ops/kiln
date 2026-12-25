@@ -65,7 +65,7 @@ LISTS = {
 }
 # component fields and their sizes as body_places.cpp asks for them (resolve_layout)
 FIELDS = {
-    "keen::ecs::RenderEquipment": {"modelHandles": 96, "colors": 288, "hideMask": 4, "uiHideMask": 4,
+    "keen::ecs::RenderEquipment": {"modelHandles": 96, "lastModels": 384, "colors": 288, "hideMask": 4, "uiHideMask": 4,
                                    "blendShapeMask": 4, "renderPoseHandle": 4},
     "keen::ecs::RenderTransform": {"transform": 56},
     "keen::ecs::RenderTeleportCount": {"wasTeleported": 1},
@@ -149,6 +149,27 @@ def make_case(steam, path):
             calls = worker_calls(self.image, self.rva("body/EquipmentWorker"), self.on())
             for name in CALLS:
                 self.assertIn(self.rva(name), calls, f"client-{steam}: the worker does not call {name}")
+
+        def test_instance_blend_list(self):
+            # the list body_regions.cpp reads: a count byte behind 4 entries of 20 bytes, of an instance a leaf finds
+            self.on()
+            entries = self.constants["body/instance.blend_entries"]["value"]
+            self.assertEqual(self.constants["body/instance.blend_count"]["value"], entries + 4 * 20, f"client-{steam}")
+            lookup = self.rva("body/InstanceLookup")
+            code = self.image.img[lookup:lookup + 48]
+            self.assertEqual(code[:3], b"\x85\xd2\x74", f"client-{steam}: the lookup does not start with its handle test")
+            self.assertIn(b"\x41\x81\xe0\xff\xff\xff\x00", code, f"client-{steam}: no 24-bit index in the lookup")
+            self.assertNotIn(b"\xe8", code[:code.index(b"\xc3")], f"client-{steam}: the lookup calls something")
+
+        def test_a_changed_instance_list_turns_the_feature_off(self):
+            self.on()
+            setter = self.rva("body/InstanceSetBlendShapes")
+            from sigdb_check import parse
+            rx, _, _ = parse(self.doc["symbols"]["@body/InstanceSetBlendShapes"]["find"][0]["pattern"])
+            hits = Resolver(self.image, self.doc).scan(rx, setter, setter + 128)
+            self.assertEqual(len(hits), 1, f"client-{steam}: the setter's anchor hit count")
+            _, _, features = Resolver(flip_byte(self.image, hits[0]), self.doc).run()
+            self.assertFalse(features.get("visuals.body_places_blend"), f"client-{steam}: changed, still on")
 
         def test_changed_call_sites_turn_the_feature_off(self):
             self.on()
