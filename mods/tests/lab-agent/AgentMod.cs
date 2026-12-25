@@ -37,6 +37,7 @@ public sealed partial class LabBotTestMod
     partial void MoreOnLoad()
     {
         // a lab without its events proves nothing: when the file cannot be written the mod fails to load, and says why
+        Directory.CreateDirectory(Context.DataDirectory);  // Kiln names the folder, a mod makes it
         var path = Path.Combine(Context.DataDirectory, "events.jsonl");
         var before = File.Exists(path) ? File.ReadLines(path).LongCount() : 0;
         _file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
