@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Store, keys, tree, result and journal, each alone."""
+import errno
 import json
 import os
+import subprocess
 import threading
 import time
 import unittest
+from unittest import mock
 
 from tests.made_up import MadeUp
 import formats
@@ -40,6 +43,17 @@ class TheStore(MadeUp):
         self.assertIsNone(self.s.get(sha))
         self.s.put_bytes(b"hello")
         self.assertEqual(b"hello", self.s.read(sha))
+
+    def test_a_damaged_blob_makes_way_for_a_whole_one(self):
+        with open(f"{self.home}/file", "wb") as f:
+            f.write(b"hello")
+        for put in (lambda s: s.put_bytes(b"hello"), lambda s: s.put_file(f"{self.home}/file")[0]):
+            sha = self.s.put_bytes(b"hello")
+            os.chmod(self.blob(sha), 0o644)
+            with open(self.blob(sha), "r+b") as f:  # of the same size
+                f.write(b"j")
+            put(Store(self.store))
+            self.assertEqual(b"hello", Store(self.store).read(sha))
 
     def test_results(self):
         a = self.s.put_bytes(b"#!/bin/sh\n")
@@ -98,6 +112,35 @@ class TheStore(MadeUp):
         self.assertTrue(self.s.get(old[3]) and self.s.get(new))
         formats.write_atomic(f"{self.store}/cap", b"0")
         self.assertTrue(self.s.trim() >= 0 and self.s.get(new))
+
+    def test_trim_sweeps_what_killed_engines_left(self):
+        held, old = self.s.try_lock("held"), self.s.try_lock("old")
+        os.close(old)
+        os.makedirs(f"{self.store}/rec/a")
+        for n in ("tmp/1-ab", f"rec/a/{KEY}.json.1.ab.tmp"):
+            open(f"{self.store}/{n}", "w").close()
+        for folder in ("tmp", "rec/a", "lock"):
+            for n in os.listdir(f"{self.store}/{folder}"):
+                os.utime(f"{self.store}/{folder}/{n}", (1000, 1000))
+        open(f"{self.store}/tmp/2-cd", "w").close()
+        self.s.trim()
+        self.assertEqual((["2-cd"], []), (os.listdir(f"{self.store}/tmp"), os.listdir(f"{self.store}/rec/a")))
+        self.assertIsNone(Store(self.store).try_lock("held"), "a lock that is held stays")
+        os.close(held)
+
+    def test_many_engines_make_the_store(self):
+        gate, found = threading.Barrier(8), []
+
+        def make():
+            gate.wait()
+            try:
+                Store(f"{self.home}/new")
+            except BaseException as e:  # noqa: BLE001
+                found.append(e)
+        threads = [threading.Thread(target=make) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual([], found)
 
     def test_many_writers(self):
         def work():
@@ -158,6 +201,19 @@ class TheJournal(MadeUp):
         j.close()
         self.assertEqual(["end", "done"], [e["ev"] for e in formats.Journal.read(path)])
 
+    def test_a_disk_that_fills_up_in_the_middle_of_a_line(self):
+        j, write = formats.Journal(f"{self.home}/journal.jsonl"), os.write
+
+        def part(fd, data):
+            if len(data) <= 20:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return write(fd, data[:20])
+        with mock.patch.object(formats.os, "write", part), self.assertRaises(OSError):
+            j.write("done", verdict="FAIL", exit=1, wall_s=1.0)
+        j.write("done", verdict="PASS", exit=0, wall_s=1.0)
+        j.close()
+        self.assertEqual(["PASS"], [e["verdict"] for e in formats.Journal.read(j.path)])
+
     def test_only_known_lines(self):
         j = formats.Journal(f"{self.home}/journal.jsonl")
         with self.assertRaises(ValueError):
@@ -174,7 +230,9 @@ class TheJournal(MadeUp):
 class TheTree(MadeUp):
     def setUp(self):
         super().setUp()
-        self.write("a.txt", "a\n")
+        for n in "ab":
+            self.write(f"{n}.txt", f"{n}\n")
+        self.write("gone.txt", "gone\n")
         self.write("run/x.sh", "#!/bin/sh\n")
         self.write(".gitignore", "*.log\n")
         self.commit()
@@ -188,19 +246,94 @@ class TheTree(MadeUp):
         t = self.tree()
         self.assertFalse(t.dirty)
         self.assertEqual(self.git("rev-parse", "HEAD"), t.commit)
-        self.assertEqual({"a.txt", "run/x.sh", ".gitignore"}, set(t.files))
+        self.assertEqual({"a.txt", "b.txt", "gone.txt", "run/x.sh", ".gitignore"}, set(t.files))
         self.assertEqual("100755", t.files["run/x.sh"][0])
+
+    def test_files_that_git_was_told_not_to_look_at(self):
+        before = self.tree()
+        self.git("update-index", "--assume-unchanged", "a.txt")
+        self.git("update-index", "--skip-worktree", "b.txt", "gone.txt")
+        self.write("a.txt", "changed\n")
+        self.write("b.txt", "changed too\n")
+        os.unlink(f"{self.repo}/gone.txt")  # as a sparse checkout does it
+        self.assertEqual("", self.git("status", "--porcelain"))
+        t = self.tree()
+        self.assertEqual((b"changed\n", b"changed too\n"), (t.read("a.txt"), t.read("b.txt")))
+        self.assertEqual(before.files["gone.txt"], t.files["gone.txt"])
+
+    def test_a_persons_own_settings_change_nothing(self):
+        with open(f"{self.home}/mine", "w", encoding="ascii") as f:
+            f.write("*.txt\n")
+        self.write("new.txt", "new\r\n")
+        want = self.tree().files
+        self.git("config", "core.excludesFile", f"{self.home}/mine")
+        self.git("config", "core.autocrlf", "true")
+        t = self.tree()
+        self.assertEqual(want, t.files)
+        t.export(f"{self.home}/view", ["a.txt", "new.txt"])
+        with open(f"{self.home}/view/a.txt", "rb") as f:
+            self.assertEqual(b"a\n", f.read())
+
+    def test_what_git_makes_of_a_file_is_in_its_row(self):
+        plain = self.tree().row("a.txt")
+        self.write(".gitattributes", "* text=auto eol=lf\n*.txt eol=crlf\n*.bin filter=lfs\n")
+        self.write("x.bin", "x\n")
+        t = self.tree()
+        self.assertEqual([plain[0], "100644 eol=crlf", plain[2]], t.row("a.txt"))
+        self.assertEqual("100755", t.row("run/x.sh")[1], "eol=lf is what a blob holds")
+        t.export(f"{self.home}/view", ["a.txt"])
+        with open(f"{self.home}/view/a.txt", "rb") as f:
+            self.assertEqual(b"a\r\n", f.read())
+        with self.assertRaisesRegex(PipeError, "x.bin goes through a git filter"):
+            t.row("x.bin")
+
+    def test_links(self):
+        os.symlink("../a.txt", f"{self.repo}/run/in")
+        os.symlink("../../a.txt", f"{self.repo}/run/out")
+        os.symlink("/etc/hostname", f"{self.repo}/far")
+        t = self.tree()
+        self.assertEqual("120000", t.row("run/in")[1])
+        for n in ("run/out", "far"):
+            with self.assertRaisesRegex(PipeError, f"{n} is a link to .*, outside the repository"):
+                t.row(n)
+
+    def test_a_submodule_counts_with_its_commit(self):
+        other = f"{self.home}/other"
+        subprocess.run(["git", "clone", "-q", self.repo, other], check=True, capture_output=True)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", other, "third/x")
+        self.commit("a submodule")
+        t = self.tree()
+        self.assertEqual("160000", t.row("third/x")[1])
+        self.assertEqual({"a.txt", "third/x/a.txt", "third/x/run/x.sh"}, {"a.txt", "third/x/a.txt", "third/x/run/x.sh"} & set(t.expand(["a.txt", "third/x"])))
+        t.export(f"{self.home}/view", ["third/x"])
+        self.assertEqual(0o555, os.stat(f"{self.home}/view/third/x/run/x.sh").st_mode & 0o777)
+        self.write("third/x/a.txt", "changed\n")
+        with self.assertRaisesRegex(PipeError, "third/x is a submodule with changes that are not committed") as e:
+            self.tree().row("third/x")
+        self.assertEqual("BROKEN", e.exception.verdict)
+        self.git("submodule", "deinit", "-q", "-f", "third/x")
+        with self.assertRaisesRegex(PipeError, "git submodule update --init third/x") as e:
+            self.tree().row("third/x")
+        self.assertEqual("INFRA", e.exception.verdict)
 
     def test_dirty_with_a_new_file_and_nothing_touched(self):
         before = self.tree()
         self.write("new.txt", "new\n")
         self.write("x.log", "ignored\n")
         self.write("a.txt", "changed\n")
+        os.rename(f"{self.repo}/b.txt", f"{self.repo}/c.txt")
+        os.unlink(f"{self.repo}/gone.txt")
+        self.git("add", "new.txt")  # some of it in the index already, some not
         status = self.git("status", "--porcelain")
         objects = self.git("count-objects")
+        with open(f"{self.repo}/.git/index", "rb") as f:
+            index = f.read()
         t = self.tree()
+        with open(f"{self.repo}/.git/index", "rb") as f:
+            self.assertEqual(index, f.read())
         self.assertTrue(t.dirty)
-        self.assertEqual({"a.txt", "run/x.sh", ".gitignore", "new.txt"}, set(t.files))
+        self.assertEqual({"a.txt", "run/x.sh", ".gitignore", "new.txt", "c.txt"}, set(t.files))
+        self.assertEqual(before.files["b.txt"], t.files["c.txt"])
         self.assertNotEqual(before.files["a.txt"], t.files["a.txt"])
         self.assertEqual(b"new\n", t.read("new.txt"))
         self.assertEqual((status, objects), (self.git("status", "--porcelain"), self.git("count-objects")))
@@ -284,6 +417,28 @@ class TheKey(MadeUp):
         lines = keys.differences(old, new)
         self.assertEqual(["file a.txt: changed", "rel: f: changed", "output of d: 000000000000 -> 111111111111",
                           "environment SOME: 'x' -> 'y'"], lines)
+
+    def test_a_build_counts_only_with_the_programs_it_was_made_with(self):
+        tool = f"{self.home}/bin/tool"
+        os.makedirs(os.path.dirname(tool))
+
+        def image(text, needs=("tool",), kind="build"):
+            with open(tool, "w", encoding="ascii") as f:
+                f.write(text)
+            os.chmod(tool, 0o755)
+            keys.programs.cache_clear()
+            with mock.patch.dict(os.environ, PATH=os.path.dirname(tool)):
+                return keys.image_of(graph.Step(**{**self.STEP, "kind": kind, "needs": needs}), "box")
+        first = image("1")
+        self.assertRegex(first, "^unsealed:box:[0-9a-f]{12}$")
+        self.assertNotEqual(first, image("22"))
+        self.assertEqual(image("1", needs=()), image("22", needs=()))
+        self.assertEqual("unsealed", image("1", kind="check"))
+
+    def test_a_link_that_leads_out_of_the_folder(self):
+        os.symlink("/etc/hostname", f"{self.home}/rel/far")
+        with self.assertRaisesRegex(PipeError, "far is a link that leads out of the folder"):
+            keys.Folder("rel", f"{self.home}/rel").hash(["far"])
 
     def test_a_folder_that_changes_while_it_is_read(self):
         folder = keys.Folder("rel", f"{self.home}/rel")

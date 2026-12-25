@@ -6,6 +6,7 @@ import re
 
 import formats
 import keys
+from execute import NO_TEST, RED_BEFORE
 from formats import PipeError
 
 WIDTH = 118
@@ -101,7 +102,7 @@ def state(run):
         if e["ev"] == "start":
             s.update(state="running" if alive and i > began else "waiting", since=e["t"], try_=e["try"])
         elif e["ev"] == "again":
-            s.update(state="again", verdict=e["verdict"], message=e["message"])
+            s.update(state="again", verdict=e["verdict"], message=e["message"], again=[*s.get("again", []), e["message"]])
         elif e["ev"] == "end":
             s.update(state="ended", verdict=e["verdict"], wall_s=e["wall_s"], message=e["message"], key=e["key"])
         elif e["ev"] == "skip" and i > began:
@@ -122,7 +123,7 @@ def state(run):
         answer = "DIED"
     first = events[began] if events else {"t": p["began"], "machine": "?"}
     spent = done["wall_s"] if done else (_seconds(formats.now(), first["t"]) if alive else _seconds(events[-1]["t"], first["t"]) if events else 0)
-    return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
+    return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "only": p["only"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
             "machine": first.get("machine", "?"), "answer": answer, "alive": alive, "exit": done["exit"] if done else None, "wall_s": round(spent, 1),
             "forecast_s": p["forecast_s"], "steps": list(steps.values())}
 
@@ -147,7 +148,8 @@ def status(run):
     when = f"{span(d['wall_s'])} on {d['machine']}"
     if d["alive"]:
         when += f", about {span(max(0, d['forecast_s'] - d['wall_s']))} left"
-    lines = [f"{word}  {how}   {d['target']} @{d['commit'][:7]}{'+' if d['dirty'] else ''}   {when}   ({counts})"]
+    target = d["target"] + (f" (only {', '.join(d['only'][:3])}{' …' if d['only'][3:] else ''})" if d["only"] else "")
+    lines = [f"{word}  {how}   {target} @{d['commit'][:7]}{'+' if d['dirty'] else ''}   {when}   ({counts})"]
     if d["answer"] == "DIED":
         lines.append("  the engine ended without an answer: start the same command again, it goes on where it was")
     elif d["answer"] in ("STOPPED", "INFRA") and not d["alive"]:
@@ -155,7 +157,7 @@ def status(run):
     for i, s in enumerate(red[:SHOWN], 1):
         first = _finding(run, s)
         lines.append(cut(f"{i} {s['verdict']}  {s['step']}  {first}"))
-        lines.append(cut(f"    {_next(run, s)}"))
+        lines.append(f"    {_next(run, s)}")  # never cut: it is there to be copied
     if red[SHOWN:]:
         lines.append(f"  and {len(red) - SHOWN} more: pipe status --json")
     for s in accepted[:3]:
@@ -167,6 +169,18 @@ def status(run):
     twice = [s for s in steps if s["state"] == "again"]
     if twice:
         lines.append(cut("red once, runs once more: " + ", ".join(f"{s['step']} ({s['message']})" for s in twice[:3])))
+    before = [s for s in ended if s["verdict"] == "PASS" and s["message"].startswith(RED_BEFORE)]
+    if before:
+        lines.append(cut(f"green now, but {RED_BEFORE}: " + ", ".join(f"{s['step']} ({s['message'].removeprefix(RED_BEFORE + ': ')})" for s in before[:3]) +
+                         (f" and {len(before) - 3} more" if before[3:] else "")))
+    empty = [s for s in ended if s["verdict"] == "PASS" and s["message"].startswith(NO_TEST)]
+    if empty:
+        lines.append(cut(f"{NO_TEST}: " + ", ".join(f"{s['step']} {s['message'].removeprefix(NO_TEST + ' ')}" for s in empty[:3]) +
+                         (f" and {len(empty) - 3} more" if empty[3:] else "")))
+    second = [s for s in ended if s["verdict"] == "PASS" and s.get("again") and s not in before]
+    if second:
+        lines.append(cut("needed another try: " + ", ".join(f"{s['step']} ({s['again'][-1]})" for s in second[:3]) +
+                         (f" and {len(second) - 3} more" if second[3:] else "")))
     skipped = [s for s in steps if s["state"] == "skipped"]
     if skipped:
         lines.append(cut("not run: " + ", ".join(f"{s['step']} (because of {', '.join(s['because'][:2])})" for s in skipped[:3]) +
@@ -249,13 +263,21 @@ def why(step, material, store, before=None):
 
 def log(run, name, store):
     r = run.result(name)
-    if r is None:
-        raise PipeError(f"{name} has no result in run {run.name}: pipe status shows its steps")
-    out = []
-    for i, t in enumerate([*r["tries"], r], 1):
-        text = store.read(t["log"].removeprefix("sha256:")) if t["log"] else None
-        if r["tries"]:
-            out.append(f"--- try {i} of {len(r['tries']) + 1}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
-        out.append("(it was never started)" if t["log"] is None else "(its log is no longer in the store)" if text is None else text.decode(errors="replace").rstrip("\n"))
+    try:
+        with open(f"{run.folder(name)}/log.txt", "rb") as f:
+            newest = f.read()
+    except FileNotFoundError:
+        newest = None
+    if r is None or next((s["state"] for s in state(run)["steps"] if s["step"] == name), "ended") != "ended":
+        if newest is None:
+            raise PipeError(f"{name} printed nothing in run {run.name}, it did not start yet: pipe status shows its steps")
+        return newest.decode(errors="replace").rstrip("\n") + "\npipe: it has not ended; this is what it printed so far"
+    out, tries = [], sorted([*r["tries"], r], key=lambda t: t["began"])
+    for i, t in enumerate(tries, 1):
+        text = store.read(t["log"].removeprefix("sha256:")) if t["log"] else newest if t is tries[-1] else None
+        if tries[1:]:
+            out.append(f"--- try {i} of {len(tries)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
+        out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
+                   text.decode(errors="replace").rstrip("\n"))
     out += [f"pipe: {f['message']}" for f in r["findings"][:20]]
     return "\n".join(out)
