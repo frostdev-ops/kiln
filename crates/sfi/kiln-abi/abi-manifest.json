@@ -4999,6 +4999,92 @@
       },
       "sha256": "290cfbaf78ec395627ac9ed1f65f3a6224a1664fc85bcfdf7d0e1844d2389b75"
     },
+    "native/core/abi/services/kiln_fishing.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnFishingApi": {
+          "align": 8,
+          "fields": {
+            "available": 8,
+            "clear_owner": 32,
+            "get_registry_factor": 64,
+            "get_rule": 40,
+            "header": 0,
+            "list_rules": 48,
+            "register_catch_template": 72,
+            "remove_rule": 24,
+            "set_registry_factor": 56,
+            "set_rule": 16,
+            "status": 96,
+            "subscribe_catch": 80,
+            "unsubscribe_catch": 88
+          },
+          "size": 104
+        },
+        "KilnFishingCatchEvent": {
+          "align": 4,
+          "fields": {
+            "base_count": 16,
+            "canceled": 24,
+            "catch_kind": 4,
+            "count": 20,
+            "item_id": 12,
+            "player": 8,
+            "reserved": 28,
+            "size": 0,
+            "spawn_table_guid": 32
+          },
+          "size": 48
+        },
+        "KilnFishingRule": {
+          "align": 4,
+          "fields": {
+            "factor": 16,
+            "flat_add": 20,
+            "item_id": 12,
+            "kind_mask": 4,
+            "override_count": 24,
+            "player": 8,
+            "reserved": 28,
+            "size": 0
+          },
+          "size": 32
+        },
+        "KilnFishingRuleEntry": {
+          "align": 8,
+          "fields": {
+            "handle": 8,
+            "owner": 16,
+            "reserved": 4,
+            "rule": 24,
+            "size": 0
+          },
+          "size": 56
+        },
+        "KilnFishingStatus": {
+          "align": 8,
+          "fields": {
+            "active_registry_factors": 16,
+            "active_rules": 20,
+            "available": 4,
+            "catches_canceled": 48,
+            "catches_modified": 40,
+            "catches_seen": 32,
+            "detail": 72,
+            "faulted": 12,
+            "faults": 64,
+            "held_timeouts": 56,
+            "hooked": 8,
+            "reserved": 28,
+            "size": 0,
+            "subscribers": 24
+          },
+          "size": 88
+        }
+      },
+      "sha256": "c6df7a3e6a0ea98d39111319380aaddf6489aa36de79dc65816a7fd1ddd4fd67"
+    },
     "native/core/abi/services/kiln_gamedata.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -17714,7 +17800,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "47df8a2ff115ca7e06e380dd56fe0ea553681cf55102ae0633385b8e75ae1b33",
+    "src/layout.rs": "4d34049b67687e943c5ef4a068c3c42afbb9b3b637aa5f111d4cd8f52422b973",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17758,6 +17844,7 @@
     "src/services/kiln_eml_values.rs": "dcf5a3f4efc642a3ceb6e0daf67e61be8e4a07162091be18dced191e4fb836c6",
     "src/services/kiln_engine.rs": "37d16400af46fcb3866abc317887cd25cf0a79c49cc1b69b7beb6743011c65da",
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
+    "src/services/kiln_fishing.rs": "9f08aeb729b5d811ec6a3d8cbfc9e1b5f9eacd2817d499787f54f0cb1d2ee08b",
     "src/services/kiln_gamedata.rs": "5e85fb61662d2f0fb1f0488940faaaff0c52ed1f4406e0daf799d1fcdd8b561c",
     "src/services/kiln_gameplay.rs": "0d83da3be8f8d090c38a6c3cd60c818e900b787209c33ececdcbcd00c22c6812",
     "src/services/kiln_gameplay_hammer.rs": "6ff63b3aa06e28c462361b0cd9bbcd3b13a891e15c1347471100c845878ea2a4",
@@ -17863,7 +17950,7 @@
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "4ca8e51c4316d01157f26c5d3a69a9d34b550dbd18475b5ddfdbe337ecaa81a8"
+    "src/services/mod.rs": "ebd947a7f68b32721f0bb4c22ab856fa2db5246d15c97cf5b728653c39967beb"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
