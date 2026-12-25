@@ -716,6 +716,30 @@ internal static class ModCatalog
         /// the entry's path.</summary>
         public string FolderOf(ProfileEntry e) => RunFolder(e) ?? e.Path;
 
+        /// <summary>What the profile says of a finished row (<see cref="ModPairs"/>): its entry's switch, and the names the
+        /// launcher has the mod under. An engine can report a mod by an id that is no Kiln id (EML: <c>Hoarders
+        /// Helper</c>), and an EML package that ShroudForge runs is a ShroudForge row here but an EML mod there.</summary>
+        public ModPairs.Listing ListingOf(CatalogMod m)
+        {
+            var slug = IdFromName(m.Id);
+            var names = new HashSet<string>(StringComparer.Ordinal) { ModPairs.Key(m.Engine, slug) };
+            ProfileEntry? Entry(string kind, bool byId)
+            {
+                var list = Profile.Of(kind);
+                return (byId ? list.Find(e => string.Equals(e.Id, m.Id, StringComparison.OrdinalIgnoreCase)) ?? list.Find(e => e.Id == slug) : null) ??
+                       (m.Folder is { } f ? list.Find(e => SamePath(e.Path, f) || SamePath(FolderOf(e), f)) : null);
+            }
+            var own = Entry(m.Engine, byId: true);
+            if (own?.Id is { } id) names.Add(ModPairs.Key(m.Engine, id));
+            ProfileEntry? eml = null;
+            if (m.Engine == "shroudforge")
+            {
+                eml = Entry("eml", byId: false) ?? (own is not null && IsCompatEntry(own) ? Profile.Of("eml").Find(e => e.Id == own.Id) : null);
+                if (eml?.Id is { } emlId) names.Add(ModPairs.Key("eml", emlId));
+            }
+            return new ModPairs.Listing((own ?? eml)?.Enabled, [.. names]);
+        }
+
         /// <summary>Profile entries of an engine that its report did not name: disabled, missing, or not loaded.</summary>
         public void ProfileRest(string kind, Func<ProfileEntry, bool> reported, string notReportedReason, ModRunState notReportedState = ModRunState.NotLoaded,
             string? notReportedHelp = null)
@@ -826,7 +850,7 @@ internal static class ModCatalog
         for (var i = 0; i < all.Count; i++)
             all[i] = all[i] with { Icon = IconOf(all[i]), Imported = ModImported.Of(all[i].Folder, src.ConfigDir) };
         // a mod and its Kiln settings are one row (ModPairs)
-        all = ModPairs.Fold(all, m => profile.Of(m.Engine).Find(e => string.Equals(e.Id, m.Id, StringComparison.OrdinalIgnoreCase))?.Enabled);
+        all = ModPairs.Fold(all, b.ListingOf);
         var engines = new List<CatalogEngine>();
         foreach (var kind in EngineOrder)
         {

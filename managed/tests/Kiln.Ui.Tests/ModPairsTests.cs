@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // A mod and its Kiln settings part ("settingsFor" in kiln.mod.json) are one row of the in-game Mods page, as in the
-// launcher's Mods list (launcher/src/shell/mods.ts attachPairs): only a declared pair counts, never the same name.
+// launcher's Mods list (launcher/src/shell/mods.ts attachPairs): only a declared pair counts, never the same name. What
+// pairs is schema/fixtures/mod-pairs.json, which the launcher's own test reads too (launcher/unit/mod-pairs-table.test.ts).
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Xunit;
 
@@ -78,6 +80,83 @@ public sealed class ModPairsTests : IDisposable
     }
 
     private static CatalogMod Row(CatalogSnapshot s, string id) => Assert.Single(s.Mods, m => m.Id == id);
+
+    private static readonly JsonElement Table = JsonDocument.Parse(File.ReadAllText(Fixture())).RootElement;
+
+    private static string Fixture([CallerFilePath] string self = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "../../../schema/fixtures/mod-pairs.json"));
+
+    public static IEnumerable<object[]> Cases() => Table.GetProperty("cases").EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()! });
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void The_page_pairs_what_the_launchers_mods_list_pairs(string name)
+    {
+        var c = Table.GetProperty("cases").EnumerateArray().Single(x => x.GetProperty("name").GetString() == name);
+        var kiln = new List<KilnModInput>();
+        var listed = new Dictionary<string, List<object>>();
+        var reports = new Dictionary<string, List<object>>();
+        var missing = new List<object>();
+        foreach (var m in c.GetProperty("mods").EnumerateArray())
+        {
+            bool Is(string flag) => m.TryGetProperty(flag, out var v) && v.GetBoolean();
+            var key = m.GetProperty("id").GetString()!.Split('/');
+            var (engine, id) = (key[0], key[1]);
+            var folder = !Is("folder") ? Path.Combine(_root, "library", engine, id)
+                : engine == "kiln" ? Path.Combine(KilnRoot, "mods", id) : Path.Combine(_root, engine, id);
+            if (Is("gone")) missing.Add(new { path = folder });
+            else Directory.CreateDirectory(folder);
+            if (!Is("folder"))
+            {
+                if (!listed.TryGetValue(engine, out var entries)) listed[engine] = entries = [];
+                entries.Add(new { id, version = "1.0.0", path = folder, enabled = !Is("off") });
+            }
+            if (Is("gone")) continue;
+            if (engine == "kiln")
+            {
+                (string, string)? target = m.TryGetProperty("settingsFor", out var t) ? t.GetString() == "?" ? ("", "") : (t.GetString()!.Split('/')[0], t.GetString()!.Split('/')[1]) : null;
+                kiln.Add(new KilnModInput(id, id, "1.0.0", folder, ModSide.Client, Is("off") ? ModState.Skipped : ModState.Loaded,
+                    Is("off") ? "disabled in profile" : null, [], kiln.Count) { SettingsFor = target });
+            }
+            else if (!Is("off"))
+            {
+                if (!reports.TryGetValue(engine, out var mods)) reports[engine] = mods = [];
+                mods.Add(new { id = m.TryGetProperty("reported", out var own) ? own.GetString() : id, version = "1.0.0", status = "loaded", folder });
+            }
+        }
+        var file = Path.Combine(KilnRoot, "profile.json");
+        File.WriteAllText(file, JsonSerializer.Serialize(new { format = 1, id = "p", name = "Test", generation = 1, dropins = true, mods = listed }));
+        Write("boot.json", new { format = 1, pid = Pid, side = "client", profile = new { mode = "active", id = "p", name = "Test", file, missing }, plugins = Array.Empty<object>(), chain = Array.Empty<object>() });
+        foreach (var (engine, mods) in reports) Write(engine + ".json", new { format = 1, updatedUnixMs = ReportMs, mods });
+
+        var s = Read([.. kiln]);
+        var pairs = s.Mods.Where(m => m.Companion is not null)
+            .Select(m => $"{m.Engine}/{ModCatalog.IdFromName(m.Id)} + kiln/{m.Companion!.Id}").Order(StringComparer.Ordinal);
+        Assert.Equal(c.GetProperty("pairs").EnumerateArray().Select(p => p.GetString()!).Order(StringComparer.Ordinal), pairs);
+        // no mod is lost, none is there twice
+        Assert.Equal(c.GetProperty("mods").GetArrayLength(), s.AllParts().Count());
+        if (!c.TryGetProperty("alone", out var alone)) return;
+        Assert.Equal(alone.EnumerateArray().Select(p => p.GetString()!).Order(StringComparer.Ordinal),
+            s.Mods.Where(m => m.Reason?.StartsWith("Settings only.", StringComparison.Ordinal) == true).Select(m => $"{m.Engine}/{m.Id}").Order(StringComparer.Ordinal));
+    }
+
+    // The launcher lists an EML package that needs ShroudForge's runtime under both engines (profile.rs render_routed); the
+    // page shows ShroudForge's row for it, and the settings part is for the EML mod.
+    [Fact]
+    public void Settings_for_an_eml_mod_that_ShroudForge_runs_find_its_row()
+    {
+        var (lamp, settings) = (Dir("library", "eml", "lamp"), Dir("library", "kiln", "lamp-controls"));
+        var file = Path.Combine(KilnRoot, "profile.json");
+        var entry = new[] { new { id = "lamp", version = "1.0.0", path = lamp, enabled = true } };
+        File.WriteAllText(file, JsonSerializer.Serialize(new
+        {
+            format = 1, id = "p", name = "Test", generation = 1, dropins = false,
+            mods = new { kiln = new[] { new { id = "lamp-controls", version = "1.0.0", path = settings, enabled = true } }, eml = entry, shroudforge = entry },
+        }));
+        Write("boot.json", new { format = 1, pid = Pid, side = "client", profile = new { mode = "active", id = "p", name = "Test", file, missing = Array.Empty<object>() }, plugins = Array.Empty<object>(), chain = Array.Empty<object>() });
+        var m = Assert.Single(Read(Settings(id: "lamp-controls", target: ("eml", "lamp"))).Mods);
+        Assert.Equal(("shroudforge", "lamp", "lamp-controls"), (m.Engine, m.Id, m.Companion?.Id));
+    }
 
     [Fact]
     public void A_mod_and_its_kiln_settings_are_one_row_that_either_engine_finds()
@@ -172,8 +251,6 @@ public sealed class ModPairsTests : IDisposable
         Assert.Equal(2, Read(Settings() with { SettingsFor = null }).Mods.Count);
         // a declaration Kiln cannot read
         Assert.Equal(2, Read(Settings() with { SettingsFor = ("", "") }).Mods.Count);
-        // two settings mods for one mod: which one is not Kiln's to pick
-        Assert.Equal(3, Read(Settings(), Settings(id: "radiance-more")).Mods.Count);
     }
 
     [Fact]
