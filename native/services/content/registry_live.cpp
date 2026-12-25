@@ -5989,6 +5989,17 @@ void adopt_front_ends(std::unique_lock<StoreMutex>* lock) {
              static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
     }
 }
+constexpr std::array kAdoptedRegistries{"items", "recipes", "creatures", "impacts", "storage", "buffs", "perks", "abilities",
+                                        "loot", "drops", "skills", "stations"};  // and the ones only the registry adds to: never unknown
+// Whether a definition's first values name a mod's entry ("<mod>:<name>") no registry knows. A text that only looks like one adopts
+// a little early, which changes nothing.
+bool names_unknown_entry(const registry::json& v) {
+    if (v.is_structured()) return std::any_of(v.begin(), v.end(), &names_unknown_entry);
+    if (!v.is_string()) return false;
+    const auto& id = v.get_ref<const std::string&>();
+    if (id.find(':') == std::string::npos || id.starts_with("game:") || id.starts_with("#")) return false;
+    return std::none_of(kAdoptedRegistries.begin(), kAdoptedRegistries.end(), [&](const char* r) { return g.in->ids.count(std::string(r) + "|" + id) != 0; });
+}
 // A replayed package of this start puts stand-ins, values below every pack (put_stand_ins): its entries must be there before the packs.
 bool replays_stand_ins() {
     return g.in && std::any_of(g.in->mods.begin(), g.in->mods.end(), [](const registry::ModInput& m) {
@@ -6049,11 +6060,8 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
     } restore;
     g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_values = &fields;
     g.initializing_ref = {registry, id};
-    // an adoption that waits for the packs: a perk an older front-end defined is named by it, so a definition naming one adopts now
-    if (g.adopt_due)
-        if (const auto perks = fields.find("perks"); perks != fields.end() && perks->is_array() &&
-            std::any_of(perks->begin(), perks->end(), [](const registry::json& p) { return p.is_string() && !g.in->ids.count("perks|" + p.get<std::string>()); }))
-            adopt_front_ends(nullptr);
+    // an adoption that waits for the packs: a definition that names an entry not known yet (an older front-end's perk) adopts now
+    if (g.adopt_due && names_unknown_entry(fields)) adopt_front_ends(nullptr);
     const auto* rs = g.in->schema->registry(registry);
     if (!rs) return *why = "no stable registry " + registry, false;
     std::vector<std::pair<std::string, Value>> values;
@@ -6172,13 +6180,13 @@ bool outside_base(const std::vector<RegistrySection>& sections) {
 }
 
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema* schema) {
-    // the world's adoption waited for these packs (registry_live_world_begin): made here, after their definitions, on every path
-    const auto adopt_due = [] { if (g.adopt_due) adopt_front_ends(nullptr); };
-    if (!g.in || g.in->schema.get() != schema) return adopt_due();
+    // the world's adoption waited for these packs' definitions (registry_live_world_begin): before anything is composed over it
+    if (g.adopt_due) adopt_front_ends(nullptr);
+    if (!g.in || g.in->schema.get() != schema) return;
     // a base that waits for a first use (a start with no registry work, a front-end-only or data-only start): prepared before a
     // composition over these sections only when they name what it does not hold (a data-only start's own sections never do)
     const bool late = bool(g.in->prepare) && !sections.empty() && (!g.in->partial_base || outside_base(sections));
-    if (late && !prepare_live_base()) return adopt_due();
+    if (late && !prepare_live_base()) return;
     std::map<std::string, uint64_t> hashes;
     for (const RegistrySection& s : sections) hashes[s.rel] = s.hash;
     g.refused.clear(), g.refused_keys.clear();
@@ -6204,7 +6212,6 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
     for (const RegistrySection& s : sections) g.section_of[s.rel] = {s.mod, s.source};
     g.applied = true;
     pump_retiring();
-    adopt_due();
     const ApplyOutcome applied = apply_changes(0, true, true);
     if (!applied.error.empty()) LOGW("registry (live): writing: %s", applied.error.c_str());
 }
@@ -8087,7 +8094,8 @@ void registry_live_world_begin(uint32_t kind, bool packs_follow) {
     g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     g.report_trigger_logged.clear();
     if (ask) g.suspects = std::move(named);
-    g.adopt_due = packs_follow && !replays_stand_ins();
+    // a partial base adopts at once, as ever: its adoption may read the whole base, which the packs' application would do under the lock
+    g.adopt_due = packs_follow && g.in && !g.in->partial_base && !replays_stand_ins();
     if (!g.adopt_due) adopt_front_ends(&lock);
     put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
