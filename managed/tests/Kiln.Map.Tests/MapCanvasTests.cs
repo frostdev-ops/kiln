@@ -414,7 +414,8 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     [InlineData(8u, MapCanvasNative.StateSkipped, MapCanvasStatus.OffScreen)]
     [InlineData(9u, MapCanvasNative.StateWaiting, MapCanvasStatus.NotDrawPass)]
     [InlineData(10u, MapCanvasNative.StateWaiting, MapCanvasStatus.DrawLimit)]
-    [InlineData(11u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // a newer kiln-core's
+    [InlineData(11u, MapCanvasNative.StateSkipped, MapCanvasStatus.RotationUnavailable)]
+    [InlineData(12u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // a newer kiln-core's
     [InlineData(64u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]   // never read as Kiln.Map's own NotMade
     [InlineData(0u, MapCanvasNative.StateWaiting, MapCanvasStatus.Unknown)]    // no reason named
     [InlineData(uint.MaxValue, MapCanvasNative.StateOff, MapCanvasStatus.Unknown)]
@@ -432,7 +433,7 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
     public void KilnMapsOwnStatusValuesStayOutOfTheCoresNumbers()
     {
         Assert.Equal([MapCanvasStatus.NotMade, MapCanvasStatus.Disposed, MapCanvasStatus.ModUnloaded, MapCanvasStatus.Unknown],
-            Enum.GetValues<MapCanvasStatus>().Where(s => (uint)s > MapCanvasNative.WhyDrawLimit));
+            Enum.GetValues<MapCanvasStatus>().Where(s => (uint)s > MapCanvasNative.WhyNoRotation));
         Assert.Equal(64, (int)MapCanvasStatus.NotMade);
         Assert.Equal(0, (int)MapCanvasStatus.Drawn);
     }
