@@ -124,8 +124,16 @@ public:
         std::string holder;  // the owner's name
     };
 
+    // A call of the game that mods wrap by name (hooks_chain.h install_call): a patch or a patch group over it would
+    // silently stop every wrapper, so those writers refuse it. New detours may still take it (they chain).
+    struct WrappedCall {
+        uintptr_t address;
+        std::string who;  // the wrappers' owners
+    };
+
 private:
     std::vector<Reservation> reservations_;
+    std::vector<WrappedCall> wrapped_calls_;
 
     // [a, a + n) and [b, b + m) share a byte (n, m nonzero); never forms a + n or b + m, so no wraparound.
     static bool overlaps(uintptr_t a, size_t n, uintptr_t b, size_t m) { return a >= b ? a - b < m : b - a < n; }
@@ -204,6 +212,26 @@ public:
         if (!size) return nullptr;
         for (const Reservation& r : reservations_)
             if (overlaps(address, size, r.address, r.size)) return &r;
+        return nullptr;
+    }
+    // Wrapped calls (lock() held). A call's five bytes are listed while it has a wrapper.
+    void wrap_call_locked(uintptr_t address, const std::string& who) {
+        for (WrappedCall& w : wrapped_calls_)
+            if (w.address == address) {
+                w.who = who;
+                return;
+            }
+        wrapped_calls_.push_back({address, who});
+    }
+    void unwrap_call_locked(uintptr_t address) {
+        wrapped_calls_.erase(std::remove_if(wrapped_calls_.begin(), wrapped_calls_.end(),
+                                            [=](const WrappedCall& w) { return w.address == address; }),
+                             wrapped_calls_.end());
+    }
+    const WrappedCall* wrapped_overlap_locked(uintptr_t address, size_t size) const {
+        if (!size) return nullptr;
+        for (const WrappedCall& w : wrapped_calls_)
+            if (overlaps(address, size, w.address, 5)) return &w;
         return nullptr;
     }
     // lock() held: how many bytes the Kiln detour or patch recorded at exactly `address` writes (the longest when

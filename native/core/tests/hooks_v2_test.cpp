@@ -422,6 +422,13 @@ int game_asm_cs(int);
 extern char game_asm_cs_call[];
 extern char game_asm_cs_next[];
 int game_asm_cs_callee(int);
+// test_wrapped_calls: game_asm_wcN(x) = game_asm_wcN_callee(x) + 100 = x + 101 (GAME_CALL)
+#define GAME_CALL_DECL(n) int game_asm_wc##n(int); extern char game_asm_wc##n##_call[]; int game_asm_wc##n##_callee(int);
+GAME_CALL_DECL(1)
+GAME_CALL_DECL(2)
+GAME_CALL_DECL(3)
+GAME_CALL_DECL(4)
+GAME_CALL_DECL(5)
 int game_asm_game_before(int);
 int game_asm_game_over(int);
 int game_asm_game_dest(int);
@@ -483,6 +490,19 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
         "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
         "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
         GAME_ASM(game_asm_cs_callee) ".text\n");
+
+// One game call with code around it, and its callee (x + 1), for test_wrapped_calls.
+#define GAME_CALL(name)                                                                                                \
+    ".balign 32, 0xCC\n"                                                                                               \
+    ".globl " #name "\n.def " #name "; .scl 2; .type 32; .endef\n" #name ":\n"                                         \
+    "  sub rsp, 0x28\n"                                                                                                \
+    ".globl " #name "_call\n" #name "_call:\n"                                                                         \
+    "  call " #name "_callee\n  add eax, 100\n  add rsp, 0x28\n  ret\n"                                                \
+    ".balign 32, 0xCC\n"
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
+        GAME_CALL(game_asm_wc1) GAME_ASM(game_asm_wc1_callee) GAME_CALL(game_asm_wc2) GAME_ASM(game_asm_wc2_callee)
+        GAME_CALL(game_asm_wc3) GAME_ASM(game_asm_wc3_callee) GAME_CALL(game_asm_wc4) GAME_ASM(game_asm_wc4_callee)
+        GAME_CALL(game_asm_wc5) GAME_ASM(game_asm_wc5_callee) ".text\n");
 
 // 16 more of them for test_code_lock_order: first installs while other threads poll code_state.
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
@@ -4216,6 +4236,218 @@ void test_patch_groups() {
     take_order();
 }
 
+// ---- wrapped calls (chain::install_call; kiln.gate.functions wrap_call) ----
+using WcFn = int (*)(int);
+struct WcSite {
+    uintptr_t call, callee;
+    int (*run)(int);
+};
+WcFn g_wc_a = nullptr, g_wc_b = nullptr, g_wc_c = nullptr, g_wc_p[3] = {};
+std::atomic<uintptr_t> g_wc_ret{0};
+int wc_a(int x) { ran('A'); return g_wc_a(x); }
+int wc_b(int x) { ran('B'); return g_wc_b(x); }
+int wc_c(int x) {
+    g_wc_ret = reinterpret_cast<uintptr_t>(_ReturnAddress());
+    ran('C');
+    return g_wc_c(x + 10);  // the chain passes what a wrapper gives on
+}
+template <int N>
+int wc_pass(int x) { return g_wc_p[N](x); }
+std::vector<uint8_t> wc_bytes(uintptr_t at) {
+    const auto* p = reinterpret_cast<const uint8_t*>(at);
+    return {p, p + 5};
+}
+KilnResult wc_wrap(KilnOwner owner, const WcSite& site, int prio, const char* label, WcFn fn, WcFn* original,
+                   KilnHandle* h, std::string* why = nullptr) {
+    chain::Order o;
+    o.priority = prio;
+    o.label = label;
+    return chain::install_call(owner, site.call, site.callee, o, reinterpret_cast<void*>(fn),
+                               reinterpret_cast<void**>(original), h, why);
+}
+bool wc_map_has_calls() { return json::parse(chain::map_text({}, "test"), nullptr, false).contains("calls"); }
+WcFn g_wc_hook_next = nullptr;
+int wc_callee_hook(int x) { ran('H'); return g_wc_hook_next(x); }
+KilnHandle g_wc_self = 0;
+WcFn g_wc_self_next = nullptr;
+int wc_self_revoke(int x) {
+    ran('S');
+    A->revoke(g_wc_self);  // from inside its own call: no wait, and the continuation still goes on
+    return g_wc_self_next(x);
+}
+
+void test_wrapped_calls() {
+    std::puts("-- wrapped calls: one call of the game led to a chain of wrappers that ends at the callee");
+    const auto at = [](auto f) { return reinterpret_cast<uintptr_t>(f); };
+#define WC_SITE(n) WcSite{at(game_asm_wc##n##_call), at(&game_asm_wc##n##_callee), &game_asm_wc##n}
+    const WcSite s1 = WC_SITE(1), s2 = WC_SITE(2), s3 = WC_SITE(3), s4 = WC_SITE(4), s5 = WC_SITE(5);
+#undef WC_SITE
+    for (const WcSite& s : {s1, s2, s3, s4, s5}) {  // the exe file's bytes, before any hook
+        const auto* from = reinterpret_cast<const uint8_t*>(s.call);
+        g_file[s.call] = std::vector<uint8_t>(from, from + 32);
+        snapshot_file(reinterpret_cast<const void*>(s.callee));
+    }
+    const std::vector<uint8_t> file1 = wc_bytes(s1.call);
+
+    // ---- nobody wraps: nothing is written, nothing is listed ----
+    check(chain::call_blocker(s1.call, s1.callee).empty() && wc_bytes(s1.call) == file1 && chain::wrapped_calls().empty() &&
+              !wc_map_has_calls() && s1.run(1) == 102,
+          "nobody wraps: the call's bytes are the file's and nothing is listed", chain::call_blocker(s1.call, s1.callee));
+
+    // ---- the wrong place, the wrong callee ----
+    std::string why;
+    KilnHandle h = 0;
+    WcFn untouched = &wc_pass<0>;
+    check(wc_wrap(4, {s1.call, s2.callee, s1.run}, 0, "t/wc-target", &wc_a, &untouched, &h, &why) == KILN_ERR_UNAVAILABLE &&
+              why.find("no call to that function") != std::string::npos && untouched == &wc_pass<0> &&
+              wc_bytes(s1.call) == file1,
+          "a call that goes somewhere else than named is refused, nothing written", why);
+    check(wc_wrap(4, {s1.call + 1, s1.callee, s1.run}, 0, "t/wc-byte", &wc_a, &untouched, &h, &why) == KILN_ERR_UNAVAILABLE &&
+              wc_bytes(s1.call) == file1,
+          "a place that is no call is refused", why);
+
+    // ---- three owners in order ----
+    KilnHandle ha = 0, hb = 0, hc = 0;
+    check(wc_wrap(4, s1, 10, "t/wc-a", &wc_a, &g_wc_a, &ha, &why) == KILN_OK &&
+              wc_wrap(5, s1, 0, "t/wc-b", &wc_b, &g_wc_b, &hb, &why) == KILN_OK &&
+              wc_wrap(6, s1, 20, "t/wc-c", &wc_c, &g_wc_c, &hc, &why) == KILN_OK,
+          "three owners wrap one call", why);
+    take_order();
+    const int three = s1.run(1);
+    check(three == 112 && take_order() == "CAB", "they run by priority, and each one's argument goes to the next",
+          std::to_string(three));
+    check(g_wc_ret.load() == s1.call + 5, "a wrapper's return address is the game's, right after its call");
+    check(wc_bytes(s1.call) != file1 && *reinterpret_cast<const uint8_t*>(s1.call) == 0xE8 &&
+              chain::call_chain_of(s1.call) == std::vector<KilnHandle>{hc, ha, hb} && wc_map_has_calls(),
+          "the call is still a call, to the chain; hooks.json lists it");
+    KilnHandle patch = 0;
+    const uint8_t nops[5] = {0x90, 0x90, 0x90, 0x90, 0x90};
+    check(A->patch(4, s1.call, nops, sizeof nops, &patch) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("is wrapped by") != std::string::npos,
+          "a patch over a wrapped call is refused", why_refused());
+    KilnHandle group = 0;
+    const KilnPatchItem over_call[] = {place(s1.call, nops, sizeof nops)};
+    check(A->patch_group(4, over_call, 1, &group) == KILN_ERR_UNAVAILABLE &&
+              why_refused().find("is wrapped by") != std::string::npos,
+          "and a patch group", why_refused());
+    // the same fn again: one link, at its new place
+    check(wc_wrap(5, s1, 30, "t/wc-b", &wc_b, &g_wc_b, &hb, &why) == KILN_OK && chain::call_chain_of(s1.call).size() == 3,
+          "the same function again replaces its link", why);
+    take_order();
+    s1.run(1);
+    check(take_order() == "BCA", "at its new priority");
+
+    // ---- removal in any order; the last one gives the call back ----
+    A->revoke(hc);
+    take_order();
+    check(s1.run(1) == 102 && take_order() == "BA", "the middle one removed");
+    A->revoke(hb);
+    take_order();
+    check(s1.run(1) == 102 && take_order() == "A" && wc_bytes(s1.call) != file1, "the head removed");
+    A->revoke(ha);
+    take_order();
+    check(s1.run(1) == 102 && take_order().empty() && wc_bytes(s1.call) == file1 && chain::wrapped_calls().empty() &&
+              !wc_map_has_calls(),
+          "the last one removed: the file's bytes are back and nothing is listed");
+    check(A->patch(4, s1.call, nops, sizeof nops, &patch) == KILN_OK && A->unpatch(patch) == KILN_OK,
+          "a patch is taken there again", why_refused());
+
+    // ---- a wrapper that removes itself inside its own call ----
+    check(wc_wrap(6, s1, 0, "t/wc-self", &wc_self_revoke, &g_wc_self_next, &g_wc_self, &why) == KILN_OK, "wrap", why);
+    take_order();
+    check(s1.run(1) == 102 && take_order() == "S" && s1.run(1) == 102 && take_order().empty() && wc_bytes(s1.call) == file1,
+          "it removes itself mid-call, the call still ends in the game's function, and the bytes come back");
+
+    // ---- hooks on the callee still run ----
+    const auto oh = ord(0, "t/wc-callee");
+    KilnHandle hh = 0;
+    check(A->raw_detour(6, s2.callee, &oh, reinterpret_cast<void*>(&wc_callee_hook),
+                        reinterpret_cast<void**>(&g_wc_hook_next), &hh) == KILN_OK &&
+              wc_wrap(4, s2, 0, "t/wc-a2", &wc_a, &g_wc_a, &ha, &why) == KILN_OK,
+          "a hook on the callee and a wrapper on the call", why);
+    take_order();
+    check(s2.run(1) == 102 && take_order() == "AH", "the wrapper calls on and the callee's hook runs");
+    A->revoke(ha);
+    A->revoke(hh);
+
+    // ---- a hook on the same five bytes, first ----
+    static auto tap = +[](KilnRegisters*, void*) { ran('t'); };
+    const auto ot = ord(0, "t/wc-tap");
+    KilnHandle ht = 0;
+    check(A->mid2(6, s3.call, &ot, tap, nullptr, &ht) == KILN_OK, "Kiln's hook on the call first");
+    const std::vector<uint8_t> hooked_bytes = wc_bytes(s3.call);
+    check(wc_wrap(4, s3, 0, "t/wc-a3", &wc_a, &g_wc_a, &ha, &why) == KILN_OK && wc_bytes(s3.call) == hooked_bytes,
+          "then a wrapper: the hook's bytes stay", why);
+    take_order();
+    check(s3.run(1) == 102 && take_order() == "tA", "both run");
+    A->revoke(ha);
+    take_order();
+    check(s3.run(1) == 102 && take_order() == "t", "the wrapper removed: the hook runs as before");
+    check(wc_wrap(5, s3, 0, "t/wc-b3", &wc_b, &g_wc_b, &hb, &why) == KILN_OK, "wrapped again", why);
+    A->revoke(ht);
+    take_order();
+    check(s3.run(1) == 102 && take_order() == "B", "the hook removed: the wrapper stays");
+    A->revoke(hb);
+    check(s3.run(1) == 102 && take_order().empty(), "both removed");
+
+    // ---- a hook on the same five bytes, second ----
+    check(wc_wrap(4, s4, 0, "t/wc-a4", &wc_a, &g_wc_a, &ha, &why) == KILN_OK, "a wrapper first", why);
+    check(A->mid2(6, s4.call, &ot, tap, nullptr, &ht) == KILN_OK, "then Kiln's hook on the call");
+    take_order();
+    check(s4.run(1) == 102 && take_order() == "tA", "both run");
+    A->revoke(ha);
+    take_order();
+    check(s4.run(1) == 102 && take_order() == "t", "the wrapper removed: the hook's copy of the call reaches the callee");
+    check(wc_wrap(5, s4, 0, "t/wc-b4", &wc_b, &g_wc_b, &hb, &why) == KILN_OK, "wrapped again under the hook", why);
+    take_order();
+    check(s4.run(1) == 102 && take_order() == "tB", "both run");
+    A->revoke(ht);
+    A->revoke(hb);
+    take_order();
+    check(s4.run(1) == 102 && take_order().empty(), "both removed");
+
+    // ---- a call someone else changed ----
+    const std::vector<uint8_t> file5 = wc_bytes(s5.call);
+    std::vector<uint8_t> other = file5;
+    const auto rel = static_cast<int32_t>(s1.callee - (s5.call + 5));
+    std::memcpy(other.data() + 1, &rel, 4);
+    check(A->patch(5, s5.call, other.data(), other.size(), &patch) == KILN_OK, "a patch on another call");
+    check(wc_wrap(4, s5, 0, "t/wc-a5", &wc_a, &g_wc_a, &ha, &why) == KILN_ERR_UNAVAILABLE &&
+              why.find("a patch of native:beta") != std::string::npos && wc_bytes(s5.call) == other,
+          "a wrap is refused and names who patched the call; nothing written", why);
+    A->unpatch(patch);
+    DWORD old = 0;
+    VirtualProtect(reinterpret_cast<void*>(s5.call), 5, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(reinterpret_cast<void*>(s5.call), other.data(), 5);  // past Kiln
+    check(wc_wrap(4, s5, 0, "t/wc-a5", &wc_a, &g_wc_a, &ha, &why) == KILN_ERR_UNAVAILABLE &&
+              why.find("changed the call") != std::string::npos && wc_bytes(s5.call) == other,
+          "bytes changed past Kiln refuse it too", why);
+    std::memcpy(reinterpret_cast<void*>(s5.call), file5.data(), 5);
+
+    // ---- installs and removals in any order while two threads call ----
+    std::atomic<bool> stop{false};
+    std::atomic<int> bad{0};
+    const auto calls = [&] {
+        while (!stop.load())
+            if (s1.run(1) != 102) ++bad;
+    };
+    std::thread t1(calls), t2(calls);
+    static const int orders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    int failed = 0;
+    for (int i = 0; i < 60; ++i) {
+        KilnHandle hs[3] = {};
+        failed += wc_wrap(4, s1, i % 3, "t/wc-p0", &wc_pass<0>, &g_wc_p[0], &hs[0]) != KILN_OK;
+        failed += wc_wrap(5, s1, (i + 1) % 3, "t/wc-p1", &wc_pass<1>, &g_wc_p[1], &hs[1]) != KILN_OK;
+        failed += wc_wrap(6, s1, (i + 2) % 3, "t/wc-p2", &wc_pass<2>, &g_wc_p[2], &hs[2]) != KILN_OK;
+        for (const int k : orders[i % 6]) failed += A->revoke(hs[k]) != KILN_OK;
+    }
+    stop = true;
+    t1.join();
+    t2.join();
+    check(bad.load() == 0 && failed == 0, "every call ended in the game's function with its result",
+          std::to_string(bad.load()) + " wrong, " + std::to_string(failed) + " refused");
+}
+
 int main(int argc, char** argv) {
     // The game's section: the range the hooks service treats as the image.
     auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
@@ -4348,6 +4580,7 @@ int main(int argc, char** argv) {
     test_protected_ranges();
     test_brought_prologue();
     test_patch_groups();
+    test_wrapped_calls();
 
     {
         std::lock_guard lock(g_log_mutex);
