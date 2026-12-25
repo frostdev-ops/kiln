@@ -62,11 +62,12 @@ est_s   = 4
 run     = "pipeline/run/check-release-data.sh places"
 owner   = "release"
 protects = "that one release has one version everywhere"
-why     = "versions.md, setup.md, the roadmap and the four places of the API number name the version of the newest data file"
+why     = "versions.md, setup.md, the roadmap and the four places of the API number name the version of the newest data file, and the API index is in its release form"
 kind    = "check"
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py",
            "docs/kiln/release-notes/*", "agent/skills/kiln-modding/references/versions.md",
-           "agent/skills/kiln-modding/references/setup.md", "tools/release/roadmap/roadmap.json", "managed/Kiln.Api/Mods.cs",
+           "agent/skills/kiln-modding/references/setup.md", "agent/skills/kiln-modding/references/api-index/INDEX.md",
+           "tools/release/roadmap/roadmap.json", "managed/Kiln.Api/Mods.cs",
            "managed/Kiln.Api/PublicAPI.Shipped.txt", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "crates/kiln-manage/src/profile.rs"]
 tier    = "release"
 class   = "release"

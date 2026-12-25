@@ -417,8 +417,8 @@ pipe run publish-ask --input release=DIR             # asks every real service o
 pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR --input relay=DIR       # with folders that are there already
 ```
 
-0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, or a place that names another version or API number
-   (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
+0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, a place that names another version or API number,
+   or an API index that is not in the release form (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
    Then it says in words what each step will do, what it leaves out for this release, from where on it is public, who may say go, and what nobody can take back.
 1. **`pipe run release:VERSION`** takes the folders from `build.to`/VERSION or, if they are not there, lets `build.start` build them: that is the target `release`, on
    this machine or, through a door, on others ("A run that makes the folder itself"). Then it asks whether a whole green run of `release-checks` and one of
