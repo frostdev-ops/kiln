@@ -1,29 +1,50 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "camera",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/camera.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/camera.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Camera/Camera.cs:77": "[ServerOnly, TickThreadOnly, RequiresCapability(\"camera.server\")]",
-    "managed/services/Kiln.Camera/Camera.cs:94": "[ClientOnly, TickThreadOnly",
-    "managed/services/Kiln.Camera/CameraCapabilities.cs:13": "public const string Server =",
-    "managed/services/Kiln.Camera/CameraCapabilities.cs:15": "public const string Local =",
-    "native/core/abi/services/kiln_camera.h:39": "#define KILN_CAMERA_SERVICE",
-    "native/services/camera/camera.cpp:106": "kcam::ModeBackend g_mode",
-    "native/services/camera/camera.cpp:348": "row(\"camera.service\",",
-    "native/services/camera/camera.cpp:359-365": "row(\"camera.server_mode\", false, KILN_CAP_REASON_FAULTED, \"kiln.world'",
-    "native/services/camera/camera.cpp:359-371": "row(\"camera.server_mode\", false, KILN_CAP_REASON_FAULTED, \"kiln.world'",
-    "native/services/camera/camera.cpp:370-375": "write_row(\"camera.server_mode",
-    "native/services/camera/camera.cpp:376": "write_row(\"camera.local_closer",
-    "native/services/camera/camera.cpp:377": "write_row(\"camera.local_motion",
-    "native/services/camera/camera.cpp:378": "write_row(\"camera.local_tilt",
-    "native/services/camera/camera.cpp:379": "write_row(\"camera.local_kick",
-    "native/services/camera/camera.cpp:380-381": "if (!(remote & KILN_CAMERA_CAP_REMOTE",
-    "native/services/camera/camera.cpp:386": "row(\"camera.resource_profile",
-    "native/services/camera/local.cpp:378-402": "const bool snapshot_row",
-    "native/services/camera/local.cpp:397": "selection = install_select",
-    "native/services/camera/local.cpp:400": "captured = install_capture",
-    "native/services/camera/render_tx.cpp:508": "profile.distance = static_cast",
-    "native/services/camera/render_tx.cpp:661": "closer_.begin(can_write",
-    "native/services/camera/voxel_source.cpp:90-118": "bool setup(const KilnApi"
+    "managed/services/Kiln.Camera/Camera.cs#Camera.Set": [
+      "[ServerOnly, TickThreadOnly, RequiresCapability(\"camera.server\")]"
+    ],
+    "managed/services/Kiln.Camera/Camera.cs#Camera.SetLocal": [
+      "[ClientOnly, TickThreadOnly"
+    ],
+    "managed/services/Kiln.Camera/CameraCapabilities.cs#CameraCaps.Local": [
+      "public const string Local ="
+    ],
+    "managed/services/Kiln.Camera/CameraCapabilities.cs#CameraCaps.Server": [
+      "public const string Server ="
+    ],
+    "native/core/abi/services/kiln_camera.h#KILN_CAMERA_SERVICE": [
+      "#define KILN_CAMERA_SERVICE"
+    ],
+    "native/services/camera/camera.cpp#g_mode": [
+      "kcam::ModeBackend g_mode"
+    ],
+    "native/services/camera/camera.cpp#report_rows": [
+      "row(\"camera.service\",",
+      "row(\"camera.server_mode\", false, KILN_CAP_REASON_FAULTED, \"kiln.world'",
+      "write_row(\"camera.server_mode",
+      "write_row(\"camera.local_closer",
+      "write_row(\"camera.local_motion",
+      "write_row(\"camera.local_tilt",
+      "write_row(\"camera.local_kick",
+      "if (!(remote & KILN_CAMERA_CAP_REMOTE",
+      "row(\"camera.resource_profile"
+    ],
+    "native/services/camera/local.cpp#local_start": [
+      "const bool snapshot_row",
+      "selection = install_select",
+      "captured = install_capture"
+    ],
+    "native/services/camera/render_tx.cpp#LocalBackend::evaluate": [
+      "profile.distance = static_cast"
+    ],
+    "native/services/camera/render_tx.cpp#LocalBackend::on_select": [
+      "closer_.begin(can_write"
+    ],
+    "native/services/camera/voxel_source.cpp#GameVoxels::setup": [
+      "bool setup(const KilnApi"
+    ]
   }
 }

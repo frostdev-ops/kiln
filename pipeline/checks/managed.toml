@@ -32,10 +32,11 @@ src     = ["pipeline/run/dotnet-env.sh", "pipeline/run/dotnet_errors.py", "pipel
            "native/cmake/clang-cl-xwin.cmake", "native/services/content/tests/fixtures/drops_sync.json",
            "crates/kiln-manage/src/catalog/testdata/client.json", "crates/sfi/kiln-abi/abi-manifest.json",
            "launcher/src-tauri/icons/128x128.png", "launcher/src/assets/mod-icons/default-*.png",
-           "launcher/src/data/vendor-components.json", "launcher/src/editor/data/skills.json"]
+           "launcher/src/data/vendor-components.json", "launcher/src/editor/data/skills.json",
+           "tools/release/apicompat-report/**"]
 deps    = ["fetch-check-nuget"]
 kind    = "build"
-out     = ["bin/**"]
+out     = ["bin/**", "api/*"]
 cores   = 16
 ram_gb  = 12
 limit_s = 1500
@@ -45,6 +46,7 @@ why     = "every managed project, its mods and its tests"
 
 [check.managed-tests]
 discover = ["managed/tests/*/*.csproj", "managed/Kiln.Analyzers/tests/*/*.csproj", "managed/services/Kiln.DevTools/tests/*.csproj",
+            "mods/samples/Paperwing/tests/Paperwing.Tests.csproj", "mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj",
             "!managed/tests/Kiln.TestKit.Tests/*", "!managed/tests/Kiln.Saves.Tests/*", "!managed/tests/Kiln.Sdk.Tests/*", "!managed/tests/Kiln.Rules.Tests/*"]
 run      = "pipeline/run/dotnet-test.sh {name} {shard}"
 src      = ["VERSION", "managed/tests/*/*.timing", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]

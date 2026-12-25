@@ -2,6 +2,7 @@
 """What a person sees: the plan, the state of a run on one screen, a check's PASS/FAIL line, why a step has the key it has."""
 import datetime
 import json
+import re
 
 import formats
 import keys
@@ -39,6 +40,49 @@ def plan(p, machine, tree):
         lines.append("  ? = never measured, from est_s")
     if p.unnamed_rule == "off":
         lines.append(f"the rule \"every path belongs to a step\" is off ([settings] unnamed_paths): {len(p.unnamed)} paths belong to none")
+    lines += [f"MISSING  {text}" for _, text in p.missing]
+    return "\n".join(lines)
+
+
+def checks(p, asked, graph, machine, tree):
+    """pipe check --plan: what would run, and every other check there is."""
+    all_ = {n: e for n, (_, e) in graph.tables.items() if e["kind"] == "check"}
+    rows = {r.step.name: r for r in p.rows if r.step.entry in all_}
+    by_entry = {}
+    for r in rows.values():
+        by_entry.setdefault(r.step.entry, []).append(r)
+    total = sum(len(graph.entries.get(n, (n,))) for n in all_)
+    lines = [f"{p.target} @{tree.commit[:7]}{' with changes' if tree.dirty else ''}: {len(rows)} of {total} checks, {len(by_entry)} of {len(all_)} entries, "
+             f"about {span(p.seconds)} on {machine.name} ({machine.cores} cores, {machine.ram_gb:g} GB)"]
+    width = min(30, max((len(n) for n in all_), default=0))
+
+    def line(name, count, est, text):
+        return cut(f"  {name:<{width}}  {all_[name].get('tier', '?'):<7}  {count:>4}  {est:>6}  {text}", WIDTH + 20)
+
+    def why(name):
+        return re.sub(r"[:,]?\s*\{[^{}]*\}", "", all_[name]["why"])
+
+    if by_entry:
+        lines.append("runs")
+    for name, found in by_entry.items():
+        est = max(r.est_s for r in found)
+        said = next((asked.because[r.step.name] for r in found if r.step.name in asked.because), "")
+        lines.append(line(name, len(found), span(est) + ("" if all(r.measured for r in found) else "?"), f"because of {said}" if said else why(name)))
+    needs = [r for r in p.rows if r.step.name not in rows]
+    if needs:
+        lines.append(cut("  and what they read: " + ", ".join(f"{r.step.name} ({'stored' if r.action == 'take' else span(r.est_s)})" for r in needs)))
+    rest = {}
+    for name, e in all_.items():
+        if name not in by_entry:
+            tier = e.get("tier")
+            rest.setdefault("only nightly" if tier == "nightly" else "only on a finished release: pipe check --release --input release=DIR" if tier == "release"
+                            else "no tier: only by name" if tier is None else "of the full check, not run now", []).append(name)
+    for title, names in rest.items():
+        lines.append(title)
+        lines += [line(n, len(graph.entries[n]) if n in graph.entries else "", "", ("TOUCHED by " + asked.aside[n] + ": " if n in asked.aside else "") + why(n)) for n in names]
+    if any(not r.measured for r in rows.values()):
+        lines.append("? = never measured, from est_s")
+    lines += asked.notes
     lines += [f"MISSING  {text}" for _, text in p.missing]
     return "\n".join(lines)
 
@@ -183,7 +227,8 @@ def _next(run, s):
     if s["verdict"] == "UNSURE":
         return f"decide: pipe accept {s['step']} --reason \"…\"    log: pipe log {s['step']}"
     r = run.result(s["step"])
-    return f"log: pipe log {s['step']}    again: {(r or {}).get('again', '')}"
+    fix = f"fix: pipe fix {s['step']}    " if s.get("fix") else ""
+    return f"{fix}log: pipe log {s['step']}    again: {(r or {}).get('again', '')}"
 
 
 # ---------------------------------------------------------------- after a run
@@ -200,7 +245,9 @@ def check_lines(run):
         bad = [s for s in steps if s["state"] != "ended" or (s["verdict"] != "PASS" and "accepted" not in s)]
         if not bad:
             said = [f"{s['step']}: {s['accepted']['reason']}, {s['accepted']['by']}" for s in steps if "accepted" in s]
-            out.append(" ".join(f"PASS  {why}{' (accepted: ' + '; '.join(said) + ')' if said else ''}".splitlines()))
+            warns = next((s for s in steps if s.get("message") and "accepted" not in s), None)  # a check that passed and has a warning
+            line = f"PASS  {why}{' (accepted: ' + '; '.join(said) + ')' if said else ''}"
+            out.append(" ".join((line + (f" ({cut(warns['message'])}: pipe log {warns['step']})" if warns else "")).splitlines()))
             continue
         worst = formats.worst(s["verdict"] for s in bad if s["state"] == "ended")
         word = worst if worst != "PASS" else "NOT RUN"
