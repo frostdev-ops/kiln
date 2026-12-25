@@ -17,6 +17,10 @@ name = "Ada"
 kind = "bot"
 
 [[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
 who      = "Ada"
 do       = "command"
 line     = "keep chest, ready, put 0 6, save, look"
@@ -27,6 +31,10 @@ as       = "old"
 [[step]]
 do   = "restart"
 kiln = "this"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
 
 [[step]]
 who      = "Ada"
@@ -50,6 +58,10 @@ do   = "restart"
 kiln = "last"
 
 [[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
 who      = "Ada"
 do       = "command"
 line     = "keep ready, look"
@@ -68,6 +80,10 @@ as       = "more"
 [[step]]
 do   = "restart"
 kiln = "this"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
 
 [[step]]
 who      = "Ada"

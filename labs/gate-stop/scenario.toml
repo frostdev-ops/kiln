@@ -15,6 +15,10 @@ rows = ["kiln.labbot", "labbot.join", "saves.player_storage", "saves.request"]
 name = "Ada"
 kind = "bot"
 
+[[step]]
+who = "Ada"
+do  = "own_game"
+
 # What comes after the save is in no save when the server is killed. One command for all of it: with a player in the world the game saves by itself
 # every half a minute, and what it saved in between would be there again, rightly
 [[step]]
@@ -28,6 +32,10 @@ as       = "saved"
 [[step]]
 do  = "restart"
 end = "kill"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
 
 [[step]]
 who      = "Ada"
@@ -50,6 +58,10 @@ as       = "changed"
 do     = "restart"
 end    = "stop"
 anyway = true
+
+[[step]]
+who = "Ada"
+do  = "own_game"
 
 [[step]]
 who      = "Ada"
