@@ -3152,6 +3152,15 @@ void test_step_unavailable() {
     const Held zone = step_hold(f, m, "outsideCountdown", KILN_GATE_PIN, 5);
     check(zone.rc != KILN_OK && has(res(*f.g, zone.ticket).reason, "not found on this build"),
           std::string("step: a field this build has no place for says so: ") + res(*f.g, zone.ticket).reason);
+    for (const char* name : {"outsideCountdown", "attributes.stamina", "velocity.x"}) {
+        KilnGateField fd{};
+        fd.size = sizeof fd;
+        KilnGateKey key{};
+        const std::string r = ref(name);
+        const bool has_place = std::string_view(name) == "velocity.x";
+        check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && ((fd.flags & KILN_GATE_F_IN_STEP) != 0) == has_place,
+              std::string("step: asked whether it can be held in the step, ") + name + " answers for this build");
+    }
     const Held in_step = step_hold(f, m, "attributes.stamina", KILN_GATE_PIN, 5);
     check(in_step.rc != KILN_OK && has(res(*f.g, in_step.ticket).reason, "cannot be held inside the game's step"),
           std::string("step: stamina without its place says so: ") + res(*f.g, in_step.ticket).reason);

@@ -1505,13 +1505,11 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
     for (uint32_t f = 0; f < stepholds::kFields; ++f) {
         const uint32_t i = S->step_index[f] = index_of(stepholds::kFieldNames[f]);
         if (i == UINT32_MAX || (in_step & (1u << f))) continue;
-        if (f == stepholds::kStamina || f == stepholds::kMana) {
-            S->fields[i].flags &= ~KILN_GATE_F_IN_STEP;  // still held between steps, as before
-        } else {
-            constexpr std::string_view why = "the game's place for it was not found on this build";
-            S->fields[i].mapping = KILN_REGISTRY_UNMAPPED;
-            S->fields[i].reason = KilnStr{why.data(), why.size()};
-        }
+        S->fields[i].flags &= ~KILN_GATE_F_IN_STEP;  // it says it cannot: a mod can ask
+        if (f == stepholds::kStamina || f == stepholds::kMana) continue;  // still held between steps, as before
+        constexpr std::string_view why = "the game's place for it was not found on this build";
+        S->fields[i].mapping = KILN_REGISTRY_UNMAPPED;
+        S->fields[i].reason = KilnStr{why.data(), why.size()};
     }
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
