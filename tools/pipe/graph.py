@@ -396,22 +396,28 @@ def expand(d, tree, inputs, read=None):
 
     def files(patterns, at):
         """(repository files, {input folder: files}, problem with an input folder)"""
-        found, taken, problem = {"": set()}, [], ""
-        for p in patterns:
-            minus = p.startswith("!")
-            folder, _, rest = p.removeprefix("!").rpartition(":")
-            hits = (given[folder] if folder else repo).match(rest)
+        found, taken, problem = {"": set()}, {}, ""
+        split = [(p.startswith("!"), *p.removeprefix("!").rpartition(":")[::2]) for p in patterns]
+        for minus, folder, rest in split:
             if minus:
-                taken.append((folder, hits))
+                taken.setdefault(folder, set()).update((given[folder] if folder else repo).match(rest))
+        for minus, folder, rest in split:
+            if minus:
                 continue
-            if not hits and folder:
-                problem = problem or f"the folder given as {folder!r} has no file {rest}"
-            elif not hits:
-                bad.append(f"{at}: no file matches {p!r}")
-            found.setdefault(folder, set()).update(hits)
-        for folder, hits in taken:
-            found.get(folder, set()).difference_update(hits)
+            hits = (given[folder] if folder else repo).match(rest)
+            left = set(hits) - taken.get(folder, set())
+            if not left:  # what reads nothing proves nothing
+                if folder:
+                    problem = problem or f"the folder given as {folder!r} has no file {rest}" + (" that no ! pattern takes out again" if hits else "")
+                else:
+                    bad.append(f"{at}: " + (f"every file of {rest!r} is taken out again by a ! pattern" if hits else f"no file matches {rest!r}" + _submodule(rest)))
+            found.setdefault(folder, set()).update(left)
         return found.pop(""), found, problem
+
+    def _submodule(rest):
+        """A pattern below a submodule finds nothing: the repository only holds the submodule's commit."""
+        inside = next((p for p, mode in tree.items() if str(mode) == "160000" and rest.startswith(p + "/")), "")
+        return f": {inside} is a submodule. Name {inside!r} itself, that brings all of it at its commit" if inside else ""
 
     for name, (path, e) in d.entries.items():
         at = f"{path}: [{name}]"
@@ -436,6 +442,8 @@ def expand(d, tree, inputs, read=None):
             hits = [("", p) for p in sorted(in_repo)] + [(f, p) for f in sorted(in_folder) for p in sorted(in_folder[f])]
             if not hits:
                 hits = [("", None)]
+                if not problem:
+                    bad.append(f"{at}: discover finds no file")
         else:
             hits, problem = [("", None)], ""
         entries[name] = []
