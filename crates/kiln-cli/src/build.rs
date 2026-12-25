@@ -748,7 +748,7 @@ mod package_cook_tests {
         let srv = t.join("server");
         std::fs::create_dir_all(srv.join("kiln/mods")).unwrap();
         std::fs::write(srv.join("enshrouded_server.exe"), b"").unwrap();
-        let args = |pkg: &Path, check: bool| CookArgs { project: Some(pkg.to_path_buf()), check, force: false, game: Some(srv.clone()) };
+        let args = |pkg: &Path, check: bool| CookArgs { project: Some(pkg.to_path_buf()), check, force: false, no_cache: false, game: Some(srv.clone()) };
 
         let ledger = srv.join("kiln/mods/ledger.kiln");
         package(&ledger, "ledger", &[]);
@@ -853,7 +853,7 @@ mod package_cook_tests {
         std::fs::copy("/bin/sleep", &exe).unwrap();
         let ledger = srv.join("kiln/mods/ledger.kiln");
         package(&ledger, "ledger", &[]);
-        let args = |check: bool| CookArgs { project: Some(ledger.clone()), check, force: false, game: Some(srv.clone()) };
+        let args = |check: bool| CookArgs { project: Some(ledger.clone()), check, force: false, no_cache: false, game: Some(srv.clone()) };
 
         let mut running = std::process::Command::new(&exe).arg("60").current_dir(&srv).spawn().unwrap();
         let game = kiln_manage::game::inspect(&srv).unwrap();
