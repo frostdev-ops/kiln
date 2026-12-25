@@ -19,8 +19,9 @@ inline constexpr const char* kCrashSkippedReason = "skipped, the game may have c
 class StartGuard {
 public:
     // kind: the engine's word ("greeneye", "emf", ...); files: the mod's DLLs, so a changed one lets it start again.
+    // flags: KILN_START_HOSTS for a mod that runs other mods' starts inside its own (each with a guard of its own).
     StartGuard(const Host& host, const char* kind, const std::string& id, const std::string& name,
-               const std::vector<std::filesystem::path>& files) {
+               const std::vector<std::filesystem::path>& files, uint32_t flags = 0) {
         api_ = host.service<KilnStartGuardApi>(KILN_START_GUARD_SERVICE, KILN_START_GUARD_VERSION);
         if (!api_) return;
         std::vector<std::string> paths;
@@ -30,6 +31,7 @@ public:
         for (const auto& p : paths) list.push_back(kstr(p));
         KilnStartMod m{};
         m.size = sizeof(m);
+        m.flags = flags;
         m.kind = kstr(kind);
         m.id = kstr(id);
         m.name = kstr(name);

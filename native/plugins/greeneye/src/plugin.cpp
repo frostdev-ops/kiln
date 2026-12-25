@@ -25,6 +25,7 @@
 #include "../../compat/compat.h"
 #include "../../compat/game_functions_compat.h"
 #include "../../compat/gate_owner.h"
+#include "../../compat/start_guard.h"
 #include "kiln_hook.hpp"
 #include "bridge.h"
 #include "chain_place.h"
@@ -496,6 +497,14 @@ void KILN_CALL on_ready(void*) {
     size_t started = 0;
     for (auto& e : g_entries) {
         if (e.status != "candidate") {
+            Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
+            continue;
+        }
+        // Kiln's crash guard: written down until this mod's GreeneyeModInit returns; a mod it never returned for waits
+        const kcompat::StartGuard guard(H, "greeneye", e.id, e.name, {e.dll});
+        if (guard.skip()) {
+            e.status = "skipped";
+            e.reason = kcompat::kCrashSkippedReason;
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
             continue;
         }

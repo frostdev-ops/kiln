@@ -22,6 +22,7 @@
 
 #include "../../compat/compat.h"
 #include "../../compat/gate_owner.h"
+#include "../../compat/start_guard.h"
 #include "kiln_flame.h"
 
 #include <psapi.h>
@@ -370,6 +371,17 @@ DWORD WINAPI worker(void*) {
             for (auto& pending : g_mods)
                 if (pending->status.load() == KILN_FLAME_PENDING) mark_aside(*pending);
             break;
+        }
+        // Kiln's crash guard: written down until this mod's start returns; a mod it never returned for is not started
+        const kcompat::StartGuard guard(H, "flame", m.id, m.name, {m.dll});
+        if (guard.skip()) {
+            {
+                std::lock_guard lock(g_mu);
+                m.reason = kcompat::kCrashSkippedReason;
+            }
+            m.status = KILN_FLAME_SKIPPED;
+            H.mod_log(KILN_LOG_WARN, m.id, m.name + " " + m.version + ": " + kcompat::kCrashSkippedReason);
+            continue;
         }
         const auto t0 = std::chrono::steady_clock::now();
         kcompat::CheckedDll checked;
