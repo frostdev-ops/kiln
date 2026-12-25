@@ -117,6 +117,7 @@ file(GLOB KILN_SERVICE_SOURCES CONFIGURE_DEPENDS core/src/services/*.cpp)
 target_sources(kiln-core PRIVATE ${KILN_SERVICE_SOURCES})
 # Native mod loader and profiles.
 target_sources(kiln-core PRIVATE core/src/native_mods.cpp core/src/profile.cpp)
+target_sources(kiln-core PRIVATE core/src/start_guard.cpp)  # kiln.start_guard: the crash guard for a mod's start
 target_sources(kiln-core PRIVATE core/src/early_plugins.cpp)  # plugins exporting kiln_plugin_early
 target_sources(kiln-core PRIVATE core/src/launch.cpp core/src/launch_boot.cpp)  # kiln.launch: the ShroudForge backend, frozen at boot
 # the release hold of Kiln's interpreter for ShroudForge mods (core/src/sfi_release_policy.h)
