@@ -8,9 +8,12 @@ and every layout constant uniquely on each supplied server and client executable
 damaging any required symbol turns fishing.catch_count off cleanly (fail-closed). The fields that tell a fish from a boot
 (fishing_fields.h, read by name from the game's reflection) must be there too, with the sizes the code asks for.
 
+--measured takes every game build Kiln has measured (static copies in the build machines' cache).
+
 Static input files only; never launches or modifies an executable.
 """
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import copy
 from pathlib import Path
 import sys
@@ -24,6 +27,7 @@ from sigdb_check import Resolver  # noqa: E402
 import sides  # noqa: E402
 from kfc.refl import TypeDb, extract  # noqa: E402
 
+BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 FEATURE = "fishing.catch_count"
 REQUIRED_SYMBOLS = (
     "fishing/WaitForLootFish",
@@ -77,7 +81,7 @@ def resolve_feature(image: Image, doc: dict):
     return symbols, constants, missing
 
 
-def check_exe(side: str, path: Path) -> None:
+def check_exe(side: str, path: Path) -> str:
     doc = sides.merged(ROOT / f"sigdb/symbols/{side}.json")
     sub = {"format": 1, "side": side, "symbols": {}, "constants": {}, "features": {FEATURE: doc["features"][FEATURE]}}
     for k in (
@@ -133,7 +137,7 @@ def check_exe(side: str, path: Path) -> None:
         _, _, cmissing = resolve_feature(image, cut)
         assert cmissing, (side, path.parent.name, victim, "feature stayed on when victim failed")
 
-    print(
+    return (
         f"ok  {side:6s} {path.parent.name}: fn={fn_rva:#x} add_call={add_rva:#x} commit={commit_rva:#x} cleanup={clean_rva:#x} "
         f"count_sp={c['fishing/additem.count_sp']:#x} err_sp={c['fishing/additem.err_sp']:#x} "
         f"rem_sp={c['fishing/additem.rem_sp']:#x} iter_net={c['fishing/iter.network']:#x} "
@@ -145,14 +149,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--server", type=Path, action="append", default=[])
     ap.add_argument("--client", type=Path, action="append", default=[])
+    ap.add_argument("--measured", action="store_true")
     args = ap.parse_args()
+    if args.measured:
+        args.server += sorted(BIN.glob("server-*/enshrouded_server.exe"))
+        args.client += sorted(BIN.glob("client-*/enshrouded.exe"))
     if not args.server and not args.client:
         print("SKIP fishing.catch_count sigdb check: supply --server and/or --client static exe copies")
         return 0
-    for p in args.server:
-        check_exe("server", p)
-    for p in args.client:
-        check_exe("client", p)
+    exes = [("server", p) for p in args.server] + [("client", p) for p in args.client]
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        for line in pool.map(check_exe, *zip(*exes)):
+            print(line, flush=True)
     return 0
 
 
