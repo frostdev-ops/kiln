@@ -1,0 +1,545 @@
+# SPDX-License-Identifier: MIT
+"""A release as a person handles it: plan and run of release:VERSION, go, undo, hold, status, accept, prove, and the receipt.
+
+The steps are in pipeline/checks/publish.toml, the ledger and the two files of a release in release.py. `pipe` is the program's own
+module: its Loaded, start() and say()."""
+import contextlib
+import fcntl
+import json
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+
+import formats
+import graph as graphs
+import keys
+import release
+import report
+import runs as runs_
+from formats import EXIT, PipeError
+from release import is_version  # noqa: F401  (pipe asks it here)
+
+CHECKS, READY, GO, UNDO = "publish-checks", "publish-ready", "publish", "publish-undo"
+INPUTS = ("release", "image", "symbols")
+SCOPES = "kiln-build-publish-"      # the machine that publishes also builds: the names of its scopes say so
+AFTER_BUILD = re.compile(r"(docs|tools|pipeline|agent)/.*")   # what may change between the commit that was built and the one that is released
+PUBLISHING = re.compile(rf"(pipeline|tools/pipe|tools/release)/.*|{release.NOTES}/[^/]+\.toml")   # and after the receipt
+
+
+def release_of(target):
+    """"release:0.2.0-dev.33.34" -> the version; None for any other target."""
+    if not target.startswith("release:"):
+        return None
+    version = target.removeprefix("release:")
+    if not is_version(version):
+        raise PipeError(f"{target}: a release is named release:VERSION, for example release:0.2.0-dev.33.34")
+    return version
+
+
+def reader(tree):
+    return lambda path: tree.read(path).decode("utf-8", "replace") if path in tree.files else None
+
+
+def state_of(version):
+    return release.State(release.private()["state"], version)
+
+
+@contextlib.contextmanager
+def working(state, who, wait=0.0):
+    """One command at a time works on a release. Yields False when another one is still at it after `wait` seconds (only with wait)."""
+    os.makedirs(state.path, exist_ok=True)
+    fd = os.open(f"{state.path}/work.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    until, mine = time.monotonic() + wait, False
+    try:
+        while not mine:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                mine = True
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    break
+                time.sleep(0.1)
+        if not mine and not wait:
+            other = os.pread(fd, 200, 0).decode(errors="replace") or "another command"
+            raise PipeError(f"{other} works on {state.version} right now: pipe status {state.version} shows how far it is", "INFRA")
+        if mine:
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, who.encode(), 0)
+        yield mine
+    finally:
+        os.close(fd)
+
+
+def machine_of(a):
+    """`pc` is the machine that publishes: the one with the private file (release.private() was read before this)."""
+    os.environ.setdefault("PIPE_SCOPE_NAME", SCOPES)
+    return runs_.Machine(getattr(a, "cores", None), getattr(a, "ram_gb", None), [*getattr(a, "has", []), "pc"])
+
+
+# ---------------------------------------------------------------- exceptions
+
+def excuse(accepts, earlier=None):
+    """The engine's question about a red or unsure step. Every single finding must be covered by a line for exactly this check and this
+    file. earlier: {(step, key): line} of `pipe accept` in the run before."""
+    lines = {(x["check"], x["file"]): x["reason"] for x in accepts}
+
+    def ask(result, findings):
+        old = (earlier or {}).get((result["step"], result["key"]))
+        if old and result["verdict"] == "UNSURE":
+            return {"reason": old["reason"], "by": old["by"]}
+        if result["verdict"] != "FAIL" or not findings:
+            return None
+        reasons = [lines.get((result["step"], f.get("file"))) for f in findings]
+        if not all(reasons):
+            return None
+        return {"reason": "; ".join(dict.fromkeys(reasons)), "by": "[[accept]] in the release's data file"}
+    return ask
+
+
+def accept(pipe, a):
+    """`pipe accept STEP --release VERSION`: one [[accept]] line for each file the check found something in."""
+    if not is_version(a.release):
+        raise PipeError(f"--release {a.release}: not a version")
+    all_ = runs_.Runs(pipe.places()[1])
+    run = all_.find(a.run) if a.run else next((r for r in all_.all() if r.result(a.step)), None)
+    r = run and run.result(a.step)
+    if not r:
+        raise PipeError(f"no run has a result of {a.step}: pipe run release:{a.release} first")
+    if r["verdict"] != "FAIL":
+        raise PipeError(f"{a.step} is {r['verdict']} in run {run.name}: only a red check gets an [[accept]] line")
+    files = list(dict.fromkeys(f["file"] for f in r["findings"] if f.get("file")))
+    if not files:
+        raise PipeError(f"{a.step} names no file in what it found, and an exception names one: mend what it found")
+    with pipe.Loaded([]) as l:
+        path = f"{l.tree.repo}/{release.data_path(a.release)}"
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        raise PipeError(f"{release.data_path(a.release)} does not exist") from None
+    old = {(x["check"], x["file"]) for x in release.parse_data(text, a.release)["accept"]}
+    new = [f for f in files if (a.step, f) not in old]
+    quoted = lambda s: json.dumps(s, ensure_ascii=False)
+    text = text.rstrip("\n") + "\n" + "".join(f"\n[[accept]]\ncheck = {quoted(a.step)}\nfile = {quoted(f)}\nreason = {quoted(' '.join(a.reason.split()))}\n" for f in new)
+    release.parse_data(text, a.release)
+    formats.write_atomic(path, text.encode())
+    print(f"{len(new)} [[accept]] written into {release.data_path(a.release)} for {a.step}: {', '.join(new) or 'all were there already'}\n"
+          f"commit it, then pipe run release:{a.release} again")
+    return 0
+
+
+# ---------------------------------------------------------------- before "go"
+
+def faults_of(tree, version):
+    """[(file, text)] of the data file, the notes and the places that name the version, without building anything."""
+    read = reader(tree)
+    bad = release.data_faults(read, version)
+    if not any(path == release.data_path(version) for path, _ in bad):
+        bad += release.place_faults(read, version, release.parse_data(read(release.data_path(version)), version)["api"])
+    return bad
+
+
+def plan(pipe, a):
+    version = release_of(a.target)
+    machine = runs_.Machine(a.cores, a.ram_gb, [*a.has, "pc"])
+    with pipe.Loaded(a.input) as l:
+        faults = faults_of(l.tree, version)
+        for path, text in faults:
+            print(f"FAULT    {path}: {text}")
+        if not faults:
+            print(f"{release.data_path(version)}, the notes and every place that names the version are in order")
+        try:
+            data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
+        except PipeError:
+            data = {"accept": [], "hold": ""}
+        for x in data["accept"]:
+            print(f"accepted {x['check']}: {x['file']}: {x['reason']}")
+        code = EXIT["FAIL"] if faults else 0
+        if os.environ.get(release.PRIVATE_ENV):
+            p = release.private()
+            held = release.State(p["state"], version).hold(l.tree.repo)
+            print(held or "nothing holds it")
+            if p.get("standing_go") and release.PATCH.fullmatch(version):
+                print("a patch: pipe go needs no --receipt (standing_go in the private file)")
+        elif data["hold"]:
+            print(f"on hold: {data['hold']}")
+        entries = graphs.declared(l.tree).entries
+        for target, when in ((READY, "before go"), (GO, "after go")):
+            names = l.graph.targets[target][1]
+            print(f"{when}: {len(names)} steps, {report.span(sum(entries[n][1].get('est_s', 10) for n in names))} of work: {', '.join(names)}")
+        lacks = [k for k in INPUTS[:2] if k not in l.folders]
+        if lacks:
+            print("the checks before the receipt: give " + " ".join(f"--input {k}=DIR" for k in lacks) + " to see them")
+            return code
+        store = pipe.Store(pipe.places()[0], create=False)
+        steps = pipe.plans.choose(l.graph, CHECKS)
+        pipe.plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+        p = pipe.plans.make(l.graph, CHECKS, steps, l.tree, l.folders, store, machine)
+        print(report.plan(p, machine, l.tree))
+        return max([code, *(c for c, _ in p.missing)])
+
+
+def run(pipe, a):
+    """`pipe run release:VERSION`: the checks, the receipt, and everything that can be ready before "go"."""
+    version = release_of(a.target)
+    if a.only or a.fresh or a.keep_going:
+        raise PipeError(f"pipe run release:{version} always does all of it; for one step: pipe run STEP")
+    state, machine = state_of(version), machine_of(a)
+    given = runs_.folders_of(a.input)
+    lacks = [k for k in INPUTS if k not in given]
+    if lacks:
+        raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
+    with working(state, "pipe run"):
+        if state.now()["public"]:
+            raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, pipe undo {version} takes it back")
+        with pipe.Loaded(a.input) as l:
+            built = built_from(l, version)
+            data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
+            code, done = pipe.start(l, machine, CHECKS, excuse=excuse(data["accept"], earlier(pipe, CHECKS)))
+            if code:
+                return code
+            rid = write_receipt(pipe, l, done, state, version, data, built)
+        folder = state.folder(rid)
+        formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
+        state.note("prepare", receipt=rid)
+        with pipe.Loaded([*a.input, f"receipt={folder}/in"]) as l:
+            code, _ = pipe.start(l, machine, READY, excuse=excuse(data["accept"], earlier(pipe, READY)))
+        if code:
+            return code
+        state.note("ready", receipt=rid)
+    print(f"\nready: Kiln {version}. Nothing of it is public.\n{state.hold(l.tree.repo) or 'nothing holds it'}\npublish it: pipe go {version} --receipt {rid[:12]}")
+    return 0
+
+
+def earlier(pipe, target):
+    """What `pipe accept` said in the newest run of this target."""
+    last = next((r for r in runs_.Runs(pipe.places()[1]).all() if r.plan()["target"] == target), None)
+    return last._accepted if last else {}
+
+
+def built_from(l, version):
+    """The commit the folder was built from. What is released is HEAD: that commit and, on top, only what is no part of the build."""
+    if l.tree.dirty:
+        raise PipeError("the checkout has changes that are in no commit: commit them first, since the receipt names a commit")
+    folder = l.folders["release"].path
+    with open(f"{folder}/README.txt", encoding="utf-8") as f:
+        m = re.search(r"\bfrom commit ([0-9a-f]{7,40})\b", f.read())
+    if not m:
+        raise PipeError(f"{folder}/README.txt does not say from which commit it was built: a build of a changed checkout is never released")
+    r = subprocess.run(["git", "-C", l.tree.repo, "rev-parse", "--verify", "-q", f"{m[1]}^{{commit}}"], capture_output=True, text=True, env=l.tree.env)
+    built = r.stdout.strip()
+    if not built:
+        raise PipeError(f"the folder was built from {m[1]}, and this clone does not have that commit: git fetch it")
+    if subprocess.run(["git", "-C", l.tree.repo, "merge-base", "--is-ancestor", built, l.tree.commit], capture_output=True, env=l.tree.env).returncode:
+        raise PipeError(f"HEAD ({l.tree.commit[:12]}) does not contain {built[:12]}, from which the folder was built: check out the release's branch")
+    other = [p for p in l.tree.git("diff", "--name-only", "-z", "--no-renames", built, l.tree.commit).split("\0") if p and not AFTER_BUILD.fullmatch(p)]
+    if other:
+        raise PipeError(f"HEAD differs from the build ({built[:12]}) in files that go into Kiln: {', '.join(other[:5])}{' …' if other[5:] else ''}. "
+                        "Build again, or release from a branch that only adds notes")
+    return built
+
+
+# ---------------------------------------------------------------- the receipt
+
+def write_receipt(pipe, l, done, state, version, data, built):
+    """What was checked, from which commit, and every file with its SHA-256. It is public: no machine, no folder, no address is in it.
+    The same release gives the same receipt, so what was prepared for it stays good; only another day makes a new one."""
+    store = pipe.Store(pipe.places()[0])
+    for f in l.folders.values():
+        f.hash(sorted(f.files))
+    rows = {k: [[p, f.files[p][0], f.sums[p], f.files[p][1][0]] for p in sorted(f.files)] for k, f in l.folders.items()}
+    signed = {p for p, *_ in rows["release"]}
+    notes = l.tree.read(release.notes_path(version))
+    steps = []
+    for s in report.state(done)["steps"]:
+        r = done.result(s["step"])
+        env = json.loads(store.read(r["key"]))["env"]
+        steps.append({"step": s["step"], "kind": s["kind"], "key": r["key"], "digest": r["digest"], "verdict": r["verdict"], "class": r["class"], "image": r["image"],
+                      "env": env, "began": r["began"], "wall_s": r["wall_s"],
+                      "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began")},
+                      "accepted": {k: s["accepted"][k] for k in ("reason", "by")} if "accepted" in s else None})
+    ground = next(o for o in done.result("publish-ground")["outputs"] if o["path"] == "ground.json")
+    new = {"schema": release.SCHEMA, "kind": "kiln-release-receipt", "version": version, "made": formats.now(), "day": release.new_york_day(),
+           "commit": built, "top": l.tree.commit, "tree": l.tree.tree, "api": data["api"], "release": data,
+           "notes": {"path": release.notes_path(version), "sha256": keys.key_of(notes)}, "ground": json.loads(store.read(ground["sha256"])), "steps": steps,
+           "files": [{"path": p, "mode": m, "sha256": h, "size": n, "signature": f"{p}.sig" if f"{p}.sig" in signed else None} for p, m, h, n in rows.pop("release")],
+           "inputs": {k: [{"path": p, "mode": m, "sha256": h, "size": n} for p, m, h, n in v] for k, v in rows.items()}}
+    now = state.now()
+    if now["receipt"]:
+        with contextlib.suppress(PipeError):
+            old, rid = release.load_receipt(f"{state.folder(now['receipt'])}/in/receipt.json")
+            if rid == now["receipt"] and _lasting(old) == _lasting(new):
+                pipe.say(f"the receipt is the one from {old['made']}: {rid[:12]}")
+                return rid
+    data = json.dumps(new, ensure_ascii=False, indent=1).encode() + b"\n"
+    rid = release.receipt_id(data)
+    os.makedirs(f"{state.folder(rid)}/in", exist_ok=True)
+    formats.write_atomic(f"{state.folder(rid)}/in/notes.md", notes)
+    formats.write_atomic(f"{state.folder(rid)}/in/receipt.json", data)
+    state.note("receipt", receipt=rid)
+    pipe.say(f"receipt {rid[:12]}: {len(new['files'])} files, {len(steps)} checks, commit {l.tree.commit[:12]}")
+    return rid
+
+
+def _lasting(receipt):
+    """A receipt without its times."""
+    r = {k: v for k, v in receipt.items() if k != "made"}
+    r["steps"] = [{k: s[k] for k in ("step", "key", "digest", "accepted")} for s in receipt["steps"]]
+    return r
+
+
+class Named:
+    """An input folder as a receipt lists it: enough to recompute keys, no file needed."""
+
+    def __init__(self, rows):
+        self.files = {r["path"]: (r["mode"], None) for r in rows}
+        self.sums = {r["path"]: r["sha256"] for r in rows}
+
+
+def prove(pipe, a):
+    """Every key of a receipt again, from its commit in this clone and the receipt itself. No file of the release is needed; a folder
+    given with --input is hashed and compared too."""
+    if is_version(a.what):
+        n = state_of(a.what).now()
+        if not n["receipt"]:
+            raise PipeError(f"{a.what} has no receipt here: name the file (downloads/{a.what}/receipt.json of the release)")
+        a.what = f"{state_of(a.what).folder(n['receipt'])}/in/receipt.json"
+    r, rid = release.load_receipt(a.what)
+    bad = []
+    with tempfile.TemporaryDirectory(prefix="pipe-prove-") as scratch:
+        tree = keys.Tree.at(".", r["top"], scratch)
+        folders = {"release": Named(r["files"]), **{k: Named(v) for k, v in r["inputs"].items()}}
+        graph = graphs.load(tree, folders)
+        rows, digests = {s["step"]: s for s in r["steps"]}, {}
+        for s in graph.wanted(CHECKS):
+            row = rows.pop(s.name, None)
+            if row is None:
+                bad.append(f"{s.name}: the commit has this check, the receipt does not")
+            elif [d for d in s.deps if d not in digests]:
+                bad.append(f"{s.name}: what it depends on is not in the receipt")
+            else:
+                key = keys.key_of(keys.material(s, tree, folders, digests, image=row["image"], env=row["env"]))
+                digests[s.name] = row["digest"]
+                if key != row["key"]:
+                    bad.append(f"{s.name}: its inputs give the key {key[:12]}, the receipt says {row['key'][:12]}")
+                if row["verdict"] != "PASS" and not row["accepted"]:
+                    bad.append(f"{s.name}: it is {row['verdict']}, and nobody accepted that")
+        bad += [f"{name}: the receipt has it, the commit does not" for name in rows]
+        notes = tree.read(r["notes"]["path"]) if r["notes"]["path"] in tree.files else b""
+        if keys.key_of(notes) != r["notes"]["sha256"]:
+            bad.append(f"{r['notes']['path']}: the commit has other notes")
+        data = reader(tree)(release.data_path(r["version"]))
+        if data is None or release.parse_data(data, r["version"]) != r["release"]:
+            bad.append(f"{release.data_path(r['version'])}: the commit has another one")
+    for name, path in runs_.folders_of(a.input).items():
+        if name not in folders:
+            raise PipeError(f"--input {name}: the receipt knows {', '.join(folders)}")
+        f = keys.Folder(name, path)
+        f.hash(sorted(f.files))
+        want = folders[name].sums
+        bad += [f"{name}:{p}: " + ("the receipt does not have it" if p not in want else "it is gone" if p not in f.sums else "it is another file")
+                for p in sorted(set(want) | set(f.sums)) if want.get(p) != f.sums.get(p)]
+    print(f"receipt {rid[:12]}: Kiln {r['version']}, built from {r['commit'][:12]}, checked at {r['top'][:12]}, made {r['made']}")
+    for s in r["steps"]:
+        if s["accepted"]:
+            print(f"accepted  {s['step']}: {s['accepted']['reason']} ({s['accepted']['by']})")
+    print("\n".join(f"WRONG  {x}" for x in bad) if bad else f"PROVED  {len(r['steps'])} keys and {len(r['files'])} files, "
+          f"by hashing alone{'; the folders ' + ', '.join(runs_.folders_of(a.input)) + ' hold these very files' if a.input else ''}")
+    return EXIT["FAIL"] if bad else 0
+
+
+# ---------------------------------------------------------------- "go"
+
+def go(pipe, a):
+    version = _version(a.version)
+    p = release.private()
+    state, machine = release.State(p["state"], version), machine_of(a)
+    with working(state, "pipe go"):
+        n = state.now()
+        rid = named(version, n, a.receipt, p.get("standing_go"))
+        r, there = release.load_receipt(f"{state.folder(rid)}/in/receipt.json")
+        if there != rid:
+            raise PipeError(f"the receipt's file was changed after it was written ({state.folder(rid)}/in/receipt.json): pipe run release:{version} makes a new one")
+        with open(f"{state.folder(rid)}/inputs.json", encoding="utf-8") as f:
+            given = [f"{k}={v}" for k, v in json.load(f).items()]
+        with pipe.Loaded([*given, f"receipt={state.folder(rid)}/in"]) as l:
+            same_checkout(l, r)
+            rows = {s["step"]: s for s in r["steps"]}
+            lacks = [s.name for s in l.graph.wanted(CHECKS) if not (s.name in rows and (rows[s.name]["verdict"] == "PASS" or rows[s.name]["accepted"]))]
+            if lacks:
+                raise PipeError(f"the receipt is not complete, it lacks {', '.join(lacks)}: pipe run release:{version} makes a new one")
+            held = state.hold(l.tree.repo) if not n["public"] else ""
+            if held:
+                print(f"{held}\nnothing was done. The hold wins over every go: pipe hold {version} --lift, or empty hold in {release.data_path(version)}")
+                return EXIT["STOPPED"]
+            steps = [s for x in l.graph.targets[GO][1] for s in l.graph.entries[x]]
+            state.note("go", receipt=rid, by=a.by or runs_._person(), checkout=l.tree.repo, steps=steps)
+            over = threading.Event()
+
+            def watch(engine):
+                """`pipe undo` does not wait for the steps that run: they end within a second, and every one of them can be cut."""
+                def look():
+                    while not over.wait(0.5):
+                        if state.now()["undoing"]:
+                            pipe.say("pipe undo takes this release back: stopping")
+                            engine.halt_now()
+                            return
+                threading.Thread(target=look, daemon=True).start()
+
+            def after(step, verdict):
+                if step.name in steps:
+                    state.note("step", receipt=rid, step=step.name, verdict=verdict)
+
+            try:  # every go is a run of its own: each step looks first, so what is done costs a look, and nothing old is trusted
+                code, _ = pipe.start(l, machine, GO, only=a.only, more=formats.now(ms=True), began=watch, before=lambda step: state.stopped(l.tree.repo), after=after,
+                                     excuse=excuse(r["release"]["accept"], earlier(pipe, GO)))
+            finally:
+                over.set()
+        n = state.now()
+        if n["undoing"]:
+            print(f"\nKiln {version} is taken back by pipe undo")
+            return EXIT["STOPPED"]
+        if n["open"]:
+            print(f"\nNOT FINISHED: Kiln {version} is {'public' if n['public'] else 'not public'}, open: {', '.join(n['open'])}\npipe go {version} --receipt {rid[:12]} goes on")
+            return code or EXIT["UNSURE"]
+        if not n["finished"]:
+            state.note("finished", receipt=rid)
+    print(f"\nFINISHED: Kiln {version} is out, {len(steps)} steps done and read back\n" + "\n".join(later(r, p)))
+    return code
+
+
+def named(version, n, asked, standing):
+    """The receipt this go is for, or an error that says why there is none."""
+    if not n["receipt"]:
+        raise PipeError(f"{version} is not prepared: pipe run release:{version} --input release=DIR --input image=DIR --input symbols=DIR")
+    if asked is not None:
+        if not re.fullmatch(r"[0-9a-f]{12,64}", asked):
+            raise PipeError(f"--receipt {asked}: at least the first 12 digits of a receipt's id")
+        if not n["receipt"].startswith(asked):
+            raise PipeError(f"{asked[:12]} is not the receipt of {version} any more: {n['receipt'][:12]} is. That go was for other files; whoever gave it has to say it again")
+    elif standing != "patches" or not release.PATCH.fullmatch(version) or n["undone"]:
+        why = "it was taken back once" if n["undone"] else "it is no patch" if standing else "the private file has no standing permission"
+        raise PipeError(f"which files? pipe go {version} --receipt {n['receipt'][:12]} names them ({why})")
+    if n["ready"] != n["receipt"]:
+        raise PipeError(f"what comes before go is not done to its end: pipe run release:{version} goes on with it")
+    return n["receipt"]
+
+
+def same_checkout(l, r):
+    """The steps of a go run from this checkout: it must be the receipt's commit. Only the publishing itself may have been mended since."""
+    if l.tree.commit != r["top"] or l.tree.dirty:
+        with tempfile.TemporaryDirectory(prefix="pipe-top-") as scratch:
+            top = keys.Tree.at(l.tree.repo, r["top"], scratch).files
+        other = sorted(p for p in set(top) | set(l.tree.files) if top.get(p) != l.tree.files.get(p) and not PUBLISHING.fullmatch(p))
+        if other:
+            raise PipeError(f"this checkout is not the one the receipt was made from: {', '.join(other[:5])}{' …' if other[5:] else ''} differ. "
+                            f"git checkout {r['top'][:12]}, then again")
+    data = release.parse_data(reader(l.tree)(release.data_path(r["version"])) or "", r["version"])
+    changed = [k for k in data if k != "hold" and data[k] != r["release"].get(k)]
+    if changed:
+        raise PipeError(f"{release.data_path(r['version'])} changed since the receipt was made ({', '.join(changed)}): pipe run release:{r['version']} prepares it again")
+
+
+def later(r, p):
+    """What only shows after a while. It never holds a release back; somebody looks."""
+    out = ["look later:"]
+    if p.get("nexus.page") and r["release"]["nexus"]["files"]:
+        out.append(f"  the scan result of {len(r['release']['nexus']['files'])} new files: {p['nexus.page']}?tab=files")
+    for f in r["files"]:
+        if f["path"].startswith("windows/") and f["path"].endswith(".exe"):
+            out.append(f"  what the virus scanners say about {f['path']}: https://www.virustotal.com/gui/file/{f['sha256']}")
+    return out if out[1:] else []
+
+
+# ---------------------------------------------------------------- undo, hold, status
+
+def undo(pipe, a):
+    version, began = _version(a.version), time.monotonic()
+    state, machine = state_of(version), machine_of(a)
+    n = state.now()
+    rid = n["went"]
+    if not rid:
+        raise PipeError(f"no go was ever given for {version} here: there is nothing to take back")
+    state.note("undo", receipt=rid, by=a.by or runs_._person())   # from now on a go that runs starts no step
+    with working(state, "pipe undo", wait=5) as alone:
+        if not alone:
+            pipe.say("pipe go still ends its last step: the manifests go back meanwhile")
+        with pipe.Loaded([f"receipt={state.folder(rid)}/in"]) as l:
+            def after(step, verdict):
+                if step.name == "publish-undo-manifests" and verdict == "PASS":
+                    pipe.say(f"no launcher is offered {version} any more, {time.monotonic() - began:.1f} s after the command")
+            code, _ = pipe.start(l, machine, UNDO, more=formats.now(ms=True), after=after)
+        if code:
+            print(f"\nNOT TAKEN BACK to the end: pipe undo {version} goes on")
+            return code
+        state.note("undone", receipt=rid)
+    r, _ = release.load_receipt(f"{state.folder(rid)}/in/receipt.json")
+    print(f"\nTAKEN BACK: Kiln {version}, {time.monotonic() - began:.0f} s\nwhat cannot be taken back:")
+    print("  players who have it already keep it: only a newer version reaches them")
+    if r["release"]["nexus"]["files"] and any(s.startswith("publish-nexus") and v == "PASS" for s, v in n["done"].items()):
+        print("  its files on Nexus: hide them there by hand")
+    print("  its commits in the branches, its tag and its download folder stay; a version never gets other files, so a repair is the next version")
+    return 0
+
+
+def hold(a):
+    version = _version(a.version)
+    state, by = state_of(version), a.by or runs_._person()
+    if a.lift:
+        state.note("lift", by=by)
+        left = state.hold((state.now()["go"] or {}).get("checkout"))
+        print(f"{version}: the hold is lifted" + (f", but it is still {left} ({release.data_path(version)})" if left else ""))
+        return 0
+    state.note("hold", reason=" ".join(a.reason.split()), by=by)
+    if state.now()["public"]:
+        print(f"{version} is public already, so nothing is held: pipe undo {version} takes it back")
+        return EXIT["FAIL"]
+    print(f"{version} is on hold: no go starts another step until pipe hold {version} --lift")
+    return 0
+
+
+def describe(state):
+    """Everything about a release, as `pipe status VERSION --json` gives it."""
+    n = state.now()
+    r = release.load_receipt(f"{state.folder(n['receipt'])}/in/receipt.json")[0] if n["receipt"] else None
+    held = "" if n["public"] else state.hold((n["go"] or {}).get("checkout"))
+    answer = ("NOT PREPARED" if not r else "BEING TAKEN BACK" if n["undoing"] and n["done"] else "FINISHED" if n["finished"] and not n["open"] else "ON HOLD" if held else
+              "NOT FINISHED" if n["public"] else "TAKEN BACK" if n["undoing"] else "GO WAS GIVEN" if n["go"] else "READY" if n["ready"] == n["receipt"] else "BEING PREPARED")
+    accepted = [{"check": x["check"], "file": x["file"], "reason": x["reason"]} for x in r["release"]["accept"]] if r else []
+    accepted += [{"check": s["step"], "file": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
+                 if s["accepted"] and s["accepted"]["by"] != "[[accept]] in the release's data file"]
+    return {"schema": release.SCHEMA, "version": state.version, "answer": answer, "receipt": n["receipt"], "made": r and r["made"], "commit": r and r["commit"],
+            "public": n["public"], "held": held, "open": n["open"] if n["go"] else [], "done": sorted(s for s, v in n["done"].items() if v == "PASS"), "steps": n["steps"],
+            "red": sorted(s for s, v in n["done"].items() if v != "PASS"), "accepted": accepted, "go": n["go"] and {k: n["go"][k] for k in ("t", "by")}}
+
+
+def status(a):
+    d = describe(state_of(_version(a.run)))
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return 0
+    v = d["version"]
+    print(f"{d['answer']}   Kiln {v}" + (f"   receipt {d['receipt'][:12]}, made {d['made']} from {d['commit'][:12]}" if d["receipt"] else ""))
+    if d["held"]:
+        print(f"  {d['held']}")
+    if d["go"]:
+        print(f"  go: {d['go']['by']}, {d['go']['t']}; {len(d['steps']) - len(d['open'])} of {len(d['steps'])} steps done, {'public' if d['public'] else 'not public'}")
+    for s in d["open"]:
+        print(f"  open: {s}{' (red)' if s in d['red'] else ''}")
+    for x in d["accepted"]:
+        print(f"  accepted  {x['check']}: {x['file'] + ': ' if x['file'] else ''}{x['reason']}")
+    following = {"NOT PREPARED": f"pipe run release:{v} --input release=DIR --input image=DIR --input symbols=DIR", "BEING PREPARED": f"pipe run release:{v} …, the same command again goes on",
+                 "READY": f"pipe go {v} --receipt {d['receipt'][:12]}", "ON HOLD": f"pipe hold {v} --lift", "NOT FINISHED": f"pipe go {v} --receipt {d['receipt'][:12]}",
+                 "GO WAS GIVEN": f"pipe go {v} --receipt {d['receipt'][:12]}", "BEING TAKEN BACK": f"pipe undo {v}"}.get(d["answer"])
+    if following:
+        print(f"  next: {following}")
+    return 0
+
+
+def _version(text):
+    if not is_version(text):
+        raise PipeError(f"{text}: not a version like 0.2.0-dev.33.34")
+    return text

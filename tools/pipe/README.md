@@ -12,10 +12,18 @@ pipe status [RUN] [--json]      the answer in the first line; red steps, what ru
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
+
+pipe plan   release:VERSION     is the release's data in order? What would run
+pipe run    release:VERSION --input release=DIR --input image=DIR --input symbols=DIR     checks, receipt, everything before "go"
+pipe go     VERSION --receipt ID      publish it; the same command again goes on
+pipe undo   VERSION             take it back: the channel manifests first
+pipe hold   VERSION --reason "…" | --lift
+pipe status VERSION [--json]    how far a release is, what is open
+pipe prove  VERSION | RECEIPT.json [--input NAME=DIR]
 ```
 A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
-the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`, `lab`,
-`get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`, `lab`
+and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
@@ -145,6 +153,52 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
 | `done` | `verdict exit wall_s` |
+
+## A release
+
+Everything about one release is data. The steps (`pipeline/checks/publish.toml`, `pipeline/run/publish-*.sh`) are the same every time.
+
+| File | Holds | Format |
+|---|---|---|
+| `docs/kiln/release-notes/VERSION.toml` | what a person decides about this release: channels, headline, the Nexus texts, `hold`, `[[accept]]` | `tools/release/release.example.toml` |
+| the private file, outside every repository, named by `KILN_RELEASE_PRIVATE` | hosts, folders, commands, word lists, and the files that hold logins | `tools/release/private.example.toml` |
+| `receipt.json` | what was checked, from which commit, and every file's SHA-256. Its id is its own SHA-256 | below |
+
+```sh
+pipe run server-image --input release=DIR            # on a machine with docker; its outputs are the image folder
+pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR
+pipe go VERSION --receipt 0123456789ab
+```
+
+1. **`pipe run release:VERSION`** runs `publish-checks`, writes the receipt, then runs `publish-ready`: the closing commits (made, not pushed), the draft on
+   GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
+   plus commits that change only `docs/`, `tools/`, `pipeline/` and `agent/`. The same release gives the same receipt, so the command can be repeated.
+2. **`pipe go VERSION --receipt ID`** publishes exactly those files. Another build has another receipt, so an old "go" can't publish it. First the ground is compared
+   with the receipt (Kiln's main, both sites, the live page, the channels, the day); then folder, GitHub, the channel manifests (public from here), and everything else side by side.
+   Without `--receipt` it only takes a patch, and only when the private file has `standing_go = "patches"`.
+3. **Finished** is a release when every step of `[target.publish]` was read back. Anything that was left out, red or forgotten is `open` in `pipe status VERSION`.
+
+**The hold** wins over every go until the first channel manifest is out: `pipe hold`, or `hold = "…"` in the data file on the disk. `go` asks before every step,
+and the manifests step asks once more right before each file.
+
+**Killed, stopped, red:** start the same command again. Each step looks first (`--look`), acts only on what is missing, and is read back (`verify`). Before a Nexus upload,
+which nobody can take back, the page's number of versions is written down; the next try compares it and knows whether the upload arrived.
+
+**`pipe undo VERSION`** stops a go that runs, puts the manifests back, then GitHub's release (a draft again), the image tags, the site, the feed and the links. It says what
+it can't take back.
+
+**Exceptions** name one check, one file and a reason. `pipe accept STEP --release VERSION --reason "…"` writes them for what a red check found.
+
+**In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
+the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
+and only looks while a go runs. A new step also needs its line in a target of `steps.toml`; a test says so.
+
+The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, notes, ground, steps, files, inputs}`. `commit` was built, `top` was checked and is pushed; `release` is
+the data file; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`
+`path mode sha256 size`. No machine, folder or address is in it: it goes to GitHub and into the download folder.
+
+The ledger, `<state>/VERSION/ledger.jsonl`, has lines like the journal's: `receipt prepare ready go step public finished undo undone hold lift`. One command at a time works on a release;
+`undo` and `hold` don't wait for it.
 
 ## The functions others call
 ```python

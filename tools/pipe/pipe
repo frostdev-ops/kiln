@@ -21,12 +21,13 @@ import formats  # noqa: E402
 import graph as graphs  # noqa: E402
 import keys  # noqa: E402
 import plan as plans  # noqa: E402
+import publish  # noqa: E402
 import report  # noqa: E402
 import runs as runs_  # noqa: E402
 from formats import EXIT, PipeError  # noqa: E402
 from store import Store, disk_full  # noqa: E402
 
-LATER = ("check", "lab", "get", "go", "undo", "prove")
+LATER = ("check", "lab", "get")
 
 
 class Parser(argparse.ArgumentParser):
@@ -36,7 +37,7 @@ class Parser(argparse.ArgumentParser):
 
 def arguments(argv):
     p = Parser(prog="pipe", description=__doc__, allow_abbrev=False)
-    sub = p.add_subparsers(dest="command", required=True, metavar="plan | run | status | why | log | accept", parser_class=Parser)
+    sub = p.add_subparsers(dest="command", required=True, metavar="plan | run | status | why | log | accept | go | undo | hold | prove", parser_class=Parser)
 
     def command(name, text):
         return sub.add_parser(name, help=text, description=text, allow_abbrev=False)
@@ -71,10 +72,27 @@ def arguments(argv):
     c.add_argument("--reason", required=True)
     c.add_argument("--by", default="", help="who decides (default: git's user.name)")
     c.add_argument("--run", default=None)
+    c.add_argument("--release", metavar="VERSION", help="a red check of a release: write what it found into the release's data file as [[accept]] lines")
+    c = command("go", "publish a prepared release; the same command again goes on where it was")
+    c.add_argument("version")
+    c.add_argument("--receipt", metavar="ID", help="the receipt that pipe run release:VERSION wrote; its first 12 digits are enough")
+    c.add_argument("--by", default="", help="who said go (default: git's user.name)")
+    c.add_argument("--only", action="append", default=[], metavar="STEP", help="only this step, and what it needs; the others stay open")
+    c = command("undo", "take a release back: the channel manifests first, then the rest")
+    c.add_argument("version")
+    c.add_argument("--by", default="", help="who takes it back (default: git's user.name)")
+    c = command("hold", "stop a release until --lift: it wins over every go")
+    c.add_argument("version")
+    c.add_argument("--reason", default="")
+    c.add_argument("--lift", action="store_true")
+    c.add_argument("--by", default="", help="who holds or lifts (default: git's user.name)")
+    c = command("prove", "recompute every key of a receipt from its commit, by hashing alone")
+    c.add_argument("what", metavar="VERSION | RECEIPT.json")
+    c.add_argument("--input", action="append", default=[], metavar="NAME=DIR", help="hash this folder's files too, and compare them")
     a = p.parse_args(argv)
     if getattr(a, "cores", None) is not None and a.cores < 1 or getattr(a, "ram_gb", None) is not None and a.ram_gb <= 0:
         p.error("--cores and --ram-gb must be above 0")
-    if a.command == "accept" and not a.reason.strip():
+    if (a.command == "accept" or a.command == "hold" and not a.lift) and not a.reason.strip():
         p.error("--reason must say why")
     return a
 
@@ -111,6 +129,8 @@ class Loaded:
 
 
 def cmd_plan(a):
+    if publish.release_of(a.target):
+        return publish.plan(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
     with Loaded(a.input) as l:
@@ -123,6 +143,8 @@ def cmd_plan(a):
 
 
 def cmd_run(a):
+    if publish.release_of(a.target):
+        return publish.run(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     with Loaded(a.input) as l:
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going)[0]
@@ -202,6 +224,8 @@ def damage(store):
 
 
 def cmd_status(a):
+    if publish.is_version(a.run):
+        return publish.status(a)
     run = runs_.Runs(places()[1]).find(a.run)
     if a.json:
         import json
@@ -253,6 +277,8 @@ def cmd_log(a):
 
 
 def cmd_accept(a):
+    if a.release:
+        return publish.accept(sys.modules[__name__], a)
     run = runs_.Runs(places()[1]).find(a.run)
     said = run.accept(a.step, a.reason.strip(), a.by)
     print(f"accepted: {a.step} in run {run.name}, by {said['by']}: {said['reason']}\nthe same pipe run command again goes on with it")
@@ -265,11 +291,13 @@ def say(text):
 
 def main():
     if sys.argv[1:2] and sys.argv[1] in LATER:
-        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, status, why, log, accept", file=sys.stderr)
+        print(f"pipe {sys.argv[1]}: not built yet. Built: plan, run, status, why, log, accept, go, undo, hold, prove", file=sys.stderr)
         return EXIT["BROKEN"]
     a = arguments(sys.argv[1:])
     try:
-        return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "why": cmd_why, "log": cmd_log, "accept": cmd_accept}[a.command](a)
+        return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "why": cmd_why, "log": cmd_log, "accept": cmd_accept,
+                "go": lambda a: publish.go(sys.modules[__name__], a), "undo": lambda a: publish.undo(sys.modules[__name__], a),
+                "hold": publish.hold, "prove": lambda a: publish.prove(sys.modules[__name__], a)}[a.command](a)
     except PipeError as e:
         print(f"pipe: {e}", file=sys.stderr)
         return EXIT[e.verdict]

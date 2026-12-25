@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""One release: its data file, the private file, its ledger, its hold, its receipt's id. `pipe` and the publish steps share this.
+
+The steps' scripts start it as a program:
+  release.py shell [VERSION]            variables for the shell: the release (from its receipt, or VERSION's data file) and the private file (P_…)
+  release.py meaning KEY                what a value of the private file is
+  release.py get FILE A.B               one value out of a JSON file
+  release.py check data|places VERSION  the release's data file; the places that name the version
+  release.py report VERDICT TEXT        the step's answer in one line ($PIPE_REPORT)
+  release.py ground FOLDER MAIN SITE LIVE PUBLIC     what the release stands on, as JSON
+  release.py moved FILE [KEY…]          exit 1 when that is not what the receipt says any more; KEYs are this release's own work already
+  release.py stopped                    exit 1 and the reason, when the release is on hold or was taken back
+  release.py note public                a line in the ledger
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import shlex
+import sys
+import tomllib
+import zoneinfo
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+import formats  # noqa: E402
+from formats import PipeError  # noqa: E402
+
+PRIVATE_ENV = "KILN_RELEASE_PRIVATE"
+SCHEMA = 1                      # the data file, the private file, the receipt and the ledger
+NOTES = "docs/kiln/release-notes"
+CHANNELS = ("stable", "dev", "beta")
+NEXUS_FILES = ("launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk")
+HEADLINE_MAX = 160              # feed.py cuts a longer one
+VERSION = re.compile(r"\d+\.\d+\.\d+(-dev\.\d+(\.\d+)?)?")
+PATCH = re.compile(r"\d+\.\d+\.(0-dev\.\d+\.[1-9]\d*|[1-9]\d*)")   # what a standing permission may cover
+
+
+def is_version(text):
+    return bool(VERSION.fullmatch(text or ""))
+
+
+def data_path(version):
+    return f"{NOTES}/{version}.toml"
+
+
+def notes_path(version):
+    return f"{NOTES}/{version}.md"
+
+
+def new_york_day(t=None):
+    """The day a release's pages show is the New York day it went out."""
+    return (t or datetime.datetime.now(datetime.timezone.utc)).astimezone(zoneinfo.ZoneInfo("America/New_York")).date().isoformat()
+
+
+# ---------------------------------------------------------------- the data file
+
+TEXT = (lambda v: isinstance(v, str) and bool(v.strip()), "a text")
+LINE = (lambda v: isinstance(v, str) and bool(v.strip()) and "\n" not in v, "one line of text")
+TEXTS = (lambda v: isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v), "a list of texts")
+DATA = {  # field: (what it must be, must it be there)
+    "schema": ((lambda v: v == SCHEMA, f"{SCHEMA} (this pipe knows no other)"), True),
+    "version": (LINE, True),
+    "api": ((lambda v: isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v), "a version like 0.2.79"), True),
+    "channels": ((lambda v: isinstance(v, list) and v and set(v) <= set(CHANNELS) and len(set(v)) == len(v), f"a list out of {', '.join(CHANNELS)}"), True),
+    "headline": (LINE, True),
+    "summary": (LINE, False),
+    "must_say": (TEXTS, False),
+    "nexus": ((lambda v: isinstance(v, dict), "a table with banner and files"), True),
+    "hold": ((lambda v: isinstance(v, str), "a text; \"\" when nothing holds it"), True),
+    "accept": ((lambda v: isinstance(v, list), "[[accept]] tables"), False),
+}
+
+
+def parse_data(text, version):
+    """The data file as a dict with every field, or PipeError with every fault in it."""
+    where = data_path(version)
+    try:
+        d = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise PipeError(f"{where}: not valid TOML: {e}") from None
+    bad = [f"unknown field {k!r}; known: {', '.join(DATA)}" for k in d if k not in DATA]
+    for k, ((good, what), needed) in DATA.items():
+        if k in d and not good(d[k]):
+            bad.append(f"{k} must be {what}, is {d[k]!r}")
+        elif k not in d and needed:
+            bad.append(f"{k} is missing: it must be {what}")
+    if d.get("version") != version:
+        bad.append(f"version is {d.get('version')!r}, but the file is {version}'s")
+    if len(str(d.get("headline", ""))) > HEADLINE_MAX:
+        bad.append(f"headline has {len(d['headline'])} characters, the launcher shows {HEADLINE_MAX}")
+    n = d.get("nexus")
+    if isinstance(n, dict):
+        if set(n) != {"banner", "files"} or not LINE[0](n.get("banner")) or not TEXTS[0](n.get("files")):
+            bad.append("nexus needs exactly banner (one line of text) and files (a list of texts)")
+        else:
+            bad += [f"nexus.files names {x!r}; known: {', '.join(NEXUS_FILES)}" for x in n["files"] if x not in NEXUS_FILES]
+    for a in d.get("accept", []) if isinstance(d.get("accept"), list) else []:
+        if not isinstance(a, dict) or set(a) != {"check", "file", "reason"} or not all(LINE[0](x) for x in a.values()):
+            bad.append(f"an [[accept]] needs exactly check, file and reason, each one line of text: {a!r}")
+        elif re.search(r"[*?\[\]]", a["check"] + a["file"]):
+            bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a['file']!r}")
+    if bad:
+        raise PipeError(f"{where}:\n  " + "\n  ".join(bad))
+    return {"summary": "", "must_say": [], "accept": [], **d}
+
+
+def data_faults(read, version):
+    """[(file, text)]: what is wrong with the data file and the notes it goes with. read(path) -> text, or None without the file."""
+    text = read(data_path(version))
+    if text is None:
+        return [(data_path(version), "it does not exist: a release has one data file (tools/release/release.example.toml shows it)")]
+    try:
+        d = parse_data(text, version)
+    except PipeError as e:
+        return [(data_path(version), str(e))]
+    notes = read(notes_path(version))
+    if notes is None:
+        return [(notes_path(version), "it does not exist: these are the notes that GitHub, the site and Nexus show")]
+    out = []
+    if not notes.startswith(f"# Kiln {version}\n"):
+        out.append(f"the first line must be \"# Kiln {version}\"")
+    if "<!--" in notes:
+        out.append("a placeholder is left (<!--)")
+    out += [f"must_say: the notes lack {line!r}" for line in d["must_say"] if line not in notes]
+    return [(notes_path(version), x) for x in out]
+
+
+API_PLACES = (
+    ("managed/Kiln.Api/Mods.cs", r'const string ApiVersion = "@";'),
+    ("managed/Kiln.Api/PublicAPI.Shipped.txt", r'^const Kiln\.Mods\.ApiVersion = "@" '),
+    ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", r"<KilnModApiVersion>@</KilnModApiVersion>"),
+    ("crates/kiln-manage/src/profile.rs", r'KILN_API: &str = "@";'),
+)
+
+
+def place_faults(read, version, api):
+    """[(file, text)]: the places that must name this version and this API number."""
+    refs = "agent/skills/kiln-modding/references"
+    short = version.split("-", 1)[-1]
+    q = re.escape
+    both = f"{version}, API {api}"
+    wanted = [  # (file, pattern, what is looked for, what it must say)
+        (f"{refs}/versions.md", rf"^\*\*Current:\*\* Kiln {q(version)}, mod API {q(api)}, MDK packs {q(version)}\.$", "the **Current:** line", both),
+        (f"{refs}/versions.md", rf"^\| {q(short)} \| {q(api)} \|", "the table's newest row", f"{short}, API {api}"),
+        (f"{refs}/setup.md", rf"full MDK pack version: `{q(version)}` for this release", "the MDK pack version", version),
+        (f"{refs}/setup.md", rf'<Project Sdk="Kiln\.Sdk/{q(version)}">', "the project's Sdk", version),
+        (f"{refs}/setup.md", rf"\(`{q(api)}`\)", "the API number", api),
+        *((path, pattern.replace("@", q(api)), "the API number", api) for path, pattern in API_PLACES),
+    ]
+    out = []
+    for path, pattern, what, say in wanted:
+        text = read(path)
+        if text is None:
+            out.append((path, "it does not exist"))
+        elif not re.search(pattern, text, re.M):
+            out.append((path, f"{what} does not say {say}"))
+    text = read("tools/release/roadmap/roadmap.json")
+    try:
+        road = json.loads(text or "")
+        rows = [r["version"] for r in road["upcoming"][:1]] + [r["version"] for r in road["released"]]
+    except (ValueError, KeyError, TypeError):
+        rows = None
+    if rows is None or version not in rows:
+        out.append(("tools/release/roadmap/roadmap.json", f"{version} is neither the next entry nor a released one"))
+    return out
+
+
+# ---------------------------------------------------------------- the private file
+
+PRIVATE = {  # every value it may hold: (type, what it is). tools/release/private.example.toml shows them with made-up values
+    "state": (str, "folder where receipts, ledgers and prepared files of releases are kept"),
+    "home": (str, "home folder in which ssh, git and gh find their logins"),
+    "author": (str, "\"Name <address>\" of the commits a release makes"),
+    "standing_go": (str, "\"patches\": a patch release may go out without naming its receipt; the hold still wins"),
+    "kiln.repo": (str, "a local clone of Kiln that can push"),
+    "kiln.remote": (str, "its remote"),
+    "kiln.main": (str, "the branch that gets the closing commits"),
+    "kiln.branch": (str, "the branch the release's commit is pushed to; {version} is filled in"),
+    "kiln.github": (str, "OWNER/NAME of the repository that has the releases"),
+    "host.name": (str, "the web server, as ssh knows it"),
+    "host.root": (str, "its folder with downloads/, updates/, status/, mcp/ and the api link"),
+    "host.web": (str, "the address under which that folder is read"),
+    "host.rsync": (list, "more options for rsync, a speed limit for example"),
+    "host.tidy": (str, "command on the web server that moves old releases away"),
+    "host.tidy_left": (str, "command on the web server that prints what it would still move; nothing when it is done"),
+    "site.repo": (str, "a local clone of the private site"),
+    "site.remote": (str, "its remote"),
+    "site.main": (str, "its main branch"),
+    "site.pages": (str, "address of the site's Kiln pages"),
+    "site.live": (str, "command on the web server that prints the commit that is live"),
+    "site.staged": (str, "command on the web server that ends well when the commit $1 is staged"),
+    "site.update": (list, "commands that write the release into a checkout: run in $SITE, with $KILN $NOTES $RELEASE $VERSION $DAY"),
+    "site.build": (str, "command that builds the checkout $SITE into the empty folder $DIST"),
+    "site.stage": (str, "command that brings $DIST of the checkout $SITE to the web server without showing it"),
+    "site.activate": (str, "command that makes the staged commit $REV live, also an older one"),
+    "site.files": (list, "patterns of the files a release may change in the private site"),
+    "site.may_differ": (list, "patterns of the files that may differ between what is live and the private main"),
+    "public.repo": (str, "a local clone of the public site"),
+    "public.remote": (str, "its remote"),
+    "public.main": (str, "its main branch"),
+    "public.files": (list, "patterns of the files that go to the public site; no other file ever does"),
+    "public.unlisted": (list, "patterns of words that no public file may hold: pages nobody is to find"),
+    "registry.image": (str, "HOST/NAME of the server image"),
+    "registry.url": (str, "address of the registry, when it is not https://HOST"),
+    "registry.env": (str, "file with REGISTRY_PUSH_USER and REGISTRY_PUSH_TOKEN"),
+    "nexus.api": (str, "address of the Nexus API"),
+    "nexus.mod": (str, "the page's id there"),
+    "nexus.page": (str, "address of the page"),
+    "nexus.env": (str, "file with NEXUS_API_KEY"),
+    "nexus.state": (str, "file in which nexus.py keeps the ids of the page's files"),
+    "mcp.deploy": (str, "command that updates the hosted MCP program from $RELEASE, run in the Kiln checkout"),
+    "mcp.health": (str, "address of its health answer"),
+    "symbols.to": (str, "folder that keeps the debug symbols of every release"),
+    "words.attribution": (list, "patterns of lines that no pushed commit message may hold"),
+    "words.banned": (list, "patterns of words that nothing public may hold"),
+    "words.unpublished": (list, "patterns of names of mods that are not published"),
+}
+
+
+class Private:
+    """The file that KILN_RELEASE_PRIVATE names. A value that is missing ends the step that needs it, never becomes a guess."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            with open(path, "rb") as f:
+                doc = tomllib.load(f)
+        except OSError as e:
+            raise PipeError(f"the private file ({PRIVATE_ENV}) cannot be read: {e.strerror}: {path}", "INFRA") from None
+        except tomllib.TOMLDecodeError as e:
+            raise PipeError(f"the private file ({PRIVATE_ENV}) is not valid TOML: {e}") from None
+        if doc.pop("schema", None) != SCHEMA:
+            raise PipeError(f"the private file ({PRIVATE_ENV}) must begin with schema = {SCHEMA}")
+        self.values, bad = {}, []
+        for k, v in doc.items():
+            self.values.update({f"{k}.{k2}": v2 for k2, v2 in v.items()} if isinstance(v, dict) else {k: v})
+        for k, v in self.values.items():
+            if k not in PRIVATE:
+                bad.append(f"it has {k}, which nothing reads")
+            elif PRIVATE[k][0] is str and not LINE[0](v):
+                bad.append(f"{k} must be one line of text")
+            elif PRIVATE[k][0] is list and not TEXTS[0](v):
+                bad.append(f"{k} must be a list of texts")
+        if self.values.get("standing_go", "patches") != "patches":
+            bad.append("standing_go can only be \"patches\"; leave the line out to ask for every release")
+        for k in ("words.attribution", "words.banned", "words.unpublished", "site.files", "site.may_differ", "public.files", "public.unlisted"):
+            for i, x in enumerate(self.values.get(k, []) if isinstance(self.values.get(k, []), list) else [], 1):
+                try:
+                    re.compile(str(x))
+                except re.error as e:
+                    bad.append(f"entry {i} of {k} is not a pattern: {e}")
+        if bad:
+            raise PipeError(f"the private file ({PRIVATE_ENV}) is wrong:\n  " + "\n  ".join(bad))
+
+    def __getitem__(self, key):
+        if key not in self.values:
+            raise PipeError(f"the private file ({PRIVATE_ENV}) has no {key}: {PRIVATE[key][1]}")
+        v = self.values[key]
+        return os.path.expanduser(v) if isinstance(v, str) and v.startswith("~/") else v
+
+    def get(self, key, other=None):
+        return self[key] if key in self.values else other
+
+
+def private():
+    path = os.environ.get(PRIVATE_ENV)
+    if not path:
+        raise PipeError(f"{PRIVATE_ENV} is not set: it names the file with the hosts, folders and word lists of the machine that publishes", "INFRA")
+    return Private(path)
+
+
+# ---------------------------------------------------------------- what happened to a release
+
+LEDGER = {
+    "receipt": ("receipt",),                                       # a receipt was written: these files are the release now
+    "prepare": ("receipt",),                                       # what comes before "go" is made (again): an earlier "go" is over
+    "ready": ("receipt",),                                         # everything before "go" is done
+    "go": ("receipt", "by", "checkout", "steps"),                  # somebody said go; steps = all that must be done
+    "step": ("receipt", "step", "verdict"),
+    "public": ("receipt",),                                        # the first channel manifest names it
+    "finished": ("receipt",),
+    "undo": ("receipt", "by"),
+    "undone": ("receipt",),
+    "hold": ("reason", "by"),
+    "lift": ("by",),
+}
+
+
+class State:
+    """<state>/<version>/: ledger.jsonl, and one folder per receipt with in/ (what the steps read) and what the steps keep."""
+
+    def __init__(self, root, version):
+        self.version = version
+        self.path = f"{os.path.abspath(os.path.expanduser(root))}/{version}"
+        self.ledger = f"{self.path}/ledger.jsonl"
+
+    def folder(self, receipt):
+        return f"{self.path}/{receipt[:12]}"
+
+    def note(self, ev, **fields):
+        os.makedirs(self.path, exist_ok=True)
+        j = formats.Journal(self.ledger, LEDGER)
+        try:
+            j.write(ev, **fields)
+        finally:
+            j.close()
+
+    def now(self):
+        """Everything the ledger says, as it stands."""
+        n = {"receipt": "", "ready": "", "go": None, "went": "", "public": False, "ever_public": False, "finished": False, "undone": 0, "held": "", "steps": [],
+             "done": {}, "undoing": False}
+        for e in formats.Journal.read(self.ledger):
+            ev = e["ev"]
+            if ev == "receipt":
+                n.update(receipt=e["receipt"], ready="", go=None, public=False, finished=False, steps=[], done={}, undoing=False)
+            elif ev == "prepare":
+                n.update(ready="", go=None)
+            elif ev == "ready":
+                n["ready"] = e["receipt"]
+            elif ev == "go":
+                n.update(go=e, went=e["receipt"], steps=e["steps"], undoing=False)
+            elif ev == "step":
+                n["done"][e["step"]] = e["verdict"]
+            elif ev == "public":
+                n.update(public=True, ever_public=True)
+            elif ev == "finished":
+                n["finished"] = True
+            elif ev == "undo":
+                n.update(undone=n["undone"] + 1, undoing=True, finished=False)
+            elif ev == "undone":
+                n.update(public=False, done={})
+            elif ev == "hold":
+                n["held"] = f"{e['reason']} ({e['by']})"
+            elif ev == "lift":
+                n["held"] = ""
+        n["open"] = [s for s in n["steps"] if n["done"].get(s) != "PASS"]
+        return n
+
+    def stopped(self, checkout=None):
+        """Why `pipe go` must not take one more step, or "". The hold wins until the first channel manifest is out."""
+        n = self.now()
+        if n["undoing"]:
+            return "pipe undo takes this release back"
+        return "" if n["public"] else self.hold(checkout or (n["go"] or {}).get("checkout"))
+
+    def hold(self, checkout=None):
+        """What holds the release now, from the ledger (`pipe hold`) or from its data file in that checkout, or ""."""
+        reason = self.now()["held"] or (held_in_data(checkout, self.version) if checkout else "")
+        return f"on hold: {reason}" if reason else ""
+
+
+def held_in_data(checkout, version):
+    """`hold` of the data file as it is on the disk now. A file that cannot be read holds the release too."""
+    try:
+        with open(f"{checkout}/{data_path(version)}", "rb") as f:
+            hold = tomllib.load(f).get("hold", "")
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        return f"{data_path(version)} cannot be read, so nobody knows whether it holds the release: {e}"
+    return hold if isinstance(hold, str) else f"hold in {data_path(version)} is not a text: {hold!r}"
+
+
+def receipt_id(data):
+    """A receipt is named by its bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_receipt(path):
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as e:
+        raise PipeError(f"the receipt cannot be read: {e.strerror}: {path}") from None
+    try:
+        r = json.loads(data)
+    except ValueError as e:
+        raise PipeError(f"{path} is not a receipt: {e}") from None
+    if not isinstance(r, dict) or r.get("schema") != SCHEMA or r.get("kind") != "kiln-release-receipt":
+        raise PipeError(f"{path} is not a receipt that this pipe knows (schema {SCHEMA})")
+    return r, receipt_id(data)
+
+
+# ---------------------------------------------------------------- for the shell
+
+RECEIPT = "receipt/receipt.json"    # in $PIPE_IN
+
+
+def shell(version=None):
+    """The release and the private file's values, as shell variables. With a version there is no receipt yet: the data file speaks."""
+    p = private()
+    if version:
+        data, out = parse_data(_read_here(data_path(version)) or "", version), {}
+    else:
+        r, rid = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
+        version, data, state, g = r["version"], r["release"], State(p["state"], r["version"]), r["ground"]
+        n = state.now()
+        out = {"RECEIPT": rid, "ID": rid[:12], "BUILD": r["commit"], "TOP": r["top"], "DAY": r["day"], "MADE": r["made"], "MAIN0": g["main"], "SITE0": g["site"],
+               "LIVE0": g["live"], "PUB0": g["public"], "STATE": state.folder(rid), "SHARED": state.path, "GONE": "yes" if n["go"] else "", "EVER": "yes" if n["ever_public"] else ""}
+    out.update(V=version, API=data["api"], CHANNELS=data["channels"], HEADLINE=data["headline"], SUMMARY=data["summary"],
+               NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
+    for k in p.values:
+        v = p[k]
+        out["P_" + k.replace(".", "_")] = v.replace("{version}", version) if k == "kiln.branch" else v
+    lines = [f"{k}=({' '.join(map(shlex.quote, v))})" if isinstance(v, list) else f"{k}={shlex.quote(v)}" for k, v in out.items()]
+    if p.get("home"):
+        lines.append(f"export HOME={shlex.quote(p['home'])}")
+    return "\n".join(lines)
+
+
+def ground(folder, main, site, live, public):
+    """What the release stands on. folder has web-<channel>.json and github-<channel>.json, the manifests that are out now."""
+    out = {"main": main, "site": site, "live": live, "public": public, "channels": {}}
+    for ch in CHANNELS:
+        for host in ("web", "github"):
+            text = _read_here(f"{folder}/{host}-{ch}.json")
+            out["channels"][f"{host}-{ch}"] = json.loads(text)["version"] if text else ""
+    return out
+
+
+def moved(was, now, version, day, ever_public):
+    """Which of the grounds are not what the receipt says. A commit that is this release's own does not count (the caller blanks it),
+    nor does the day once the pages were out with it."""
+    names = {"main": "Kiln's main", "site": "the private site's main", "live": "what is live on the site", "public": "the public site's main"}
+    out = [f"{name} moved from {was[k][:12] or 'nothing'} to {now[k][:12] or 'nothing'}" for k, name in names.items() if now[k] and now[k] != was[k]]
+    out += [f"the channel manifest {k} named {was['channels'][k] or 'nothing'} and names {v or 'nothing'} now"
+            for k, v in now["channels"].items() if v not in (was["channels"][k], version)]
+    if not ever_public and new_york_day() != day:
+        out.append(f"the pages were made for {day}, and in New York it is {new_york_day()} now")
+    return out
+
+
+def report(verdict, message, findings=()):
+    path = os.environ.get("PIPE_REPORT")
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"verdict": verdict, "message": message, **({"findings": list(findings)} if findings else {})}, f, ensure_ascii=False)
+
+
+def _read_here(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def main(argv):
+    what, *a = argv
+    if what == "shell":
+        print(shell(*a))
+    elif what == "meaning":
+        print(PRIVATE[a[0]][1])
+    elif what == "get":
+        with open(a[0], encoding="utf-8") as f:
+            v = json.load(f)
+        for k in a[1].split("."):
+            v = v[k]
+        print(v)
+    elif what == "check":
+        version = a[1]
+        faults = data_faults(_read_here, version)
+        if a[0] == "places":
+            faults = place_faults(_read_here, version, parse_data(_read_here(data_path(version)) or "", version)["api"])
+        for path, text in faults:
+            print(f"{path}: {text}")
+        if faults:
+            report("FAIL", f"{len(faults)} faults, the first: {faults[0][0]}: {faults[0][1]}", [{"file": f, "message": t} for f, t in faults])
+            return 1
+        print("all as it must be")
+    elif what == "report":
+        report(a[0], a[1])
+    elif what == "ground":
+        print(json.dumps(ground(*a), indent=1))
+    elif what == "moved":
+        r, rid = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
+        with open(a[0], encoding="utf-8") as f:
+            now = json.load(f)
+        now.update({k: "" for k in a[1:]})  # these are this release's own already
+        out = moved(r["ground"], now, r["version"], r["day"], State(private()["state"], r["version"]).now()["ever_public"])
+        if out:
+            text = f"since the release was prepared, {'; '.join(out)}: pipe run release:{r['version']} makes the closing commits and pages anew, with a new receipt"
+            report("FAIL", text)
+            print(text)
+            return 1
+        print("nothing moved since the release was prepared")
+    elif what in ("stopped", "note"):
+        r, rid = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
+        state = State(private()["state"], r["version"])
+        if what == "note":
+            state.note(a[0], receipt=rid)
+            return 0
+        no = state.stopped()
+        print(no, end="")
+        return 1 if no else 0
+    else:
+        raise PipeError(f"release.py {what}: unknown")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except PipeError as e:
+        report(e.verdict, str(e))
+        print(e, file=sys.stderr)
+        sys.exit(1)
