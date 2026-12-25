@@ -13,20 +13,20 @@ using Kiln;
 
 namespace TemplateReadTest;
 
-public sealed unsafe class TemplateReadTestMod : Mod
+public sealed class TemplateReadTestMod : Mod
 {
     private const string Hazel = "e54941af-0160-4114-be4a-09c07f29888c", Coffee = "f4d85a6e-d494-4ab5-9db8-2df115cfc8ee";
     private const long Storage = 0xe195c0;                 // world + : the storage; its first word is the registry
     private static readonly WorldPosition Ground = new(3845.25, 768, 1479.75);
 
-    private static byte* _table;                           // KilnWorldApi
-    private static delegate* unmanaged[Cdecl]<uint, uint, uint*, void*> _template;
+    private static unsafe byte* _table;                    // KilnWorldApi
+    private static unsafe delegate* unmanaged[Cdecl]<uint, uint, uint*, void*> _template;
     private int _bad;
 
     [DllImport("kernel32", SetLastError = true)]
-    private static extern int ReadProcessMemory(nint process, nint from, void* to, nuint size, out nuint read);
+    private static extern unsafe int ReadProcessMemory(nint process, nint from, void* to, nuint size, out nuint read);
 
-    private static bool Read(nint from, void* to, int size) =>
+    private static unsafe bool Read(nint from, void* to, int size) =>
         from != 0 && ReadProcessMemory(-1, from, to, (nuint)size, out var n) != 0 && n == (nuint)size;
 
     public override void OnLoad()
@@ -36,6 +36,7 @@ public sealed unsafe class TemplateReadTestMod : Mod
 
     private async Task Guarded()
     {
+        _log = Context.Log.Info;
         try
         {
             var sw = Stopwatch.StartNew();
@@ -49,7 +50,8 @@ public sealed unsafe class TemplateReadTestMod : Mod
 
     private async Task Steps(int n) { for (var i = 0; i < n; i++) await Context.Scheduler.NextTick(); }
 
-    private static void Say(string kind, string text) => ModLog.Info($"template-read-test: {kind} {text}");
+    private static Action<string> _log = _ => { };
+    private static void Say(string kind, string text) => _log($"template-read-test: {kind} {text}");
 
     private void Check(bool ok, string text)
     {
@@ -66,43 +68,46 @@ public sealed unsafe class TemplateReadTestMod : Mod
 
     // ---- the game's memory ----
 
-    private static byte* World_ => (byte*)((delegate* unmanaged[Cdecl]<nint>)(*(nint*)(_table + 160)))();
-    private static byte* Registry => *(byte**)(World_ + Storage);
-    private static ulong Types => *(ulong*)(Registry + 0x10);
-    private static byte* TypeInfo(int t) => *(byte**)(Registry + 8) + t * 0x100;
-    private static bool PerEntity(int t) => *(nint*)(TypeInfo(t) + 0x28) != 0;    // what GetComponent's column is made for
-    private static bool InTemplate(int t) => *(nint*)(TypeInfo(t) + 0x30) != 0;   // what GetTemplateComponent's column is made for
+    private static unsafe byte* World_ => (byte*)((delegate* unmanaged[Cdecl]<nint>)(*(nint*)(_table + 160)))();
+    private static unsafe byte* Registry => *(byte**)(World_ + Storage);
+    private static unsafe ulong Types => *(ulong*)(Registry + 0x10);
+    private static unsafe byte* TypeInfo(int t) => *(byte**)(Registry + 8) + t * 0x100;
+    private static unsafe bool PerEntity(int t) => *(nint*)(TypeInfo(t) + 0x28) != 0;    // what GetComponent's column is made for
+    private static unsafe bool InTemplate(int t) => *(nint*)(TypeInfo(t) + 0x30) != 0;   // what GetTemplateComponent's column is made for
 
-    private static string Name(int t) =>
+    private static unsafe string Name(int t) =>
         *(nint*)TypeInfo(t) is var p && *(ulong*)(TypeInfo(t) + 8) is > 0 and < 100 and var n ? Encoding.ASCII.GetString((byte*)p, (int)n) : "?";
 
-    private static Dictionary<uint, nint> Records()
+    private static unsafe Dictionary<uint, nint> Records()
     {
         var map = World_ + Storage + 0x148;
         var cap = *(ulong*)(map + 0x10);
-        var (bits, keys, values) = (*(ulong**)(map + 8), *(uint**)(map + 0x28), *(nint**)(map + 0x40));
+        var bits = *(ulong**)(map + 8);
+        var keys = *(uint**)(map + 0x28);
+        var values = *(nint**)(map + 0x40);
         Dictionary<uint, nint> all = [];
         for (var i = 0ul; i < cap; i++)
             if ((bits[i >> 6] >> (int)(i & 63) & 1) != 0) all[keys[i]] = values[i];
         return all;
     }
 
-    private static bool Bit(byte* bits, int t) => (((ulong*)bits)[t >> 6] >> (t & 63) & 1) != 0;
+    private static unsafe bool Bit(byte* bits, int t) => (((ulong*)bits)[t >> 6] >> (t & 63) & 1) != 0;
 
     /// <summary>The template's own list of values: type and pointer.</summary>
-    private static Dictionary<int, nint> Listed(byte* info)
+    private static unsafe Dictionary<int, nint> Listed(byte* info)
     {
         Dictionary<int, nint> all = [];
         if (info == null) return all;
-        var (at, n) = (*(byte**)(info + 0x88), *(ulong*)(info + 0x90));
+        var at = *(byte**)(info + 0x88);
+        var n = *(ulong*)(info + 0x90);
         for (var i = 0ul; i < n; i++) all[*(ushort*)(at + i * 16)] = *(nint*)(at + i * 16 + 8);
         return all;
     }
 
-    private static string TemplateName(byte* info) =>
+    private static unsafe string TemplateName(byte* info) =>
         info == null ? "no template" : Encoding.ASCII.GetString(*(byte**)(info + 0x10), (int)Math.Min(*(ulong*)(info + 0x18), 90));
 
-    private static int TypeOf(string name)
+    private static unsafe int TypeOf(string name)
     {
         for (var t = 0; t < (int)Types; t++) if (*(uint*)(TypeInfo(t) + 0x20) == Hash(name)) return t;
         return -1;
@@ -112,11 +117,9 @@ public sealed unsafe class TemplateReadTestMod : Mod
 
     private async Task Run()
     {
-        var native = typeof(World).Assembly.GetType("Kiln.WorldNative")!.GetProperty("T", BindingFlags.Public | BindingFlags.Static)!;
-        _table = (byte*)Pointer.Unbox(native.GetValue(null)!);
-        _template = (delegate* unmanaged[Cdecl]<uint, uint, uint*, void*>)(*(nint*)(_table + 664));
+        Table();
         var transform = TypeOf("CurrentTransform");
-        if (Types is < 400 or > 640 || transform < 0) { Check(false, $"this build's component registry isn't where the lab looks ({Types} types)"); return; }
+        if (Types is < 400 or > 2000 || transform < 0) { Check(false, $"this build's component registry isn't where the lab looks ({Types} types)"); return; }
 
         var kinds = Enumerable.Range(0, (int)Types).ToLookup(t => (PerEntity(t), InTemplate(t)));
         Say("INFO", $"{Types} component types: {kinds[(true, true)].Count()} with a per-entity part and a template part, " +
@@ -139,10 +142,18 @@ public sealed unsafe class TemplateReadTestMod : Mod
         await Everything();
     }
 
-    /// <summary>Templates whose component set has a type with a template part that their list of values doesn't have.</summary>
-    private static void Templates()
+    private static unsafe void Table()
     {
-        var (array, count) = (*(byte**)(Registry + 0x280), *(ulong*)(Registry + 0x288));
+        var native = typeof(World).Assembly.GetType("Kiln.WorldNative")!.GetProperty("T", BindingFlags.Public | BindingFlags.Static)!;
+        _table = (byte*)Pointer.Unbox(native.GetValue(null)!);
+        _template = (delegate* unmanaged[Cdecl]<uint, uint, uint*, void*>)(*(nint*)(_table + 664));
+    }
+
+    /// <summary>Templates whose component set has a type with a template part that their list of values doesn't have.</summary>
+    private static unsafe void Templates()
+    {
+        var array = *(byte**)(Registry + 0x280);
+        var count = *(ulong*)(Registry + 0x288);
         Dictionary<string, int> missing = [];
         var templates = 0;
         for (var i = 0ul; i < count; i++)
@@ -192,21 +203,23 @@ public sealed unsafe class TemplateReadTestMod : Mod
     }
 
     /// <summary>For each bush: where the game's lookup reads for DefaultInventory, and what it finds there.</summary>
-    private void Layout(EntityId[] bushes)
+    private unsafe void Layout(EntityId[] bushes)
     {
         var t = TypeOf("DefaultInventory");
         var records = Records();
         uint size = 0;
+        byte* first = stackalloc byte[24];
         int zero = 0, readable = 0, unreadable = 0, header = 0, kiln = 0;
         foreach (var b in bushes)
         {
             if (!records.TryGetValue(b.Value, out var at)) continue;
             var r = (byte*)at;
-            var (archetype, chunk, index) = (*(byte**)(r + 0x18), *(byte**)(r + 0x20), *(uint*)(r + 0x30));
+            var archetype = *(byte**)(r + 0x18);
+            var chunk = *(byte**)(r + 0x20);
+            var index = *(uint*)(r + 0x30);
             var column = *(ushort*)(archetype + 0x584 + 2 * t);
             var slot = chunk + column + index * 8ul;
             var value = *(nint*)slot;
-            byte* first = stackalloc byte[24];
             var kind = value == 0 ? "0" : Read(value, first, 24) ? "readable" : "unreadable";
             if (value == 0) zero++; else if (kind == "readable") readable++; else unreadable++;
             if (column == 0) header++;
@@ -227,7 +240,13 @@ public sealed unsafe class TemplateReadTestMod : Mod
         foreach (var (i, n) in new[] { "Enemy_Vukah_Melee", "Enemy_Vukah_Melee", "Enemy_Fogger_Ranger", "Base_LootPickup_Generic_Gravity" }.Index())
             await Spawn.Entity(n, new WorldPosition(Ground.X - 6 - 3 * i, Ground.Y, Ground.Z), 0, new SpawnOptions { Tag = "template-read", Flags = SpawnFlags.Transient });
         await Steps(50);
+        Look();
+    }
+
+    private unsafe void Look()
+    {
         var records = Records();
+        byte* one = stackalloc byte[24];
         long same = 0, other = 0, none = 0;
         Dictionary<string, (int Zero, int Readable, int Unreadable, string On)> without = [], unlisted = [];
         Dictionary<string, int> differs = [];
@@ -236,7 +255,10 @@ public sealed unsafe class TemplateReadTestMod : Mod
         foreach (var (e, at) in records)
         {
             var r = (byte*)at;
-            var (archetype, chunk, info, index) = (*(byte**)(r + 0x18), *(byte**)(r + 0x20), *(byte**)(r + 0x28), *(uint*)(r + 0x30));
+            var archetype = *(byte**)(r + 0x18);
+            var chunk = *(byte**)(r + 0x20);
+            var info = *(byte**)(r + 0x28);
+            var index = *(uint*)(r + 0x30);
             var listed = Listed(info);
             for (var t = 0; t < (int)Types; t++)
             {
@@ -250,7 +272,6 @@ public sealed unsafe class TemplateReadTestMod : Mod
                     continue;
                 }
                 if (answer != 0) held++;
-                byte* one = stackalloc byte[16];
                 var into = InTemplate(t) ? unlisted : without;
                 var c = into.GetValueOrDefault(Name(t));
                 into[Name(t)] = value == 0 ? (c.Zero + 1, c.Readable, c.Unreadable, c.On ?? TemplateName(info))
@@ -269,16 +290,16 @@ public sealed unsafe class TemplateReadTestMod : Mod
         Check(wrong == 0, $"where the game has one it answered the game's own for {answered} of {answered + wrong}");
     }
 
-    private static void Speed()
+    private static unsafe void Speed()
     {
         var records = Records();
         var t = TypeOf("MiningNode");
         var hit = records.FirstOrDefault(r => Listed(*(byte**)((byte*)r.Value + 0x28)).ContainsKey(t)).Key;
         var miss = records.FirstOrDefault(r => !Bit(*(byte**)((byte*)r.Value + 0x18), t)).Key;
         var d = TypeOf("DynamicMiningNode") < 0 ? "CurrentTransform" : "DynamicMiningNode";
-        uint size = 0;
-        double Best(uint entity, uint hash)
+        static double Best(uint entity, uint hash)
         {
+            uint size = 0;
             var best = double.MaxValue;
             for (var k = 0; k < 30; k++)
             {
