@@ -1,0 +1,73 @@
+# The files of the last released Kiln. Written by pipeline/run/last-release.py, not by hand; after a release:
+#   pipeline/run/last-release.py --set FOLDER
+schema = 1
+
+[step.fetch-last-server]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/runtime/kiln-server-0.2.0-dev.33.33.zip"
+net    = true
+sha256 = "c796e3f65ef033d79a2eff33c12b02921160b1260badcaad821871bfb2535dac"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "the server pack of the last release"
+
+[step.fetch-last-runtime]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/runtime/kiln-runtime-0.2.0-dev.33.33.zip"
+net    = true
+sha256 = "ef4edad00727f5f942c29dc97e12b66c570a936ae655e162ba5effbd43aa426a"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "the runtime of the last release"
+
+[step.fetch-last-source]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/source/kiln-0.2.0-dev.33.33-src.tar.gz"
+net    = true
+sha256 = "0067a77da4ac1c9b44e83ae79061fc555446135a80a0560e43a46157e4e81861"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "the sources of the last release"
+
+[step.fetch-last-kilnctl]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/runtime/kilnctl"
+net    = true
+sha256 = "f9bb48ac920d1ce9973de8e00f877963f6f35d68491122342a98ff3cc8c1f6bb"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "kilnctl for Linux of the last release"
+
+[step.fetch-last-kilnctl-exe]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/runtime/kilnctl.exe"
+net    = true
+sha256 = "daa8c5575c2a9bf6abec0cb611699c1b694b79699a14cc54ff02fef5694bbc71"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "kilnctl for Windows of the last release"
+
+[step.fetch-last-appimage]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/linux/kiln-launcher_0.2.0-dev.33.33_amd64.AppImage"
+net    = true
+sha256 = "a865dc79cc95c378e45722020022e1aad8f7ee2359b66bee3c4ff6cfdd0d2867"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "the launcher for Linux of the last release"
+
+[step.fetch-last-setup]
+kind   = "fetch"
+run    = "pipeline/run/fetch.py file https://frostdev.io/kiln/downloads/0.2.0-dev.33.33/windows/kiln-launcher_0.2.0-dev.33.33_x64-setup.exe"
+net    = true
+sha256 = "f1724ce7fd044d61109977d5cc077929467ad59caa60086e94891790e904f616"
+out    = ["*"]
+ram_gb = 1
+est_s  = 10
+why    = "the setup of the launcher for Windows of the last release"

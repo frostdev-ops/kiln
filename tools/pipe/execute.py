@@ -98,14 +98,15 @@ def run_step(step, view, out, limits):
     # it looks: a kill by the kernel shows up in counters of the whole machine, which other people's jobs may read.
     env.setdefault("PIPE_MARK", os.urandom(8).hex())
     most_mb = ram_mb + max(ram_mb // 4, 256)
-    prefix, scope = scope_command(most_mb, env["PIPE_MARK"])
+    weight = weight_of(step)
+    prefix, scope = scope_command(most_mb, env["PIPE_MARK"], weight)
     below = scope_kind() == "slice"
     argv = [f"{view.src}/{step.run[0]}", *step.run[1:]]
     task = {"argv": argv, "cwd": view.src, "env": env, "log": limits.log, "limit_s": limits.limit_s, "ram_mb": ram_mb,
             "scope": scope, "disks": [out, limits.tmp], "alive": limits.alive, "rather": slices.RATHER if below else 0}
     p = subprocess.Popen([*prefix, sys.executable, "-I", "-S", f"{HERE}/supervise.py"], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=_scope_env())
-    wrong = slices.take(p.pid, scope, most_mb) if below else ""
+    wrong = slices.take(p.pid, scope, most_mb, weight) if below else ""
     if wrong:   # it has not been told what to do yet, so nothing of the step was started
         p.communicate()
         return Ended("machinery", None, note=f"systemd gave the step no scope of its own in {slices.inside()}: {wrong}")
@@ -163,6 +164,7 @@ def run_step(step, view, out, limits):
                      note=f"the step's watcher ended without an answer (exit {p.returncode})" + (f": {text[-1]}" if text else ""))
 
 
+FIRST = 1000   # ten times what systemd gives a scope, a service or a container by itself
 _scopes = None
 _asking = threading.Lock()
 
@@ -210,7 +212,13 @@ def _scope_env():
     return env
 
 
-def _scope_words(kind):
+def weight_of(step):
+    """The CPUWeight of a step's scope, 0 = as the engine's own. PIPE_FIRST names the entries whose steps go before whatever else this machine
+    does: they get the time they ask for, and the rest is shared by the others."""
+    return FIRST if step.entry in os.environ.get("PIPE_FIRST", "").split() else 0
+
+
+def _scope_words(kind, weight=0):
     words = ["systemd-run", "--scope", "--quiet", "--collect", *(["--user"] if kind == "user" else [])]
     with open("/proc/self/cgroup", encoding="utf-8") as f:
         path = next((line[3:].strip() for line in f if line.startswith("0::")), "")
@@ -220,6 +228,9 @@ def _scope_words(kind):
     slices = [x for x in parts if x.endswith(".slice")]
     if slices:  # stay under the limits the engine itself was started with
         words.append(f"--slice={slices[-1]}")
+    if weight:
+        words += ["-p", f"CPUWeight={weight}"]
+    elif slices:
         try:
             with open(f"/sys/fs/cgroup{path}/cpu.weight", encoding="ascii") as f:
                 words += ["-p", f"CPUWeight={int(f.read())}"]
@@ -232,7 +243,7 @@ def scope_name(mark):
     return f"{os.environ.get('PIPE_SCOPE_NAME', 'pipe-step-')}{mark}"
 
 
-def scope_command(ram_mb, mark):
+def scope_command(ram_mb, mark, weight=0):
     """(what comes before the command, the scope's name). In a slice nothing comes before it: slices.take() puts the process into the scope."""
     kind = scope_kind()
     if not kind:
@@ -240,7 +251,7 @@ def scope_command(ram_mb, mark):
     name = f"{scope_name(mark)}-{os.urandom(3).hex()}.scope"
     if kind == "slice":
         return [], name
-    return [*_scope_words(kind), f"--unit={name}", "-p", f"MemoryMax={ram_mb}M", "-p", "MemorySwapMax=0", "--"], name
+    return [*_scope_words(kind, weight), f"--unit={name}", "-p", f"MemoryMax={ram_mb}M", "-p", "MemorySwapMax=0", "--"], name
 
 
 def sweep(mark):
@@ -1065,7 +1076,7 @@ class Engine:
             seal="none" if image.startswith("unsealed") else "docker", began=tried["began"], wall_s=tried["wall_s"],
             cpu_s=tried["cpu_s"], peak_mb=tried["peak_mb"], outputs=tried["outputs"], tests=report.get("tests"),
             findings=findings, log=tried["log"], again=self.run.again(s.name),
-            tries=[{k: x[k] for k in ("verdict", "exit", "began", "wall_s", "peak_mb", "ram_gb", "view", "message", "log")}
+            tries=[{k: x[k] for k in ("verdict", "exit", "began", "wall_s", "peak_mb", "ram_gb", "view", "message", "log", "outputs")}
                    for x in t.tries if x is not tried],
             **{"class": tried.get("class", self.machine.cls)}, **fields)
         if verdict != "STOPPED" and t.key:

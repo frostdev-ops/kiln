@@ -8,6 +8,7 @@ import contextlib
 import json
 from pathlib import Path
 import re
+import socket
 import time
 
 from . import expect, seen
@@ -105,7 +106,7 @@ class Lab:
     def __init__(self, scenario, record, bench, botlib, limit_s=None):
         self.scenario, self.record, self.bench, self.lib = scenario, record, bench, botlib
         self.players = {p["name"]: Player(p) for p in scenario.players}
-        self.kept, self.labbot = record.kept, None
+        self.kept, self.labbot, self.games = record.kept, None, []
         self.agent, self.counted = AGENT in scenario.mods, None
         self.end, self.limit = None, limit_s or scenario.limit_s
         self.since = (0, 0)  # the last step that did something began here: what `wait` and `until` count
@@ -130,9 +131,10 @@ class Lab:
 
     def detach(self):
         """The server is about to end: the channel is closed, players are gone."""
-        if self.labbot:
-            self.labbot.close()
-        self.labbot = None
+        for c in (self.labbot, *self.games):
+            if c:
+                c.close()
+        self.labbot, self.games = None, []
         for p in self.players.values():
             p._bot = None
 
@@ -151,12 +153,25 @@ class Lab:
                     there()
                 peer.pump = look
                 return peer
+        self.client = Watched
         try:
             self.labbot = Watched(port, name="lab", timeout=ANSWER_S)
         except self.lib.NoAnswer as exc:
+            self.there()
             raise ServerGone(f"the control channel does not answer: {exc}") from None
         except self.lib.LabBotError as exc:
             raise Broken(f"the control channel refused the lab: {exc}") from None
+
+    def game_of(self, who, channel, version, heard):
+        """The player's own game on the wire, a labbot.Lab: what the server sends to this player on this channel comes to `heard(game, msg, body)`
+        while the lab waits for anything, and `game.send(channel, msg, body)` is the player's. Gone when the server ends; a player who comes back
+        gets a new one."""
+        got = self.call(self.client, self.labbot.port, name="game", timeout=ANSWER_S, channels=[(channel, version)])
+        got.peer.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
+        self.games.append(got)
+        got.heard = lambda: [heard(got, msg, body) for msg, body in got.drain(channel)]
+        self.call(got.stand_in, who.bot)
+        return got
 
     # ---- what happens ----
     def event(self, event, source="runner", /, **fields):
@@ -189,8 +204,11 @@ class Lab:
         """One round of listening. Raises when the server is gone, the time is up or somebody stopped the run."""
         if self.labbot:
             self.labbot.peer.pump(seconds)
-            if time.time() - self.labbot.peer.sent > KEEP_ALIVE_S:
-                self.call(self.labbot.status)
+            for g in self.games:
+                g.heard()
+            for c in (self.labbot, *self.games):
+                if time.time() - c.peer.sent > KEEP_ALIVE_S:
+                    self.call(c.status)
         else:
             time.sleep(seconds)
         self.read()
@@ -259,14 +277,26 @@ class Lab:
             raise NotDone(f"{what} came {n} times and not {count} within {within_s:g} s")
         return dict(count=n)
 
-    def probe(self, mod, within_s, times=1):
+    def until(self, what, done, within_s):
+        """Goes on once done() is true. Raises NotDone with `what` when it does not get there in time."""
+        end = time.monotonic() + within_s
+        while not done():
+            if time.monotonic() > end:
+                raise NotDone(f"{what}: not within {within_s:g} s")
+            self.turn()
+
+    def ends(self, mod, since=None):
+        """What a probe mod wrote as its end so far: [("DONE" or "FAILED", why)]."""
+        self.read()
+        return re.findall(rf"\[mod:{re.escape(mod)}\] (?:[\w.-]+: )?(DONE|FAILED)\b ?(.*)", self.tails["kiln"].text[(since or self.since)[1]:])
+
+    def probe(self, mod, within_s, times=1, since=None):
         """A probe mod's own end: "... DONE" goes on, "... FAILED" ends the scenario with what it said."""
-        ends, end = re.compile(rf"\[mod:{re.escape(mod)}\] (?:[\w.-]+: )?(DONE|FAILED)\b ?(.*)"), time.monotonic() + within_s
+        since, end = since or self.since, time.monotonic() + within_s
         while True:
-            self.read()
-            got = ends.findall(self.tails["kiln"].text, self.since[1])
-            if failed := next((x[1] for x in got if x[0] == "FAILED"), None):
-                raise NotDone(f"the probe {mod} could not do its work: {failed[:400]}")
+            got = self.ends(mod, since)
+            if failed := [why for word, why in got if word == "FAILED"]:
+                raise NotDone(f"the probe {mod} could not do its work: {failed[0][:400] or 'it does not say why'}")
             if len(got) >= times:
                 return dict(count=len(got))
             if time.monotonic() > end:
@@ -327,14 +357,20 @@ class Lab:
     def destroy(self, what):
         return dict(destroyed=self.labbot.destroy(self.entity(what)))
 
-    def command(self, who, line):
+    def command(self, who, line, mod=None, within_s=30):
         who = self.player(who) if isinstance(who, str) else who
         rep = self.call(who.bot.command, line)
         if rep.get("found") is False:
             raise Broken(f"no mod of this lab has the command /{line.split()[0]}")
         if rep.get("denied"):
             raise Broken(f"{who.name} may not run /{line}: its group is {who.group!r}")
-        return {k: rep.get(k) for k in ("done", "error", "output")}
+        got = {k: rep.get(k) for k in ("done", "error", "output")}
+        if mod:
+            if got["error"]:
+                raise NotDone(f"/{line}: {got['error']}")
+            self.probe(mod, within_s)
+            got.update({k: v for k, v in seen.records(self.tails["kiln"].text[self.since[1]:], mod) if k != "DONE"})
+        return got
 
     def mark(self, name):
         if self.agent:
@@ -427,8 +463,8 @@ class Lab:
             if t1 - t0 >= 5:
                 self.record.health["starts"][-1]["steps_per_s"] = round((b["step"] - a["step"]) / (t1 - t0), 1)
 
-    def restart(self, end="stop", without=(), config=None, back_to=None):
-        return self.bench.restart(self, end, without, config, back_to)
+    def restart(self, end="stop", without=(), config=None, back_to=None, kiln=None, over=False, new=False, anyway=False):
+        return self.bench.restart(self, end, without, config, back_to, kiln, over, new, anyway)
 
     # ---- the steps ----
     def run(self, extra):

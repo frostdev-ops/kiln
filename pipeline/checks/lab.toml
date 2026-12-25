@@ -20,14 +20,18 @@ why      = "every lab scenario can be run: no mistake in its files"
 [check.lab-tests]
 discover = "tools/pipe/lab/tests/test_*.py"
 run      = "pipeline/run/lab-tests.sh {name}"
-src      = ["tools/pipe/*.py", "tools/pipe/lab/**", "labs/EVENTS.md", "labs/README.md", "labs/combat.weapon-hits/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py",
-            "managed/services/Kiln.Items/Data/items.tsv", "managed/**/*.csproj", "managed/**/*.props", "managed/**/*.targets"]
+src      = ["tools/pipe/*.py", "tools/pipe/lab/**", "labs/EVENTS.md", "labs/README.md", "labs/gate-*/**", "tools/labbot/labbot.py", "tools/nettest/nettest.py",
+            "managed/services/Kiln.Items/Data/items.tsv", "managed/**/*.csproj", "managed/**/*.props", "managed/**/*.targets",
+            # test_release_gate: the steps around the labs of a release
+            "labs/*/scenario.toml", "pipeline/run/gate-*", "pipeline/run/last-release.py", "pipeline/run/dotnet-env.sh", "pipeline/checks/gate.toml",
+            "pipeline/checks/last-release.toml", "pipeline/checks/managed.toml", "tools/release/lib/serverpack.py",
+            "launcher/src-tauri/src/selfupdate/feed.rs"]
 needs    = ["git"]
 cores    = 1
 ram_gb   = 1
 tier     = "merge"
 class    = "pure"
-limit_s  = 120
+limit_s  = 300   # test_gates plays some sixty scenarios on the stand-in: 95 s
 est_s    = 25
 owner    = "labs"
 protects = "the labs' verdicts: a red lab is never green, a lab that proved nothing says so, and no server stays behind"

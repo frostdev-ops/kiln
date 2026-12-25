@@ -5,8 +5,8 @@
     <store>/part/<kind>/<key>/MANIFEST.json   every file with size, mode and SHA-256, every link, every empty folder; the same on every machine
     <store>/part/<kind>/<key>/SEEN.json       how the files looked here when they were last hashed (size, time, inode)
 
-Kinds: game (Steam build), wine (release tag), prefix, runtime (Kiln as it is installed), labmods, snapshot, world, and tools (files
-that no release has). A lab gets hard links to a part's files, so a server that writes through one would change the part. That is
+Kinds: game (Steam build), wine (release tag), prefix, runtime (Kiln as it is installed), labmods, snapshot, world, tools (files
+that no release has) and files (what an owner puts into the server's folder: finished mods, mods of other loaders). A lab gets hard links to a part's files, so a server that writes through one would change the part. That is
 why a part is looked at before each start and after each stop. A changed part is dropped and the run is INFRA: nobody can say what
 it ran on.
 """
@@ -27,11 +27,13 @@ import time
 from .play import Broken, Machine
 
 PART_SCHEMA = 1
-KINDS = ("game", "wine", "prefix", "runtime", "labmods", "snapshot", "world", "tools")
+KINDS = ("game", "wine", "prefix", "runtime", "labmods", "snapshot", "world", "tools", "files")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,120}")
 WHOLE_BYTES = 1 << 30   # parts up to this size are hashed whole once in every run
 FULL_DAYS = 1.0         # larger ones once a day; in between a file is hashed when its size, time or inode changed
 KEPT_DAYS = 5.0         # a part that a run made by itself is dropped when none used it for so long
+BROUGHT_DAYS = 30.0     # and one that takes long to bring (ready.py: the game, Wine, a prefix)
+MADE_HERE = "made_here" # the fact that ready.py gives its parts
 LEFT_S = 6 * 3600       # nobody makes a part for so long: its maker is dead
 HASHED = re.compile(r"(?:.+@)?[0-9a-f]{24}")
 
@@ -116,13 +118,13 @@ class Parts:
         """Puts the files of a folder into the store under this name. The part appears whole or not at all. take: the folder is ours, move it."""
         with self.lock(kind, key):
             have = self.get(kind, key)
-            if have and not take and (digest_of(self._table(Path(source))) != have.digest or {**have.facts, **(facts or {})} != have.facts):
+            if have and not take and (digest_of(self.table(Path(source))) != have.digest or {**have.facts, **(facts or {})} != have.facts):
                 raise Broken(f"there is a part {kind}/{key} already, with other files or facts. A key stands for one content: take another key, or drop "
                              f"the old part first (pipe lab part drop {kind}/{key})")
             return have or self._add(kind, key, Path(source), facts or {}, take)
 
     @staticmethod
-    def _table(source, called=None):
+    def table(source, called=None):
         """What a manifest says about each file of a folder."""
         if not source.is_dir():
             raise Broken(f"{source} is no folder")
@@ -142,12 +144,13 @@ class Parts:
             have = self.get(kind, key)
             if have:
                 return have
-            with self._folder() as tmp:
+            with self.folder() as tmp:
                 more = make(tmp)
                 return self._add(kind, key, tmp, {**(facts or {}), **(more or {})}, True)
 
     @contextlib.contextmanager
-    def _folder(self):
+    def folder(self):
+        """An empty folder on the store's file system, for the time of the `with`."""
         tmp = self.root / ".tmp" / f"{os.getpid()}-{os.urandom(5).hex()}"
         try:
             tmp.mkdir(parents=True)
@@ -167,12 +170,12 @@ class Parts:
         if not source.is_dir():
             raise Broken(f"{source} is no folder")
         home, began = self._home(kind, key), time.monotonic()
-        with self._folder() as tmp:
+        with self.folder() as tmp:
             if take:
                 os.rename(source, tmp / "files")
             else:
                 shutil.copytree(source, tmp / "files", symlinks=True)
-            files = self._table(tmp / "files", source)
+            files = self.table(tmp / "files", source)
             for rel, f in files.items():
                 if "sha256" in f:
                     os.chmod(tmp / "files" / rel, int(f["mode"], 8))
@@ -184,7 +187,7 @@ class Parts:
             if home.exists():  # a part that cannot be read (get said so): the new one takes its place
                 _remove(home)
             os.rename(tmp, home)
-            tmp.mkdir()  # what _folder removes
+            tmp.mkdir()  # what `folder` removes
         self._whole.add(str(home))
         self.say(f"part {kind}/{key}: {len(files)} files, {manifest['size'] / 1e6:.0f} MB, made in {time.monotonic() - began:.1f} s")
         return Part(home, manifest)
@@ -214,14 +217,17 @@ class Parts:
                 if got:
                     yield got
 
-    def tidy(self):
-        """Drops what lab runs made by themselves, under the hash of its files, and no run used for some days. What a person named stays."""
+    def tidy(self, used=()):
+        """Drops what lab runs made by themselves and no run used for some days. What a person named stays. used: this run's own parts."""
+        used = {p.name for p in used}
         for p in list(self.all()):
-            if p.kind in ("runtime", "tools", "labmods") and HASHED.fullmatch(p.key):
-                with contextlib.suppress(OSError):
-                    if time.time() - (p.home / "SEEN.json").stat().st_mtime > KEPT_DAYS * 86400:
-                        self.drop(p)
-                        self.say(f"part {p.name}: not used for {KEPT_DAYS:g} days, dropped")
+            days = KEPT_DAYS if p.kind in ("runtime", "tools", "labmods", "files") and HASHED.fullmatch(p.key) else BROUGHT_DAYS if MADE_HERE in p.facts else None
+            with contextlib.suppress(OSError):
+                if p.name in used:
+                    os.utime(p.home / "SEEN.json")
+                elif days and time.time() - (p.home / "SEEN.json").stat().st_mtime > days * 86400:
+                    self.drop(p)
+                    self.say(f"part {p.name}: not used for {days:g} days, dropped")
 
     # ---- looking whether it is whole ----
     def check(self, part, when="", whole=None):
@@ -307,6 +313,8 @@ class Parts:
                 elif f["mode"] == "folder":
                     dst.mkdir(exist_ok=True)
                 elif copied(rel, f["size"]):
+                    if os.path.lexists(dst):  # a copy would go through a link into the other part
+                        raise FileExistsError(rel)
                     shutil.copyfile(src, dst)
                     os.chmod(dst, 0o755 if f["mode"] == "555" else 0o644)
                 else:

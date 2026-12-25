@@ -167,9 +167,15 @@ done
 [[ -n $version ]] || { echo "usage: $0 VERSION [options] (tools/release/version.sh dev|stable prints one)" >&2; exit 2; }
 # KILN_PIPE_STAGES: a word that nobody reads, or checks without the engine that does them, is said here and not after the build
 for w in ${KILN_PIPE_STAGES:-}; do
-  [[ $w == files || ($w == checks && -x $repo/tools/pipe/pipe) ]] || {
-    echo "release: KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks, when the checkout has tools/pipe)" >&2; exit 2; }
+  [[ $w == files || (($w == checks || $w == gate) && -x $repo/tools/pipe/pipe) ]] || {
+    echo "release: KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks and gate, when the checkout has tools/pipe)" >&2; exit 2; }
 done
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || {
+  echo "release: KILN_PIPE_STAGES: the word gate goes with checks" >&2; exit 2; }
+# the labs run the game, mods and the last release as this user, and Wine shows them the whole disk: not where the keys are
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || -n ${KILN_SIGN_RELAY:-} ]] || {
+  echo "release: KILN_PIPE_STAGES: the word gate is for a machine without the release's keys (remote-build.sh). For a folder that was built here:" \
+    "tools/pipe/pipe run release-gate --input release=DIR, on another machine" >&2; exit 2; }
 # a stamp names the commit a stage was built from; a working tree has none to compare with
 if ((resume && worktree)); then
   echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
@@ -326,7 +332,7 @@ end_tree() {
 cleanup_release() {
   # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates, the early checks), when it stops before
   # they are collected
-  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-} ${early_pid:-}
+  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-} ${early_pid:-} ${early_gate_pid:-}
   rm -rf -- "$work/appimage-root"
 }
 trap cleanup_release EXIT
@@ -874,6 +880,8 @@ stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER
 stage_keys+=(--stage-key "launcher-windows:store_runtime=$([[ ${KILN_SETUP_STORE_RUNTIME:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "launcher-windows:sign_once=$([[ ${KILN_SIGN_ONCE:-} == 0 ]] || echo 1)")
 stage_keys+=(--stage-key "folder:docs_once=$docs_once")
+# checks that passed without the labs are not done when the labs are asked for (without the word their key is what it always was)
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* ]] || stage_keys+=(--stage-key "checks:gate=1")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)
@@ -939,7 +947,7 @@ stage_done() {
   early_stage "$st"
 }
 # KILN_PIPE_STAGES with the word files: a stage's files are given out when it is done, to the PC and to the checks
-early_pid=""
+early_pid="" early_gate_pid=""
 early_stage() { :; }
 if [[ " ${KILN_PIPE_STAGES:-} " == *" files "* ]]; then
   # shellcheck source=lib/early-files.sh

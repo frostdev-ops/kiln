@@ -2,8 +2,10 @@
 """Runs scenarios: each on a server of its own, several side by side, and writes one result for each.
 
     <runs>/<run>/<scenario>/try-N/evidence/   kept: record.json, scenario/, boot-N/{kiln.log, game.log, events.jsonl, ...}, result.json
-    <runs>/<run>/<scenario>/try-N/lab/        the server's folder; removed after the run (--keep-lab)
+    <runs>/<run>/<scenario>/try-N/evidence/last/, bare/   the same of the reference start: what the last release did, and the game without Kiln
+    <runs>/<run>/<scenario>/try-N/lab*/       the server's folder; removed after the run (--keep-lab)
 """
+import collections
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import fcntl
@@ -24,10 +26,10 @@ import formats
 from . import judge, scenario as scenarios, server as servers
 from .expect import Wrong
 from .mods import BuildFailed, Mods
-from .parts import Parts, canonical
+from .parts import Parts, canonical, digest_of
 from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopped
+from .ready import Maker, PIN, pinned
 
-WINE_PIN = ("docker/server/Dockerfile", re.compile(r"^ARG GE_PROTON_TAG=(\S+)", re.M))  # the server image's Wine
 LAB_TOOLS = "kiln/services/kiln-labbot.dll"  # no release has it; without it no bot can join
 BUILD = re.compile(rb"\d+\.\d+\.\d+[\w.-]*\+(?:\d{8}|nogit)\.\w+")  # the build that each of Kiln's own libraries says it is of
 EVIDENCE_DAYS = 30
@@ -45,17 +47,18 @@ def class_of():
 class Setup:
     """What a run is made with: the parts on this machine, the repository, where to write."""
 
-    def __init__(self, repo, tree, store, runs, say, room=None, reference=None, grace_s=60.0, keep_lab=False):
-        """tree: the repository's keys.Tree. reference(scenario, record): what the reference start says about a server that is gone."""
-        self.repo, self.tree, self.runs, self.say, self.reference = Path(repo), tree, Path(runs).expanduser(), say, reference
+    def __init__(self, repo, tree, store, runs, say, room=None, grace_s=60.0, keep_lab=False):
+        """tree: the repository's keys.Tree."""
+        self.repo, self.tree, self.runs, self.say = Path(repo), tree, Path(runs).expanduser(), say
         self.grace_s, self.keep_lab = grace_s, keep_lab
         self.parts = Parts(store, say)
         self.room = room or servers.Room(self.runs / ".room")
-        self.chosen = {}
+        self.chosen, self.also = {}, {}  # also: name -> the part that --also gave
         self.stop = threading.Event()
+        self.maker = Maker(self.repo, self.parts, say, self.stop.is_set)
 
-    def choose(self, kind, key=None, how=""):
-        """The part of this kind that the run uses: the one named, or the only one there is."""
+    def choose(self, kind, key=None, how="", option=""):
+        """The part of this kind that the run uses: the one named, or the only one there is. option: "last/" for the last release's."""
         have, of = [p for p in self.parts.all() if p.kind == kind], ""
         if kind == "prefix":  # another Wine would first rebuild it, in the middle of the server's start
             wine = self.chosen["wine"].key
@@ -71,34 +74,79 @@ class Setup:
                 raise Machine(f"this machine has no part of the kind {kind}{of}. {how}")
             if len(got) > 1:
                 raise Broken(f"this machine has several parts of the kind {kind}: name one with --{kind}: {', '.join(p.key for p in got)}")
-        self.chosen[kind] = got[0]
+        self.chosen[option + kind] = got[0]
         return got[0]
 
     def choose_wine(self, key=None):
-        """The Wine named, else the one KILN_LAB_WINE names (9: Ubuntu's Wine 9.0), else the server image's, for labs should run as players' servers do."""
-        file, pin = WINE_PIN
-        pinned = pin.search((self.repo / file).read_text(encoding="utf-8")) if (self.repo / file).is_file() else None
-        return self.choose("wine", key or os.environ.get("KILN_LAB_WINE") or (pinned[1] if pinned else None),
-                           f"The server image's Wine is meant ({file}); KILN_LAB_WINE or --wine names another.")
+        """The Wine named, else the one KILN_LAB_WINE names (9: Ubuntu's Wine 9.0), else the server image's, for labs should run as players' servers do.
+        Only that last one can be fetched."""
+        key, tag = key or os.environ.get("KILN_LAB_WINE"), pinned(self.repo).get("TAG")
+        if (key or tag) == tag:
+            self.maker.wine()
+        return self.choose("wine", key or tag, f"The server image's Wine is meant ({PIN}); KILN_LAB_WINE or --wine names another.")
+
+    def choose_machine(self, game=None, wine=None, prefix=None, source=None):
+        """The game, Wine and a prefix of it: those named, or the right ones of this machine, which are made when they are not there.
+        source: a folder with the dedicated server to take the game from."""
+        if source:
+            got = self.maker.game(source)
+            if game and got.key != game:
+                raise Broken(f"{source} holds the game build {got.key}, and --game names {game}")
+            game = got.key
+        elif not game:
+            game = (self.maker.right_game() or self.maker.game(os.environ.get("KILN_LAB_GAME"))).key
+        self.choose("game", game)
+        got = self.choose_wine(wine)
+        if not prefix and not any(p.kind == "prefix" and p.facts.get("wine") == got.key for p in self.parts.all()):
+            prefix = self.maker.prefix(got).key
+        self.choose("prefix", prefix)
 
     def snapshot(self):
         """The game's boot data for this game build, when a lab made it before. Without it a start takes minutes longer, and nothing else changes."""
         exe = self.chosen["game"].facts.get("exe_sha256", "")
         return next((p for p in self.parts.all() if p.kind == "snapshot" and p.facts.get("exe_sha256") == exe and exe), None)
 
-    def parted(self, s, mods):
+    @property
+    def last(self):
+        """The last released Kiln, or None when nobody named it."""
+        return self.kiln("last/") if "last/runtime" in self.chosen else None
+
+    def kiln(self, which=""):
         c = self.chosen
-        world = self.parts.need("world", f"{s.world}@{c['game'].key}", "Worlds are made on a machine with that game build.") if s.world else None
-        tools = [c["tools"]] if c.get("tools") else []
-        if set(s.mods) & set(CHANNEL_MODS) and not any(LAB_TOOLS in p.manifest["files"] for p in [c["runtime"], *tools]):
-            raise Machine(f"the scenario has bots, and neither part {c['runtime'].name} nor a tools part has {LAB_TOOLS}. No release has it: "
-                          "bring it as a part (pipe lab part add tools NAME FOLDER) and name it with --tools")
-        for t in [t for t in tools if LAB_TOOLS in t.manifest["files"]]:  # Kiln hooks nothing for a service of another build, and no bot could join
-            its, kilns = build_of(t, LAB_TOOLS), build_of(c["runtime"], *(f for f in c["runtime"].manifest["files"] if f.startswith("kiln/services/") and f.endswith(".dll")))
+        return servers.Kiln(c[which + "runtime"], [c[which + "tools"]] if which + "tools" in c else [])
+
+    def has_bots(self, kiln, option):
+        """Raises when no bot could join a server with this Kiln."""
+        if not any(LAB_TOOLS in p.manifest["files"] for p in kiln.parts):
+            raise Machine(f"the scenario has bots, and neither part {kiln.runtime.name} nor a tools part has {LAB_TOOLS}. No release has it: "
+                          f"bring it as a part (pipe lab part add tools NAME FOLDER) and name it with {option}")
+        for t in [t for t in kiln.tools if LAB_TOOLS in t.manifest["files"]]:  # Kiln hooks nothing for a service of another build, and no bot could join
+            its, kilns = build_of(t, LAB_TOOLS), build_of(kiln.runtime, *(f for f in kiln.runtime.manifest["files"] if f.startswith("kiln/services/") and f.endswith(".dll")))
             if its and kilns and its != kilns:
                 raise Machine(f"{LAB_TOOLS} in part {t.name} is of the build {its}, and this Kiln is {kilns}: Kiln takes only a library of its own build. "
                               "Bring the one that was built together with this Kiln")
-        return servers.Parted(c["game"], c["wine"], c["prefix"], c["runtime"], {m: mods[m] for m in s.mods}, self.snapshot(), world, tools)
+
+    def parted(self, s, mods, reference=False):
+        """What a scenario is put together from. reference: every start has the last released Kiln."""
+        c = self.chosen
+        world = self.parts.need("world", f"{s.world}@{c['game'].key}", "Worlds are made on a machine with that game build.") if s.world else None
+        kilns = {k: self.last if reference or k == "last" else self.kiln() for k in s.kilns}
+        for k, kiln in kilns.items():
+            if kiln is None:
+                raise Machine("the scenario starts the last release too, and nobody named it: --last FOLDER, an installed Kiln, and --last-tools")
+            if set(s.mods) & set(CHANNEL_MODS):
+                self.has_bots(kiln, "--last-tools" if reference or k == "last" else "--tools")
+        more = [self.files_of(s.files)] if s.files else []
+        for name in s.also:
+            if name not in self.also:
+                raise Broken(f"the scenario needs files that are not in the repository: --also {name}=FOLDER, laid out as in the server's folder")
+            more.append(self.also[name])
+        return servers.Parted(c["game"], c["wine"], c["prefix"], kilns, {m: mods[m] for m in s.mods}, self.snapshot(), world, s.kiln, more)
+
+    def files_of(self, folder, name=""):
+        """The part of a folder whose files go into the server's folder."""
+        key = digest_of(self.parts.table(folder))[:24]
+        return self.parts.add("files", f"{name}@{key}" if name else key, folder)
 
 
 def script_of(s):
@@ -208,8 +256,8 @@ def late(record):
     return next((f"step {x['n']} ({x['do']}) went on in vain: {x['why']}" for x in record.steps if x.get("outcome") == "late"), "")
 
 
-def judged(s, record, end, why, unclean="", reference=None):
-    """(verdict, message, facts, controls) of what a run left behind."""
+def judged(s, record, end, why, unclean="", last=None):
+    """(verdict, message, facts, controls) of what a run left behind. last: what the last release did with it (`ask_last`), or None."""
     facts, controls = [], []
     try:
         _, functions = script_of(s)
@@ -218,20 +266,45 @@ def judged(s, record, end, why, unclean="", reference=None):
         if end in ("done", "early"):
             at = next((f" ({Path(x.filename).name}:{x.lineno})" for x in reversed(traceback.extract_tb(exc.__traceback__))), "")
             return "BROKEN", str(exc) if isinstance(exc, (Wrong, Broken)) else f"a function for expect ended with {type(exc).__name__}: {exc}{at}", [], []
-    said = reference(s, record) if end == "gone" and reference else None
-    verdict, message = judge.decide(end, why, facts, controls, unclean, steps_a_second(record), s.steady, said, late(record))
+    verdict, message = judge.decide(end, why, facts, controls, unclean, steps_a_second(record), s.steady, late(record), last)
     return verdict, message, facts, controls
 
 
-def one_run(s, setup, mods, home, n):
-    """One try of one scenario, as a result in the pipeline's format with a `message` beside it."""
-    began, clock = formats.now(), time.monotonic()
-    folder, evidence = home / f"try-{n}/lab", home / f"try-{n}/evidence"
+def kiln_name(kiln):
+    """The version of a Kiln, from its own files where they say it."""
+    said = build_of(kiln.runtime, *sorted(f for f in kiln.runtime.manifest["files"] if f.startswith("kiln/services/") and f.endswith(".dll")))
+    return said or kiln.runtime.facts.get("stamp", "").removeprefix("Kiln ") or kiln.runtime.name
+
+
+def ask_last(s, setup, mods, home, record):
+    """The reference start: the same scenario on the last released Kiln, here and now. What came of it, for judge.blame_…"""
+    setup.say(f"{s.id}: red; the last release plays it on this machine")
+    got = one_play(s, setup, lambda: setup.parted(s, mods, reference=True), home / "lab-last", home / "evidence/last")
+    if got.end == "stopped":
+        raise Stopped(got.why)
+    _, _, facts, controls = judged(s, got.record, got.end, got.why, got.unclean)
+    out = dict(name=kiln_name(setup.last), end=got.end, why=got.why, facts=facts, controls=controls, bare=None, bare_why="")
+    if got.end == "gone":
+        empty = scenarios.Scenario(s.folder, id=s.id)
+        c = setup.chosen
+        bare = one_play(empty, setup, lambda: servers.Parted(c["game"], c["wine"], c["prefix"], {}, {}), home / "lab-bare", home / "evidence/bare")
+        if bare.end == "stopped":
+            raise Stopped(bare.why)
+        out.update(bare=bare.end == "done" if bare.end in ("done", "gone") else None, bare_why=bare.why)
+    record.end["last"] = out
+    return out
+
+
+Played = collections.namedtuple("Played", "end why record unclean use parted")
+
+
+def one_play(s, setup, parted, folder, evidence):
+    """Puts a server together, plays the scenario on it and takes it away again. parted: gives its parts. Nothing it runs into is raised."""
     folder.mkdir(parents=True)
-    parted, record, unclean, use = None, judge.Record(evidence), "", dict(cpu_s=0.0, peak_mb=0)
+    parts, record, unclean, use = None, judge.Record(evidence), "", dict(cpu_s=0.0, peak_mb=0)
     try:
-        parted = setup.parted(s, mods)
-        end, why, record, unclean, use = play(s, setup, parted, folder, evidence)
+        parts = parted()
+        end, why, record, unclean, use = play(s, setup, parts, folder, evidence)
     except Stopped as exc:
         end, why = "stopped", str(exc)
     except Broken as exc:
@@ -242,11 +315,28 @@ def one_run(s, setup, mods, home, n):
         if not setup.keep_lab:
             _remove(folder)
     evidence.mkdir(parents=True, exist_ok=True)
-    verdict, message, facts, controls = judged(s, record, end, why, unclean, setup.reference)
     record.health["steps_per_s"] = steps_a_second(record)
     record.end = dict(end=end, why=why, unclean=unclean)
     record.save(evidence / "record.json")
+    return Played(end, why, record, unclean, use, parts)
+
+
+def one_run(s, setup, mods, home, n):
+    """One try of one scenario, as a result in the pipeline's format with a `message` beside it."""
+    began, clock = formats.now(), time.monotonic()
+    home, evidence = home / f"try-{n}", home / f"try-{n}/evidence"
+    end, why, record, unclean, use, parted = one_play(s, setup, lambda: setup.parted(s, mods), home / "lab", evidence)
+    verdict, message, facts, controls = judged(s, record, end, why, unclean)
+    if judge.asks_last(verdict, end) and setup.last:
+        try:
+            last = ask_last(s, setup, mods, home, record)
+            verdict, message, facts, controls = judged(s, record, end, why, unclean, last)
+        except Stopped as exc:
+            verdict, message = "STOPPED", str(exc)
+        record.save(evidence / "record.json")
     parts = parted.told() if parted else {}
+    if "last" in record.end:
+        parts.update({f"last/{p.kind}": f"{p.key} {p.digest[:16]}" for p in setup.last.parts})
     result = result_of(s, setup, verdict, message, facts, controls, parts, record, began=began, wall_s=round(time.monotonic() - clock, 1), cpu_s=use["cpu_s"],
                        peak_mb=use["peak_mb"], evidence=str(evidence))
     (evidence / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -355,7 +445,7 @@ def run_all(found, setup, known, once=False):
     home = setup.runs / f"lab-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.urandom(3).hex()}"
     home.mkdir(parents=True)
     sweep(setup.runs, home)
-    setup.parts.tidy()
+    setup.parts.tidy([*setup.chosen.values(), *setup.also.values()])
     setup.say(f"run {home}")
     wanted = {}
     for s in found:
@@ -400,7 +490,7 @@ def sweep(runs, home):
     _held.append(f)  # as long as this process lives
     for old in Path(runs).glob("lab-*"):
         with contextlib.suppress(OSError, Machine):
-            left, aged = list(old.glob("*/try-*/lab")), time.time() - old.stat().st_mtime > EVIDENCE_DAYS * 86400
+            left, aged = list(old.glob("*/try-*/lab*")), time.time() - old.stat().st_mtime > EVIDENCE_DAYS * 86400
             if old == home or not left and not aged:
                 continue
             with open(old / ".held", "a") as g:
@@ -419,7 +509,11 @@ def again_from(folder, repo, use=None):
     s, problems = scenarios.questions(use or folder / "scenario", repo)
     if problems:
         raise Broken("; ".join(map(str, problems[:3])) + (f"; {len(problems) - 3} more" if len(problems) > 3 else ""))
-    return judged(s, record, record.end["end"], record.end["why"], record.end["unclean"])
+    last = record.end.get("last")
+    if last and (folder / "last/record.json").is_file():  # its facts with this version of the scenario too
+        then = judge.Record.load(folder / "last")
+        last = dict(last, **dict(zip(("facts", "controls"), judged(s, then, last["end"], last["why"])[2:])))
+    return judged(s, record, record.end["end"], record.end["why"], record.end["unclean"], last)
 
 
 def _remove(folder):

@@ -296,6 +296,7 @@ class NewCommit(Scratch):
     def test_each_path_rebuilds_from_its_earliest_stage(self):
         for path, first in (("docs/kiln/guide.md", "folder"), ("tools/release/checks.sh", "folder"),
                             ("pipeline/run/check-scan.sh", "folder"), ("tools/pipe/report.py", "folder"),
+                            ("labs/gate-start/scenario.toml", "folder"), ("pipeline/run/gate-lab.sh", "folder"),
                             ("tools/release/lib/pipe_checks.py", "folder"), ("tools/release/linux-build/start-test.sh", "folder"),
                             ("tools/vscode/package.json", "sdk"), ("launcher/src/App.tsx", "launcher-linux"),
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),
@@ -667,6 +668,16 @@ class ReleaseKeys(Scratch):
                 after = self.keys(env_overrides={name: "0"})
                 self.assertEqual([stage], [s for s in resume.NAMES if before[s] != after[s]])
                 self.assertEqual(before, self.keys(env_overrides={name: "1"}))   # on is what it is without a word
+
+    def test_checks_that_passed_without_the_labs_run_again_when_the_labs_are_asked_for(self):
+        """Also in a release that an older release.sh began. Nothing else is built again, and without the word nothing is asked."""
+        before = self.keys()
+        self.assertEqual(before, self.keys(env_overrides={"KILN_PIPE_STAGES": "checks files"}))
+        for st in resume.NAMES:
+            resume.write_stamp(self.work, st, "c1", before[st], [self.output(st + ".bin")])
+        after = self.keys(env_overrides={"KILN_PIPE_STAGES": "checks files gate"})
+        rows = resume.plan(self.work, self.root, "c1", resume.NAMES, after, True)
+        self.assertEqual((["reuse"] * (len(resume.NAMES) - 1) + ["run"], "other options or environment: gate"), ([a for a, *_ in rows], rows[-1][3]))
 
     def test_an_unset_nexus_capability_is_not_an_explicit_empty_value(self):
         before = self.keys()

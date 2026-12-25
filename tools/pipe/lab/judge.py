@@ -373,7 +373,7 @@ def _some(asked):
     return "; ".join(f"{a['id']}: {a['found']}" for a in asked[:4]) + (f"; {len(asked) - 4} more" if len(asked) > 4 else "")
 
 
-def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=False, reference=None, late=""):
+def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=False, late="", last=None):
     """(verdict, message). The order is the point: whatever could make the facts worthless is asked first.
 
     end: how the run ended.
@@ -383,11 +383,10 @@ def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=Fals
         machine    the machine, a part or the lab's machinery failed
         gone       the server did not come up, ended by itself or stopped answering
         early      a step did not get what it needs
-    reference: for `gone`, what the reference start said: "up" (the last release starts here), "old" (it does not either),
-        "bare" (not even the game without Kiln starts), or None: nobody asked.
     unclean: how the server ended when it was asked to stop, if that was not well.
     steady: server steps a second, or None when nobody counted.
     late: the step whose `until` waited in vain. The lab went on, so a fact may have caught up, or may be about something else.
+    last: what the last release did with the same scenario on the same machine (`blame`), or None: nobody asked. Only a red asks.
     """
     if end == "stopped":
         return "STOPPED", why
@@ -399,22 +398,17 @@ def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=Fals
     off = [c for c in controls if c["ok"] is not True]
     if end == "gone":
         why += f". Already seen to be wrong: {_some(wrong)}" if wrong and not off else ""
-        if reference == "up":
-            return "FAIL", f"{why}. The last release starts here"
-        if reference == "old":
-            return "UNSURE", f"{why}. So it is in the last release too"
-        if reference == "bare":
-            return "INFRA", f"{why}. Not even the game without Kiln starts here"
-        return "UNSURE", f"{why}. Nobody asked whether the last release does it too: there is no reference start yet"
+        return blame_end(why, last)
     if end == "early":
         return "UNSURE", why + (f". Already seen to be wrong: {_some(wrong)}" if wrong and not off else "")
     if off:
         return "UNSURE", f"a control does not hold, so the facts say nothing: {_some(off)}"
     if needs_steady and not (steady is not None and steady >= STEADY):
         return "UNSURE", (f"the server made {steady:.0f} steps a second and the scenario needs {STEADY:.0f}" if steady is not None
-                          else "nobody counted the server's steps, and the scenario needs a steady server")
+                          else "nobody counted the server's steps, and the scenario needs a steady server") + \
+            (f". Seen to be wrong meanwhile: {_some(wrong)}" if wrong else "")
     if wrong:
-        return "FAIL", _some(wrong) + (f". Also not seen: {_some(blind)}" if blind else "") + (f". Before that {late}" if late else "")
+        return blame_facts(wrong, _some(wrong) + (f". Also not seen: {_some(blind)}" if blind else "") + (f". Before that {late}" if late else ""), last)
     if blind:
         return "UNSURE", f"not seen: {_some(blind)}" + (f". Before that {late}" if late else "")
     if late:
@@ -422,6 +416,60 @@ def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=Fals
     if unclean:
         return "UNSURE", f"the facts hold, but {unclean}"
     return "PASS", f"{len(facts)} facts hold" + (f", {len(controls)} controls too" if controls else "")
+
+
+# Whose fault a red is, says the last released Kiln: it plays the same scenario on the same machine. Red there too: then it is the machine, the lab
+# or something as old as the last release, and nothing against this Kiln. That is INFRA, so another machine goes on, and it never becomes green
+# by itself. The facts are compared, not the verdicts: an old fault in one fact must not hide a new one in another.
+# last: { name, end, why, facts, controls, bare, bare_why }; bare: for a server that is gone in both, whether the game without Kiln starts here, or
+# None and in bare_why the reason.
+
+ELSEWHERE = "So it is not new in this Kiln, or it is this machine: another one has to say"
+
+
+def played(last):
+    """Why the last release gave no answer, or ""."""
+    if last["end"] not in ("done", "gone"):  # early: what it did not get to is no fact that does not hold
+        return last["why"]
+    off = [c for c in last["controls"] if c["ok"] is not True] if last["end"] == "done" else []
+    return f"a control does not hold there: {_some(off)}" if off else ""
+
+
+def blame_end(why, last):
+    """For a server that did not come up, ended by itself or stopped answering."""
+    if last is None:
+        return "UNSURE", f"{why}. Nobody asked whether the last release does it too: name it with --last"
+    if last["end"] == "gone":
+        if last["bare"] is False:
+            return "INFRA", f"{why}. Not even the game without Kiln starts here"
+        return "INFRA", f"{why}. The last release ({last['name']}) does not last here either: {last['why']}. " + \
+            ("The game without Kiln starts here, so look at both Kilns if another machine says the same" if last["bare"]
+             else f"The game without Kiln gave no answer: {last['bare_why']}. {ELSEWHERE}")
+    if last["end"] in ("done", "early"):  # whatever its facts say: its server came up and lasted
+        return "FAIL", f"{why}. The last release ({last['name']}) lasts here"
+    return "UNSURE", f"{why}. The last release ({last['name']}) gave no answer: {last['why']}"
+
+
+def blame_facts(wrong, text, last):
+    """For facts that do not hold though every control does."""
+    if last is None:
+        return "FAIL", text
+    if last["end"] == "gone":
+        return "INFRA", f"{text}. The last release ({last['name']}) does not even last here: {last['why']}. {ELSEWHERE}"
+    if none := played(last):
+        return "FAIL", f"{text}. The last release ({last['name']}) gave no answer: {none}"
+    there = {f["id"]: f["ok"] for f in last["facts"]}
+    new = [f["id"] for f in wrong if there.get(f["id"]) is True]
+    if new:
+        return "FAIL", f"{text}. With the last release ({last['name']}) this holds here: {', '.join(new)}"
+    if all(there.get(f["id"]) is False for f in wrong):
+        return "INFRA", f"{text}. With the last release ({last['name']}) the same does not hold here. {ELSEWHERE}"
+    return "FAIL", f"{text}. The last release ({last['name']}) gave no answer to that"
+
+
+def asks_last(verdict, end):
+    """Whether this outcome needs to know what the last release does."""
+    return end == "gone" or verdict == "FAIL"
 
 
 def again(verdict):
