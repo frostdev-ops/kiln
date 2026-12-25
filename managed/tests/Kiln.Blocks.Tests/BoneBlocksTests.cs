@@ -104,6 +104,27 @@ public sealed class BoneBlocksTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, file), root.ToJsonString());
     }
 
+    // The bytes are the cook's own (tools/modelcook/cook/boneset.py OwnSet.file and boneclip.py _file), written for a set
+    // "mymod:frill" with two swinging bones and one that doesn't, and a clip with a player bone and one of its own.
+    [Fact]
+    public void The_readers_take_what_the_cook_writes()
+    {
+        var set = BoneCooked.Set(Convert.FromBase64String(
+            "S0JOMQEAZgADAAAAMyIRAFVEd2aImaq7zN3u/wAAAAAAAAAAAAAAAAAAAAD8WScQDwABAAAAAAAAAAAAAAAAAAAAgD8AAAAAzczMPQAAAAAAAIA/AACAPwAA" +
+            "gD/AAAAAZgABAAAAAAAAAAAAAAAAAAAAgD8AAAAAzczMPQAAAAAAAIA/AACAPwAAgD/IAAAAEQAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAzczMPQAAAAAAAIA/" +
+            "AACAPwAAgD/QAAAAZnJpbGxfMQBmcmlsbF8yAGZyaWxsX2wA"));
+        Assert.Equal(["frill_1", "frill_2", "frill_l"], set.Bones);
+        Assert.Equal(["frill_1", "frill_2"], set.Swinging.Order(StringComparer.Ordinal));
+        Assert.Equal(BoneCatalog.Number("mymod:frill"), set.Number);
+        var clip = BoneCooked.Clip(Convert.FromBase64String(
+            "S0JDMQEAHgACAAIAAQAGAImICD0zIhEAVUR3ZoiZqrvM3e7/EQABAAAAgD9AAAAAaAADAAAAAD9QAAAACgAAAAAAAAAAAP9/AAAAAAAA/38AAAAAAAD/fwAA" +
+            "AAAAAP9/AAAAAM3MzD0AAAAAAAAAAM3MzD0AAAAA"));
+        Assert.Equal([17, 104], clip.Joints);
+        Assert.Equal(1f / 30, clip.Seconds);
+        Assert.True(clip.Player);
+        Assert.True(clip.Own);
+    }
+
     private void Kbones(string set, string full, params (string Name, bool Swings)[] bones)
     {
         var names = bones.Select(b => Encoding.UTF8.GetBytes(b.Name + "\0")).ToArray();
