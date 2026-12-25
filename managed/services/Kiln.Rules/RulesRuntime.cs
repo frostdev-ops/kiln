@@ -594,7 +594,9 @@ internal static unsafe class RulesRuntime
                 {
                     MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
                     PullUpFactor = pullUp,
-                    TurnFactor = ext.Values.GlideTurn > 0f ? Math.Max(steer?.TurnFactor ?? 0, ext.Values.GlideTurn) : steer?.TurnFactor,
+                    TurnFactor = (ext.Values.GlideOptions & RulesNative.GlideTurnSet) != 0
+                        ? Math.Max(steer?.TurnFactor ?? double.NegativeInfinity, ext.Values.GlideTurn)
+                        : steer?.TurnFactor,
                     DiveOnHeldForward = (steer?.DiveOnHeldForward ?? false) || (ext.Values.GlideOptions & RulesNative.GlideDiveOnHeld) != 0,
                 };
             }

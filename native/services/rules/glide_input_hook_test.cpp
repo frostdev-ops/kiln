@@ -209,6 +209,22 @@ int main() {
         set_rule(4, nullptr);
     }
     check(in::turns() == 4, "changed steps are counted");
+    {
+        auto odd = steer_rule(-1, false);
+        set_rule(4, &odd);
+        check(turn(4, 0.02f) == -0.02f, "a factor below 0 turns the other way");
+        odd = steer_rule(0, false);
+        set_rule(4, &odd);
+        check(turn(4, 0.02f) == 0.02f, "a 0 nobody marked as set says nothing");
+        odd.glide_options = KILN_RULES_GLIDE_TURN_SET;
+        set_rule(4, &odd);
+        check(turn(4, 0.02f) == 0.0f && turn(4, -0.02f) == 0.0f, "a set 0 does not turn");
+        set_rule(3, nullptr);
+        in::tick();
+        check(in::turn_placed(), "a set 0 alone asks for the hook");
+        set_rule(3, &fast);
+        set_rule(4, nullptr);
+    }
 
     // ---- the plane's stick, read where the glide step finds it ----
     {

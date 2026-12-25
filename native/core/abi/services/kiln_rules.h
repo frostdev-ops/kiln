@@ -241,9 +241,10 @@ typedef struct KilnRulesPlayer {
     /* since 1.0 (size 128): with KILN_RULES_GLIDE_STEER, x the game's pitch rate while the stick raises the nose (0,
      * negative, non-finite or an older struct = 1). Read by the same steering step on both sides */
     float glide_pull_up;
-    /* since 1.0 (size 136): with KILN_RULES_GLIDE_STEER (HOOK2_GLIDE_TURN), x the game's turn rate of the player's glider
-     * (0, negative, non-finite or an older struct = 1: the game's). The player's yaw step only; the glider item every
-     * player shares is not changed. Server world and the client's prediction world (the same number on both) */
+    /* since 1.0 (size 136): with KILN_RULES_GLIDE_STEER (HOOK2_GLIDE_TURN), x the game's turn rate of the player's glider:
+     * any number, below 0 it turns the other way. 0 says nothing (the game's rate), as does a non-finite number or an
+     * older struct; 0 with KILN_RULES_GLIDE_TURN_SET is a glider that does not turn. The player's yaw step only; the glider
+     * item every player shares is not changed. Server world and the client's prediction world (the same number on both) */
     float glide_turn;
     /* since 1.0 (size 136): KILN_RULES_GLIDE_* option bits, read with KILN_RULES_GLIDE_STEER (an older struct = 0) */
     uint32_t glide_options;
@@ -255,6 +256,8 @@ enum {
     /* a forward stick held since before the glide dives as soon as the glider is open (HOOK2_GLIDE_DIVE); without it the
      * game ignores forward until the stick has been let go once */
     KILN_RULES_GLIDE_DIVE_ON_HELD = 0x1u,
+    /* glide_turn counts although it is 0 (any other number counts without the bit; get answers with the bit) */
+    KILN_RULES_GLIDE_TURN_SET = 0x2u,
 };
 
 /* KilnRulesStatus.hooks bits: which hooks are installed on this build and side */

@@ -92,7 +92,7 @@ void turn_body(KilnRegisters& r) {
     KilnRulesPlayer rules;
     if (!steered(*reinterpret_cast<void* const*>(r.rbp + O.ctx), &rules)) return;
     const float factor = rules.glide_turn;
-    if (!(factor > 0.0f) || factor == 1.0f) return;
+    if (!(rules.glide_options & KILN_RULES_GLIDE_TURN_SET) || factor == 1.0f) return;
     float step = 0.0f;
     std::memcpy(&step, r.xmm7.bytes, sizeof step);
     const float turned = step * factor;

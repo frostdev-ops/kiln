@@ -61,7 +61,7 @@ public class GlideTurnDiveTests
         Assert.Equal(0.5, Combine(Steer(0.5), Steer()).GlideSteer!.TurnFactor);
         var e = Combine(Steer(0.5), Steer(2), Steer(dive: true));
         Assert.Equal((2d, true), (e.GlideSteer!.TurnFactor!.Value, e.GlideSteer.DiveOnHeldForward));
-        Assert.Equal((2f, RulesNative.GlideDiveOnHeld), Values(RulesNative.Of(e.Native)));
+        Assert.Equal((2f, RulesNative.GlideDiveOnHeld | RulesNative.GlideTurnSet), Values(RulesNative.Of(e.Native)));
         Assert.Contains("turns x2", e.ToString());
         Assert.Contains("a held forward dives", e.ToString());
         Assert.Contains("turn x2", e.Native.ToString());
@@ -69,14 +69,49 @@ public class GlideTurnDiveTests
     }
 
     [Fact]
-    public void NotANumberZeroAndNegativeAreRefusedAndALargeFactorIsOnlyAWarning()
+    public void OnlyWhatIsNoNumberIsRefusedAndZeroNegativeAndLargeGetOneWarning()
     {
-        foreach (var bad in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        foreach (var bad in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
             Assert.Contains(Steer(bad).Problems(), p => p.StartsWith("glideSteer.turnFactor: "));
-        Assert.Empty(Steer(100000).Problems());
-        Assert.Single(Steer(100000).Warnings());
-        Assert.Empty(Steer(10).Warnings());
-        Assert.Equal(100000f, RulesNative.Of(Combine(Steer(100000)).Native).GlideTurn);
+            Assert.Null(Combine(Steer(bad)).GlideSteer!.TurnFactor);
+        }
+        foreach (var odd in new[] { 0, -1, 100000, 1e300, -1e300 })
+        {
+            Assert.Empty(Steer(odd).Problems());
+            Assert.Single(Steer(odd).Warnings());
+            Assert.Equal(odd, Combine(Steer(odd)).GlideSteer!.TurnFactor);
+            var (turn, options) = Values(RulesNative.Of(Combine(Steer(odd)).Native));
+            Assert.Equal((float)Math.Clamp(odd, -float.MaxValue, float.MaxValue), turn);
+            Assert.Equal(RulesNative.GlideTurnSet, options);  // a set 0 is told from none
+        }
+        foreach (var plain in new double?[] { null, 0.01, 1, 10 })
+            Assert.Empty(Steer(plain).Warnings());
+        Assert.Equal(0d, Combine(Steer(-1), Steer(0), Steer()).GlideSteer!.TurnFactor);
+    }
+
+    [Fact]
+    public void AServerWithoutAHookTellsThePlayersGameNothingOfIt()
+    {
+        // the player's game has both hooks and does what message 0 says: a value this server cannot follow must not go out
+        var on = Combine(Steer(2, true));
+        var noTurn = RulesCrafting.Supported(on, uint.MaxValue, hooks2: RulesNative.Hook2GlideDive);
+        Assert.Equal(((double?)null, true), (noTurn.GlideSteer!.TurnFactor, noTurn.GlideSteer.DiveOnHeldForward));
+        Assert.Contains("glideTurnUnavailable", noTurn.Denied);
+        Assert.DoesNotContain("glideDiveUnavailable", noTurn.Denied);
+        Assert.False(noTurn.Native.HasGlideTurn);
+        var noDive = RulesCrafting.Supported(on, uint.MaxValue, hooks2: RulesNative.Hook2GlideTurn);
+        Assert.Equal(((double?)2, false), (noDive.GlideSteer!.TurnFactor, noDive.GlideSteer.DiveOnHeldForward));
+        Assert.Equal(["glideDiveUnavailable"], noDive.Denied);
+        Assert.False(noDive.Native.HasGlideDive);
+        var neither = RulesCrafting.Supported(on, uint.MaxValue, hooks2: 0);
+        Assert.Equal(GlideSteerRule.Default, neither.GlideSteer);  // it steers on, the game's way
+        Assert.Same(neither, RulesCrafting.Supported(neither, uint.MaxValue, hooks2: 0));
+        Assert.Same(on, RulesCrafting.Supported(on, uint.MaxValue, hooks2: RulesNative.Hook2GlideTurn | RulesNative.Hook2GlideDive));
+        // without the steering itself that alone is said
+        Assert.Equal(["glideSteerUnavailable"], RulesCrafting.Supported(on, 0, hooks2: 0).Denied);
+        foreach (var nothing in new[] { Combine(Steer()), Combine(Steer(1)) })  // the game's rate needs no hook
+            Assert.Same(nothing, RulesCrafting.Supported(nothing, uint.MaxValue, hooks2: 0));
     }
 
     [Fact]
@@ -91,7 +126,7 @@ public class GlideTurnDiveTests
     [Fact]
     public void BothSidesGetTheSameNumbers()
     {
-        foreach (var rules in new[] { Steer(2), Steer(dive: true), Steer(0.25, true) })
+        foreach (var rules in new[] { Steer(2), Steer(dive: true), Steer(0.25, true), Steer(0), Steer(-1, true), Steer(1) })
         {
             var server = Combine(rules).Native;
             var bytes = Body(server);
@@ -122,6 +157,16 @@ public class GlideTurnDiveTests
             Assert.False(part.HasGlideDive);
             Assert.Equal(2f, part.GlidePullUp);
         }
+    }
+
+    [Fact]
+    public void AMessageWithATurnThatIsNoNumberCarriesNone()
+    {
+        var m = RulesNet.MessageOf(Combine(Steer(2, true)).Native) with { GlideTurn = float.NaN };
+        var part = RulesNet.PartOf(m);
+        Assert.False(part.HasGlideTurn);
+        Assert.True(part.HasGlideDive);
+        Assert.Equal((0f, RulesNative.GlideDiveOnHeld), Values(RulesNative.Of(part)));
     }
 
     [Fact]
@@ -177,7 +222,7 @@ public class GlideTurnDiveTests
         var ext = new RulesInternalNative.External
         {
             PresentFlags = RulesNative.GlideSteer, FlagValues = RulesNative.GlideSteer,
-            Values = new RulesNative.Player { Size = 136, GlideTurn = 3f, GlideOptions = RulesNative.GlideDiveOnHeld },
+            Values = new RulesNative.Player { Size = 136, GlideTurn = 3f, GlideOptions = RulesNative.GlideDiveOnHeld | RulesNative.GlideTurnSet },
         };
         var overlay = typeof(RulesRuntime).GetMethod("OverlayExternal", BindingFlags.NonPublic | BindingFlags.Static)!;
         var joined = (EffectiveRules)overlay.Invoke(null, [rules, new List<(RuleSet?, PlayerRules)>(), ext])!;
@@ -186,10 +231,14 @@ public class GlideTurnDiveTests
         joined = (EffectiveRules)overlay.Invoke(null, [rules, new List<(RuleSet?, PlayerRules)>(), ext])!;
         Assert.Equal((0.5, false), (joined.GlideSteer!.TurnFactor!.Value, joined.GlideSteer.DiveOnHeldForward));
         // a set 1 is a value: it beats a native mod's 0.5, and the player's game is told, or it would turn at 0.5 there
-        ext.Values = new RulesNative.Player { Size = 136, GlideTurn = 0.5f };
+        ext.Values = new RulesNative.Player { Size = 136, GlideTurn = 0.5f, GlideOptions = RulesNative.GlideTurnSet };
         joined = (EffectiveRules)overlay.Invoke(null, [Combine(Steer(1)), new List<(RuleSet?, PlayerRules)>(), ext])!;
         Assert.Equal(1d, joined.GlideSteer!.TurnFactor!.Value);
         Assert.Equal(1f, RulesNative.Of(Combine(Steer(1)).Native).GlideTurn);
+        // a native mod's 0 is one too, beside a rule set that only steers
+        ext.Values = new RulesNative.Player { Size = 136, GlideOptions = RulesNative.GlideTurnSet };
+        joined = (EffectiveRules)overlay.Invoke(null, [Combine(Steer()), new List<(RuleSet?, PlayerRules)>(), ext])!;
+        Assert.Equal(0d, joined.GlideSteer!.TurnFactor!.Value);
     }
 
     private static byte[] Body(RulesNativePart part)

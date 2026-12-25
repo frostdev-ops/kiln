@@ -562,8 +562,9 @@ public sealed record PlayerRules
     // log, never a refusal
     internal IEnumerable<string> Warnings()
     {
-        if (GlideSteer is { TurnFactor: { } turn } && turn > GlideSteerRule.FastTurn && double.IsFinite(turn))
-            yield return $"glideSteer.turnFactor: x{turn} turns far faster than a stick can follow";
+        if (GlideSteer is { TurnFactor: { } turn } && double.IsFinite(turn) && turn is <= 0 or > GlideSteerRule.FastTurn)
+            yield return $"glideSteer.turnFactor: x{turn} is taken as asked; the glider " +
+                (turn == 0 ? "does not turn" : turn < 0 ? "turns the other way" : "turns far faster than a stick can follow");
         if (AirJumpSpeed is > AirJumpSpeedNoted)
             yield return $"airJumpSpeed: {AirJumpSpeed} m/s is taken as asked; a character thrown up that fast can leave the world";
         if (GlideBoost is not { } g) yield break;
@@ -635,8 +636,8 @@ public sealed record PlayerRules
             p.Add($"glideSteer.maxClimbAngle: {st.MaxClimbAngle} is not 0..{GlideSteerRule.AngleLimit} degrees");
         if (GlideSteer is { } sp && !(double.IsFinite(sp.PullUpFactor) && sp.PullUpFactor > 0))
             p.Add($"glideSteer.pullUpFactor: {sp.PullUpFactor} is not a factor (more than 0)");
-        if (GlideSteer is { TurnFactor: { } tf } && !(double.IsFinite(tf) && tf > 0))
-            p.Add($"glideSteer.turnFactor: {tf} is not a factor (more than 0)");
+        if (GlideSteer is { TurnFactor: { } tf } && !double.IsFinite(tf))
+            p.Add($"glideSteer.turnFactor: {tf} is not a finite number");
         if (Water is { } w && (double.IsNaN(w.ChargesPerSecond) || w.ChargesPerSecond <= 0))
             p.Add($"water.chargesPerSecond: {w.ChargesPerSecond} must be more than 0 (Infinity keeps the containers full)");
         return p;
@@ -813,17 +814,19 @@ public sealed record GlideSteerRule
     public double PullUpFactor { get; init; } = 1;
 
     /// <summary>x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns
-    /// twice as fast, 0.5 half as fast). Only this player's glider: the item every player shares is not changed. More than
-    /// 0, no upper limit (past 10 the rules are accepted with a warning). Among rule sets the
-    /// largest that is set wins. It has its own hook (<see cref="RulesStatus.GlideTurn"/>): without it, and for a player
-    /// whose game has not confirmed it, the glider turns as in the game. Since 1.0.</summary>
+    /// twice as fast, 0.5 half as fast, 0 not at all, below 0 the other way). Only this player's glider: the item every
+    /// player shares is not changed. Any finite number; for 0 or less, and past 10, the log has one line. Among rule sets
+    /// the largest that is set wins. It has its own hook (<see cref="RulesStatus.GlideTurn"/>): on a server without it
+    /// (<see cref="EffectiveRules.Denied"/> then has <c>glideTurnUnavailable</c>), and for a player whose game has not
+    /// confirmed it, the glider turns as in the game. Since 1.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TurnFactor { get; init; }
 
     /// <summary>Whether Forward that is already held when the glider opens makes it dive. The game ignores a Forward held
     /// through the takeoff until the player lets go and presses again (false, the default: as in the game). True: the
     /// glider dives as soon as it is open. Among rule sets true wins. It has its own hook
-    /// (<see cref="RulesStatus.GlideDive"/>), and is held back as <see cref="TurnFactor"/> is. Since 1.0.</summary>
+    /// (<see cref="RulesStatus.GlideDive"/>), and is held back as <see cref="TurnFactor"/> is
+    /// (<c>glideDiveUnavailable</c>). Since 1.0.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DiveOnHeldForward { get; init; }
 
@@ -1062,8 +1065,9 @@ public sealed record EffectiveRules
         GlideMinSpeed: Single(GlideBoost?.MinSpeed ?? 0), GlideDiveThrust: Single(GlideBoost?.DiveThrust ?? 0),
         GlideDiveMax: Single(GlideBoost?.DiveMaxSpeed ?? 0),
         GlidePullUp: GlideSteer is { } turn && turn.PullUpFactor != 1 ? Single(turn.PullUpFactor) : 0f,
-        GlideTurn: GlideSteer?.TurnFactor is { } factor ? Single(factor) : 0f,  // a set 1 is a value: it beats a native mod's 0.5
-        GlideOptions: GlideSteer is { DiveOnHeldForward: true } ? RulesNative.GlideDiveOnHeld : 0u);
+        GlideTurn: (float)Math.Clamp(GlideSteer?.TurnFactor ?? 0, -float.MaxValue, float.MaxValue),
+        GlideOptions: (GlideSteer?.TurnFactor is not null ? RulesNative.GlideTurnSet : 0u) |  // a set 1 beats a native mod's 0.5
+            (GlideSteer is { DiveOnHeldForward: true } ? RulesNative.GlideDiveOnHeld : 0u));
 
     // A speed or factor as kiln.rules takes it: one past the float range is the largest float (no upper limit), never Infinity,
     // which kiln.rules reads as no value (a factor of 1, a boost of 0).
@@ -1430,7 +1434,7 @@ internal static class RulesMath
             if (r is null) continue;
             var a = double.IsNaN(r.MaxClimbAngle) ? 0 : Math.Clamp(r.MaxClimbAngle, 0, GlideSteerRule.AngleLimit);
             var up = double.IsFinite(r.PullUpFactor) && r.PullUpFactor > 0 ? r.PullUpFactor : 1;
-            double? turn = r.TurnFactor is { } t && double.IsFinite(t) && t > 0 ? t : null;
+            double? turn = r.TurnFactor is { } t && double.IsFinite(t) ? t : null;
             best = best is null
                 ? new GlideSteerRule { MaxClimbAngle = a, PullUpFactor = up, TurnFactor = turn, DiveOnHeldForward = r.DiveOnHeldForward }
                 : new GlideSteerRule

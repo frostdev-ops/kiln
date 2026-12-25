@@ -164,7 +164,7 @@ std::mutex g_rule_sync_mu;
 std::atomic<void (*)()> g_on_local_rules_changed{nullptr};
 
 bool wants_glide_turn(const KilnRulesPlayer& p) {
-    return (p.flags & KILN_RULES_GLIDE_STEER) && p.glide_turn > 0.0f && p.glide_turn != 1.0f;
+    return (p.flags & KILN_RULES_GLIDE_STEER) && (p.glide_options & KILN_RULES_GLIDE_TURN_SET) && p.glide_turn != 1.0f;
 }
 bool wants_glide_dive(const KilnRulesPlayer& p) {
     return (p.flags & KILN_RULES_GLIDE_STEER) && (p.glide_options & KILN_RULES_GLIDE_DIVE_ON_HELD);
@@ -275,8 +275,7 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
     d.glide_dive_thrust = std::min(clean(d.glide_dive_thrust, 0.0f), max_accel);
     d.glide_dive_max = std::min(clean(d.glide_dive_max, 0.0f), max_speed);
     d.glide_pull_up = clean(d.glide_pull_up, 0.0f);
-    d.glide_turn = clean(d.glide_turn, 0.0f);
-    d.glide_options &= KILN_RULES_GLIDE_DIVE_ON_HELD;
+    kiln_rules_store::clean_glide_turn(d);
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);

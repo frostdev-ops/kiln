@@ -849,7 +849,8 @@ climbs or dives):
   The climb and 60-degree caps and the return to the game's glide take priority over that pitch rate. An updraft can
   nudge the pitch up; after it ends, the stick brings the path back toward its target.
 - While a mod holds this player's movement (`PlayerActions.Movement`, player-state.md) S and W do nothing here either:
-  the stick counts as centred.
+  the stick counts as centred (since 1.0). A player whose Kiln is older (33.x) sees their own game pitch until the server
+  corrects it.
 - On a game build where the movement stick is not found, the camera's pitch is used as before (a view within about
   5 degrees of level is level flight), and the log says so once at startup.
 - Along the path the speed changes by gravity's share (-9.81 m/s² x sin pitch): climbing costs speed and diving gives it.
@@ -976,9 +977,10 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   running game yet.
 - **`TurnFactor`** (since 1.0; unset or 1: the game's) multiplies how fast this player's glider turns: 2 twice as fast,
   0.5 half as fast, the stick's proportion unchanged. The glider item, which every player shares, is not touched; only
-  this player's turn step is (`rules.glide_turn`). No upper limit; past 10 the rules are accepted with a warning, and
-  the glider turns faster than a stick can follow. It applies in both stick modes. A player whose game has not confirmed
-  the hook turns as the game does, on both sides. Not seen in a running game yet.
+  this player's turn step is (`rules.glide_turn`). It applies in both stick modes. Any finite number is taken: 0 does not
+  turn, a number below 0 turns the other way, and past 10 the glider turns faster than a stick can follow; for these
+  Kiln logs one line. A player whose game has not confirmed the hook turns as the game does, on both sides. Not seen in
+  a running game yet.
 - **`DiveOnHeldForward`** (since 1.0; false): the game ignores a Forward that is held from before the glider opens,
   until the player lets go and presses again, so a running take-off does not dive. True: it dives as soon as the glider
   is open (`rules.glide_dive`). Kiln sets what the game itself sets when the stick is let go, nothing else; the dive
@@ -996,7 +998,9 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   Unlimited Flight does that while it steers) keeps the game's step too: that mod steers, Kiln does not as well.
 - There are no loops: the game's pitch measure folds over at straight up, and steering past it has not been worked out.
 - `TurnFactor` and `DiveOnHeldForward` each have a hook of their own (docs/re/rules.md 7.7), in only while some rule set
-  asks for that value; `Rules.Status().Hooks.GlideTurn` and `.GlideDive` say whether this build has them.
+  asks for that value. A server build without one of them leaves that value out for its players' games too and keeps the
+  rest of the steering (`EffectiveRules.Denied`: `glideTurnUnavailable`, `glideDiveUnavailable`);
+  `Rules.Status().GlideTurn` and `.GlideDive` say which of them this build has.
 - The hook itself goes into `actor_rotation` only when a rule set first asks for `GlideSteer` (Kiln's Creative Mode
   glider included), on the tick after the first world (0.2.0-dev.30.1; before, at boot). Until then the code stays the
   game's, so another loader that reads it can patch the same function: ShroudForge 1.8.1's `runtime.patch.glider_pitch`

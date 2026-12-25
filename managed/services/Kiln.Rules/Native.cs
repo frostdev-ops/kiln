@@ -44,6 +44,7 @@ internal static unsafe class RulesNative
 
     // KilnRulesPlayer.glide_options (since 1.0)
     public const uint GlideDiveOnHeld = 0x1; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
+    public const uint GlideTurnSet = 0x2; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -127,8 +128,8 @@ internal static unsafe class RulesNative
         public float GlideDiveThrust;
         public float GlideDiveMax;
         public float GlidePullUp;  // since 1.0 (size 128); x the steered glider's pull-up rate, 0 = the game's
-        public float GlideTurn;  // since 1.0 (size 136); x the steered glider's turn rate, 0 = the game's
-        public uint GlideOptions;  // GlideDiveOnHeld, read with the steering
+        public float GlideTurn;  // since 1.0 (size 136); x the steered glider's turn rate, with GlideTurnSet
+        public uint GlideOptions;  // GlideDiveOnHeld and GlideTurnSet, read with the steering
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -491,12 +492,12 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
 
     /// <summary>The steered glider's turn factor, and its dive on a held forward (each a hook of its own, which the player's
     /// game predicts). Since 1.0.</summary>
-    public bool HasGlideTurn => GlideTurn > 0f;
+    public bool HasGlideTurn => (GlideOptions & RulesNative.GlideTurnSet) != 0;  // any number, 0 and below too
     public bool HasGlideDive => (GlideOptions & RulesNative.GlideDiveOnHeld) != 0;
 
     /// <summary>Without them: for a game that has not confirmed the hook (it would turn, or ignore the held forward, while
     /// the server's character does not).</summary>
-    public RulesNativePart WithoutGlideTurn => this with { GlideTurn = 0f };
+    public RulesNativePart WithoutGlideTurn => this with { GlideTurn = 0f, GlideOptions = GlideOptions & ~RulesNative.GlideTurnSet };
     public RulesNativePart WithoutGlideDive => this with { GlideOptions = GlideOptions & ~RulesNative.GlideDiveOnHeld };
 
     private const uint FlightFlags = RulesNative.CharacterFlight | RulesNative.FlightBaseOnly | RulesNative.FlightKey | RulesNative.FlightOn |
