@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: MIT
+"""The step files: every rule of README.md with a file that breaks it, and the message it must give."""
+import textwrap
+import unittest
+
+from tests.made_up import PIPE  # noqa: F401  (puts tools/pipe on the path)
+import graph
+from formats import PipeError
+
+TREE = {"run/a.sh": "100755", "run/plain.sh": "100644", "src/x.cpp": "100644", "src/deep/y.cpp": "100644", "docs/z.md": "100644",
+        "t/one/A.Tests.csproj": "100644", "t/two/B.Tests.csproj": "100644", "t/two/checks.toml": "100644"}
+OK = '[step.a]\nrun = "run/a.sh"\nwhy = "a"\nkind = "build"\n'
+
+
+def load(steps, inputs=None, checks="", settings='unnamed_paths = "off"', tree=TREE, read=None):
+    texts = {"pipeline/steps.toml": f"schema = 1\n[settings]\n{settings}\n" + textwrap.dedent(steps)}
+    if checks:
+        texts["pipeline/checks/x.toml"] = "schema = 1\n" + textwrap.dedent(checks)
+    return graph.expand(graph.parse(texts), tree, inputs or {}, read)
+
+
+class Rules(unittest.TestCase):
+    def refused(self, needle, steps, **kw):
+        with self.assertRaises(PipeError) as e:
+            load(steps, **kw)
+        self.assertIn(needle, str(e.exception))
+        self.assertEqual("BROKEN", e.exception.verdict)
+
+    def test_a_good_file(self):
+        g = load(OK + 'src = ["src/**", "!src/deep/**"]\n[target.all]\nwhy = "all"\nsteps = ["a"]\n')
+        s = g.steps["a"]
+        self.assertEqual(("run/a.sh", "src/x.cpp"), s.src)
+        self.assertEqual((1, 2, 3600, 10), (s.cores, s.ram_gb, s.limit_s, s.est_s))
+        self.assertEqual(["a"], [x.name for x in g.wanted("all")])
+
+    def test_unknown_things(self):
+        self.refused("unknown field 'sorce'", OK + 'sorce = ["src/**"]')
+        self.refused("Did you mean src", OK + 'srcs = ["src/**"]')
+        self.refused("unknown table or field 'steps'", '[steps.a]\nrun = "run/a.sh"')
+        self.refused("[settings] has no 'unamed'", OK, settings="unamed = 1")
+        self.refused("unknown table or field 'target'", OK, checks='[target.x]\nwhy="x"\nsteps=["a"]')
+        self.refused("{nme} is unknown", OK.replace('"run/a.sh"', '"run/a.sh {nme}"') + 'discover = "src/*.cpp"')
+
+    def test_format_number(self):
+        for text in ("", "schema = 2\n"):
+            with self.assertRaisesRegex(PipeError, "must begin with schema = 1"):
+                graph.parse({"pipeline/steps.toml": text})
+        with self.assertRaisesRegex(PipeError, "not valid TOML"):
+            graph.parse({"pipeline/steps.toml": "schema = 1\n[step.a"})
+
+    def test_wrong_values(self):
+        self.refused("run is missing", '[step.a]\nwhy = "a"\nkind = "build"')
+        self.refused("kind is missing", '[step.a]\nwhy = "a"\nrun = "run/a.sh"')
+        self.refused("kind is 'bild'", OK.replace("build", "bild"))
+        self.refused("cores must be a number above 0", OK + "cores = 0")
+        self.refused("ram_gb must be a number above 0, is True", OK + "ram_gb = true")
+        self.refused("is not a path inside the folder", OK + 'src = ["../x"]')
+        self.refused("PIPE_", OK + 'env = ["PIPE_CORES"]')
+
+    def test_the_rules_of_the_design(self):
+        self.refused('net = true is only for kind = "fetch"', OK + "net = true")
+        self.refused("names the SHA-256", OK.replace("build", "fetch") + "net = true")
+        self.refused('needs = ["pc"] is only for kind = "effect"', OK + 'needs = ["pc"]')
+        self.refused("an effect needs verify", OK.replace("build", "effect"))
+        self.refused("[settings] stamped does not name it", OK + "stamp = true")
+        self.assertTrue(load(OK + "stamp = true", settings='unnamed_paths = "off"\nstamped = ["a*"]').steps["a"].stamp)
+
+    def test_files_that_are_not_there(self):
+        self.refused("no file matches 'src/*.rs'", OK + 'src = ["src/*.rs"]')
+        self.refused("run/b.sh is not in the repository", OK.replace("a.sh", "b.sh"))
+        self.refused("run/plain.sh is not executable", OK.replace("a.sh", "plain.sh"))
+        self.refused("matches no file any more", OK + '[unused]\n"old/**" = "gone"')
+
+    def test_names_and_deps(self):
+        self.refused("deps names 'b', which is no step", OK + 'deps = ["b"]')
+        self.refused("the name is taken by pipeline/steps.toml", OK, checks='[check.a]\nrun = "run/a.sh"\nwhy = "x"')
+        self.refused("[target.t] names 'q'", OK + '[target.t]\nwhy = "t"\nsteps = ["q"]')
+        with self.assertRaisesRegex(PipeError, "no target, step or entry is called 'al'.*Did you mean all"):
+            load(OK + '[target.all]\nwhy = "all"\nsteps = ["a"]\n').wanted("al")
+
+    def test_a_cycle_is_named(self):
+        self.refused("a -> b -> c -> a", "".join(
+            f'[step.{n}]\nrun = "run/a.sh"\nwhy = "x"\nkind = "build"\ndeps = ["{d}"]\n' for n, d in ("ab", "bc", "ca")))
+
+    def test_unnamed_paths(self):
+        g = load(OK + 'src = ["src/**"]\n[unused]\n"docs/**" = "for people"', settings="")
+        self.assertEqual("fail", g.unnamed_rule)
+        self.assertEqual(["run/plain.sh", "t/one/A.Tests.csproj", "t/two/B.Tests.csproj", "t/two/checks.toml"], g.unnamed)
+
+
+class Discover(unittest.TestCase):
+    ENTRY = '''
+        [check.tests]
+        discover = "t/**/*.csproj"
+        run = "run/a.sh {name} {path} {dir} {shard}"
+        why = "test {name}"
+        '''
+
+    def test_one_step_per_file(self):
+        g = load(OK, checks=self.ENTRY)
+        self.assertEqual(["tests/A.Tests", "tests/B.Tests"], g.entries["tests"])
+        s = g.steps["tests/B.Tests"]
+        self.assertEqual(("run/a.sh", "B.Tests", "t/two/B.Tests.csproj", "t/two", "all"), s.run)
+        self.assertEqual(("run/a.sh", "t/two/B.Tests.csproj"), s.src)
+        self.assertEqual(("check", "test B.Tests"), (s.kind, s.why))
+
+    def test_reads_beside_the_file(self):
+        read = {"t/two/checks.toml": 'schema = 1\nreads = ["docs/*.md"]'}.get
+        g = load(OK, checks=self.ENTRY + 'reads = "checks.toml"', read=read)
+        self.assertEqual(("run/a.sh", "t/one/A.Tests.csproj"), g.steps["tests/A.Tests"].src)
+        self.assertEqual(("docs/z.md", "run/a.sh", "t/two/B.Tests.csproj", "t/two/checks.toml"), g.steps["tests/B.Tests"].src)
+
+    def test_a_dep_on_an_entry_is_a_dep_on_all_of_it(self):
+        g = load(OK + 'deps = ["tests"]', checks=self.ENTRY)
+        self.assertEqual(("tests/A.Tests", "tests/B.Tests"), g.steps["a"].deps)
+        self.assertEqual(["tests/A.Tests", "tests/B.Tests", "a"], [s.name for s in g.wanted("a")])
+
+    def test_two_files_of_one_name(self):
+        tree = {**TREE, "t/three/A.Tests.csproj": "100644"}
+        with self.assertRaisesRegex(PipeError, 'two files give the step tests/A.Tests; set name = "path"'):
+            load(OK, checks=self.ENTRY, tree=tree)
+        g = load(OK, checks=self.ENTRY + 'name = "path"', tree=tree)
+        self.assertIn("tests/t/three/A.Tests.csproj", g.steps)
+
+
+class InputFolder(unittest.TestCase):
+    STEPS = '''
+        [input.release]
+        why = "the finished folder"
+        [step.deb]
+        run = "run/a.sh {path}"
+        why = "deb"
+        kind = "check"
+        name = "path"
+        discover = "release:**/*.deb"
+        src = ["src/x.cpp"]
+        [step.whole]
+        run = "run/a.sh"
+        why = "all but debs"
+        kind = "check"
+        src = ["release:**", "!release:**/*.deb"]
+        '''
+
+    def test_files_of_the_folder(self):
+        g = load(self.STEPS, inputs={"release": ["linux/a.deb", "nexus/linux/a.deb", "README.txt"]})
+        self.assertEqual(["deb/linux/a.deb", "deb/nexus/linux/a.deb"], g.entries["deb"])
+        s = g.steps["deb/linux/a.deb"]
+        self.assertEqual((("release", ("linux/a.deb",)),), s.inputs)
+        self.assertEqual(("run/a.sh", "src/x.cpp"), s.src)
+        self.assertEqual((("release", ("README.txt",)),), g.steps["whole"].inputs)
+
+    def test_the_folder_was_not_given(self):
+        g = load(self.STEPS)
+        with self.assertRaisesRegex(PipeError, r"needs the folder 'release' \(the finished folder\): add --input release=DIR"):
+            g.wanted("deb")
+
+    def test_a_file_that_is_not_in_the_folder_breaks_that_step_only(self):
+        g = load(self.STEPS, inputs={"release": ["README.txt"]})
+        self.assertIn("has no file **/*.deb", g.steps["deb"].problem)
+        self.assertEqual("", g.steps["whole"].problem)
+
+    def test_an_unknown_folder(self):
+        with self.assertRaisesRegex(PipeError, "--input relase: no such input folder. Did you mean release"):
+            load(self.STEPS, inputs={"relase": []})
+
+
+class Patterns(unittest.TestCase):
+    def test_against_a_list(self):
+        paths = ["a", "a/b", "a/b/c.x", "a/c.x", "ab/c.x", "a/[1].x"]
+        for p, want in (("a", ["a"]), ("a/**", ["a/[1].x", "a/b", "a/b/c.x", "a/c.x"]), ("**/c.x", ["a/b/c.x", "a/c.x", "ab/c.x"]),
+                        ("a/*.x", ["a/[1].x", "a/c.x"]), ("a/**/c.x", ["a/b/c.x", "a/c.x"]), ("a?/*", ["ab/c.x"]), ("**", sorted(paths)),
+                        ("a/[bc]*", ["a/b", "a/c.x"]), ("a/[!b]*", ["a/[1].x", "a/c.x"]), (graph.quoted("a/[1].x"), ["a/[1].x"])):
+            with self.subTest(p):
+                self.assertEqual(want, sorted(graph.Files(paths).match(p)))
+
+
+if __name__ == "__main__":
+    unittest.main()
