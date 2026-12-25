@@ -159,7 +159,7 @@
       "writes": [
         {
           "what": "Server-to-client kiln:visuals v1 snapshots, deltas, and ClearEntity messages written into client kiln.visuals under kiln.visuals.sync owner",
-          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1277"
+          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1278"
         }
       ],
       "api": [
@@ -600,13 +600,13 @@
             "ownpose/Submit",
             "ownpose/Release"
           ],
-          "at": "native/services/visuals/own_pose.cpp:159-164"
+          "at": "native/services/visuals/own_pose.cpp:160-165"
         }
       ],
       "evidence": [
         "sigdb/symbols/client.d/own-pose.json:1",
-        "native/services/visuals/own_pose.cpp:254",
-        "native/services/visuals/own_pose.cpp:507"
+        "native/services/visuals/own_pose.cpp:260",
+        "native/services/visuals/own_pose.cpp:513"
       ],
       "confidence": "checked",
       "note": "Bones of mods' own (0.2.0-dev.33.34). The stage is in the program only while a character wears a part on a mod's bone set. Static proof on six client builds (own_pose_sigdb_test.py) and host tests of the pose table (own_pose_test.cpp); not seen in a real client."
