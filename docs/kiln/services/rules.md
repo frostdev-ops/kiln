@@ -934,6 +934,43 @@ predicted movement changes. Character flight also waits for that connection to c
 a missing client pattern withdraws flight without disabling the other rules (since 0.2.0-dev.32.37 a local Creative Mode
 no longer does: Kiln's flight is the player's choice there).
 
+## Your own code in the glide step (native mods)
+Since 1.0. A native mod that needs the movement itself, beyond the rules above, runs its own code inside the game's own
+glide step: the game function `rules.glideStep` (every gliding player, in the server's world and in the player's own
+game), and `creatureFlight.flyingStep` for flying creatures. There is no new callback: wrap the function with `before`
+and `after`. The complete mod is
+[`mods/samples/NativeGlidePush`](../../../mods/samples/NativeGlidePush/mod.cpp); holding the stick forward builds up
+speed along the way the player flies, and letting go takes exactly that part back.
+
+The pattern is to keep your part of the speed apart from the game's own. Before the game's part, take yours out, so the
+game's gliding works on its own speed; after it, read what you need, work out your part again and put it back. When you
+stop, put nothing back, and the speed is the game's own again:
+
+```cpp
+// before the game's part: the speed is the game's own again
+void before(glide::BeforeEvent& ev) {
+    float* v = row<float>(ev.iterator, g_velocity);
+    if (!v || !row<const uint8_t>(ev.iterator, g_input)) return;  // players only
+    if (Part* p = part_of(v))
+        for (int i = 0; i < 3; ++i) v[i] -= p->v[i];
+}
+```
+
+- **What the step gives you.** The function's argument is the game's row iterator. Kiln's layout constants say where the
+  row keeps things, per game build (`KilnApi::constant`): `rules/glide.velocity` (a pointer to the velocity, three
+  floats in m/s, y up), `rules/loco.player_input` (a pointer to the player's input; null for a character no player
+  steers) and `rules/input.stick` (the movement stick inside it: x right, y forward). A build without one answers with
+  an error: report `KILN_NATIVE_INIT_UNSUPPORTED` then.
+- **Say what you write.** `declare_in_place` on `playerState[*].velocity.x`, `.y` and `.z`, so that other mods' holds on
+  those fields can tell ([gate.md](gate.md), "A mod's own code in the step").
+- **Job workers.** The step runs on the game's job threads, several at once: no allocation, no waiting lock, no managed
+  code.
+- **Server and the player's game.** Both run the step, so ship the mod to both (`"side": "both"`) and compute from the
+  same input and the same numbers, step by step; otherwise the player is pulled back. A player without your mod gets the
+  server's speed by correction.
+
+Not yet seen in a running game.
+
 ## No glider, fall speed
 Since 0.2.0-dev.32.12 (`native/services/rules/falls.cpp`, the math in `fall_math.h`; docs/re/rules.md 7.2 and 7.3).
 Two more rules on the character's movement, as `PlayerRules` members, `kiln:playerRules` fields (`noGlider`,
