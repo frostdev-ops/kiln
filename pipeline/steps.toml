@@ -151,7 +151,7 @@ net     = true
 sha256  = "6bbf2d2c799124710a653b4ed76ea60d5fa04a031b81f2d96af0ad5d843158d7"
 out     = ["*"]
 ram_gb  = 2
-est_s   = 60
+est_s   = 20
 why     = "the source of ShroudForge's fork at the commit this repository pins: a machine needs no checkout of the submodule"
 
 [step.fetch-shroudforge-crates]
@@ -741,7 +741,7 @@ kind    = "pack"
 out     = ["release/source/kiln-*-src.tar.gz"]
 env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
-est_s   = 20
+est_s   = 14
 why     = "Kiln's sources as they are in this commit"
 
 [step.shroudforge-source]
@@ -750,7 +750,7 @@ src     = ["pipeline/run/unpack.py"]
 deps    = ["fetch-shroudforge"]
 kind    = "pack"
 out     = ["release/source/shroudforge-kiln-*-src.tar.gz"]
-est_s   = 10
+est_s   = 8
 why     = "the source of ShroudForge's fork, which its licence asks for"
 
 [step.notices]
@@ -922,7 +922,7 @@ deps    = ["fetch-pack-tools", "fetch-python-win"]
 out     = ["unsigned/**"]
 env     = []
 stamp   = false
-est_s   = 5
+est_s   = 2
 why     = "NSIS's plugins and Python's programs, as they go to the signer"
 
 [step.setup-uninstallers]
@@ -1051,7 +1051,7 @@ env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
-est_s   = 150
+est_s   = 430
 why     = "the SDK's NuGet packages"
 
 [step.samples]
@@ -1067,7 +1067,7 @@ out     = ["release/samples/*.zip"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
-est_s   = 120
+est_s   = 130
 why     = "every sample mod, ready to install"
 
 [step.library-check]
@@ -1077,7 +1077,7 @@ deps    = ["fetch-pack-nuget"]
 out     = ["unsigned/*", "rest/**"]
 env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
-est_s   = 60
+est_s   = 350
 why     = "Kiln.LibraryCheck, which `kiln library install` runs"
 
 [step.library-check-pack]
@@ -1101,7 +1101,7 @@ kind    = "pack"
 out     = ["release/sdk/*.vsix"]
 cores   = 2
 ram_gb  = 3
-est_s   = 30
+est_s   = 12
 why     = "the VS Code extension"
 
 [step.docs-site]
@@ -1114,7 +1114,7 @@ env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
 cores   = 4
 ram_gb  = 6
-est_s   = 110
+est_s   = 200
 why     = "the modding site: guide and API reference. A public name without a text stops it"
 
 # -- the rest of the folder
@@ -1197,7 +1197,7 @@ run     = "pipeline/run/release-folder.sh feed"
 src     = ["tools/release/lib/feed.py"]
 deps    = ["sdk-packages:release/sdk/*"]
 out     = ["release/sdk/feed/**"]
-est_s   = 3
+est_s   = 1
 why     = "the SDK's packages as a NuGet feed"
 
 [step.folder-texts]
