@@ -867,8 +867,10 @@ KilnResult copy_get(KilnEntity e, std::string_view component_in, std::string_vie
     FieldRef ref;
     if (!type_info(component_qname(comp), &type, &err)) return KILN_ERR_NOT_FOUND;
     if (!resolve_path(type, path, &ref, &err)) return KILN_ERR_INVALID_ARGUMENT;
+    // through the slot, as copy_set: the game's own read hands out a pointer for a component without a template part too
     void* data = nullptr;
-    if (!seh_template_component(world(), ecs_hash(comp), e, &data) || !data)
+    void** slot = F.slots ? slot_of(e, ecs_hash(comp)) : nullptr;
+    if (!(F.slots ? slot && seh_read(slot, &data, 8) : seh_template_component(world(), ecs_hash(comp), e, &data)) || !data)
         return entity_exists(e) ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
     uint8_t buf[16];
     if (!seh_read(static_cast<uint8_t*>(data) + ref.offset, buf, ref.bytes)) return KILN_ERR_INTERNAL;
