@@ -19,6 +19,7 @@ from shards import SPLITS
 STEPS_FILE = "pipeline/steps.toml"
 CHECKS = re.compile(r"pipeline/checks/[^/]+\.toml")
 NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like files that are no check; not a catalogue file
+NAMES = re.compile(r"\{(version|plain|[\w./-]+\.commit)\}")   # what a stage's `files` may leave open (named)
 
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {
@@ -398,10 +399,23 @@ def _rules(d, bad):
                 bad.append(f"{STEPS_FILE}: [stage.{stage}] names {x!r}, " + ("whose out puts nothing below an input folder's name (release/…)" if x in d.entries
                            else f"which is no step.{_near(x, d.entries)}"))
         for p in m["files"]:
-            if p.split("/")[0] not in d.inputs or not _inside(p) or re.search(r"[*?\[{}]", p.replace("{version}", "")):
-                bad.append(f"{STEPS_FILE}: [stage.{stage}] files: {p!r} is not the path of one file below an input folder's name; only {{version}} is filled in")
-            elif not any(pattern(o).fullmatch(p) for x in m["steps"] for o in d.entries.get(x, ("", {}))[1].get("out", []) if _is(o, TEXT)):
+            some = NAMES.sub("x", p)
+            if some.split("/")[0] not in d.inputs or not _inside(some) or re.search(r"[*?\[{}]", some):
+                bad.append(f"{STEPS_FILE}: [stage.{stage}] files: {p!r} is not the path of one file below an input folder's name; only {{version}}, {{plain}} and "
+                           "{SUBMODULE.commit} are filled in")
+            elif not any(pattern(o).fullmatch(some) for x in m["steps"] for o in d.entries.get(x, ("", {}))[1].get("out", []) if _is(o, TEXT)):
                 bad.append(f"{STEPS_FILE}: [stage.{stage}] files: {p!r} is in the out of none of its steps")
+
+
+def named(path, version, tree):
+    """A name in the `files` of a stage, for this release of this commit."""
+    def value(m):
+        if m[1] in ("version", "plain"):
+            return version if m[1] == "version" else version.partition("-beta.")[0]
+        if tree.files.get(m[1], ("",))[0] != "pin":   # keys.PIN
+            raise PipeError(f"{STEPS_FILE}: files of a stage: {path!r} names {m[1]}, and this commit has no submodule {m[1].removesuffix('.commit')}")
+        return tree.files[m[1]][1][:12]
+    return NAMES.sub(value, path)
 
 
 def only_for(d, version):
@@ -418,7 +432,7 @@ def only_for(d, version):
     for stage, m in d.makers.items():
         steps = left(m["steps"])
         made = [pattern(p) for x in steps for p in entries[x][1].get("out", [])]
-        makers[stage] = {"steps": steps, "files": [f for f in m["files"] if any(p.fullmatch(f) for p in made)]}
+        makers[stage] = {"steps": steps, "files": [f for f in m["files"] if any(p.fullmatch(NAMES.sub("x", f)) for p in made)]}
     empty = [f"[stage.{n}]" for n, m in makers.items() if not m["steps"]] + [f"[target.{n}]" for n, (_, x) in d.targets.items() if not left(x)]
     if empty:
         raise PipeError(f"{version} is a release of the kind {kind}, and {empty[0]} has no step for it: `only` takes them all out")

@@ -223,7 +223,7 @@ class Loaded:
             raise PipeError(f"{target} builds a release, and none has a data file in {release.NOTES}: tools/release/release.example.toml shows one")
         self.release = release.parse_data(self.tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
         release.set_values(release.build_values(self.release), over=True)
-        self.stages = stages_.Made(makes, version, made)
+        self.stages = stages_.Made(makes, lambda p: graphs.named(p, version, self.tree), made)
         self.folders.update(self.stages.folders)
 
     def asked_by_hand(self):

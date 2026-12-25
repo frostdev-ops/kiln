@@ -309,8 +309,8 @@ files = ["release/runtime/kiln-runtime-{version}.zip"]     # known beforehand: w
 ```
 A target that has the steps of all stages in it (`release`) needs no `--input` for the folders that they make, and refuses one. When the steps of a stage have
 passed, their outputs below `release/`, `symbols/`, … are laid into the run's own folder, and the checks of that stage start in the same run, by the rules
-of the table above; their keys are those of a run on the finished folder. `files` with `{version}`, the version of the newest data file, are there for the
-names: which steps there are must be known when the run begins, since the door holds the run against its plan. A discover that finds another file
+of the table above; their keys are those of a run on the finished folder. `files` with `{version}`, the version of the newest data file, `{plain}`, the same without a test build's `-beta.N`, and `{SUBMODULE.commit}`, the first 12 digits of the commit
+it is pinned to, are there for the names: which steps there are must be known when the run begins, since the door holds the run against its plan. A discover that finds another file
 ends the run (`BROKEN`). `pipe run release-checks --input release=DIR` looks at a finished folder as before.
 
 What such a run builds is the release of the newest data file. Its `[build]` table and its version are all that the steps learn about it

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The step files: every rule of README.md with a file that breaks it, and the message it must give."""
 import textwrap
+import types
 import unittest
 
 from tests.made_up import PIPE  # noqa: F401  (puts tools/pipe on the path)
@@ -81,6 +82,21 @@ class Rules(unittest.TestCase):
             graph.only_for(graph.parse({"pipeline/steps.toml": "schema = 1\n" + OK + 'only = ["dev"]\n[target.t]\nwhy = "t"\nsteps = ["a"]\n'}), "1.0.0-beta.1")
         self.refused("only lists the kinds of release that have this step, out of stable, dev, beta", OK + 'only = ["nightly"]')
         self.refused("only lists the kinds", OK + "only = []")
+
+    def test_the_names_of_made_files(self):
+        tree = types.SimpleNamespace(files={"third/x.commit": ("pin", "0123456789abcdef"), "notes.commit": ("100644", "ffffffffffffffff")})
+        for path, version, want in (("release/a-{version}.zip", "1.0.0-beta.2", "release/a-1.0.0-beta.2.zip"), ("release/a-{plain}.zip", "1.0.0-beta.2", "release/a-1.0.0.zip"),
+                                    ("release/a-{plain}.zip", "1.0.0-dev.2", "release/a-1.0.0-dev.2.zip"),
+                                    ("release/x-{third/x.commit}.gz", "1.0.0", "release/x-0123456789ab.gz")):
+            self.assertEqual(want, graph.named(path, version, tree))
+        for path in ("release/x-{third/y.commit}.gz", "release/x-{notes.commit}.gz"):
+            with self.assertRaisesRegex(PipeError, "this commit has no submodule"):
+                graph.named(path, "1.0.0", tree)
+        text = OK.replace('kind = "build"', 'kind = "pack"\nout = ["release/x-*.gz"]') + '[input.release]\nwhy = "r"\n[stage.s]\nwhy = "s"\nsteps = ["a"]\nfiles = ["release/%s"]\n'
+        graph.parse({"pipeline/steps.toml": "schema = 1\n" + text % "x-{third/x.commit}.gz"})
+        for bad in ("x-{commit}.gz", "x-{a*.commit}.gz"):
+            self.refused("is not the path of one file below an input folder's name", text % bad)
+        self.refused("is in the out of none of its steps", text % "y-{third/x.commit}.gz")
 
     def test_unknown_things(self):
         self.refused("unknown field 'sorce'", OK + 'sorce = ["src/**"]')

@@ -117,11 +117,11 @@ class Made(Stages):
     in the plan from the start: whoever follows the run holds it against the plan that it began with."""
     beside = False
 
-    def __init__(self, makers, version, inputs):
-        """makers: graph.makes(); version: what {version} in `files` stands for; inputs: the names of the input folders."""
+    def __init__(self, makers, named, inputs):
+        """makers: graph.makes(); named(path): `files` with its {…} filled in (graph.named); inputs: the names of the input folders."""
         self.names, self.makers = tuple(makers), makers
         self.open, self.commit, self.folder = list(self.names), None, None
-        self.expected = {n: [p.replace("{version}", version) for p in m["files"]] for n, m in makers.items()}
+        self.expected = {n: [named(p) for p in m["files"]] for n, m in makers.items()}
         self.inputs = tuple(inputs)
         self.folders = {k: keys.Folder.made(k, [p[len(k) + 1:] for paths in self.expected.values() for p in paths if p.startswith(f"{k}/")]) for k in inputs}
         self.listed = {k: {} for k in inputs}
