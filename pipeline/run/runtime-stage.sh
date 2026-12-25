@@ -10,5 +10,10 @@ for part in "$PIPE_DEP"/*/; do
 done
 install -D -m 644 "$PIPE_DEP"/fetch-dotnet-win/*.zip "$src/.cache/dotnet-win-x64/runtime.zip"
 "$src/tools/package/fetch-dotnet.sh"
+# plugins.py also asks whether third_party/shroudforge is checked out, by its build script. This step gets what was built from it instead
+# (third-party-shroudforge), so that it can run where there is no checkout. Without that build the stage is refused as ever.
+if [[ -s $KILN_OUT/shroudforge-build/shroudforge/shroudforge-runtime.dll ]]; then
+  install -D -m 755 /dev/null "$src/third_party/shroudforge/kiln/build.sh"
+fi
 "$src/tools/package/stage.sh" "$work/stage" --no-build
 cp -a "$work/stage/." "$PIPE_OUT/"
