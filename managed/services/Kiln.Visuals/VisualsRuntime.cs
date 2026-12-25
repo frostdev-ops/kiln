@@ -428,6 +428,7 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
+                PlayerBonesNative.EnsureStarted();  // the player's bones and proportions (bone_layer.cpp): their sinks
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
                 if (!_netDisconnectedHooked && Client.Available && Client.IsClient)
