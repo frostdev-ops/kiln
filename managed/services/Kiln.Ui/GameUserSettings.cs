@@ -100,8 +100,22 @@ public static class GameUserSettings
     public static IDisposable OnChanged(Action changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
+        const string api = "GameUserSettings.OnChanged";
+        // The listener is the calling mod's, from its own thread too, so that it ends with the mod: the handler's code is
+        // Kiln's, which Client.Tick alone would take for Kiln's own.
+        if (!UiModCalls.TryThreadsMod(api, out var thread)) return UiModCalls.Nothing();
+        var mod = thread;
+        if (mod == null && !UiModCalls.TryCaller(api, changed, out mod)) return UiModCalls.Nothing();
+        UiModCalls.RequireAlive(mod);
+        if (mod is { Alive: false }) return UiModCalls.Nothing();
         var watch = new Watch(changed);
-        Client.Tick += watch.Tick;
+        if (thread != null || mod == null) Client.Tick += watch.Tick;
+        else
+        {
+            ModContext.CurrentMod = mod;
+            try { Client.Tick += watch.Tick; }
+            finally { ModContext.CurrentMod = null; }
+        }
         return watch;
     }
 

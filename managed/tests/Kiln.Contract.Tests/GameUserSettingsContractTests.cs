@@ -120,6 +120,21 @@ public sealed unsafe class GameUserSettingsContractTests : FakeTableTest
         Assert.False(GameUserSettings.TryGetVolumes(out _));
     }
 
+    private static int TickHandlers() =>
+        ((Array)typeof(Client).GetField("_handlers", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!).Length;
+
+    [Fact]
+    public void Listening_is_one_tick_handler_from_OnChanged_to_Dispose()
+    {
+        Write(Settings());
+        Swap(typeof(Client), "_subscribed", 1);  // the host's tick is there already
+        var before = TickHandlers();
+        var watch = GameUserSettings.OnChanged(() => { });
+        Assert.Equal(before + 1, TickHandlers());
+        watch.Dispose();
+        Assert.Equal(before, TickHandlers());
+    }
+
     [Fact]
     public void A_change_of_a_binding_or_a_volume_is_told_once()
     {
