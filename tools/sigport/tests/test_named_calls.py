@@ -4,7 +4,7 @@
 
 For each name and side: its sigdb row resolves once, inside the function the registry lists it under; the exe holds a
 call there; and the call goes to the start of the function the name says it calls, or to a jump the linker left that
-goes there. Without an exe only the last part of this file runs.
+goes there. Without an exe only Names and Patterns run.
 
     KILN_LISTED_CLIENT_EXE=<read-only enshrouded.exe 27410447> KILN_LISTED_SERVER_EXE=<enshrouded_server.exe 27410843> \\
         python3 -I tools/sigport/tests/test_named_calls.py
@@ -66,6 +66,34 @@ class Names(unittest.TestCase):
                     seen.add(name)
                     self.assertTrue(call["displayName"].strip())
                     self.assertIn(callee["side"], (side, "both"))
+
+
+class Patterns(unittest.TestCase):
+    # Calls with neighbours that go to the same function: what sets each apart (the colour slot, the button, the state,
+    # the tile's name) belongs to its pattern, or a changed build could hand the name to a neighbour.
+    TELLS = {
+        "outline/Palette0.Group1.Group3ColourCall": "8B 53 60 E8",
+        "outline/Palette0.Group1.Group4ColourCall": "8B 53 64 E8",
+        "outline/Palette1.Group1.Group1ColourCall": "8B 53 58 E8",
+        "outline/Palette1.Group1.Group4ColourCall": "8B 53 64 E8",
+        "world/PlayerSystem.UpdraftCheckCall": "B2 09 E8",
+        "world/PlayerSystem.NextRowCall": "84 C0 0F 85",
+        "players/ControlLocomotionSystem.GlidingCheckCall": "B2 25 E8",
+        "ui/AirborneHints.CancelHintCall": "B1 17",
+        "ui/PlaySelectMenu.SessionStarterTileCall": "48 B8 8A 7D 5C 07 CA D9 BD 37",
+        "ui/PlaySelectMenu.TileSizeCall": "48 B8 8A 7D 5C 07 CA D9 BD 37",
+        "ui/PlaySelectMenu.JoinTileSizeCall": "48 B8 25 CE 44 A4 6B 0D 0A 30",
+    }
+
+    def test_a_call_among_equals_is_found_by_what_sets_it_apart(self):
+        for side in ("client", "server"):
+            rows = json.loads((ROOT / f"sigdb/symbols/{side}.d/calls.json").read_text())["symbols"]
+            for symbol, tell in self.TELLS.items():
+                if side == "server" and symbol not in rows:
+                    continue  # a client call
+                with self.subTest(side=side, symbol=symbol):
+                    for find in rows[symbol]["find"]:
+                        self.assertIn(tell, find["pattern"])
 
 
 class Exe:
