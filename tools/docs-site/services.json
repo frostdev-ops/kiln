@@ -2064,6 +2064,10 @@
         {
           "name": "time.weather_choose",
           "members": 5
+        },
+        {
+          "name": "time.wind",
+          "members": 3
         }
       ],
       "samples": [

@@ -9,6 +9,7 @@ saved with the world (it survives a restart). Evidence and offsets: [docs/re/tim
 | Native | `native/services/time/time.cpp` -> `kiln/services/kiln-time.dll` |
 | Symbols | `sigdb/symbols/server.d/time.json` (features `time.read`, `time.set`, `time.weather`, `time.weather_choose`, `time.scale`, `time.sync_probe`) |
 | Managed | `managed/services/Kiln.Time` -> `kiln/host/Kiln.Time.dll` (static classes `Kiln.Time`, the server's clock, and `Kiln.ClientTime`, a game client's own clock) |
+| Wind | `native/core/abi/services/kiln_wind.h` (`kiln.wind` v1, a table of its own), `native/services/time/wind.cpp` (in kiln-time.dll), feature `time.wind`, `managed/services/Kiln.Time/Wind.cs` |
 | Test | `mods/tests/chat-test` (`WeatherTest.cs`: choosing the weather), `mods/tests/creative-test` (the clock's speed) (PASS/FAIL lines in `kiln/logs/kiln.log`); `managed/tests/Kiln.Time.Tests` (offline); `native/services/time/test-time.sh` (host) |
 
 ## C#
@@ -108,6 +109,63 @@ Events.On<WeatherChangedEvent>(e => Log.Info(e.ToString()));      // the game's 
 - The game's debug phenomena (`debug_rain`, `debug_blizzard`, `debug_dragon` on 26430253) lie in no layer's range and
   are not offered: the game never runs them, and what they do in a region was not tried.
 
+### How windy is it (since 0.2.0-dev.33.34)
+**The game has no wind.** Every player's picture shows one fixed breeze (the same direction at 4 m/s in every place,
+height, weather and hour), and the server has no wind code at all. Nothing here changes what a player sees. What the
+server does have is the drift of the cloud layer and the weather at a place. Kiln reads both, and works out a number of
+its own from them. Capability `time.wind`; evidence: [docs/re/wind.md](../../re/wind.md). **Not yet seen in a real
+game**: these reads rest on the game's code and data, and nobody has compared them with the sky yet.
+
+```csharp
+if (Time.WindAvailable)
+{
+    CloudDrift? drift = Time.CloudDrift;                 // the game's own: Direction, Speed (10..35 m/s), Heading
+    PlaceWeather? there = Time.WeatherAt(place);         // the game's own: Clear, Rain, Snow, Blizzard (sum 1)
+    if (Time.KilnWindAt(place) is { } wind)              // Kiln's own number, not the game's
+        Log.Info($"{wind.DisplayName} {wind.Strength:0.00}, drift {drift?.Speed ?? 0:0} m/s, {there?.DisplayName}");
+}
+```
+
+| Member | Thread | Null when | What |
+|---|---|---|---|
+| `Time.CloudDrift` | any | no server world, its weather has not run yet, or no cloud layer runs | game data: `Direction` (unit vector of where the clouds go, x east, z north), `Speed` (metres per second of the weather's clock), `Heading` (degrees, 0 north, 90 east) |
+| `Time.WeatherAt(position)` | tick | no server world, or its weather has not run yet | game data: `Clear`, `Rain`, `Snow`, `Blizzard`, the weights the game's fires and wet players sample; `Strongest`, `DisplayName` |
+| `Time.KilnWindAt(position)` | tick | as `WeatherAt` | Kiln's own: `Strength` (0..1), `Force` (`Calm`, `Breezy`, `Strong`, `Storm`), `Direction` and `Heading` (null without a drift), `DisplayName` |
+| `Time.WindAvailable` | any | | this game build can answer the three |
+
+**Kiln's wind rule**, all of it:
+
+```
+d        = clamp01((drift - 10) / 25), and 0 when there is no drift
+strength = clamp01(0.10 + 0.40 * d + 0.30 * (rain + snow) + 0.50 * blizzard)
+force    = Calm below 0.25, Breezy below 0.55, Strong below 0.75, Storm from 0.75
+```
+
+`drift` is `CloudDrift.Speed`; `rain`, `snow` and `blizzard` are `WeatherAt`'s weights at the place. The direction is
+the drift's; without a drift there is none, never a made-up one. So dry weather is Calm or Breezy (0.10 to 0.50); full
+rain or snow is Strong under a drift of about 19 m/s or more, and a Storm from about 32 m/s. The game never rolls a
+blizzard of its own (its only one is a debug entry), so in normal play that term stays 0.
+
+- **Server only.** On a game that joined someone else's server all three answer null: there is no server world there.
+  A game that hosts its world answers on its server side.
+- **The drift** is one for the whole world. The game rolls a new cloud weather every few minutes of game time, and the
+  drift turns and changes speed over that weather's own fade (20 to 30 s). Kiln copies it at each weather update.
+- **Not in it: roofs, caves, hills, height.** A place has no "sheltered" flag. A player has one
+  (`PlayerStates.Is(player, PlayerStateId.Sheltered)`).
+- **The trees do not follow it.** The picture's breeze is fixed, so a mod that shows the direction (a flag, smoke) can
+  disagree with the grass. There is no setter for the visible wind.
+- **Errors.** `KilnUnavailableException("time.wind")` on a game build (or a Kiln) that cannot answer;
+  `ArgumentOutOfRangeException` for a position that is not finite or farther than 1,000,000 m from the origin;
+  `InvalidOperationException` for `WeatherAt` and `KilnWindAt` off the tick thread.
+
+A flame a player carries, blown out by a strong wind under the open sky:
+
+```csharp
+if (Time.WindAvailable && !PlayerStates.Is(player, PlayerStateId.Sheltered) &&
+    Time.KilnWindAt(flame) is { Force: >= KilnWindForce.Strong })
+    PutOut();
+```
+
 ## C (native plugins)
 ```c
 const KilnTimeApi* t = api->service(KilnStr{"kiln.time", 9}, 1);   // in on_ready; NULL = unavailable
@@ -136,6 +194,17 @@ instances, `by_kiln`, `held`; the newest 512 are kept). `KilnTimeState.weather_c
 `weather_set` takes a request now.
 Errors: `KILN_ERR_UNAVAILABLE` (no world yet / build lacks it), `KILN_ERR_WRONG_THREAD`, `KILN_ERR_INVALID_ARGUMENT`
 (non-finite scale, scale above 1000, NaN time, unknown mode).
+
+The wind (since 0.2.0-dev.33.34) is a table of its own, `kiln.wind` (`native/core/abi/services/kiln_wind.h`):
+```c
+const KilnWindApi* w = api->service(KilnStr{"kiln.wind", 9}, 1);    // in on_ready; NULL = unavailable
+KilnCloudDrift d = { sizeof d };
+if (w && w->drift(&d) == KILN_OK) { /* d.heading_deg, d.speed_mps */ }          // any thread
+KilnWindAt at = { sizeof at };
+if (w && w->wind_at(x, y, z, &at) == KILN_OK) { /* at.strength, at.force */ }   // tick thread; also weather_at
+```
+`drift` answers `KILN_ERR_UNAVAILABLE` without a server world (or before its weather ran) and `KILN_ERR_NOT_FOUND`
+when no cloud layer runs.
 
 ### The Gate (since 0.2.0-dev.32)
 
