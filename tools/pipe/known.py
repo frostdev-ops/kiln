@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: MIT
+"""Has this very release folder been checked as a whole? `pipe run release:VERSION` takes a folder only if a green run of release-checks is
+known that saw exactly its content, with no check left out. A run says so itself: the key of every step is worked out again from the run's
+commit and the hashes of the folder's files as they are now. One changed byte gives another key, a check that never ran has none."""
+import json
+import os
+import subprocess
+import tempfile
+
+import formats
+import graph as graphs
+import keys
+import release
+import report
+import runs as runs_
+from formats import PipeError
+
+CHECKS = "release-checks"
+
+
+def again(steps, tree, folders, rows, who):
+    """Every key once more, by hashing alone. steps: dependencies first; rows: {step: its row in a receipt}; who: what has the rows, for the
+    messages. -> (what is wrong, the steps whose key could not be worked out since a value of a machine is in it)"""
+    bad, untold, digests, rows = [], [], {}, dict(rows)
+    for s in steps:
+        row = rows.pop(s.name, None)
+        if row is None:
+            bad.append(f"{s.name}: the commit has this {'check' if s.kind == 'check' else 'step'}, {who} does not")
+        elif [d for d in s.deps if d not in digests]:
+            bad.append(f"{s.name}: what it depends on is not in {who}")
+        else:
+            digests[s.name] = row["digest"]
+            if row["env"] is None:
+                untold.append(s.name)
+            else:
+                key = keys.key_of(keys.material(s, tree, folders, digests, image=row["image"], env=row["env"]))
+                if key != row["key"]:
+                    bad.append(f"{s.name}: its inputs give the key {key[:12]}, {who} says {row['key'][:12]}")
+            if row["verdict"] != "PASS" and not row["accepted"]:
+                bad.append(f"{s.name}: it is {row['verdict']}, and nobody accepted that")
+    return bad + [f"{name}: {who} has it, the commit does not" for name in rows], untold
+
+
+def row(r, kind, env, accepted):
+    """One step as a receipt lists it."""
+    return {"step": r["step"], "kind": kind, "key": r["key"], "digest": r["digest"], "verdict": r["verdict"], "class": r["class"], "image": r["image"],
+            "env": env, "began": r["began"], "wall_s": r["wall_s"],
+            "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began")},
+            "accepted": accepted and {"reason": accepted["reason"], "by": accepted["by"]}}
+
+
+def public(row):
+    """The same for everybody's eyes: who accepted something stays in the run, and an environment with a path of the machine in it is left
+    out, so that `pipe prove` says that this key is taken as said."""
+    env, by = row["env"], row["accepted"]
+    own = any(isinstance(v, str) and v.startswith("/") and v != release.SEALED_HOME for v in (env or {}).values())
+    return {**row, "env": None if own else env, "accepted": by and {**by, "by": by["by"] if by["by"] == release.BY_DATA else "a person, with pipe accept"}}
+
+
+def material(store, key):
+    """What a key was made of, if this machine's store has it."""
+    data = store.read(key)
+    return json.loads(data) if data else None
+
+
+def rows_of(run, store, steps=(), values=None):
+    """{step: row} of a run that has ended. Its environment is what the store of this machine says, else what a release's data file gives these
+    steps (values: release.build_values), else None."""
+    out, of = {}, {s.name: s.env for s in steps}
+    accepted = {(e["step"], e["key"]): e for e in run.events() if e["ev"] == "accept"}   # the door brings the journal, not accept.jsonl
+    for s in report.state(run)["steps"]:
+        r = run.result(s["step"])
+        if r:
+            m = material(store, r["key"])
+            env = m["env"] if m else {n: values.get(n) for n in of.get(s["step"], ())} if values is not None else {} if of.get(s["step"]) == () else None
+            out[s["step"]] = row(r, s["kind"], env, s.get("accepted") or accepted.get((s["step"], r["key"])))
+    return out
+
+
+def stored(store, rows):
+    """What this store still has of these steps, read again: (what is wrong, files read, steps that are not in it any more)."""
+    bad, read, absent = [], 0, 0
+    for r in rows:
+        kept = store.result(r["step"], r["key"])
+        if kept is None:
+            absent += 1
+        elif kept["digest"] != r["digest"] or formats.outputs_digest(kept["outputs"]) != r["digest"]:
+            bad.append(f"{r['step']}: the store has other outputs of it than the receipt says")
+        else:
+            lost = [o["path"] for o in kept["outputs"] if store.get(o["sha256"]) is None]
+            read += len(kept["outputs"]) - len(lost)
+            bad += [f"{r['step']}: {p} is damaged in the store, or gone" for p in lost]
+    return bad, read, absent
+
+
+def find(l, built, store, places, scratch):
+    """The newest whole green run on exactly the files of the release folder: {"run", "target", "commit", "steps": [rows]}. Raises, with what
+    the runs that came nearest lack. places: the folders with runs, of this machine and of the door."""
+    folder, git, near, seen = l.folders["release"], ["git", "-C", l.tree.repo], [], {}
+    folder.hash(sorted(folder.files))
+    now = {s.name for s in l.graph.wanted(CHECKS)}
+
+    def within(old, new):
+        return subprocess.run([*git, "merge-base", "--is-ancestor", old, new], capture_output=True, env=l.tree.env).returncode == 0
+
+    def at(commit):
+        """(tree, graph, environment) of a commit, with the folder as it is now"""
+        if commit not in seen:
+            tree = keys.Tree.at(l.tree.repo, commit, f"{scratch}/{commit[:12]}")
+            version = release.newest(tree.files)
+            data = release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version) if version else {"build": {}}
+            seen[commit] = tree, graphs.load(tree, {"release": folder}), release.build_values(data) if data["build"] else None
+        return seen[commit]
+
+    def lacks(run, p):
+        """Why this run does not count, or "" and its rows."""
+        names = {s["step"] for s in p["steps"]}
+        left_out = sorted(now - names)
+        if left_out:
+            return f"it left out {left_out[0]}{f' and {len(left_out) - 1} more' if left_out[1:] else ''}", None
+        if p["dirty"]:
+            return "it looked at a checkout with changes that are in no commit", None
+        answer = report.state(run)["answer"]
+        if answer not in ("PASS", "ACCEPTED"):
+            return f"its answer is {answer}", None
+        if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
+            return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout", None
+        tree, graph, values = at(p["commit"])
+        whole = p["target"] in graph.targets and p["target"] != CHECKS   # a run that made the folder too: every step that made it counts
+        steps = graph.wanted(p["target"] if whole else CHECKS)
+        rows = rows_of(run, store, steps, values)
+        if not whole:
+            rows = {s.name: rows[s.name] for s in steps if s.name in rows}
+        outside = next((n for n, r in rows.items() if r["image"] and r["image"].startswith("unsealed:")), None)
+        if outside:
+            return f"{outside} was built outside the build image", None
+        for s in steps:   # the file by name, where the store still knows what the step read
+            had = s.name in rows and material(store, rows[s.name]["key"])
+            for k, paths in s.inputs if had else ():
+                then, there = {x: (m, h) for x, m, h in had["inputs"].get(k, [])}, {x: (folder.files[x][0], folder.sums[x]) for x in paths}
+                other = next((x for x in sorted({*then, *there}) if then.get(x) != there.get(x)), None)
+                if other:
+                    return f"{s.name} saw {'another' if other in then and other in there else 'no' if other in there else 'also a'} {other}", None
+            given = {n: (rows[s.name]["env"] or {}).get(n) for n in s.env} if s.name in rows and values else {}
+            other = next((n for n, v in given.items() if values[n] is not None and v != values[n]), None)
+            if other:
+                return f"{s.name} ran with another {other} than {release.data_path(release.newest(tree.files))} says", None
+        bad, untold = again(steps, tree, {"release": folder}, rows, "the run")
+        if bad or untold:
+            return bad[0] + (f" (and {len(bad) - 1} more)" if bad[1:] else "") if bad else f"nobody knows the environment of {untold[0]} any more", None
+        return "", {"run": run.name, "target": p["target"], "commit": p["commit"], "steps": [public(r) for r in rows.values()]}
+
+    for run in [r for place in places for r in runs_.Runs(place).all()]:
+        try:
+            p = run.plan()
+            if not now & {s["step"] for s in p["steps"]}:
+                continue
+            why, found = lacks(run, p)
+        except PipeError as e:
+            why, found = str(e).splitlines()[0], None
+        if found:
+            return found
+        near.append(f"{run.name}: {why}")
+    raise PipeError("no whole green run of release-checks is known for exactly these files, so this folder is not released" +
+                    ("".join(f"\n  {x}" for x in near[:4]) if near else ": no run of it is known at all") +
+                    "\ncheck it: pipe run release-checks --input release=DIR", "FAIL")

@@ -100,10 +100,10 @@ class Rules(Prepared):
         w = self.world(self.fresh)
         put(f"{w.kiln}/pipeline/run/check-sums.sh", "#!/bin/sh\necho '{\"verdict\": \"UNSURE\", \"message\": \"look\"}' >\"$PIPE_REPORT\"\nexit 1\n", 0o755)
         w.commit("a check that cannot tell")
-        w.prepare(want=2)
+        w.check_whole(want=2)
         r = w.pipe("accept", "check-sums", "--reason", "looked at it", "--by", "Some Body")
         self.assertEqual(0, r.code, r.out)
-        w.prepare()
+        w.prepare()   # nobody asks a second time about the same step with the same key
         text = read(f"{w.state}/{V}/{w.receipt}/in/receipt.json")
         self.assertNotIn("Some Body", text)
         accepted = [s["accepted"] for s in json.loads(text)["steps"] if s["accepted"]]
@@ -225,12 +225,12 @@ class Rules(Prepared):
             put(f"{w.kiln}/pipeline/run/check-sums.sh", f"#!/bin/sh\n# {why}\ncat >\"$PIPE_REPORT\" <<'EOF'\n{json.dumps(finding)}\nEOF\nexit 1\n", 0o755)
             w.commit(why)
         red("a check that is red")
-        self.assertIn("FAIL  SHA256SUMS matches the folder", w.prepare(want=1).out)
+        self.assertIn("FAIL  SHA256SUMS matches the folder", w.check_whole(want=1).out)
         self.assertIn("linux/some.so: it needs", w.pipe("log", "check-sums").out)
         r = w.pipe("accept", "check-sums", "--release", V, "--reason", "that file only runs on newer systems")
         self.assertEqual(0, r.code, r.out)
         self.assertIn('file = "linux/some.so"\nfinding = "it needs glibc 2.39"\n', read(f"{w.kiln}/{DATA}"))
-        self.assertIn("in no commit", w.prepare(want=4).out)
+        self.assertIn("in no commit", w.prepare(want=4, checked=False).out)
         w.commit("an exception")
         w.prepare()
         self.assertIn("accepted  check-sums: linux/some.so: it needs glibc 2.39: that file only runs on newer systems", w.pipe("status", V).out)
@@ -240,7 +240,7 @@ class Rules(Prepared):
             with self.subTest(why):
                 finding["findings"] = found
                 red(why)
-                self.assertIn("FAIL  SHA256SUMS matches the folder", w.prepare(want=1).out)
+                self.assertIn("FAIL  SHA256SUMS matches the folder", w.check_whole(want=1).out)
                 self.assertIn(found[-1]["file"], w.pipe("log", "check-sums").out)
         # and a line for each of them is enough
         r = w.pipe("accept", "check-sums", "--release", V, "--reason", "this one too")

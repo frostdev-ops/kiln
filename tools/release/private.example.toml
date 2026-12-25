@@ -14,6 +14,14 @@ main   = "main"
 branch = "release/{version}"
 github = "example/kiln"
 
+[build]                                # where a release comes from when nobody gives its folders
+start = "make-release-elsewhere $VERSION"        # started in the checkout; done when build.to/VERSION/{release,image,symbols,relay} are there
+to    = "~/kiln-releases/built"
+runs  = ["~/runs-of-other-machines"]   # their answers count too: no folder is released that no whole green run of release-checks saw
+
+[secrets]
+files = ["~/keys/updater.key", "~/keys/upload.env"]      # what is in these must be in no file of a release
+
 [host]
 name      = "web.example.invalid"
 root      = "/srv/kiln"

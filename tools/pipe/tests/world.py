@@ -436,6 +436,30 @@ class World:
             put(f"{self.kiln}/pipeline/run/check-{name}.sh", "#!/bin/sh\necho looked\n", 0o755)
         path = f"{self.kiln}/pipeline/run/check-updates.sh"   # all of it but the signatures: nobody can sign here
         put(path, "".join(line for line in read(path).splitlines(True) if "release.py verify" not in line), 0o755)
+        put(f"{self.kiln}/pipeline/run/pc-signed.sh", "#!/bin/sh\ncat $PIPE_IN/relay/signed.jsonl\n", 0o755)
+        put(f"{self.kiln}/pipeline/run/pc-scan.sh", '#!/bin/sh\n[ -s "$KILN_SECRET_FILES" ] && [ -n "$KILN_SECRET_SET" ] && ! grep -rqFf "$KILN_SECRET_FILES" "$PIPE_IN/release"\n', 0o755)
+        put(f"{self.kiln}/pipeline/checks/release.toml", """schema = 1
+[target.release-checks]
+why = "what a finished folder must pass"
+steps = ["check-sums", "check-cli", "check-each"]
+[check.check-each]
+discover = ["release:runtime/*.zip"]
+run = "pipeline/run/check-cli.sh"
+env = ["KILN_NEXUS_ENABLED"]
+why = "each zip"
+[target.pc-checks]
+why = "what only the machine that signs can look at"
+steps = ["check-sums", "pc-signed", "pc-scan"]
+[check.pc-signed]
+run = "pipeline/run/pc-signed.sh"
+src = ["relay:signed.jsonl", "release:**"]
+why = "every signed file is one that was signed here"
+[check.pc-scan]
+run = "pipeline/run/pc-scan.sh"
+src = ["release:**"]
+env = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
+why = "no secret in any file"
+""")
         put(f"{self.kiln}/tools/mcp-host/deploy.sh", "#!/bin/sh\n", 0o755)
         put(f"{self.kiln}/pipeline/checks/api.toml", re.search(r"(?s)^schema = 1\n.*?(?=^\[step\.apicompat-tool)", read(f"{KILN}/pipeline/checks/api.toml"), re.M)[0])
         feature = {"title": "A thing", "text": "It works.", "area": "core", "kind": "fix"}
@@ -495,6 +519,9 @@ class World:
         for ch in self.channels:
             put(f"{self.release}/updates/frostdev.io/{ch}/latest.json", manifest(f"https://test.example.invalid/downloads/{self.v}", False, ch))
         run("python3", "-I", f"{KILN}/tools/release/lib/release.py", "sums", self.release)
+        put(f"{self.base}/relay/signed.jsonl", "{}\n")
+        put(f"{self.base}/relay/updater.pub", "a public key\n")
+        put(f"{self.base}/secret.key", "a made-up secret\n")
         put(f"{self.base}/symbols/linux/kilnctl.debug", os.urandom(3000))
         put(f"{self.base}/symbols/windows/kiln.pdb", os.urandom(2000))
         os.makedirs(f"{self.base}/image")
@@ -543,6 +570,7 @@ class World:
         values = {
             "state": self.state, "home": f"{b}/home", "author": "Release Bot <release@example.invalid>", "standing_go": "patches",
             "kiln.repo": self.kiln, "kiln.remote": "origin", "kiln.main": "main", "kiln.branch": "release/{version}", "kiln.github": GITHUB,
+            "build.start": "exit 1", "build.to": f"{b}/built", "build.runs": [f"{b}/runs-of-the-door"], "secrets.files": [f"{b}/secret.key"],
             "host.name": HOST, "host.root": self.web, "host.web": f"http://127.0.0.1:{self.port}", "host.rsync": ["--no-motd"],
             "host.tidy": f"mkdir -p {b}/archive && for d in {OLDER}; do test ! -e {self.web}/downloads/$d || mv {self.web}/downloads/$d {b}/archive/; done",
             "host.tidy_left": f"command ls {self.web}/downloads | grep -x {OLDER} || true",
@@ -585,9 +613,18 @@ class World:
         return types.SimpleNamespace(code=r.returncode, out=r.stdout)
 
     def inputs(self):
-        return [x for k in ("release", "image", "symbols") for x in ("--input", f"{k}={self.base}/{k}")]
+        return [x for k in ("release", "image", "symbols", "relay") for x in ("--input", f"{k}={self.base}/{k}")]
 
-    def prepare(self, want=0):
+    def check_whole(self, want=0):
+        """What a release folder needs before anything else: a green run of all of release-checks."""
+        r = self.pipe("run", "release-checks", "--input", f"release={self.release}")
+        if r.code != want:
+            raise AssertionError(f"pipe run release-checks ended {r.code}, not {want}:\n{r.out}")
+        return r
+
+    def prepare(self, want=0, checked=True):
+        if checked:
+            self.check_whole()
         r = self.pipe("run", f"release:{self.v}", *self.inputs())
         if r.code != want:
             raise AssertionError(f"pipe run release:{self.v} ended {r.code}, not {want}:\n{r.out}\n{self.red_logs()}")
@@ -664,7 +701,7 @@ class World:
 
     def graph(self):
         if self._graph is None:
-            folders = {k: keys.Folder(k, f"{self.base}/in/{k}") for k in ("release", "image", "symbols", "receipt")}
+            folders = {k: keys.Folder(k, f"{self.base}/in/{k}") for k in ("release", "image", "symbols", "relay", "receipt")}
             tree = keys.Tree.of(self.kiln, f"{self.base}.tree")
             self._graph = graphs.load(tree, folders)
         return self._graph
@@ -673,7 +710,7 @@ class World:
         """in/ as the steps see their folders, once the receipt is there."""
         shutil.rmtree(f"{self.base}/in", ignore_errors=True)
         os.makedirs(f"{self.base}/in")
-        for k in ("release", "image", "symbols"):
+        for k in ("release", "image", "symbols", "relay"):
             run("cp", "-al", f"{self.base}/{k}", f"{self.base}/in/{k}")
         run("cp", "-a", f"{self.state}/{self.v}/{self.receipt[:12]}/in", f"{self.base}/in/receipt")
 

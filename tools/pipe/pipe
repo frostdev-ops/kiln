@@ -26,6 +26,7 @@ import far as far_  # noqa: E402
 import formats  # noqa: E402
 import graph as graphs  # noqa: E402
 import hold  # noqa: E402
+import known  # noqa: E402
 import keys  # noqa: E402
 import lay  # noqa: E402
 import packs  # noqa: E402
@@ -191,6 +192,7 @@ class Loaded:
         """stages: the folder with the lists of a build that still makes the given folders, or None. commit: its files, not the working tree's.
         target: what is asked for; it may make the folders itself, and then none is given."""
         self.scratch, self.release = tempfile.mkdtemp(prefix="pipe-tree-"), None   # release: the data of the one that the target builds
+        self.accepts = None   # the [[accept]] of a finished one that the target looks at
         try:
             given = runs_.folders_of(given)
             self.tree = keys.Tree.at(".", commit, self.scratch) if commit else keys.Tree.of(".", self.scratch)
@@ -203,6 +205,8 @@ class Loaded:
                 self.stages.news()
             elif makes:
                 self.makes(target, makes, given)
+            elif target in (known.CHECKS, "check:release") and given:   # what they compare with is what the release says it is
+                self.asked_by_hand()
             self.load()
         except BaseException:
             self.close()
@@ -218,13 +222,18 @@ class Loaded:
         if not version:
             raise PipeError(f"{target} builds a release, and none has a data file in {release.NOTES}: tools/release/release.example.toml shows one")
         self.release = release.parse_data(self.tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
-        for name, value in release.build_values(self.release).items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
+        release.set_values(release.build_values(self.release), over=True)
         self.stages = stages_.Made(makes, version, made)
         self.folders.update(self.stages.folders)
+
+    def asked_by_hand(self):
+        """The checks of a finished folder get the values of its data file, but for those that somebody gives them, and what it accepts."""
+        version = release.newest(self.tree.files)
+        if version:
+            data = release.parse_data(self.tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
+            self.accepts = data["accept"]
+            if data["build"]:
+                release.set_values(release.build_values(data), over=False)
 
     def load(self):
         self.graph = graphs.load(self.tree, self.folders, self.declared)
@@ -348,13 +357,13 @@ def cmd_run(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     with Loaded(a.input, a.stages, target=a.target) as l:
         publish.by_hand(l.graph, pick(l, a.target, a.only, a.anew, a.ahead))
-        asks = publish.asks(sys.modules[__name__], l, a.target) if l.release and not a.cold else {}
+        asks = publish.asks(sys.modules[__name__], l, a.target) if l.release and not a.cold else publish.accepted(sys.modules[__name__], l, a.target)
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post,
                      early_cores=a.early_cores, **asks)[0]
 
 
 def cmd_check(a):
-    with Loaded(a.input) as l:
+    with Loaded(a.input, target="check:release" if a.tier == "release" else "") as l:
         asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base, l.folders)
         l.graph.targets[asked.target] = (asked.why, asked.names)
         a.target = asked.target
@@ -371,7 +380,8 @@ def cmd_check(a):
         if asked.names:
             publish.by_hand(l.graph, plans.choose(l.graph, a.target))
             more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
-            code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more)[0]
+            code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more,
+                         **publish.accepted(sys.modules[__name__], l, a.target))[0]
         for line in asked.notes:
             print(line)
         return code

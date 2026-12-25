@@ -22,8 +22,14 @@ class AWholeRelease(unittest.TestCase):
 
     def test_from_plan_to_undo(self):
         w = self.w
+        for word in ("plan", "run"):   # a folder that nobody looked at as a whole goes nowhere
+            no = w.pipe(word, f"release:{V}", *w.inputs())
+            self.assertEqual(1, no.code, no.out)
+            self.assertIn("no whole green run of release-checks is known for exactly these files", no.out)
+        w.check_whole()
         plan = w.pipe("plan", f"release:{V}", *w.inputs())
         self.assertEqual(0, plan.code, plan.out)
+        self.assertIn("checked as a whole: release-checks-", plan.out)
         self.assertIn("in order", plan.out)
         self.assertIn("sign-off OPEN  the labs", plan.out)
         # what will happen, in words, what is public from where on, and what nobody can take back

@@ -16,18 +16,18 @@ import time
 import formats
 import graph as graphs
 import keys
+import known
 import release
 import report
 import runs as runs_
 from formats import EXIT, PipeError
 from release import is_version  # noqa: F401  (pipe asks it here)
 
-CHECKS, READY, GO, UNDO = "publish-checks", "publish-ready", "publish", "publish-undo"
-INPUTS = ("release", "image", "symbols")
+HERE, CHECKS, READY, GO, UNDO = "pc-checks", "publish-checks", "publish-ready", "publish", "publish-undo"
+INPUTS = ("release", "image", "symbols", "relay")   # relay: what this machine signed (signed.jsonl), and the updater key's public half
 SCOPES = "kiln-build-publish-"      # the machine that publishes also builds: the names of its scopes say so
 AFTER_BUILD = re.compile(r"(docs|tools|pipeline|agent)/.*")   # what may change between the commit that was built and the one that is released
 SENDS = {"publish-branch", "publish-draft", "publish-upload", "publish-site-stage"}   # before "go", and yet they leave this machine: a hold stops them too
-BY_DATA = "[[accept]] in the release's data file"
 PUBLISHING = re.compile(rf"(pipeline|tools/pipe|tools/release)/.*|{release.NOTES}/[^/]+\.toml")   # and after the receipt
 
 
@@ -109,7 +109,7 @@ def excuse(accepts, earlier=None):
                 return None
             lines.remove(line)
             reasons.append(line["reason"])
-        return {"reason": "; ".join(dict.fromkeys(reasons)), "by": BY_DATA}
+        return {"reason": "; ".join(dict.fromkeys(reasons)), "by": release.BY_DATA}
     return ask
 
 
@@ -209,6 +209,8 @@ def plan(pipe, a):
         say_steps(l, data)
         if data.get("channels"):
             print("what nobody can take back once it is out, not even pipe undo:\n" + "\n".join(lasting(version, data)))
+        if "release" in l.folders and code == 0:
+            code = say_known(pipe, l, version)
         lacks = [k for k in INPUTS[:2] if k not in l.folders]
         if lacks:
             print("the checks before the receipt: give " + " ".join(f"--input {k}=DIR" for k in lacks) + " to see them")
@@ -232,6 +234,23 @@ def say_steps(l, data):
             print(f"  {'-' if n in left else '*'} {n.removeprefix('publish-'):<24} {'NOT DONE: ' + left[n] if n in left else entries[n][1]['why']}")
             if n == "publish-manifests":
                 print("  ==== from here on it is public, a hold comes too late, and only pipe undo helps; the rest goes side by side ====")
+
+
+def say_known(pipe, l, version):
+    try:
+        with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
+            run = known.find(l, built_from(l, version), pipe.Store(pipe.places()[0], create=False), run_folders(pipe), scratch)
+        print(f"checked as a whole: {run['run']}")
+        return 0
+    except PipeError as e:
+        print(f"REFUSED  {e}")
+        return EXIT[e.verdict]
+
+
+def run_folders(pipe):
+    """Where runs are kept whose answer counts: here, and what the door brought from other machines."""
+    more = release.private().get("build.runs") or [] if os.environ.get(release.PRIVATE_ENV) else []
+    return [pipe.places()[1], *more]
 
 
 def lasting(version, data):
@@ -261,12 +280,17 @@ def say_signs(signs):
 
 
 def run(pipe, a):
-    """`pipe run release:VERSION`: the checks, the receipt, and everything that can be ready before "go"."""
+    """`pipe run release:VERSION`: the folder is built if there is none, then come this machine's checks, the receipt, and everything that can be
+    ready before "go"."""
     version = release_of(a.target)
     if a.only or a.fresh or a.keep_going or a.anew or a.ahead or a.cold or a.post:
         raise PipeError(f"pipe run release:{version} always does all of it, on the machine with the private file: it takes --input, --cores, --ram-gb and --has; "
                         "for one check: pipe run STEP")
     state, machine = state_of(version), machine_of(a)
+    if not a.input:
+        code, a.input = build(version)
+        if code:
+            return code
     given = runs_.folders_of(a.input)
     lacks = [k for k in INPUTS if k not in given]
     if lacks:
@@ -283,10 +307,18 @@ def run(pipe, a):
                 raise PipeError(f"this commit has a data file for {newest} already, and its places are checked for that one: release {version} from a branch without it")
             built = built_from(l, version)
             data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version)
-            code, done = pipe.start(l, machine, CHECKS, excuse=excuse(data["accept"], earlier(pipe, CHECKS)))
-            if code:
-                return code
-            rid = write_receipt(pipe, l, done, state, version, data, built)
+            with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
+                checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
+            pipe.say(f"these very files passed every check in {checked['run']}")
+            if data["build"]:
+                release.set_values(release.build_values(data), over=True)
+            secrets(state)
+            for target in (HERE, CHECKS):
+                code, done = pipe.start(l, machine, target, excuse=excuse(data["accept"], earlier(pipe, target, checked)))
+                if code:
+                    return code
+                checked[target] = done
+            rid = write_receipt(pipe, l, checked, state, version, data, built)
         folder = state.folder(rid)
         formats.write_atomic(f"{folder}/inputs.json", json.dumps({k: os.path.realpath(v) for k, v in given.items()}).encode())
         state.note("prepare", receipt=rid)
@@ -305,6 +337,42 @@ def run(pipe, a):
     say_signs(state.signs(data["sign_off"], built))
     print(f"publish it: pipe go {version} --receipt {rid[:12]}")
     return 0
+
+
+def build(version):
+    """(exit code, the --input words) of a release that nobody gave a folder of: the one a build left where the private file says, or a new one."""
+    p = release.private()
+    at = f"{os.path.abspath(os.path.expanduser(p['build.to']))}/{version}"
+    if not os.path.isdir(f"{at}/release"):
+        print(f"no {at}/release yet: {p['build.start']}", flush=True)
+        r = subprocess.run(["bash", "-c", p["build.start"]], env={**os.environ, "VERSION": version})
+        if r.returncode:
+            print(f"the build ended with {r.returncode}, see above. Mended, the same command again goes on")
+            return (r.returncode if r.returncode in EXIT.values() else EXIT["INFRA"]), []
+        if not os.path.isdir(f"{at}/release"):
+            raise PipeError(f"the build says it is done, and there is no {at}/release: build.to in the private file must be where it delivers", "INFRA")
+    return 0, [f"{k}={at}/{k}" for k in INPUTS if os.path.isdir(f"{at}/{k}")]
+
+
+def secrets(state):
+    """What pc-scan looks for, for the steps that name it: the files, and a made-up name for what is in them, a new one when that changes."""
+    files = release.private()["secrets.files"]
+    gone = [f for f in files if not os.path.isfile(os.path.expanduser(f)) or not os.path.getsize(os.path.expanduser(f))]
+    if gone or not files:
+        raise PipeError(f"secrets.files in the private file: {gone[0] + ' is not there or empty' if gone else 'the list is empty'}. A search for nothing finds nothing")
+    files = [os.path.expanduser(f) for f in files]
+    now = keys.key_of("".join(sorted(keys.file_hash(f) for f in files)).encode())
+    path, name = f"{os.path.dirname(state.path)}/secret-set.json", ""
+    with contextlib.suppress(FileNotFoundError, ValueError, KeyError):
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+        name = kept["name"] if kept["of"] == now else ""
+    if not name:
+        name = os.urandom(8).hex()
+        formats.write_atomic(path, json.dumps({"of": now, "name": name}).encode())
+        os.chmod(path, 0o600)
+    os.environ.update(KILN_SECRET_FILES=":".join(files), KILN_SECRET_SET=name)
+    os.environ.pop("KILN_BUILD_HOME", None)   # this machine's own home folder is what no file may name here
 
 
 # ---------------------------------------------------------------- a run that builds a release (the target `release`)
@@ -355,10 +423,15 @@ def asks(pipe, l, target):
     return {"excuse": excuse(l.release["accept"], earlier(pipe, target)), "before": holds(l)}
 
 
-def earlier(pipe, target):
-    """What `pipe accept` said in the newest run of this target."""
+def accepted(pipe, l, target):
+    """The same exceptions for somebody who has the checks of a finished folder run by hand."""
+    return {} if l.accepts is None else {"excuse": excuse(l.accepts, earlier(pipe, target))}
+
+
+def earlier(pipe, target, checked=None):
+    """What `pipe accept` said in the newest run of this target, and in the one that saw the folder whole: the same key is the same question."""
     last = next((r for r in runs_.Runs(pipe.places()[1]).all() if r.plan()["target"] == target), None)
-    return last._accepted if last else {}
+    return {**{(s["step"], s["key"]): s["accepted"] for s in (checked or {"steps": ()})["steps"] if s["accepted"]}, **(last._accepted if last else {})}
 
 
 def built_from(l, version):
@@ -385,7 +458,7 @@ def built_from(l, version):
 
 # ---------------------------------------------------------------- the receipt
 
-def write_receipt(pipe, l, done, state, version, data, built):
+def write_receipt(pipe, l, checked, state, version, data, built):
     """What was checked, from which commit, and every file with its SHA-256. It is public: no machine, no folder, no address is in it.
     The same release gives the same receipt, so what was prepared for it stays good; only another day makes a new one."""
     store = pipe.Store(pipe.places()[0])
@@ -394,21 +467,14 @@ def write_receipt(pipe, l, done, state, version, data, built):
     rows = {k: [[p, f.files[p][0], f.sums[p], f.files[p][1][0]] for p in sorted(f.files)] for k, f in l.folders.items()}
     signed = {p for p, *_ in rows["release"]}
     notes = l.tree.read(release.notes_path(version))
-    steps = []
-    for s in report.state(done)["steps"]:
-        r = done.result(s["step"])
-        env = json.loads(store.read(r["key"]))["env"]
-        steps.append({"step": s["step"], "kind": s["kind"], "key": r["key"], "digest": r["digest"], "verdict": r["verdict"], "class": r["class"], "image": r["image"],
-                      "env": env, "began": r["began"], "wall_s": r["wall_s"],
-                      "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began")},
-                      # the receipt is public: who that person is stays in the run
-                      "accepted": {"reason": s["accepted"]["reason"], "by": BY_DATA if s["accepted"]["by"] == BY_DATA else "a person, with pipe accept"}
-                      if "accepted" in s else None})
+    done = checked.pop(CHECKS)
+    here, steps = ([known.public(r) for r in known.rows_of(x, store).values()] for x in (checked.pop(HERE), done))
     ground = next(o for o in done.result("publish-ground")["outputs"] if o["path"] == "ground.json")
     new = {"schema": release.SCHEMA, "kind": "kiln-release-receipt", "version": version, "made": formats.now(), "day": release.new_york_day(),
            "commit": built, "top": l.tree.commit, "tree": l.tree.tree, "api": data["api"], "release": data,
            "go": who_may(version, release.private().get("standing_go")),
            "notes": {"path": release.notes_path(version), "sha256": keys.key_of(notes)}, "ground": json.loads(store.read(ground["sha256"])), "steps": steps,
+           "checked": checked, HERE: here,   # the run that saw this very folder whole, and what only the machine that signs can look at
            "files": [{"path": p, "mode": m, "sha256": h, "size": n, "signature": f"{p}.sig" if f"{p}.sig" in signed else None} for p, m, h, n in rows.pop("release")],
            "inputs": {k: [{"path": p, "mode": m, "sha256": h, "size": n} for p, m, h, n in v] for k, v in rows.items()}}
     now = state.now()
@@ -424,14 +490,16 @@ def write_receipt(pipe, l, done, state, version, data, built):
     formats.write_atomic(f"{state.folder(rid)}/in/notes.md", notes)
     formats.write_atomic(f"{state.folder(rid)}/in/receipt.json", data)
     state.note("receipt", receipt=rid)
-    pipe.say(f"receipt {rid[:12]}: {len(new['files'])} files, {len(steps)} checks, commit {l.tree.commit[:12]}")
+    pipe.say(f"receipt {rid[:12]}: {len(new['files'])} files, {len(steps) + len(here) + len(checked['steps'])} steps, commit {l.tree.commit[:12]}")
     return rid
 
 
 def _lasting(receipt):
     """A receipt without its times."""
-    r = {k: v for k, v in receipt.items() if k != "made"}
-    r["steps"] = [{k: s[k] for k in ("step", "key", "digest", "accepted")} for s in receipt["steps"]]
+    def rows(steps):
+        return [{k: s[k] for k in ("step", "key", "digest", "accepted")} for s in steps]
+    r = {k: v for k, v in receipt.items() if k not in ("made", HERE)}   # that one has a new key whenever the machine's packages change
+    r["steps"], r["checked"] = rows(r["steps"]), {"commit": r["checked"]["commit"], "steps": rows(r["checked"]["steps"])}
     return r
 
 
@@ -459,8 +527,8 @@ class Named:
 
 
 def prove(pipe, a):
-    """Every key of a receipt again, from its commit in this clone and the receipt itself. No file of the release is needed; a folder
-    given with --input is hashed and compared too."""
+    """Every key of a receipt again, from its commits in this clone and the receipt itself. No file of the release is needed; a folder
+    given with --input is hashed and compared too, and so is what this machine's store still has of the steps that made it."""
     if is_version(a.what):
         n = state_of(a.what).now()
         if not n["receipt"]:
@@ -472,21 +540,18 @@ def prove(pipe, a):
         tree = keys.Tree.at(".", r["top"], scratch)
         folders = {"release": Named(r["files"]), **{k: Named(v) for k, v in r["inputs"].items()}}
         graph = graphs.load(tree, folders)
-        rows, digests = {s["step"]: s for s in r["steps"]}, {}
-        for s in graph.wanted(CHECKS):
-            row = rows.pop(s.name, None)
-            if row is None:
-                bad.append(f"{s.name}: the commit has this check, the receipt does not")
-            elif [d for d in s.deps if d not in digests]:
-                bad.append(f"{s.name}: what it depends on is not in the receipt")
+        said = []   # keys that hold a value of a machine
+        for target, commit, steps in ((CHECKS, r["top"], r["steps"]), (HERE, r["top"], r[HERE]), (r["checked"]["target"], r["checked"]["commit"], r["checked"]["steps"])):
+            if commit != r["top"]:
+                one = keys.Tree.at(".", commit, f"{scratch}/checked")
+                graph, of = graphs.load(one, folders), one
             else:
-                key = keys.key_of(keys.material(s, tree, folders, digests, image=row["image"], env=row["env"]))
-                digests[s.name] = row["digest"]
-                if key != row["key"]:
-                    bad.append(f"{s.name}: its inputs give the key {key[:12]}, the receipt says {row['key'][:12]}")
-                if row["verdict"] != "PASS" and not row["accepted"]:
-                    bad.append(f"{s.name}: it is {row['verdict']}, and nobody accepted that")
-        bad += [f"{name}: the receipt has it, the commit does not" for name in rows]
+                of = tree
+            wrong, untold = known.again(graph.wanted(target if target in graph.targets else known.CHECKS), of, folders, {s["step"]: s for s in steps}, "the receipt")
+            bad, said = bad + wrong, said + untold
+        made = [s for s in r["checked"]["steps"] if s["kind"] != "check"]
+        damaged, read, absent = known.stored(pipe.Store(pipe.places()[0], create=False), made)
+        bad += damaged
         notes = tree.read(r["notes"]["path"]) if r["notes"]["path"] in tree.files else b""
         if keys.key_of(notes) != r["notes"]["sha256"]:
             bad.append(f"{r['notes']['path']}: the commit has other notes")
@@ -498,11 +563,14 @@ def prove(pipe, a):
             raise PipeError(f"--input {name}: the receipt knows {', '.join(folders)}")
         bad += other_files(name, keys.Folder(name, path), folders[name].sums)
     print(f"receipt {rid[:12]}: Kiln {r['version']}, built from {r['commit'][:12]}, checked at {r['top'][:12]}, made {r['made']}")
-    for s in r["steps"]:
+    print(f"checked as a whole in {r['checked']['run']}" + (f", which made it: {len(made)} steps; {read} files of theirs read again in this store" +
+          (f", {absent} steps are not in it any more" if absent else "") if made else ""))
+    every = [*r["checked"]["steps"], *r[HERE], *r["steps"]]
+    for s in every:
         if s["accepted"]:
             print(f"accepted  {s['step']}: {s['accepted']['reason']} ({s['accepted']['by']})")
-    print("\n".join(f"WRONG  {x}" for x in bad) if bad else f"PROVED  {len(r['steps'])} keys and {len(r['files'])} files, "
-          f"by hashing alone{'; the folders ' + ', '.join(runs_.folders_of(a.input)) + ' hold these very files' if a.input else ''}")
+    print("\n".join(f"WRONG  {x}" for x in bad) if bad else f"PROVED  {len(every) - len(said)} keys and {len(r['files'])} files, "
+          f"by hashing alone{f'; {len(said)} keys hold a value of the machine and are taken as said' if said else ''}{'; the folders ' + ', '.join(runs_.folders_of(a.input)) + ' hold these very files' if a.input else ''}")
     return EXIT["FAIL"] if bad else 0
 
 
@@ -702,7 +770,7 @@ def describe(state):
         (True, "BEING PREPARED")) if true)
     accepted = [{k: x[k] for k in ("check", "file", "finding", "reason")} for x in r["release"]["accept"]] if r else []
     accepted += [{"check": s["step"], "file": "", "finding": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
-                 if s["accepted"] and s["accepted"]["by"] != BY_DATA]
+                 if s["accepted"] and s["accepted"]["by"] != release.BY_DATA]
     return {"schema": release.SCHEMA, "version": state.version, "answer": answer, "receipt": n["receipt"], "made": r and r["made"], "commit": r and r["commit"],
             "public": n["public"], "held": held, "open": n["open"] if n["go"] else [], "done": sorted(s for s, v in n["done"].items() if v == "PASS"), "steps": n["steps"],
             "red": sorted(s for s, v in n["done"].items() if v != "PASS"), "accepted": accepted,

@@ -37,6 +37,8 @@ import formats  # noqa: E402
 from formats import PipeError  # noqa: E402
 
 PRIVATE_ENV = "KILN_RELEASE_PRIVATE"
+SEALED_HOME = "/k/home"   # the home folder in the build image (seal.py)
+BY_DATA = "[[accept]] in the release's data file"
 SCHEMA = 1                      # the data file, the private file, the receipt and the ledger
 NOTES = "docs/kiln/release-notes"
 CHANNELS = ("stable", "dev", "beta")
@@ -170,6 +172,15 @@ def _build_faults(b, version):
     return bad
 
 
+def set_values(values, over):
+    """Gives the steps these values: all of them (over), or only those that nobody gave."""
+    for name, value in values.items():
+        if over and value is None:
+            os.environ.pop(name, None)
+        elif value is not None and (over or name not in os.environ):
+            os.environ[name] = value
+
+
 def build_values(d):
     """{name: value, or None for one that must not be set}: what the steps of a run that builds a release may see in their environment, from its data
     file alone. So every machine of the run has the same, and whoever has the commit can work out every key again (publish.known)."""
@@ -180,7 +191,7 @@ def build_values(d):
     return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
-            "KILN_BUILD_HOME": "/k/home",   # the home folder in the build image (tools/pipe/seal.py): the one that no file may name
+            "KILN_BUILD_HOME": SEALED_HOME,   # the one that no file may name
             # of the machine's own: a search for secrets with the real ones is the publishing machine's (pipeline/checks/pc.toml)
             "KILN_SECRET_FILES": None, "KILN_GLIBC_DIR": None, "KILN_LINUX_IMAGE": None}
 
@@ -296,6 +307,10 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "kiln.main": (str, "the branch that gets the closing commits"),
     "kiln.branch": (str, "the branch the release's commit is pushed to; {version} is filled in"),
     "kiln.github": (str, "OWNER/NAME of the repository that has the releases"),
+    "build.start": (str, "command that builds the release $VERSION from the checkout it is started in, if its folder is not there yet"),
+    "build.to": (str, "folder in which a build leaves VERSION/{release,image,symbols,relay}"),
+    "build.runs": (list, "more folders with runs that count: where the door keeps those of other machines"),
+    "secrets.files": (list, "files with what no file of a release may hold: keys, passwords, tokens"),
     "host.name": (str, "the web server, as ssh knows it"),
     "host.root": (str, "its folder with downloads/, updates/, status/, mcp/ and the api link"),
     "host.web": (str, "the address under which that folder is read"),

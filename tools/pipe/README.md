@@ -404,16 +404,22 @@ Everything about one release is data. The steps (`pipeline/checks/publish.toml`,
 
 ```sh
 pipe plan release:VERSION                            # before anything is built, on the commit that will be
-pipe run server-image --input release=DIR            # on a machine with docker; its outputs are the image folder
-pipe run publish-ask --input release=DIR             # asks every real service once and changes nothing
-pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR
+pipe run release:VERSION                             # builds it where the private file says (build.start), then all that comes before "go"
 pipe go VERSION --receipt 0123456789ab
+
+pipe run publish-ask --input release=DIR             # asks every real service once and changes nothing
+pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=DIR --input relay=DIR       # with folders that are there already
 ```
 
 0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, or a place that names another version or API number
    (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
    Then it says in words what each step will do, what it leaves out for this release, from where on it is public, who may say go, and what nobody can take back.
-1. **`pipe run release:VERSION`** runs `publish-checks`, writes the receipt, then runs `publish-ready`: the closing commits (made, not pushed), the draft on
+1. **`pipe run release:VERSION`** takes the folders from `build.to`/VERSION or, if they are not there, lets `build.start` build them: that is the target `release`, on
+   this machine or, through a door, on others ("A run that makes the folder itself"). Then it asks whether a whole green run of `release-checks` saw exactly this
+   content (`known.py`): it works out the key of every step of that run again, from the run's commit and the hashes of the files as they are now. One changed byte, one
+   file more, a check that was left out, that came later, or that is red and not accepted: refused. The runs of this machine count, and those in `build.runs`.
+   By hand: `pipe run release-checks --input release=DIR`. Then come `pc-checks` (what only the machine that signs can look at: that every signature is one of its own,
+   and the search for its real secrets) and `publish-checks`, the receipt, and `publish-ready`: the closing commits (made, not pushed), the draft on
    GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
    plus commits that change only `docs/`, `tools/`, `pipeline/` and `agent/`. The same release gives the same receipt, so the command can be repeated.
    One thing of it can be seen: the branch on GitHub, with the commits and the notes.
@@ -453,9 +459,11 @@ a second time. `pipe accept STEP --release VERSION --reason "…"` writes one fo
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
 and only looks while a go runs. A new step also needs its line in a target of `pipeline/checks/publish.toml`; a test says so.
 
-The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, files, inputs}`. `commit` was built, `top` was checked and is pushed; `release` is
+The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, pc-checks, files, inputs}`. `checked` is `{run, target, commit, steps}`:
+the run that saw the folder whole; if that run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`
-`path mode sha256 size`. No machine, folder, address or person is in it: it goes to GitHub and into the download folder. A reason given to `pipe accept` is in it, word for word.
+`path mode sha256 size`. No machine, folder, address or person is in it: it goes to GitHub and into the download folder. So a step whose environment holds a path of the machine has `env = null`.
+`pipe prove` works out every other key again from the two commits and the receipt, says how many it takes as said, and reads again what this store still has of the steps that made the folder. A reason given to `pipe accept` is in it, word for word.
 
 The ledger, `<state>/VERSION/ledger.jsonl`, has lines like the journal's: `receipt prepare ready go step public finished undo undone hold lift`. One command at a time works on a release;
 `undo` and `hold` don't wait for it.

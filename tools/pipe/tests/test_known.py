@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: MIT
+"""A folder is released only if a whole green run of release-checks saw exactly its content; and `pipe prove` finds one changed source line
+and one changed byte in the store. Every fault is planted here once."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from tests.world import OLD, V, World, put, read, run
+
+import release
+
+NONE = "no whole green run of release-checks is known for exactly these files"
+
+
+class Refused(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="pipe-test-", ignore_cleanup_errors=True)
+        cls.addClassCleanup(tmp.cleanup)
+        cls.w = World(f"{tmp.name}/w")
+        cls.addClassCleanup(cls.w.close)
+
+    def setUp(self):
+        for d in ("runs", "runs-of-the-door"):
+            shutil.rmtree(f"{self.w.base}/{d}", ignore_errors=True)
+        self.zip = f"{self.w.release}/runtime/kiln-runtime-{V}.zip"
+        self.sums = read(f"{self.w.release}/SHA256SUMS")
+
+    def asked(self, needle, code=1):
+        r = self.w.pipe("plan", f"release:{V}", *self.w.inputs())
+        self.assertIn(needle, r.out)
+        self.assertEqual(code, r.code, r.out)
+        return r.out
+
+    def commit_after(self, path, text):
+        self.addCleanup(self.w.git, "reset", "-q", "--hard", self.w.git("rev-parse", "HEAD"))
+        put(f"{self.w.kiln}/{path}", text, 0o755 if path.endswith(".sh") else 0o644)
+        self.w.commit("one more")
+
+    def test_one_changed_byte(self):
+        self.w.check_whole()
+        self.asked("checked as a whole", 0)
+        with open(self.zip, "rb") as f:
+            was = f.read()
+        self.addCleanup(put, self.zip, was)
+        put(self.zip, was[:-1] + bytes([was[-1] ^ 1]))
+        self.assertIn(f"saw another runtime/kiln-runtime-{V}.zip", self.asked(NONE))
+        r = self.w.pipe("run", f"release:{V}", *self.w.inputs())
+        self.assertEqual(1, r.code, r.out)
+        self.assertIn(NONE, r.out)
+        self.assertFalse(os.path.exists(f"{self.w.state}/{V}/ledger.jsonl"), "nothing was written about it")
+
+    def test_a_file_more_and_a_mode(self):
+        self.w.check_whole()
+        more = f"{self.w.release}/sdk/more.txt"
+        put(more, "x")
+        self.addCleanup(lambda: os.path.exists(more) and os.unlink(more))
+        self.assertIn("saw no sdk/more.txt", self.asked(NONE))
+        os.unlink(more)
+        self.addCleanup(os.chmod, self.zip, 0o644)
+        os.chmod(self.zip, 0o755)
+        self.assertIn(f"saw another runtime/kiln-runtime-{V}.zip", self.asked(NONE))
+
+    def test_a_check_that_never_ran(self):
+        for one in ("check-sums", "check-cli"):   # each by itself, and the target without the last of them
+            self.assertEqual(0, self.w.pipe("run", one, "--input", f"release={self.w.release}").code)
+        r = self.w.pipe("run", "release-checks", "--only", "check-cli", "--input", f"release={self.w.release}")
+        self.assertEqual(0, r.code, r.out)
+        self.assertIn("it left out check-", self.asked(NONE))
+
+    def test_a_check_that_came_later(self):
+        self.w.check_whole()
+        toml = f"{self.w.kiln}/pipeline/checks/release.toml"
+        self.commit_after("pipeline/checks/release.toml", read(toml).replace('"check-each"]', '"check-each", "check-new"]') +
+                          '[check.check-new]\nrun = "pipeline/run/check-cli.sh"\nsrc = ["release:**"]\nwhy = "new"\n')
+        self.assertIn("it left out check-new", self.asked(NONE))
+        self.w.check_whole()
+        self.asked("checked as a whole", 0)
+
+    def test_a_red_run_and_a_dirty_one(self):
+        path = f"{self.w.kiln}/pipeline/run/check-cli.sh"
+        was = read(path)
+        self.addCleanup(put, path, was, 0o755)
+        put(path, "#!/bin/sh\necho more\n", 0o755)
+        self.w.check_whole()   # with a change that nobody committed
+        put(path, was, 0o755)
+        self.assertIn("changes that are in no commit", self.asked(NONE))
+        self.commit_after("pipeline/run/check-cli.sh", "#!/bin/sh\nexit 1\n")
+        self.w.check_whole(want=1)
+        self.assertIn("its answer is FAIL", self.asked(NONE))
+
+    def test_what_the_door_brought(self):
+        """A run of another machine: this store knows nothing of it, and the folder with its results is enough."""
+        self.w.check_whole()
+        os.rename(f"{self.w.base}/runs", f"{self.w.base}/runs-of-the-door")
+        for p in os.listdir(f"{self.w.base}/runs-of-the-door"):   # what a door keeps of a run
+            for n in ("accept.jsonl", "alive", "made"):
+                shutil.rmtree(f"{self.w.base}/runs-of-the-door/{p}/{n}", ignore_errors=True)
+        shutil.rmtree(f"{self.w.base}/store")
+        self.assertIn("nobody knows the environment of check-each/", self.asked(NONE))   # no [build] in the data file, so no commit says it
+        self.addCleanup(self.w.git, "reset", "-q", "--hard", self.w.git("rev-parse", "HEAD"))
+        with open(f"{self.w.kiln}/docs/kiln/release-notes/{V}.toml", "a", encoding="utf-8") as f:
+            f.write('\n[build]\nnexus = "off"\n')
+        self.w.commit("how it is built")
+        self.w.check_whole()
+        shutil.rmtree(f"{self.w.base}/runs-of-the-door")
+        os.rename(f"{self.w.base}/runs", f"{self.w.base}/runs-of-the-door")
+        shutil.rmtree(f"{self.w.base}/store")
+        self.asked("checked as a whole", 0)
+
+    def test_another_value_than_the_release_has(self):
+        self.addCleanup(self.w.git, "reset", "-q", "--hard", self.w.git("rev-parse", "HEAD"))
+        with open(f"{self.w.kiln}/docs/kiln/release-notes/{V}.toml", "a", encoding="utf-8") as f:
+            f.write('\n[build]\nnexus = "off"\n')
+        self.w.commit("how it is built")
+        r = self.w.pipe("run", "release-checks", "--input", f"release={self.w.release}", KILN_NEXUS_ENABLED="1")
+        self.assertEqual(0, r.code, r.out)
+        self.assertIn("ran with another KILN_NEXUS_ENABLED than docs/kiln/release-notes/", self.asked(NONE))
+
+
+class Proved(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory(prefix="pipe-test-", ignore_cleanup_errors=True)
+        cls.addClassCleanup(tmp.cleanup)
+        cls.w = w = World(f"{tmp.name}/w")
+        cls.addClassCleanup(w.close)
+        w.prepare()
+        cls.path = f"{w.state}/{V}/{w.receipt[:12]}/in/receipt.json"
+        cls.receipt = json.loads(read(cls.path))
+
+    def proof(self, receipt=None, *more):
+        path = self.path
+        if receipt:
+            path = f"{self.w.base}/other.json"
+            put(path, json.dumps(receipt))
+        return self.w.pipe("prove", path, *more)
+
+    def test_the_receipt_names_the_run_and_no_place(self):
+        self.assertRegex(self.receipt["checked"]["run"], "^release-checks-[0-9a-f]{8}-1$")
+        self.assertEqual({"check-sums", "check-cli", f"check-each/kiln-runtime-{V}", f"check-each/kiln-server-{V}"}, {s["step"] for s in self.receipt["checked"]["steps"]})
+        self.assertEqual({"check-sums", "pc-signed", "pc-scan"}, {s["step"] for s in self.receipt["pc-checks"]})
+        self.assertNotIn(self.w.base, read(self.path))
+        self.assertIsNone(next(s for s in self.receipt["pc-checks"] if s["step"] == "pc-scan")["env"])
+        r = self.proof(None, "--input", f"release={self.w.release}")
+        self.assertEqual(0, r.code, r.out)
+        self.assertIn("1 keys hold a value of the machine and are taken as said", r.out)
+
+    def test_one_source_line(self):
+        w = self.w
+        self.addCleanup(w.git, "checkout", "-q", "main")
+        w.git("checkout", "-q", "-b", "other")
+        with open(f"{w.kiln}/pipeline/run/check-cli.sh", "a", encoding="utf-8") as f:
+            f.write("# one more line\n")
+        w.commit("one line")
+        top = w.git("rev-parse", "HEAD")
+        r = self.proof({**self.receipt, "checked": {**self.receipt["checked"], "commit": top}})
+        self.assertEqual(1, r.code, r.out)
+        self.assertIn("WRONG  check-cli: its inputs give the key", r.out)
+
+    def test_one_byte_of_the_folder(self):
+        other = f"{self.w.base}/copy"
+        run("cp", "-a", self.w.release, other)
+        with open(f"{other}/README.txt", "a", encoding="utf-8") as f:
+            f.write(" ")
+        r = self.proof(None, "--input", f"release={other}")
+        self.assertEqual(1, r.code, r.out)
+        self.assertIn("WRONG  release:README.txt: it is another file", r.out)
+
+    def test_a_check_less_and_a_red_one(self):
+        steps = self.receipt["checked"]["steps"]
+        r = self.proof({**self.receipt, "checked": {**self.receipt["checked"], "steps": steps[1:]}})
+        self.assertIn(f"WRONG  {steps[0]['step']}: the commit has this check, the receipt does not", r.out)
+        r = self.proof({**self.receipt, "checked": {**self.receipt["checked"], "steps": [{**steps[0], "verdict": "FAIL"}, *steps[1:]]}})
+        self.assertIn(f"WRONG  {steps[0]['step']}: it is FAIL, and nobody accepted that", r.out)
+
+
+if __name__ == "__main__":
+    unittest.main()
