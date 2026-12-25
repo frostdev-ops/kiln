@@ -586,7 +586,9 @@ for (var y = 0; y < cells.SizeY; y++)
 
 A cell is the material in the low byte (1 to 127 terrain, 128 and up a building's block) and how full it is in the high
 byte; `cells[x, y, z]` counts from `Origin`, the low corner of the first cell. Nothing is kept between calls and the cost
-grows with the box. On a player joined to someone else's server both answer from what that player's own game has streamed
+grows with the box: each answer is two bytes of new memory for each cell, 4 MB for the largest, and while a box is read
+other questions about the same world's cells wait (`GroundHeight` and `ShapeCast` too, also another mod's). So read a large
+box in slices over several frames. How long the largest takes in a running game has not been measured. On a player joined to someone else's server both answer from what that player's own game has streamed
 in: a far place is not loaded there, which says nothing about what the server has. The server needs no mod for it.
 
 ## The playable area and the shroud (kiln#142 G2)

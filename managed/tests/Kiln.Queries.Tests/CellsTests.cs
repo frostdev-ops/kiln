@@ -157,6 +157,26 @@ public sealed unsafe class CellsTests
     }
 
     [Fact]
+    public void A_large_box_that_is_not_loaded_makes_no_room_for_its_cells()
+    {
+        WithBoxTable(_ =>
+        {
+            const int side = Queries.MaxCellsPerSide;
+            var read = Queries.ReadCells(WorldKind.Client, A, side, side, side);
+            Assert.Equal((true, side * side * side, 2), (read.Ok, read.Cells.Length, Boxes));
+            Assert.Equal(ushort.MaxValue, read.Cells.Span[^1]);
+
+            Refusal = "NotLoaded";
+            Queries.ReadCells(WorldKind.Client, A, side, side, side);  // its reason's text is made once
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var far = Queries.ReadCells(WorldKind.Client, A, side, side, side);
+            var made = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal((false, "NotLoaded", 0), (far.Ok, far.Reason, far.Cells.Length));
+            Assert.True(made < 100_000, $"{made} bytes for a no");
+        });
+    }
+
+    [Fact]
     public void Whether_an_area_is_loaded_is_yes_no_or_not_known()
     {
         WithBoxTable(_ =>

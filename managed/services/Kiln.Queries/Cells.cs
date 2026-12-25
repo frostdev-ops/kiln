@@ -123,6 +123,8 @@ public static unsafe partial class Queries
 
     private const double CellMetres = 0.5;
 
+    private const int AskFirstCells = 4096;  // ReadCells asks whether a box of more is loaded before it makes room for it
+
     /// <summary>The largest ball radius and box half size of <see cref="ShapeCast"/>, in metres. Since 0.2.0-dev.33.28.</summary>
     public const double MaxCastSize = 4;
 
@@ -205,7 +207,10 @@ public static unsafe partial class Queries
     /// player's own game draws: terrain and buildings, never creatures, props, placed objects or water. Since 1.0.
     /// <para>All or nothing: a box with one cell the game has not loaded answers <c>NotLoaded</c>, never a box with holes in
     /// it. Nothing is kept: each call reads anew, and the cost grows with the box, so ask for no more than you need and not
-    /// every frame.</para></summary>
+    /// every frame.</para>
+    /// <para>The answer is two bytes of new memory for each cell: 4 MB for the largest box. While a box is read, other
+    /// questions about the same world's cells wait, those of other mods too. Read a large one in slices over several frames.
+    /// A large box that is not loaded costs no such memory.</para></summary>
     /// <param name="world">As <see cref="GroundHeight"/>.</param>
     /// <param name="from">Any point of the first cell: the box's low corner.</param>
     /// <param name="sizeX">Cells along x, 1 to <see cref="MaxCellsPerSide"/>.</param>
@@ -229,7 +234,15 @@ public static unsafe partial class Queries
         if (t == null) throw QueriesCaps.Off(QueriesCaps.Cells);
         var request = BoxRequest(kind, from, sizeX, sizeY, sizeZ);
         var result = new QueriesNative.BoxResult { Size = (uint)sizeof(QueriesNative.BoxResult) };
-        var cells = new ushort[sizeX * sizeY * sizeZ];
+        var count = sizeX * sizeY * sizeZ;
+        if (count > AskFirstCells)
+        {
+            // a mod may ask again and again until the box is loaded: no megabytes for each no
+            CellsAnswer(t->Box(Services.CallerOwner, &request, null, 0, &result), api, result.Reason);
+            if (result.Ok == 0) return new CellBoxReading(false, CellsReason(result.Reason), default, 0);
+            result = new QueriesNative.BoxResult { Size = (uint)sizeof(QueriesNative.BoxResult) };
+        }
+        var cells = new ushort[count];
         fixed (ushort* into = cells)
             CellsAnswer(t->Box(Services.CallerOwner, &request, into, (uint)cells.Length, &result), api, result.Reason);
         return result.Ok == 0
