@@ -8,7 +8,7 @@ Kiln.LocalWeather.DisplayName.get -> string!
 Kiln.LocalWeather.Clear.init -> void
 Kiln.LocalWeather.Deconstruct(out float Clear, out float Rain, out float Snow, out float Blizzard, out uint Revision) -> void
 Kiln.LocalWeather.Equals(Kiln.LocalWeather other) -> bool
-Kiln.LocalWeather.Kind.get -> Kiln.LocalWeatherKind
+Kiln.LocalWeather.Kind.get -> Kiln.PlaceWeatherKind
 Kiln.LocalWeather.LocalWeather() -> void
 Kiln.LocalWeather.LocalWeather(float Clear, float Rain, float Snow, float Blizzard, uint Revision) -> void
 Kiln.LocalWeather.Rain.get -> float
@@ -18,11 +18,6 @@ Kiln.LocalWeather.Revision.init -> void
 Kiln.LocalWeather.Snow.get -> float
 Kiln.LocalWeather.Snow.init -> void
 Kiln.LocalWeather.Strength.get -> float
-Kiln.LocalWeatherKind
-Kiln.LocalWeatherKind.Blizzard = 3 -> Kiln.LocalWeatherKind
-Kiln.LocalWeatherKind.Clear = 0 -> Kiln.LocalWeatherKind
-Kiln.LocalWeatherKind.Rain = 1 -> Kiln.LocalWeatherKind
-Kiln.LocalWeatherKind.Snow = 2 -> Kiln.LocalWeatherKind
 Kiln.WeatherChangedEvent.By.get -> string?
 Kiln.WeatherLayer.HeldBy.get -> string?
 Kiln.WeatherLayer.HeldBy.init -> void
