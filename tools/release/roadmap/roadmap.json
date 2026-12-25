@@ -9625,6 +9625,13 @@
           "text": "A command that takes an item says when the game's items are not read yet.",
           "area": "content",
           "kind": "fix"
+        },
+        {
+          "title": "The first ride and the first crater",
+          "text": "After a start, they should no longer hold the server for a moment.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
