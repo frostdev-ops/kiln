@@ -9458,7 +9458,7 @@
       "gameSize": "Normal size",
       "height": "Height",
       "width": "Width",
-      "widthSaved": "Width (saved only)",
+      "widthHelp": "Players see the width with Kiln {version} or newer; older ones see the height only. The preview here doesn't draw it.",
       "widthFollows": "Follows height",
       "play": "Play voice",
       "presetHint": "A preset sets every part.",

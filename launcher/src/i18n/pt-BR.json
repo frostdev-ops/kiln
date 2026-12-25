@@ -7847,7 +7847,7 @@
       "gameSize": "Tamanho normal",
       "height": "Altura",
       "width": "Largura",
-      "widthSaved": "Largura (apenas salva)",
+      "widthHelp": "A largura aparece com o Kiln {version} ou mais novo; versões anteriores mostram só a altura. Esta prévia não a mostra.",
       "widthFollows": "Segue a altura",
       "play": "Tocar voz",
       "presetHint": "Uma predefinição muda todas as partes.",

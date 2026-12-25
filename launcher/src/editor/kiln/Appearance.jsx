@@ -485,7 +485,8 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
     <>
       <h4 className="ke-lg-title">{t('editor.look.height')}</h4>
       {tiles('height', HEIGHTS, h, keepTile('height', keepWord, !shape, () => onChange(null)))}
-      <h4 className="ke-lg-title">{t('editor.look.widthSaved')}</h4>
+      <h4 className="ke-lg-title">{t('editor.look.width')}</h4>
+      <p className="ke-add-line">{t('editor.look.widthHelp', { version: MIN_KILN.width })}</p>
       {tiles('width', WIDTHS, w, keepTile('width', t('editor.look.widthFollows'), w == null, () => set('width', null)))}
     </>
   );

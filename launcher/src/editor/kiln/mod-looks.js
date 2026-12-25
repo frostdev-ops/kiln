@@ -94,7 +94,7 @@ export const COLOR_KIND_FIELDS = { skin: ['skin'], hair: ['hairColor', 'beardCol
  *  colours and races (ModLooks, CharacterLookBlocks), body parts (Parts) and the body size (Shape) since 33.18; a part in
  *  a mod's place (Places, BodyPlaceBlock) since 33.34. An older runtime drops what it doesn't know when it writes the
  *  layer again, so the editor doesn't write it. */
-export const MIN_KILN = { style: '0.2.0-dev.33.17', layer: '0.2.0-dev.33.18', places: '0.2.0-dev.33.34' };
+export const MIN_KILN = { style: '0.2.0-dev.33.17', layer: '0.2.0-dev.33.18', places: '0.2.0-dev.33.34', width: '0.2.0-dev.33.34' };
 /** What a pick writes: a mod's hairstyle or beard ('hair', 'beard'), a mod's place ('places'), or anything else in the
  *  layer. */
 export const pickNeeds = (what) => (what === 'hair' || what === 'beard' ? MIN_KILN.style : what === 'places' ? MIN_KILN.places : MIN_KILN.layer);

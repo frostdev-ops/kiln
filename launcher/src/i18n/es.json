@@ -7847,7 +7847,7 @@
       "gameSize": "Tamaño normal",
       "height": "Altura",
       "width": "Ancho",
-      "widthSaved": "Anchura (solo se guarda)",
+      "widthHelp": "La anchura se ve con Kiln {version} o posterior; con versiones anteriores solo se ve la altura. Esta vista previa no la muestra.",
       "widthFollows": "Sigue la altura",
       "play": "Reproducir voz",
       "presetHint": "Un preajuste cambia todas las partes.",

@@ -38,7 +38,8 @@
 //    else the character's skin, eyebrow and eye colour. What clothes and gear do to them (`hiddenWith`, `hiddenBy`, Hat
 //    and Hood) is the save's equipment's business, so the preview draws the part that is picked; `hiddenFor` a body fit
 //    (Female, a jaw) is applied.
-//  - Body size (Kiln's look layer `Shape`): keep width in the look and draw height on every axis (`visuals.body_scale`).
+//  - Body size (Kiln's look layer `Shape`): draw height on every axis and keep width in the look (the game draws the width
+//    from 0.2.0-dev.33.34; this preview doesn't, and the size tiles say so).
 // Match body_factor.h for an ordinary unit model. Keep the saved height even when the game
 // cannot represent its squared length as a normal float.
 export function drawnHeight(height) {

@@ -7847,7 +7847,7 @@
       "gameSize": "Normale Größe",
       "height": "Größe",
       "width": "Breite",
-      "widthSaved": "Breite (nur gespeichert)",
+      "widthHelp": "Die Breite sehen Spieler mit Kiln {version} oder neuer; ältere sehen nur die Größe. Die Vorschau hier zeigt sie nicht.",
       "widthFollows": "Folgt der Größe",
       "play": "Stimme abspielen",
       "presetHint": "Eine Vorlage ändert alle Teile.",
