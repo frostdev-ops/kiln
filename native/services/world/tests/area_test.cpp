@@ -362,7 +362,18 @@ void resends() {
     CHECK(!r.any() && std::isnan(r.step(3, 0.8f, 1301)));
     // another factor was set meanwhile: it stays
     CHECK(r.start(3, 7, 0.8f, 2000));
+    CHECK(r.step(3, 0.8f, 2000) == 0.0f);
     CHECK(std::isnan(r.step(3, 0.5f, 2300)) && !r.any());
+    // the server stood still between the call and the next step: the 300 ms run from the first 0, else nothing is resent
+    CHECK(r.start(3, 7, 0.8f, 2400));
+    CHECK(r.step(3, 0.6f, 2900) == 0.0f);
+    CHECK(r.saved(3) == 0.6f);  // the game cut it before the first 0: that is what goes back
+    CHECK(r.step(3, 0.1f, 3199) == 0.0f);
+    CHECK(r.step(3, 0.1f, 3200) == 0.6f && !r.any());
+    // its owner goes before anything was written: nothing is
+    CHECK(r.start(3, 7, 0.1f, 2000));
+    r.retire(7);
+    CHECK(std::isnan(r.step(3, 0.1f, 2016)) && !r.any());
     // the owner retires: back at the next step, before the time is up; another owner's goes on
     CHECK(r.start(3, 7, 1.0f, 3000) && r.start(4, 9, 1.0f, 3000));
     CHECK(r.step(3, 1.0f, 3000) == 0.0f);

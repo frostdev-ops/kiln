@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (kiln.world.area: owner-scoped leases that keep a far area loaded; three hooks add a lease's point to the game's own per-step lists; since 1.0 a resend also writes one player's send factor, 0 for 300 ms and then the old one)
-// gate: raw-function resolves return-address anchor world/DespawnGatherReturn for caller classification
+// gate: raw-function resolves the return-address anchor world/DespawnGatherReturn for caller classification, and the game's two send distances (world/send.radius_near, world/send.radius_far), which are data
 // kiln.world.area (native/core/abi/services/kiln_world_area.h, since 0.2.0-dev.32.14): World.KeepAreaLoaded's native
 // side. The lease table and what the hooks do with a point are area_core.h (host-tested); here they meet the game:
 // the sigdb features world.keep_area.{relevance,creatures,cells} (sigdb/symbols/server.d/world-area.json) and kiln.types'

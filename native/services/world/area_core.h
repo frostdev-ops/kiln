@@ -393,7 +393,7 @@ public:
         One& r = slots_[slot];
         if (r.on) return true;
         if (!factor_readable(factor)) return false;
-        r = One{true, false, owner, factor, now};
+        r = One{true, false, false, owner, factor, now};
         count_.fetch_add(1, std::memory_order_release);
         return true;
     }
@@ -407,8 +407,13 @@ public:
             end(r);
             return NAN;
         }
+        if (!r.begun && !r.ending) {  // the time runs from the first step that writes: a long step in between takes nothing off it
+            r.begun = true;
+            r.since = now;
+            if (factor_readable(current)) r.saved = current;
+        }
         if (!r.ending && now - r.since < kResendHoldMs) return 0.0f;
-        const float back = current <= kResendOursMax ? r.saved : NAN;
+        const float back = r.begun && current <= kResendOursMax ? r.saved : NAN;
         end(r);
         return back;
     }
@@ -433,7 +438,7 @@ public:
 
 private:
     struct One {
-        bool on = false, ending = false;
+        bool on = false, ending = false, begun = false;  // begun: a step has written the 0
         KilnOwner owner = 0;
         float saved = 1.0f;
         uint64_t since = 0;
