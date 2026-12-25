@@ -462,7 +462,8 @@ is empty (the client's own list of the others is below). What a joined client ca
   it works on any server, a vanilla one too. False in the menu and while loading, on a dedicated server and on a game build
   Kiln has not measured (capability `characters.local`). Not yet tried in a running game. Kiln follows the menu's selection
   only when an installed mod uses this call; a native mod calls `local` of `kiln_characters.h` once at its start, before
-  the player picks a character.
+  the player picks a character. The first such mod added while you are in a world gets the character the next time you
+  enter one from the menu.
 
   ```csharp
   if (Client.TryGetCharacter(out var me))
