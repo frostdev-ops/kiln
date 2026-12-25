@@ -734,6 +734,9 @@ def leave():
     planted["parked"][key]["records"].pop()
     check("lost" in unbacked(before, planted, key), f"planted loss in the document: the judge sees it ({unbacked(before, planted, key)})")
     check("doubled" in unbacked(before, {**control, "witness": "planted"}, key), "planted change of the inventory alone: the judge sees it")
+    p.gone()
+    stop()  # a bot back in the same slot on a running server is not read as a new visit (see "rejoin")
+    start("head", "A")
     p.join().ready()
     # room for half: the other half stays for the stop point
     filler = ledger["filler"] if "filler" in ledger else items(p, 80, "filler")
