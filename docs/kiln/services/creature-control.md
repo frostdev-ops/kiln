@@ -138,7 +138,8 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
 spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 0.2.0-dev.33.28 a creature with a rider runs
 exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
-Packs edit these defaults
+To change one creature's speed while it is in the world, set its
+[`TopSpeed`](creatures.md#a-creatures-top-speed-and-its-feet-since-10) (since 1.0). Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
 new spawns take the resolved values. A body already in the world keeps the speed it spawned with, including
 when it takes a new input lease. Zero Look preserves facing input. The most recent accepted command is used once; without a refresh the
