@@ -98,6 +98,36 @@ public sealed record PlayerRules
     /// adds those places to its kept regions (Kiln.Build). Default: on wherever <see cref="BuildOutsideBases"/> is.</summary>
     public bool? KeepBuildsOutsideBases { get; init; }
 
+    // ---- fast travel (since 1.0) ----
+
+    /// <summary>The game's fast travel (the map's, an altar's) may start in the Shroud. The four travel rules are about a
+    /// player on foot: for one seated on a creature the game's own answer stays. The server decides; the player's map
+    /// needs Kiln in their game to offer it too. They do not apply to <see cref="Teleport.To"/>, which never asks.
+    /// Effective rules deny it where rules.json sets <c>allowTravelFromShroud</c> false (<c>travelFromShroud</c>) or this
+    /// build has no travel hook (<c>travelUnavailable</c>). Since 1.0.</summary>
+    public bool? TravelFromShroud { get; init; }
+
+    /// <summary>The game's fast travel may start while the player is falling; as <see cref="TravelFromShroud"/>
+    /// (<c>allowTravelWhileFalling</c>). Since 1.0.</summary>
+    public bool? TravelWhileFalling { get; init; }
+
+    /// <summary>The game's fast travel may start while the glider is open; as <see cref="TravelFromShroud"/>
+    /// (<c>allowTravelWhileGliding</c>; <c>travelWhileGlidingUnavailable</c> where this build has no hook for a travel
+    /// that starts while another action runs). The glide goes on while the travel is cast. Since 1.0.</summary>
+    public bool? TravelWhileGliding { get; init; }
+
+    /// <summary>The game's fast travel may start under water; as <see cref="TravelFromShroud"/>
+    /// (<c>allowTravelUnderWater</c>). Since 1.0.</summary>
+    public bool? TravelUnderWater { get; init; }
+
+    /// <summary>The game's own fast travels (the map's, an altar's) move this player only once the destination is loaded
+    /// on the server, so that they are never put into unloaded ground. After 10 s without that the player stays where
+    /// they are. The server's alone: it works for a player without Kiln too. Not for a player seated on a creature, and
+    /// not for <see cref="Teleport.To"/>, which asks with <see cref="TeleportOptions.WaitForGround"/>. Effective rules
+    /// deny it where this build has no hook for it (<c>travelWaitForGroundUnavailable</c>;
+    /// <see cref="Teleport.CanWaitForGround"/>). Since 1.0.</summary>
+    public bool? TravelWaitForGround { get; init; }
+
     // ---- costs ----
 
     /// <summary>x what placing blocks, terrain and props takes from the inventory (0 = free; free also lifts the
@@ -515,6 +545,9 @@ public sealed record PlayerRules
         FlightVerticalSprintFactor = other.FlightVerticalSprintFactor ?? FlightVerticalSprintFactor,
         NoClip = other.NoClip ?? NoClip,
         SkillCost = other.SkillCost ?? SkillCost,
+        TravelFromShroud = other.TravelFromShroud ?? TravelFromShroud, TravelWhileFalling = other.TravelWhileFalling ?? TravelWhileFalling,
+        TravelWhileGliding = other.TravelWhileGliding ?? TravelWhileGliding, TravelUnderWater = other.TravelUnderWater ?? TravelUnderWater,
+        TravelWaitForGround = other.TravelWaitForGround ?? TravelWaitForGround,
         PlayerCompassDistance = other.PlayerCompassDistance ?? PlayerCompassDistance,
         PlayerNameplateDistance = other.PlayerNameplateDistance ?? PlayerNameplateDistance,
         PlayerNearDistance = other.PlayerNearDistance ?? PlayerNearDistance,
@@ -909,6 +942,22 @@ public sealed record EffectiveRules
     /// <summary>The factor of the game's price that unlocking a skill node costs, 0 to 1 (<see cref="PlayerRules.SkillCost"/>);
     /// 1 when no rule set says. Since mod API 0.2.30.</summary>
     public double SkillCost { get; init; } = 1;
+
+    /// <summary>Fast travel may start in the Shroud (<see cref="PlayerRules.TravelFromShroud"/>). Since 1.0.</summary>
+    public bool TravelFromShroud { get; init; }
+
+    /// <summary>Fast travel may start while falling (<see cref="PlayerRules.TravelWhileFalling"/>). Since 1.0.</summary>
+    public bool TravelWhileFalling { get; init; }
+
+    /// <summary>Fast travel may start while gliding (<see cref="PlayerRules.TravelWhileGliding"/>). Since 1.0.</summary>
+    public bool TravelWhileGliding { get; init; }
+
+    /// <summary>Fast travel may start under water (<see cref="PlayerRules.TravelUnderWater"/>). Since 1.0.</summary>
+    public bool TravelUnderWater { get; init; }
+
+    /// <summary>The game's own fast travels wait until the destination is loaded
+    /// (<see cref="PlayerRules.TravelWaitForGround"/>). Since 1.0.</summary>
+    public bool TravelWaitForGround { get; init; }
     /// <summary>The local viewer's compass radius in metres; null keeps vanilla (200 m).
     /// Since 0.2.0-dev.32.2.</summary>
     public float? PlayerCompassDistance { get; init; }
@@ -945,7 +994,8 @@ public sealed record EffectiveRules
                              !NoLandingRoll &&
                              Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
-                             PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null;
+                             PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null &&
+                             !TravelFromShroud && !TravelWhileFalling && !TravelWhileGliding && !TravelUnderWater && !TravelWaitForGround;
 
     internal RulesNativePart Native => new(
         (FlyAnywhere ? RulesNative.FlyAnywhere : 0) | (BuildOutsideBases ? RulesNative.BuildOutsideBases : 0) |
@@ -1067,6 +1117,11 @@ public sealed record EffectiveRules
                       (FlightPose != FlightPose.Superman ? ", pose: " + FlightPose : "") + (VerticalText is { Length: > 0 } v ? ", " + v : "") + ")");
         if (NoClip) parts.Add(CharacterFlight == CharacterFlightMode.Off && VerticalText is { Length: > 0 } nv ? $"NoClip ({nv})" : "NoClip");
         if (SkillCost != 1) parts.Add(SkillCost == 0 ? "free skills" : $"skills x{SkillCost:0.##}");
+        if (TravelFromShroud) parts.Add("travel from the Shroud");
+        if (TravelWhileFalling) parts.Add("travel while falling");
+        if (TravelWhileGliding) parts.Add("travel while gliding");
+        if (TravelUnderWater) parts.Add("travel under water");
+        if (TravelWaitForGround) parts.Add("travel waits for the ground");
         if (PlayerCompassDistance is { } compass) parts.Add($"player compass {compass:0.##} m");
         if (PlayerNameplateDistance is { } nameplate) parts.Add($"player nameplate {nameplate:0.##} m");
         if (PlayerNearDistance is { } near) parts.Add($"player near {near:0.##} m");
@@ -1201,6 +1256,11 @@ internal static class RulesMath
             FlightVerticalSprintFactor = InFloat(Last(sets.Select(s => s.Rules.FlightVerticalSprintFactor)) ?? RulesNativePart.DefaultFlightVerticalSprint),
             NoClip = Switch(r => r.NoClip),
             SkillCost = Smallest(r => r.SkillCost),
+            TravelFromShroud = Switch(r => r.TravelFromShroud),
+            TravelWhileFalling = Switch(r => r.TravelWhileFalling),
+            TravelWhileGliding = Switch(r => r.TravelWhileGliding),
+            TravelUnderWater = Switch(r => r.TravelUnderWater),
+            TravelWaitForGround = Switch(r => r.TravelWaitForGround),
             PlayerCompassDistance = Distance(r => r.PlayerCompassDistance),
             PlayerNameplateDistance = Distance(r => r.PlayerNameplateDistance),
             PlayerNearDistance = Distance(r => r.PlayerNearDistance),
@@ -1371,7 +1431,8 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     double MinSkillCost = 0, bool AllowIgnoreTooFarAway = true, bool AllowIgnoreAreaOccupied = true, bool AllowIgnoreSurfaceAngle = true,
     bool AllowIgnoreTerrainMaterial = true, bool AllowBuildInWater = true, bool AllowActiveAltarPlacement = true,
     bool AllowIgnoreActiveAltarRemovalInhibitors = true, double MaxToolRadius = PlayerRules.ToolRadiusLimit,
-    bool AllowMineAnyMaterial = true)
+    bool AllowMineAnyMaterial = true, bool AllowTravelFromShroud = true, bool AllowTravelWhileFalling = true,
+    bool AllowTravelWhileGliding = true, bool AllowTravelUnderWater = true)
 {
     public static readonly RulesLimits Default = new();
 
@@ -1494,6 +1555,10 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
                 ? e.CharacterFlight : CharacterFlightMode.Off,
             NoClip = Cap(e.NoClip, AllowNoClip, "noClip"),
             SkillCost = Math.Max(e.SkillCost, SkillCostFloor),
+            TravelFromShroud = Cap(e.TravelFromShroud, AllowTravelFromShroud, "travelFromShroud"),
+            TravelWhileFalling = Cap(e.TravelWhileFalling, AllowTravelWhileFalling, "travelWhileFalling"),
+            TravelWhileGliding = Cap(e.TravelWhileGliding, AllowTravelWhileGliding, "travelWhileGliding"),
+            TravelUnderWater = Cap(e.TravelUnderWater, AllowTravelUnderWater, "travelUnderWater"),
         };
         if (e.SkillCost < SkillCostFloor) denied.Add("skillCost");
         if (Math.Max(Math.Max(e.DigRadius, e.RakeRadius), Math.Max(e.OvergrowthRadius, e.DecayRadius)) > ToolRadiusCap) denied.Add("toolRadius");

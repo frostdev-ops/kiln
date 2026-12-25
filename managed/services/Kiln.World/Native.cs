@@ -33,7 +33,7 @@ internal static unsafe class WorldNative
         public float YawDeg;
         public uint SpawnPoint;
         public uint Flags;
-        public uint Reserved;
+        public uint WaitMs;
         public delegate* unmanaged[Cdecl]<TeleportResult*, void*, void> Callback;
         public void* User;
     }

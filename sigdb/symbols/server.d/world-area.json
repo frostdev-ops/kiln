@@ -21,6 +21,12 @@
         { "scope": { "symbol": "world/ObserverList", "size": 1280 }, "pattern": "41 FE C9 41 80 F9 {world/hot.count:d8} 0F 83 ?? ?? ?? ?? 48 8B 87 {world/storage.send_states:d32} 48 85 C0 0F 84 ?? ?? ?? ?? 4C 8B C1 48 8B 48 {world/send_states.count:d8} 48 85 C9 0F 84 ?? ?? ?? ?? 48 8B 40 {world/send_states.data:d8} ?? ?? ?? ?? ?? ?? ?? 44 38 48 {world/send_state.player:d8} 74 ?? 49 FF C0 48 05 {world/send_state.stride:d32} 4C 3B C1 72 ?? E9 ?? ?? ?? ?? 80 38 00 F3 0F 10 88 {world/send_state.factor:d32}" }
       ]
     },
+    "@world/ObserverList.radius": {
+      "comment": "the two send distances the factor scales, loaded before the loop over the players (movss xmm2 and xmm3 from the image's constants, 100 and 200 m on every build read). Only Players.SendRangeOf's metres use them, so no feature lists them: a build that loses them reports 0",
+      "find": [
+        { "scope": { "symbol": "world/ObserverList", "size": 1280 }, "pattern": "0F 86 ?? ?? ?? ?? F3 0F 10 15 {world/send.radius_near:rel32} 4C 8D BA ?? ?? ?? ?? F3 0F 10 1D {world/send.radius_far:rel32}" }
+      ]
+    },
     "world/DespawnCheck": {
       "comment": "the creature despawn check (conditional_despawn), Town Portals 2.0.4's pattern (portal_travel.cpp 1711)",
       "find": [
@@ -93,6 +99,19 @@
     "world/scene_cell.size": { "value": 256, "comment": "metres a scene cell (Town Portals 2.0.4, portal_travel.cpp CellRect: index % columns * 256, index / columns * 256)" }
   },
   "features": {
+    "world.resend": {
+      "symbols": [
+        "world/ObserverList"
+      ],
+      "constants": [
+        "world/storage.send_states",
+        "world/send_states.count",
+        "world/send_states.data",
+        "world/send_state.player",
+        "world/send_state.stride",
+        "world/send_state.factor"
+      ]
+    },
     "world.keep_area.relevance": {
       "symbols": [
         "world/ObserverList"

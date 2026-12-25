@@ -451,10 +451,17 @@ internal static class ProtectedTrips
                 As(t.Mod, () => t.Move = Teleport.To(p, t.Handle.Target, new TeleportOptions
                 {
                     FindGround = t.Options.FindGround, YawDegrees = t.Options.YawDegrees, Checkpoint = t.Options.Checkpoint,
+                    // where the game can: not put down before the server has loaded the place (the trip then waits for
+                    // the player's own game as before). Loaded or not after the wait, the trip goes on.
+                    WaitForGround = Teleport.CanWaitForGround, OnGroundTimeout = TeleportGroundTimeout.Land,
                 }));
                 break;
             case TripAction.MoveBack:
-                As(t.Mod, () => t.Move = Teleport.To(p, t.Handle.Start, new TeleportOptions { FindGround = true, Checkpoint = t.Options.Checkpoint }));
+                As(t.Mod, () => t.Move = Teleport.To(p, t.Handle.Start, new TeleportOptions
+                {
+                    FindGround = true, Checkpoint = t.Options.Checkpoint,
+                    WaitForGround = Teleport.CanWaitForGround, OnGroundTimeout = TeleportGroundTimeout.Land,
+                }));
                 break;
             case TripAction.Restore:
                 As(t.Mod, () => t.Set!.Update(LandingRules));

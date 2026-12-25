@@ -77,11 +77,69 @@ kind answers false (a rock's `MiningNode`, for example; `Harvesting.TargetOf` is
 - FindGround corrects only about ±10 m vertically; otherwise the entity lands on the raw target (`RawTarget`). Enemies
   moved far from every player are despawned by the game within a second (EMF); villagers are fine.
 - No travel show. `Teleport.To` is the move the game's own travel ends with (kiln.world's program adds the game's
-  `Teleport` component: the same move, replication and `TeleportCount`), not the travel before it. There is no spell
-  effect and no cast animation: the game plays those when a player's own `TeleportAction` input (`TeleporterType`
-  `Normal`) starts a trip, and Kiln never writes that input. For a show, play it first (`Vfx.PlayOn`,
-  `Abilities.PlaySequence`) and teleport after. An option that starts the game's own travel is not in Kiln yet: it needs
-  hooks in the player program and in the teleport's apply, and a game client to check the visuals.
+  `Teleport` component: the same move, replication and `TeleportCount`), not the travel before it. For the travel action
+  itself use `Teleport.Cast` (since 1.0, below).
+- **Exactly there** (since 1.0). `TeleportOptions.Exact` lands on the target itself: no ground search (`FindGround` is
+  ignored), `ToEntity` uses the other entity's own place instead of 1.5 m beside it, and `ToSpawnPoint` the spawn
+  point's own place instead of a landing pad.
+- **Waiting for the ground** (since 1.0). With `TeleportOptions.WaitForGround` the entity is moved only once the
+  destination is loaded on the server, so it is never put into ground that is not there yet. For a player the game
+  starts loading the place while it waits. Nothing loads it for other entities: they go only where the ground is loaded
+  already. A player on a creature is moved as before.
+
+```csharp
+var r = await Teleport.To(player, far, new TeleportOptions { WaitForGround = true, GroundWait = TimeSpan.FromSeconds(20) });
+if ((r.Flags & TeleportFlags.NotLoaded) != 0) Log.Info("the place did not load in time: not moved");
+```
+
+- The wait is 10 s unless `GroundWait` says otherwise (up to 60 s). `OnGroundTimeout` says what happens then: `Stay`
+  (the default: not moved, `Failed` with `TeleportFlags.NotLoaded`) or `Land` (moved as without the option). Nobody is
+  ever left in the air waiting. Where a build cannot do it, `Teleport.CanWaitForGround` is false and such a teleport is
+  refused. A player's own rules can ask for it on the game's travels:
+  [`PlayerRules.TravelWaitForGround`](rules.md#fast-travel). `ProtectedTeleport` uses it where it is there.
+
+### Travel actions: the game's own cast (since 1.0)
+`Teleport.Cast(player, target, options)` (server, tick thread) makes a player do what they do after picking a place on
+the map: the character casts for a few seconds, can be interrupted as then, and arrives at `target`. A player without
+Kiln sees the same. It returns a `TeleportCast` at once; `await cast.Completion` waits for the end.
+
+```csharp
+var cast = Teleport.Cast(player, home, new TeleportCastOptions { FindGround = true });
+await cast.Completion;                              // Arrived or Canceled
+if (cast.State == TeleportCastState.Canceled) Log.Info($"not home: {cast.End} {cast.Reason}");
+
+Events.On<TeleportCastEvent>(e =>                   // every travel, the game's own from the map and altars too
+{
+    if (e.State != TeleportCastState.Landing) return;
+    if (e.Cast.Target is { } to && Forbidden(to)) e.Cast.Cancel();   // or e.Cast.SetTarget(elsewhere)
+});
+```
+
+- **States:** `Waiting` (asked for), `Casting`, `Landing` (the game moves the player in its next step), then `Arrived`
+  or `Canceled`. `End` says why: `Refused`, `ByMod`, `Hit` (broken off and the player lost health), `Moved`,
+  `Interrupted`, `Died`, `Left`, `Mounted`, `Stopped`, `Busy`.
+- **One at a time,** as in the game. A second `Cast` for the same player is refused (`Busy`) unless
+  `TeleportCastOptions.Replace` is set: then the running action goes to the new target, the game's own too.
+- **Travel rules.** A mod's cast starts in the Shroud, while falling and under water too. With
+  `RespectTravelRules = true` the game may refuse it as it refuses a map travel (`End = Refused`, `Refused` says which
+  rule), with the player's four travel switches (`PlayerRules.TravelFromShroud` and the others) counted. While gliding or in a long fall the game refuses it
+  unless the player has the matching switch.
+- **Cancel** takes effect at the landing: the character plays the action to its end and stays where it is.
+- **Breaking off.** When the game breaks an action off (a hit, a jump, a dodge) Kiln sees it because no move comes; the
+  event follows within 7 s of the start.
+- **Riders:** a player seated on a creature gets no cast.
+- **Waiting for the ground.** `TeleportCastOptions.WaitForGround`, with `GroundWait` and `OnGroundTimeout` as for
+  `Teleport.To`: after the action the player is moved only once the destination is loaded. With `Stay` the cast then
+  ends `Canceled` with `End = NotLoaded`.
+- **The game's own travels** are followed only while a `TeleportCastEvent` handler is subscribed;
+  `Teleport.CurrentCast(player)` reads the one that runs. At the landing Kiln.Gameplay's `TeleportEvent` still comes,
+  with the target a cast set.
+- **A build without it:** `Teleport.CanCast` is false, `Cast` gives a canceled cast with a reason, and subscribing to
+  `TeleportCastEvent` throws `KilnUnavailableException("world.travel_casts")`. Nothing is hooked until somebody casts or
+  subscribes.
+- Native mods: `kiln.world.travel` (`kiln_world_travel.h`), `cast`, `cast_read`, `cast_of`, `cast_set_target`,
+  `cast_cancel`, `cast_watch`. How it works in the game: [docs/re/world.md](../../re/world.md#the-travel-action-since-10).
+  Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way.
 
 ### Tracked writes
 Since 0.2.0-dev.27. `World.TryRead` hands out a copy and `World.WriteRaw` (before: `TryWrite`) stores bytes straight

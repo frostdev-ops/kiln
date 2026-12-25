@@ -582,10 +582,27 @@ public sealed class RulesPolicy
     [Comment("The lowest skill unlock cost factor rules may set, 0..1 (0 free, 0.5 half, 1 = skill-cost rules off).")]
     public double MinSkillCost { get; set; }
 
+    /// <summary>Players may fast travel out of the Shroud where a rule asks (<see cref="PlayerRules.TravelFromShroud"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel out of the Shroud where a mod's rule asks (TravelFromShroud).")]
+    public bool AllowTravelFromShroud { get; set; } = true;
+
+    /// <summary>Players may fast travel while falling where a rule asks (<see cref="PlayerRules.TravelWhileFalling"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel while falling where a mod's rule asks (TravelWhileFalling).")]
+    public bool AllowTravelWhileFalling { get; set; } = true;
+
+    /// <summary>Players may fast travel while gliding where a rule asks (<see cref="PlayerRules.TravelWhileGliding"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel while gliding where a mod's rule asks (TravelWhileGliding).")]
+    public bool AllowTravelWhileGliding { get; set; } = true;
+
+    /// <summary>Players may fast travel under water where a rule asks (<see cref="PlayerRules.TravelUnderWater"/>). Default true. Since 1.0.</summary>
+    [Comment("Players may fast travel under water where a mod's rule asks (TravelUnderWater).")]
+    public bool AllowTravelUnderWater { get; set; } = true;
+
     internal RulesLimits Limits => new(AllowFlyAnywhere, AllowBuildOutsideBases, AllowIgnoreNoBuildZones, AllowIgnoreEnemiesNearby,
         AllowBuildInShroud, AllowIgnoreBasePermissions, AllowInvulnerable, MinBuildCost, MaxDigDamage, MaxStaminaFloor, MaxHealthFloor,
         MaxManaFloor, AllowWater, AllowFreezeShroudTimer, MaxShroudFloor, AllowUnlimitedGliding, AllowGlideBoost, MaxGlideSpeed,
         AllowNoFallDamage, AllowFreeCrafting, AllowKeepConsumables, AllowCharacterFlight, AllowGlideSteer, MaxGlideSteerAngle,
         AllowNoClip, MinSkillCost, AllowIgnoreTooFarAway, AllowIgnoreAreaOccupied, AllowIgnoreSurfaceAngle, AllowIgnoreTerrainMaterial,
-        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors, MaxToolRadius, AllowMineAnyMaterial);
+        AllowBuildInWater, AllowActiveAltarPlacement, AllowIgnoreActiveAltarRemovalInhibitors, MaxToolRadius, AllowMineAnyMaterial,
+        AllowTravelFromShroud, AllowTravelWhileFalling, AllowTravelWhileGliding, AllowTravelUnderWater);
 }

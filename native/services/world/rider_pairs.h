@@ -29,5 +29,7 @@ void publish(std::span<const Pair> pairs);
 bool any();
 // The riders of this body, ordered by their entity id; none for a body nobody sits on. Valid until the next publish.
 std::span<const Pair> riders_of(KilnEntity mount);
+// Whether this entity sits on somebody.
+bool is_rider(KilnEntity rider);
 
 }  // namespace kw::pairs

@@ -277,10 +277,14 @@ struct Layout {
     int64_t cell_grid = -1, grid_columns = -1, cell_index = -1, cell_size = -1;
 };
 
+// What reading and writing a player's send factor needs.
+inline bool send_layout_ok(const Layout& L) {
+    return L.send_states >= 0 && L.states_data >= 0 && L.states_count >= 0 && L.state_stride > 0 && L.state_player > 0 &&
+           L.state_factor > 0 && L.state_factor + 4 <= L.state_stride && L.state_player < L.state_stride;
+}
 inline bool relevance_layout_ok(const Layout& L) {
     return L.hot_x >= 0 && L.hot_z >= 0 && L.hot_set >= 0 && L.hot_stride >= 9 && L.hot_count > 0 && L.hot_count <= 64 &&
-           L.send_states >= 0 && L.states_data >= 0 && L.states_count >= 0 && L.state_stride > 0 && L.state_player > 0 &&
-           L.state_factor > 0 && L.state_factor + 4 <= L.state_stride && L.state_player < L.state_stride;
+           send_layout_ok(L);
 }
 inline bool creatures_layout_ok(const Layout& L) {
     // kiln-game-value: sigdb @world/DespawnGather.list: the hook reads the list's data pointer at its start, so the captured
@@ -338,6 +342,16 @@ inline float send_factor(const uint8_t* data, uint64_t count, uint32_t slot, con
     }
     return NAN;
 }
+// Where that factor lies, to write it; null when the player has no send state in use.
+inline uint8_t* send_factor_at(uint8_t* data, uint64_t count, uint32_t slot, const Layout& L) {
+    if (!data || count > kMaxSendStates) return nullptr;
+    for (uint64_t i = 0; i < count; ++i) {
+        uint8_t* s = data + i * static_cast<uint64_t>(L.state_stride);
+        // kiln-game-value: sigdb @world/ObserverList.send pins the in-use byte at the state's start (cmp byte [rax],0)
+        if (s[0] != 0 && s[L.state_player] == slot) return s + L.state_factor;
+    }
+    return nullptr;
+}
 // Whether player `slot` has a send state in use (the player is in the game).
 inline bool player_present(const uint8_t* data, uint64_t count, uint32_t slot, const Layout& L) {
     return !std::isnan(send_factor(data, count, slot, L));
@@ -345,6 +359,93 @@ inline bool player_present(const uint8_t* data, uint64_t count, uint32_t slot, c
 // Town Portals 2.0.4 leaves the hot point to the game while the player's factor is under 1 (the game already sends
 // that player less: its game cannot keep up). A factor that is not one (none, NaN) does not hold the point back.
 inline bool send_shrunk(float factor) { return factor >= 0.05f && factor < 0.999f; }
+
+// One of the game's send distances, read from the constant the observer list loads; 0 when it is not a distance.
+inline float send_metres(const float* at) {
+    float v = 0;
+    if (at) std::memcpy(&v, at, sizeof(v));
+    return v > 0 && v < 1e6f ? v : 0;  // kiln-game-value: not a game value: a plausibility bound on what was read
+}
+
+// ---- everything near, sent again (since 1.0) ----------------------------------------------------------------------
+// Town Portals 2.0.14 (GreeneyeDS / Greeneye0, MIT; src/portal_travel.cpp RunResync): a player's send factor held at 0
+// for a moment takes away everything that is not always sent; when the factor goes back, the game sends it all anew.
+
+// kiln-game-value: not a game value: how long the factor is held, Town Portals 2.0.4's kResyncHoldMs
+constexpr uint64_t kResendHoldMs = 300;
+// kiln-game-value: not a game value: the game raises a 0 to its least factor (a tenth) each step; up to here the factor
+// is still what was made of Kiln's 0, above it somebody else set another and it stays
+constexpr float kResendOursMax = 0.15f;
+constexpr uint32_t kResendSlots = 64;  // as many as a send state can name here
+
+// A float that can be a send factor: outside this the captured offset is not the factor (Town Portals 2.0.4's bound).
+// kiln-game-value: not a game value: Kiln's own plausibility bound of the float read
+inline bool factor_readable(float f) { return f >= 0.05f && f <= 1.05f; }
+
+// At most one resend per player slot. Any thread; step() runs once per game step before the game reads the factors.
+class Resends {
+public:
+    // Starts one. True also while one already runs for the slot: that one sends everything anew when it ends, which is
+    // after this call too. False: not a slot, or `factor` (as read now) is not a send factor.
+    bool start(uint32_t slot, KilnOwner owner, float factor, uint64_t now) {
+        if (slot >= kResendSlots) return false;
+        std::lock_guard lock(mu_);
+        One& r = slots_[slot];
+        if (r.on) return true;
+        if (!factor_readable(factor)) return false;
+        r = One{true, false, owner, factor, now};
+        count_.fetch_add(1, std::memory_order_release);
+        return true;
+    }
+    // What to write over the factor read now (`current`: NaN when the player has no send state any more). NaN: nothing.
+    float step(uint32_t slot, float current, uint64_t now) {
+        if (slot >= kResendSlots) return NAN;
+        std::lock_guard lock(mu_);
+        One& r = slots_[slot];
+        if (!r.on) return NAN;
+        if (std::isnan(current)) {  // the player is gone, and their factor with them
+            end(r);
+            return NAN;
+        }
+        if (!r.ending && now - r.since < kResendHoldMs) return 0.0f;
+        const float back = current <= kResendOursMax ? r.saved : NAN;
+        end(r);
+        return back;
+    }
+    // Its owner is gone: its resends give the factor back at the next step.
+    void retire(KilnOwner owner) {
+        std::lock_guard lock(mu_);
+        for (One& r : slots_)
+            if (r.on && r.owner == owner) r.ending = true;
+    }
+    // The factor a running resend will put back; NaN when none runs for the slot.
+    float saved(uint32_t slot) const {
+        if (slot >= kResendSlots) return NAN;
+        std::lock_guard lock(mu_);
+        return slots_[slot].on ? slots_[slot].saved : NAN;
+    }
+    bool any() const { return count_.load(std::memory_order_acquire) != 0; }  // no lock
+    void clear() {  // the server world is gone, and the factors with it
+        std::lock_guard lock(mu_);
+        for (One& r : slots_) r = One{};
+        count_.store(0, std::memory_order_release);
+    }
+
+private:
+    struct One {
+        bool on = false, ending = false;
+        KilnOwner owner = 0;
+        float saved = 1.0f;
+        uint64_t since = 0;
+    };
+    void end(One& r) {
+        r.on = false;
+        count_.fetch_sub(1, std::memory_order_release);
+    }
+    mutable std::mutex mu_;
+    One slots_[kResendSlots];
+    std::atomic<uint32_t> count_{0};
+};
 
 // One player's hot point (12 bytes at `point`): set to the point's whole metres unless the game set it this step. True
 // when it was written.
