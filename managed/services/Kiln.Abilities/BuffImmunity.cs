@@ -305,7 +305,8 @@ public static partial class Abilities
     /// tick), and when it comes by another path (a food's or a potion's buff, a buff type's timed follow-up, ground,
     /// weather, hunger: the game applies those without that native) or the target already has it, Kiln takes it off
     /// through the game's own removeBuff as soon as it sees it (a step later; <see cref="BuffGainedEvent"/> and
-    /// <see cref="BuffEndedEvent"/> see it come and go), and again every 30 steps while the target still has it. <paramref name="buff"/> takes a <c>GameBuffs.Ids.X</c> id, a <see cref="BuffId"/> or a buff's GUID. The
+    /// <see cref="BuffEndedEvent"/> see it come and go), and again every 30 steps while the target still has it. A buff the ground
+    /// gives at every step (tar) comes back after each removal, so it still shows while the target stands there. <paramref name="buff"/> takes a <c>GameBuffs.Ids.X</c> id, a <see cref="BuffId"/> or a buff's GUID. The
     /// immunity holds until it is disposed, its mod unloads, the target leaves the world (a player: as the player leaves),
     /// or the world stops (<see cref="BuffImmunity.EndedBy"/>). Several immunities to the same buff are fine; the buff stays off while any
     /// holds. Tick thread, server. Since 0.2.0-dev.32.37.</summary>
