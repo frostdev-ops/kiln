@@ -15,7 +15,7 @@ namespace Kiln;
 /// <see cref="WornLook.Bones"/>; a <see cref="BoneClipBlock"/> moves its bones, and <see cref="CharacterBones"/> turns them by
 /// code. Its full name is <c>mod:block</c>, its bones are <c>mod:block/bone</c>. Needs <c>clients: mod</c>.
 /// Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url), BlockClients(ClientsLevel.Mod)]
 public sealed record BoneSetBlock : IBlock
 {
     /// <summary>The set's name as players read it. Null: the block's name.</summary>
@@ -35,7 +35,7 @@ public sealed record BoneSetBlock : IBlock
 /// <summary>A clip for bones: a bone set's own, the player's, or both, laid over what the game plays. Kiln plays it while the
 /// player is in <see cref="While"/>'s state, or a mod starts it with <see cref="CharacterBones.Play"/>. Its full name is
 /// <c>mod:block</c>. Needs <c>clients: mod</c>. Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url), BlockClients(ClientsLevel.Mod)]
 public sealed record BoneClipBlock : IBlock
 {
     /// <summary>The clip's name as players read it. Null: the block's name.</summary>
@@ -118,6 +118,9 @@ internal static partial class Compiler
     // u8 joint numbers: the player's 102 and at most 153 of a mod's own
     private const int MaxOwnBones = 153;
 
+    /// <summary>Tests: whether this game draws, so that the cooked files are read.</summary>
+    internal static Func<bool> BonesDrawnHere = () => BlocksBridge.IsClient;
+
     /// <summary>The set a compiled boneSets handle stands for, before it is in the catalogue too.</summary>
     private static readonly ConditionalWeakTable<BlockHandle, BoneSetEntry> BoneSetsCompiled = new();
 
@@ -155,7 +158,7 @@ internal static partial class Compiler
             if (bones.Count > MaxOwnBones) throw new BlockError(ctx.Block, "model", $"{s.Model} has {bones.Count} bones of its own: a set takes {MaxOwnBones}");
         }
         CheckSwing(ctx, s, gltf, swinging);
-        if (file != null && BlocksBridge.IsClient)
+        if (file != null && BonesDrawnHere())
         {
             var path = Cooked(ctx, mod, name + ".kbones");
             if (!File.Exists(path))
@@ -303,7 +306,7 @@ internal static partial class Compiler
             }
             if (moved.Count == 0) throw new BlockError(ctx.Block, c.Bones == null ? "gltf" : "bones", $"{c.Gltf} moves none of the bones the clip may move");
         }
-        if (file != null && BlocksBridge.IsClient)
+        if (file != null && BonesDrawnHere())
         {
             var path = Cooked(ctx, mod, name + ".kbclip");
             if (!File.Exists(path))
