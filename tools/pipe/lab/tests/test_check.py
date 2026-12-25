@@ -56,6 +56,8 @@ class Check(world.World):
             ("new  = true", 'new  = true\nalso = ["Ours/x"]', "Ours/x", "dashes only"),
             ("[[fact]]", '[[step]]\ndo = "restart"\nover = true\n[[fact]]', "over goes with kiln", ""),
             ("[[fact]]", '[[step]]\ndo = "restart"\nnew = true\nback_to = 1\n[[fact]]', "new or back_to", ""),
+            ("[[fact]]", '[[step]]\ndo = "restart"\nwithout = ["lab-agnt"]\n[[fact]]', "lab-agnt", "lab-agent"),
+            ("[[fact]]", '[[step]]\ndo = "restart"\nwithout = ["files"]\n[[fact]]', "without 'files'", "none of its files"),  # it has no folder files/
             ("[[fact]]", '[[step]]\nwho = "A"\ndo = "command"\nline = "x"\nmod = "keper"\n[[fact]]', "keper", ""),
             ("schema  = 1", "schema  = 2", "schema", ""),
             ("limit_s = 20", "limit_s = 0", "limit_s", ""),

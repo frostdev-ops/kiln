@@ -313,6 +313,8 @@ class Parts:
                 elif f["mode"] == "folder":
                     dst.mkdir(exist_ok=True)
                 elif copied(rel, f["size"]):
+                    if os.path.lexists(dst):  # a copy would go through a link into the other part
+                        raise FileExistsError(rel)
                     shutil.copyfile(src, dst)
                     os.chmod(dst, 0o755 if f["mode"] == "555" else 0o644)
                 else:

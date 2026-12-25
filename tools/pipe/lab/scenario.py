@@ -439,8 +439,9 @@ class Checker:
                 self.waited(st, st["fields"])
             if do == "pause":
                 self.step_wrong(st, f"it waits {st['fields'].get('seconds', '?')} s without an event, because: {st['fields'].get('why', '?')}", level="note")
-            if do == "restart" and any(m not in self.s.mods for m in st["fields"].get("without") or [] if isinstance(m, str)):
-                self.step_wrong(st, "without names a mod that is not in [server] mods", "without")
+            there = [*self.s.mods, *self.s.also, *(["files"] if self.s.files else [])]
+            if do == "restart" and (none := [m for m in st["fields"].get("without") or [] if isinstance(m, str) and m not in there]):
+                self.step_wrong(st, f"without {none[0]!r}: it is no mod of [server] mods and none of its files" + like(none[0], there), "without")
             if do == "restart" and st["fields"].get("over") and "kiln" not in st["fields"]:
                 self.step_wrong(st, "over goes with kiln = \"this\" or \"last\": which files are unzipped?", "over")
             if do == "restart" and st["fields"].get("new") and "back_to" in st["fields"]:

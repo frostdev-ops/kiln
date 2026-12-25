@@ -62,6 +62,38 @@ class Files(world.Running):
         self.assertEqual(r["verdict"], "PASS", said)
         self.assertEqual(r["health"]["starts"][0]["mods"], ["finished"])
 
+    def test_they_go_and_come_back(self):
+        """What an owner put there is taken out for one start, and in for the next. What the server wrote beside it stays."""
+        script = '''
+def what_lies(lab):
+    mods = lab.bench.folder / "mods"
+    (mods / "beside/written.txt").parent.mkdir(parents=True, exist_ok=True)
+    (mods / "beside/written.txt").write_text("by the server")
+    return sorted(str(p.relative_to(mods)) for p in mods.rglob("*"))
+'''
+        look = '[[step]]\ndo = "what_lies"\nas = "{}"\n'
+        again = '[[step]]\ndo = "restart"\nwithout = {}\n'
+        steps = look.format("both") + again.format('["files"]') + look.format("theirs") + again.format('["files", "ours"]') + look.format("empty") + \
+            again.format("[]") + look.format("back")
+        facts = {"both": ["beside", "beside/written.txt", "mine", "mine/a.json", "theirs", "theirs/b.json"], "theirs": ["beside", "beside/written.txt", "theirs", "theirs/b.json"],
+                 "empty": ["beside", "beside/written.txt"], "back": ["beside", "beside/written.txt", "mine", "mine/a.json", "theirs", "theirs/b.json"]}
+        text = plain(also=["ours"]).replace("limit_s = 20", "limit_s = 40").partition("[[step]]")[0] + steps + "".join(
+            f"[[fact]]\nid = \"{name}\"\nexpect = '{name} == {json.dumps(want)}'\n" for name, want in facts.items())
+        folder = self.scenario(text, script)
+        world.put(folder / "files/mods/mine/a.json", "mine")
+        world.put(self.tmp / "theirs/mods/theirs/b.json", "theirs")
+        r, said = self.run_lab("--also", f"ours={self.tmp}/theirs")
+        self.assertEqual(r["verdict"], "PASS", said)
+
+    def test_a_file_that_kiln_brings_too(self):
+        """Which of the two should lie there? And a copy would write through the link into Kiln's own part."""
+        folder, name = self.scenario(plain()), "kiln/stamp.json"
+        world.put(folder / "files" / name, "another one")
+        code, said = self.pipe("run")
+        self.assertEqual(code, 4, said)
+        self.assertIn(f"{name} comes from part files/", said)
+        self.assertEqual(sorted(len(p.read_text()) for p in self.store.rglob("stamp.json")), sorted([len("another one"), len(json.dumps(dict(stamp=world.STAMP)))]))
+
     def test_a_wait_in_a_step_ends(self):
         script = '''
 def patience(lab):

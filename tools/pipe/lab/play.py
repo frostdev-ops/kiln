@@ -157,6 +157,7 @@ class Lab:
         try:
             self.labbot = Watched(port, name="lab", timeout=ANSWER_S)
         except self.lib.NoAnswer as exc:
+            self.there()
             raise ServerGone(f"the control channel does not answer: {exc}") from None
         except self.lib.LabBotError as exc:
             raise Broken(f"the control channel refused the lab: {exc}") from None

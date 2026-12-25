@@ -288,7 +288,7 @@ class Bench:
         self.scenario, self.record, self.parted, self.parts, self.room = scenario, record, parted, parts, room
         self.folder, self.prefix, self.evidence, self.ports, self.say = Path(folder) / "server", Path(folder) / "prefix", Path(evidence), ports, say
         self.worlds = Path(folder) / "worlds"
-        self.keeper, self.grace_s, self.unclean = None, grace_s, ""
+        self.keeper, self.grace_s, self.unclean, self.there = None, grace_s, "", set()
         self.cpu_s, self.peak_mb, self.out, self.stats = 0.0, 0, set(), []
 
     # ---- its folder ----
@@ -309,20 +309,18 @@ class Bench:
             self.parts.lay(p.snapshot, k / "data/boot-gamedata" / p.snapshot.key.split("@")[0])
         if p.world:
             self.parts.lay(p.world, self.folder / "savegame", copy=["*"])
-        for x in p.more:
-            self.parts.lay(x, self.folder, copy=["*"])  # a loader and a mod may write beside a mod
         (self.folder / "logs").mkdir(exist_ok=True)
         q, lab = self.ports
         self.put("enshrouded_server.json", dict(name=f"lab {self.scenario.id}", saveDirectory="./savegame", logDirectory="./logs", ip="127.0.0.1", queryPort=q,
                                                 slotCount=max(4, len(self.scenario.players)), voiceChatMode="Proximity", enableVoiceChat=False, enableTextChat=True,
                                                 userGroups=[dict(name=name, password=secrets.token_hex(8), **{r: may for r in RIGHTS}, reservedSlots=0) for name, may in GROUPS.items()]))
+        self.put_mods(())
         if not p.kiln:
             return
         self.put("kiln/config/network.json", dict(labPort=lab))
         self.open_to_bots()
         for rel, content in self.scenario.config.items():
             self.put(rel, content)
-        self.put_mods(())
 
     def open_to_bots(self):
         """The one setting of a lab: players without Kiln may join."""
@@ -371,13 +369,30 @@ class Bench:
         os.replace(tmp, path)
 
     def put_mods(self, without):
-        """Exactly the scenario's mods, except those that are left out this time."""
+        """Exactly the scenario's mods and the files that an owner puts there, except those that are left out this time."""
         self.out = set(without)
+        for x in self.parted.more:
+            name = x.key.rpartition("@")[0] or "files"
+            if name in self.out and name in self.there:
+                self.there.remove(name)
+                self.take_away(x)
+            elif name not in self.out and name not in self.there:  # else they are as the server left them
+                self.there.add(name)
+                self.parts.lay(x, self.folder, copy=["*"])  # a loader and a mod may write beside a mod
         for mod, part in self.parted.mods.items():
             to = self.folder / "kiln/mods" / mod
             shutil.rmtree(to, ignore_errors=True)
             if mod not in self.out:
                 self.parts.lay(part, to, copy=["*"])  # small, and a probe may write into a mod's folder
+
+    def take_away(self, part):
+        """An owner's files go, and the folders that are empty then. What a server wrote beside them stays."""
+        for rel, f in part.manifest["files"].items():
+            if f["mode"] != "folder":
+                (self.folder / rel).unlink(missing_ok=True)
+        for folder in sorted({p for rel in part.manifest["files"] for p in Path(rel).parents if p != Path(".")}, key=lambda p: -len(p.parts)):
+            with contextlib.suppress(OSError):
+                (self.folder / folder).rmdir()
 
     # ---- a start ----
     def start(self, lab):
@@ -570,7 +585,8 @@ class Bench:
         to.mkdir(parents=True, exist_ok=True)
         for rel, name in (("kiln/logs/kiln.log", "kiln.log"), ("logs/enshrouded_server.log", "game.log"), (f"kiln/data/{AGENT}/events.jsonl", "events.jsonl"),
                           ("kiln/state/capabilities.json", "capabilities.json"), ("kiln/state/boot.json", "boot.json"),
-                          ("kiln/logs/tick-stats.jsonl", "tick-stats.jsonl")):
+                          ("kiln/logs/tick-stats.jsonl", "tick-stats.jsonl"), ("kiln/state/eml.json", "eml.json"), ("kiln/state/shroudforge.json", "shroudforge.json"),
+                          ("kiln/state/enshwick.json", "enshwick.json"), *((f"logs/{f.name}", "enshwick.log") for f in (self.folder / "logs").glob("enshwick_*.log"))):
             with contextlib.suppress(FileNotFoundError):
                 os.replace(self.folder / rel, to / name)
         reports, room = self.folder / "kiln/crash-reports", CRASH_MB << 20

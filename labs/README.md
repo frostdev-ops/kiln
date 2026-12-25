@@ -116,7 +116,7 @@ UNSURE.
 | `pause` | seconds, why | nothing happens |
 | `mark` | name | a mark in the events |
 | `note` | values | works expressions out now and keeps them: `values = { before = "len(bag)" }` |
-| `restart` | [end], [without], [config], [back_to], [new], [kiln], [over], [anyway] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time; `back_to = 1`: on the world that start 1 left; `new = true`: another server, with a new world; `kiln = "last"` or `"this"`: from now on with the last release, or with the Kiln that is judged. Its files change as an update changes them: settings, world, mods and Kiln's data stay. `over = true`: as somebody does it who unzips the server pack over the old one, so what only the old one had stays there. `anyway = true`: it goes on when the server crashed while it stopped, for a scenario that asks about that |
+| `restart` | [end], [without], [config], [back_to], [new], [kiln], [over], [anyway] | the server ends (`"stop"` saves, `"kill"` does not) and starts again; `without`: mods left out this time, a name of `also`, or `"files"` for the scenario's own `files/`; `back_to = 1`: on the world that start 1 left; `new = true`: another server, with a new world; `kiln = "last"` or `"this"`: from now on with the last release, or with the Kiln that is judged. Its files change as an update changes them: settings, world, mods and Kiln's data stay. `over = true`: as somebody does it who unzips the server pack over the old one, so what only the old one had stays there. `anyway = true`: it goes on when the server crashed while it stopped, for a scenario that asks about that |
 
 ## What `expect` can say
 
