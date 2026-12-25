@@ -145,6 +145,8 @@ class Far:
                 for m in self.line.news():
                     if m.get("from"):
                         self._heard(m)
+                    elif "stop" in m:
+                        self.engine.halt_now()
                     elif "accept" in m:
                         self.engine.run.learn(m["accept"])
                 self._look()

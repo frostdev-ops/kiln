@@ -9,6 +9,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -158,6 +159,15 @@ class Door:
         except posts.Away:
             return {}
 
+    def listen(self, engine):
+        """A cold run has no helpers, and hears from the door only that it is to stop."""
+        def loop():
+            while True:
+                if any("stop" in m for m in self.line.news()):
+                    engine.halt_now()
+                time.sleep(0.2)
+        threading.Thread(target=loop, daemon=True, name="door").start()
+
     def accepts(self):
         """What a person accepted in this run while its engine was on another machine, or not running."""
         try:
@@ -191,7 +201,7 @@ def cmd_plan(a):
         seconds = {n + 1: round(plans.forecast(p.rows, machine, n)[0], 1) for n in range(a.machines)}
         if a.json:
             print(json.dumps({"schema": formats.PLAN_SCHEMA, "target": a.target, "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty,
-                              "seconds": seconds, "needs": sorted({n for s in steps for n in s.needs}), "missing": [t for _, t in p.missing],
+                              "seconds": seconds, "needs": sorted({n for s in steps for n in s.needs}), "missing": [{"exit": code, "text": text} for code, text in p.missing],
                               "steps": [{"step": r.step.name, "kind": r.step.kind, "action": r.action, "key": r.key, "est_s": round(r.est_s, 1),
                                          "measured": r.measured, "because": r.because} for r in p.rows]}, ensure_ascii=False, indent=1))
         else:
@@ -251,6 +261,8 @@ def cmd_run(a):
             engine.packs = packs.Packs(door.shared, store, say)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: engine.halt_now())
+        if a.cold:
+            door.listen(engine)
         run.journal.write("begin", run=run.name, target=a.target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,
                           pid=os.getpid(), cores=machine.cores, ram_gb=machine.ram_gb, **{"class": machine.cls})
         compare = None

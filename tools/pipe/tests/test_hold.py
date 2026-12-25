@@ -84,6 +84,17 @@ class Hold(Several):
         self.home_run(machine="two")
         self.assertIn("accepted  says: seen (t)", self.said("two"))
 
+    def test_the_door_says_stop(self):
+        """A cold run hears it too, though it has no helpers."""
+        self.slow(30)
+        for machine, words in (("one", ()), ("two", ("--cold",))):
+            p = self.home_run("all", *words, machine=machine, wait=False)
+            self.until(lambda m=machine: any(e["ev"] == "start" and e["step"].startswith("slow") for e in self.lines(m)), "a slow step")
+            self.door._say(self.door.talks[""], message={"schema": 1, "stop": 1})
+            self.ended(p, machine, 5, 20)
+            self.assertEqual("STOPPED", self.lines(machine)[-1]["verdict"])
+            self.door.cut("")
+
     def test_a_target_that_does_not_exist_is_said_at_once(self):
         p = self.start("one", "hold", "--post", self.box("one"), "--unit", "t3", "--", "run", "nothing", PIPE_DETACH="process")
         self.ended(p, "one")
