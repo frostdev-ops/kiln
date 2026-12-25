@@ -76,4 +76,16 @@ public sealed class CreativeGiveCommandTests : IDisposable
         Assert.True(result.Ok, result.Error);
         Assert.StartsWith($"Giving 100 x {Wood.Label} to ", Assert.Single(result.Output));
     }
+
+    [Fact]
+    public void A_refusal_that_comes_after_the_reply_is_in_the_log()
+    {
+        // no game here: Items.Give itself refuses, when the command has already said it is giving
+        var stderr = Console.Error;
+        using var log = new StringWriter();
+        Console.SetError(log);  // where Kiln.Api logs without a host
+        try { Assert.True(Run("creative give Ann wood 100").Ok); }
+        finally { Console.SetError(stderr); }
+        Assert.Matches("creative: /creative give 100 x .+ for .+ gave nothing: .+", log.ToString());
+    }
 }
