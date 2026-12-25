@@ -73,8 +73,12 @@ Selectors ask for these with `has` / `hasNot`.
 
 ## Edit it from a data pack
 
-The `fishing` registry holds three kinds of entries — select by trait so your edit reaches only the entries that have those
-fields:
+**Off for now:** Kiln has not proven these fields on any game build yet, so no edit of them is applied. Each edit gets one line in
+kiln.log ("Unproven: fishing.wait.min is not proven for ...; this edit was not applied"), and the game fishes as it does without
+the pack. To give more fish per catch today, use [`Fishing.SetCatchRule`](../../services/fishing.md) from a mod.
+
+The `fishing` registry holds three kinds of entries. Select by trait, beside the id or pattern every `select` needs
+(`{ "id": "*", "has": ["fish"] }`), so your edit reaches only the entries that have those fields:
 
 - `"has": ["catch"]` — the 18 catch templates (16 fish templates plus the boot and treasure containers). Live fields
   (`applies: "now"`): `wait.min`, `wait.max`, `biteAttempts.min`, `biteAttempts.max`, `fights`, `endurance`, `power`, `speed`,
@@ -86,7 +90,7 @@ fields:
   weight boosts continue to match every fish entry.
 
 Fishing rod and bait item tuning lives on the [items](items.md) registry (`fishingRod.shoeWeightFactor`,
-`fishingRod.trashWeightFactor`, and `fishingBait.boosts`).
+`fishingRod.trashWeightFactor`, and `fishingBait.boosts`), off for now in the same way.
 
 ## Edit it from C#
 
@@ -136,10 +140,10 @@ and `kind`.
   "format": 1,
   "registry": {
     "alter": [
-      { "registry": "fishing", "select": { "has": ["fish"] }, "field": "catchCountFactor", "op": 3 },
-      { "registry": "fishing", "select": { "has": ["catch"] }, "field": "wait.min", "op": { "mul": 0.5 } },
-      { "registry": "fishing", "select": { "has": ["catch"] }, "field": "wait.max", "op": { "mul": 0.5 } },
-      { "registry": "fishing", "select": { "has": ["spot"] }, "field": "spotRadius", "op": 8 }
+      { "registry": "fishing", "select": { "id": "*", "has": ["fish"] }, "field": "catchCountFactor", "op": 3 },
+      { "registry": "fishing", "select": { "id": "*", "has": ["catch"] }, "field": "wait.min", "op": { "mul": 0.5 } },
+      { "registry": "fishing", "select": { "id": "*", "has": ["catch"] }, "field": "wait.max", "op": { "mul": 0.5 } },
+      { "registry": "fishing", "select": { "id": "*", "has": ["spot"] }, "field": "spotRadius", "op": 8 }
     ]
   }
 }
@@ -177,8 +181,8 @@ against a 1.0 server with fishing edits without any wire-format change.
 
 - Spawn table edits (`fish`, `shoes`, `canSpawnTrash`, `trashChance`) apply at `GameStart` (`applies: "restart"`). Live
   catch-template and spot edits apply on the next cast.
-- `catchCountFactor` above 100 logs one warning per owner and runs as asked; very large catch counts can fill a player's
-  inventory and trigger the game's inventory-full rollback.
+- `catchCountFactor` above 100 logs one warning per owner and runs as asked. A catch that does not fit the player's inventory is
+  taken back whole by the game's code; not tried in a running game.
 - Adding brand-new fishing spot templates or spawn tables is not supported through `entry: "add"` yet.
-- Not yet proven in a live game lab: in-game cast bite timing, spawn table roll after boot resize, and multi-fish
-  handout through `catchCountFactor` on a live server.
+- Not yet tried in a running game: bite timing, what a changed spawn table rolls, and more fish per catch through
+  `catchCountFactor`. The fields stay off until that is done.

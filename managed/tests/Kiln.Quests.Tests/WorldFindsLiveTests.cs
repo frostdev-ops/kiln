@@ -23,14 +23,16 @@ public sealed class WorldFindsLiveTests : IDisposable
     private static EntityId Place(KilnHarness kiln, Guid template, WorldPosition at)
     {
         var spawned = kiln.Run(() => Spawn.Entity(template, at));
-        Assert.True(spawned.IsCompletedSuccessfully);
-        return spawned.Result;
+        for (var i = 0; i < 10 && !spawned.IsCompleted; i++) kiln.Step();
+        Assert.True(spawned.IsCompleted);
+        return spawned.GetAwaiter().GetResult();
     }
 
     [Fact]
     public void Live_state_is_that_of_the_loaded_ones_and_only_on_the_tick_thread()
     {
         using var kiln = new KilnHarness();
+        kiln.Step(2);
         var world = WorldFindsTests.SetupFindsWorld();
         Assert.True(WorldFinds.WhenReady(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
         kiln.Spawned.AddTemplate("LootChest_Random_shell", TemplateKind.Prop, id: world.PearlClam);

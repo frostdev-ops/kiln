@@ -3870,7 +3870,7 @@
       ],
       "evidence": [
         "native/services/items/items.cpp:2133",
-        "native/services/items/items.cpp:2831",
+        "native/services/items/items.cpp:2832",
         "native/services/items/equip.cpp:1734-1827"
       ],
       "confidence": "checked"
@@ -4043,7 +4043,7 @@
       "evidence": [
         "native/services/items/toolwear_table.cpp:351-361",
         "native/core/abi/services/kiln_toolwear.h:28",
-        "native/services/items/items.cpp:2817"
+        "native/services/items/items.cpp:2818"
       ],
       "confidence": "checked"
     },
@@ -5589,7 +5589,7 @@
         {
           "symbol": "fishing/WaitForLootFishAddItemCall",
           "mode": "steer",
-          "at": "native/services/items/fishing.cpp:262"
+          "at": "native/services/items/fishing.cpp:237"
         }
       ],
       "writes": [
@@ -5603,7 +5603,7 @@
           "constants": [
             "fishing/additem.count_sp"
           ],
-          "at": "native/services/items/fishing.cpp:214-254"
+          "at": "native/services/items/fishing.cpp:189-229"
         }
       ],
       "api": [
@@ -5614,7 +5614,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/fishing.json:1-60",
-        "native/services/items/fishing.cpp:253-277",
+        "native/services/items/fishing.cpp:228-252",
         "docs/re/fishing.md:50-85"
       ],
       "confidence": "checked",
@@ -5647,7 +5647,7 @@
           "constants": [
             "fishing/additem.count_sp"
           ],
-          "at": "native/services/items/fishing.cpp:214-254"
+          "at": "native/services/items/fishing.cpp:189-229"
         }
       ],
       "api": [
@@ -5656,7 +5656,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_fishing.h:1-126",
-        "native/services/items/fishing.cpp:367-432"
+        "native/services/items/fishing.cpp:342-407"
       ],
       "confidence": "checked",
       "note": "Published by kiln-items.dll next to kiln.items. Server-authoritative fishing catch count factors, layered catch rules and cancelable FishCaughtEvent."

@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_services_fishing_1
 {
-#line 26 "docs/kiln/services/fishing.md"
+#line 27 "docs/kiln/services/fishing.md"
 public sealed class MoreFish : Mod
 {
     public override void OnLoad()
@@ -19,7 +19,7 @@ public sealed class MoreFish : Mod
 
 namespace DocSnippets.docs_services_fishing_2
 {
-#line 55 "docs/kiln/services/fishing.md"
+#line 56 "docs/kiln/services/fishing.md"
 public sealed class LuckyAnglers : Mod
 {
     public override void OnLoad() => Events.On<FishCaughtEvent>(e =>
