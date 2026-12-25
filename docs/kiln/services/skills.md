@@ -191,8 +191,8 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
   taken away) is taken out; their points come back and the rest of the tree stays. The login guard repairs against whatever
   tree the worlds load, edited or the game's own, so **removing the mod** is the same case the other way: a level above the
   game's maxLevel is cut back, a node that only the mod's links reached is taken out, the rest stays (not the game's free reset
-  of the whole tree). A **cost raise** stays the game's own case: a character whose nodes now cost more than their points gets
-  the game's free reset of the whole tree at the next join (their points come back), as with the skills registry's `cost`.
+  of the whole tree). A **cost raise**, as with the skills registry's `cost`, can leave a character over their points: at the
+  next join the guard gives back levels until the tree fits ([below](#a-tree-over-its-skill-points-since-100)).
   Kiln does not grant the difference: a save keeps no price, so a level taken before the raise and one taken after it look the
   same, and only a record of what each level was paid (Kiln.Rules' skill-cost record, per character) could tell them apart; see
   ["Open"](#kiln236-open) below.
@@ -335,11 +335,11 @@ What the issue asked that this release does not do, and what each would take:
   it can be proven without a real client (labs have no UI). Ascension's "Paragon" tab patches the UI bundle of one game build.
 - **A cost raise over a character's points.** Kiln does not grant the difference: points are derived (spent = today's prices
   of what is taken) and a save keeps `(id, level)` only, so a level taken before the raise and one taken after it look the same.
-  It takes a per-character record of what each level was paid (Kiln.Rules' skill-cost record, `cost_ledger.h`, does this for
+  The login guard gives back only as many levels as the new prices need ([below](#a-tree-over-its-skill-points-since-100)).
+  Keeping the old price takes a per-character record of what each level was paid (Kiln.Rules' skill-cost record, `cost_ledger.h`, does this for
   `PlayerRules.SkillCost`): a row for every level of a raised node taken while the raise applies, the levels without one
   taken at the old price at the first join after it (the difference as a discount), rows clamped to the price when the raise
   ends; and the join check's total (`SkillPointsTotal`), which only the game's check and kiln.progression's program read today.
-  Until then the game's free reset of the whole tree (the points come back).
 - **`TalentEffect.GameNode` of a node that only unlocks an ability** (the double jump `0xffd5f940`: no program). The ability is
   gated by the item sequence's `requiredSkill`, the game's IsUnlocked of that node, on the server and in the client's own
   prediction, so it needs an IsUnlocked answer per player for a game node, sent to the player's client like the shadow table.
@@ -588,7 +588,7 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   `cost_discount` tells a client the same count.
 - **The join check waits for the record.** The game judges a joining player's tree once (S `0xd4780` calls `0xe00b0`):
   if it ran before Kiln.Rules gave the player's record, levels taken under a factor would count at the game's price,
-  and a tree over budget is reset whole. With `cost_wait` on (Kiln.Rules turns it on at its start; any factor or saved
+  and a tree over budget would lose levels it had paid for. With `cost_wait` on (Kiln.Rules turns it on at its start; any factor or saved
   record does too), the login guard answers the game's own "not ready yet" (`out[0] = 1`, as while the player's knowledge
   loads, S `0xe01e8`) until `cost_paid_set` gave the player's record, for up to 10 s (a joined player only: an entity of
   the players' records; a lab's player-template entity is judged at once, as before); the caller (S `0xd4886`, C
@@ -651,7 +651,25 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   what no root reaches (without it the game resets the whole tree)"). Since 0.2.0-dev.32.37 the repair takes out only the
   forced nodes no root reaches (before, the game reset the whole tree, as vanilla does). A forced path has to include every link
   to stay (one such tree left out the double jump node `0xffd5f940`, and `0x4475e8dd` hangs on it). A forced tree over its points
-  is still the game's whole reset.
+  gives back levels the same way as any other ([below](#a-tree-over-its-skill-points-since-100)).
+
+#### A tree over its skill points (since 1.0.0)
+A mod that made skills cheaper is gone, or a node's cost went up: the character's tree now costs more than their skill points.
+The game would reset the whole tree for free. The login guard gives back **one level at a time** instead, and the game's own
+join check judges the tree again each step, until it passes. The rest of the tree stays.
+
+- **What goes first:** the node farthest from a root, then the last one learned. A node with several levels loses its top one.
+  A node leaves the tree only when nothing learned hangs on it. A node that would give no points back (a free one, or one paid
+  from a mod's [point pool](#named-point-pools-gametreedefinepool-pool)) is skipped, unless a dearer node hangs on it.
+- **A copy first:** before anything changes, the tree as it was is written to `kiln.log` and to
+  `kiln/data/kiln.skills/trees/<date>-<time>-<n>.txt` (node id and level per line).
+- **What is reported:** `GameNodesRefundedEvent` and `strips()` say which nodes and how many levels, and the player reads "Your
+  skills now cost more than your skill points, so N skill levels were given back" (in their own language on a Kiln 1.0 client;
+  a vanilla or older client gets it in chat, in the server's language).
+- **A mod that wants the whole reset** can do it from that event (`Progression.Respec`, [recipe](#respec-and-loadout-mods-a-recipe)).
+- Only the server needs this Kiln. A vanilla server, or an older Kiln, resets the whole tree as before. If Kiln can't take a
+  step (the game's sum can't be read), the game's own reset happens and `kiln.log` says why.
+- Host-tested (`tests/test_trim_afford.cpp`, `trim_afford.h`); **not confirmed in a real game**.
 
 ### What vanilla clients see
 They draw from their own 243-node tree. The screen ignores mask bits past its own count (its loop is bounded by
@@ -1556,8 +1574,9 @@ Mods can define independent point pools for game-tree and shadow nodes:
   before judging instead of resetting the tree. If a pool's budget shrinks below spent points, existing skills stay
   learned and further unlocks in that pool are refused until under budget or respecced. On a server without the pool mod
   (or older Kiln / vanilla), nodes keep their real `SkillTreeResource` costs (never zeroed); if a character's tree
-  exceeds vanilla points there, the game's free reset returns every skill point and a 1.0 server notifies the player
-  (toast on 1.0 clients, chat on 33.x/vanilla) instead of resetting silently.
+  exceeds vanilla points there, a 1.0 server gives back levels until it fits and tells the player
+  ([below the login guard](#a-tree-over-its-skill-points-since-100)); an older Kiln or a vanilla server resets the whole
+  tree.
 - **Vanilla and Kiln 33.x clients on a 1.0 server:** `"pool"` does not change `SkillTreeResource` node indices, so
   vanilla and 33.x clients can join normally (unless other edits move indices). They see only vanilla skill points on the
   SKILLS page (no pool panel or hover badge; 33.x clients silently ignore `GamePoolsStateMessage` and
