@@ -47,7 +47,7 @@ sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
 POINTS = ["trees", "bush", "flight", "blows", "attacks", "ball", "seats", "strike", "models"]
-EXTRA = ["damage", "swings", "kills", "killspread", "bushes", "tpl", "pub", "sweep"]  # only when asked
+EXTRA = ["damage", "swings", "kills", "killspread", "bushes", "tpl", "pub", "sweep", "refell"]  # only when asked
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
 ap.add_argument("--only", default=",".join(POINTS), help="points to run")
@@ -309,6 +309,10 @@ def sweep():
 
 def kills():
     rl(f"kills {a.kills} once", 400)
+
+
+def refell():
+    rl("refell", 500)
 
 
 def killspread():

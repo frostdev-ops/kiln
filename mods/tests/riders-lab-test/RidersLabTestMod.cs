@@ -188,6 +188,7 @@ public sealed class RidersLabTestMod : Mod
             {
                 case "ground": await Ground(); break;
                 case "trees": await Trees(); break;
+                case "refell": await Refell(); break;
                 case "bush": await Bush(); break;
                 case "bushes": await Bushes(args.Length > 1 ? args[1] : "full"); break;
                 case "tpl": await Template(int.Parse(args[1], CultureInfo.InvariantCulture)); break;
@@ -748,6 +749,47 @@ public sealed class RidersLabTestMod : Mod
     }
 
     private (int, uint, uint) Xp() => Progression.Get(_bot) is { } p ? (p.Level, p.Experience, p.ExperiencePending) : (-1, 0u, 0u);
+
+    // extra (--only refell): a tree felled plainly and one felled by the blow after a canceled one, by turns
+    private async Task Refell()
+    {
+        var home = Pos(_bot);
+        var creature = await Put(Fighter, await Beside(home, 3));
+        await Steps(50);
+        Creatures.Of(creature).AiEnabled = false;
+        List<int> plain = [], after = [];
+        for (var i = 0; i < 24; i++)
+        {
+            var cancel = i % 2 == 1;
+            WorldPosition at;
+            try { at = await On(home, 8 + 14 * (i % 4), -35 + 14 * (i / 4)); }
+            catch (InvalidOperationException e) { Say("INFO", e.Message); continue; }
+            var node = await Put(TreeA, at);
+            await Steps(50);
+            if (!await Until(() => Harvesting.TargetOf(node).Ok, 100)) { Say("INFO", $"tree {i}: no harvest target"); continue; }
+            var before = Near(at);
+            if (cancel)
+            {
+                using (Events.On<EntityHurtEvent>(e => { if (e.Target == node) e.Cancel(); }))
+                {
+                    Harvesting.HitWith(node, new HarvestHit { By = creature });
+                    await Steps(100);
+                }
+                if (Felled(node)) { Say("INFO", $"tree {i} fell despite the cancel"); continue; }
+            }
+            Harvesting.HitWith(node, new HarvestHit { By = creature });
+            await Steps(150);
+            if (!Felled(node)) { Say("INFO", $"tree {i} stands"); continue; }
+            (cancel ? after : plain).Add(Made(at, before, node).Drops);
+        }
+        Say("INFO", $"drops of trees felled plainly: [{string.Join(" ", plain)}]");
+        Say("INFO", $"drops of trees felled by the blow after a canceled one: [{string.Join(" ", after)}]");
+        if (plain.Count < 8 || after.Count < 8) Say("ERROR", $"too few trees: {plain.Count} plain, {after.Count} after a canceled blow");
+        else Check(after.Count(n => n == 0) <= plain.Count(n => n == 0) + 1 && after.Average() >= plain.Average() * 0.7,
+            $"a canceled blow costs the next one nothing: plain mean {plain.Average():0.##} ({plain.Count(n => n == 0)} of {plain.Count} dropped nothing), " +
+            $"after a canceled blow mean {after.Average():0.##} ({after.Count(n => n == 0)} of {after.Count} dropped nothing)");
+        Clear();
+    }
 
     private async Task Trees()
     {
