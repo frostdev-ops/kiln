@@ -914,6 +914,13 @@ Since 1.0, appended after `hit_shapes_status` (`header.size` >= 592): `make_nois
 tick; queues a `keen::ecs::NoiseEvent` for the next `kiln_creatures_noise` step, snapshotting sender `EntityTagContainer` tags
 on the tick thread) and `last_noise(entity, &out)` (offset 584; tick; reads `DynamicEnemy01BehaviorState` noise fields
 by runtime reflection into `KilnCreatureLastNoise`; `Creatures.MakeNoise` and `CreatureRef.LastNoise`).
+Since 1.0, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
+`graph_screen_time_get(entity, &out)` (offset 624; a client world's thread): where in its clip a creature is, as
+`KilnCreatureClipTime` (`status`, `share`, `length`, `state`, `node`, `flags`). They only read the creature's own
+animation instance and graph (`anim_time.cpp`, sigdb `creatures.animation_time`,
+[docs/re/animation-graph-time.md](../../re/animation-graph-time.md)); nothing is sent, so a server and each player's game
+answer about their own copy, whatever Kiln the other has. In C#: `ActorAnimations.TimeOf` and `ScreenTimeOf`
+([animations.md](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
@@ -934,6 +941,8 @@ lookup per Pre (despawn check) plus one slot lookup per private copy.
 Graph numbers and held states: nothing until a mod holds one; then a look through the entity ids of each slice of
 `locomotion_animation`, and the game's iterator only over slices with such a creature. The same goes on a game client for
 the creatures a mod shows a number on or asks about with `graph_screen_get`.
+Where in its clip (`graph_time_get`, `graph_screen_time_get`): nothing until asked, and nothing kept; a call is a few
+dozen guarded reads, one resource lookup and one singleton lookup.
 
 ## Test
 
@@ -948,7 +957,8 @@ tools/lab/lab.sh start <lab>; grep -a creatures-test <lab>/kiln/logs/kiln.log   
 It spawns transient Vukahs 60 m from the base and destroys them; it unloads and reloads `elite-vukah` once.
 
 Without a game: `native/services/creatures/tests/run.sh` (Linux, sanitizers; `stats_values_test.cpp` is the formula
-values' reader) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
+values' reader, `anim_time_test.cpp` where in its clip a creature is; `anim_time_sigdb_test.py --exe <copy> ...` its
+signatures) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
 exe copies: the probes, the values and their scope on each pinned build).
 
 `mods/tests/npc-rules-test/` and its `Companion/` build the same way (`NpcRulesTest.csproj` to `$KILN_OUT/mods/npc-rules-test`, `Companion/NpcRulesCompanion.csproj` to `$KILN_OUT/mods/npc-rules-companion`), and need the
