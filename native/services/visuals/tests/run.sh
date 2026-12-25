@@ -76,6 +76,11 @@ done
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_regions_test.cpp" -o "$out/body-regions-asan"
 "$out/body-regions-asan" "$here/data"
+# the service around it (body_regions.cpp) against fake core services: the mods' files, kiln.assets, the instance's list
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" "$here/body_regions_service_test.cpp" "$here/../body_regions.cpp" \
+    -o "$out/body-regions-service"
+"$out/body-regions-service" "$here/data" "$out/body-regions-mods"
 
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \

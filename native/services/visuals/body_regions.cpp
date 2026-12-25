@@ -60,7 +60,7 @@ struct Span {
 };
 struct Calls {
     void* (*lookup)(void* renderer, uint32_t handle) = nullptr;
-    void (*blend)(void* renderer, uint32_t handle, const Span* entries) = nullptr;
+    void (*blend)(void* renderer, uint32_t handle, const void* span) = nullptr;  // a Span of {GUID, f32}
 } g_calls;
 struct Constants {
     uint32_t count = 0, entries = 0;  // the instance's blend list
