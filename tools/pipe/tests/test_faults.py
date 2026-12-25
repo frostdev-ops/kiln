@@ -39,6 +39,25 @@ class Faults(SmallBuild):
         self.assertLess(res["wall_s"], 5)
         self.assertFalse(alive(self.pid_in(res)))
 
+    def test_time_in_which_it_stood_still_does_not_count(self):
+        """A step that somebody freezes (on a PC: while its owner plays) and lets go again. It and its watcher stand still together."""
+        said = f"{self.home}/pids"
+        self.one(f'echo "$$ $PPID" >{said}.new; mv {said}.new {said}; for i in $(seq 15); do sleep 0.1; done', "limit_s = 4")
+        run = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "run", "x"], cwd=self.repo, env=self.env(), text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+        while not os.path.exists(said) and run.poll() is None:
+            time.sleep(0.02)
+        with open(said, encoding="ascii") as f:
+            pids = [int(x) for x in f.read().split()]
+        for sig, wait in ((signal.SIGSTOP, 5), (signal.SIGCONT, 0)):
+            for p in reversed(pids):
+                os.kill(p, sig)
+            time.sleep(wait)
+        out = run.communicate(timeout=50)[0]
+        self.assertEqual(0, run.returncode, out)
+        self.assertEqual([], self.result("x")["tries"], "it was never red")
+        self.assertLess(self.result("x")["wall_s"], 4)
+
     def pid_in(self, res):
         sha = next(o["sha256"] for o in res["outputs"] if o["path"] == "pid")
         with open(f"{self.store}/blob/{sha[:2]}/{sha}", encoding="ascii") as f:
@@ -213,7 +232,7 @@ class Faults(SmallBuild):
         self.steps('[step.gate-a]\nrun = "run/no.sh"\nwhy = "a"\nkind = "check"\n[step.slow]\nrun = "run/slow.sh"\nwhy = "slow"\nkind = "build"\n'
                    '[target.t]\nwhy = "t"\nsteps = ["slow", "gate-a"]\n')
         began = time.monotonic()
-        r = self.pipe("run", "t", want=1)
+        r = self.pipe("run", "t", "--cores", "2", want=1)   # with one core the slow step has it, and the gate waits
         self.assertLess(time.monotonic() - began, 100, "it waited for the slow step")   # a machine that is full takes 50 for all of it
         self.assertIn("the gate gate-a is FAIL", r.stdout)
         self.assertRegex(r.stdout, r"not run: slow \(because of the gate gate-a is FAIL")

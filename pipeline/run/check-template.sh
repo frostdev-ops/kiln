@@ -6,7 +6,7 @@
 #   library  dotnet new kiln-library and its .kiln package; the example projects in sdk/ are the ones of these sources
 #   boot     a mod with <KilnBoot>true</KilnBoot> and an OnBoot that reads its settings
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 sdk=$PIPE_IN/release/sdk d=$TMPDIR/template
 mkdir "$d"
 export NUGET_PACKAGES=$d/packages DOTNET_CLI_HOME=$d/home DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1

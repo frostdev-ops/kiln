@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The runtime zip's manifest lists every plugin that the source tree has, in its component, installed by default on both sides.
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 src=$TMPDIR/src
 mkdir "$src"
 # what plugins.py reads the expected list from

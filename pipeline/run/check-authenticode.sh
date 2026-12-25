@@ -5,7 +5,7 @@
 #        check-authenticode.sh setup FOLDER     the programs and DLLs in FOLDER's setup (not WebView2's own)
 #        check-authenticode.sh runtime          the programs and DLLs in the runtime zip (not .NET's own)
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 rel=$PIPE_IN/release d=$TMPDIR/unpacked
 mkdir "$d"
 case $1 in

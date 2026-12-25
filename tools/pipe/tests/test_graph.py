@@ -77,6 +77,16 @@ class Rules(unittest.TestCase):
 
     def test_names_and_deps(self):
         self.refused("deps names 'b', which is no step", OK + 'deps = ["b"]')
+        stage = '[stage.zip]\nwhy = "x"\n'
+        self.refused("deps names 'stage:zib', and pipeline/steps.toml has no such [stage.NAME]. Did you mean zip?", stage + OK + 'deps = ["stage:zib"]')
+        self.refused("[stage.zip] needs a plain name and exactly one field, why", '[stage.zip]\n' + OK)
+        self.refused("unknown table or field 'stage'", OK, checks=stage)
+        s = load(stage + OK + 'deps = ["stage:zip"]').steps["a"]
+        self.assertEqual(((), ("zip",)), (s.deps, s.stages))
+        two = OK + '[step.c]\nrun = "run/a.sh"\nwhy = "c"\nkind = "check"\ndeps = ["stage:zip", "a:bin/*"]\n'
+        s = load(stage + two).steps["c"]   # a stage of the build beside a part of a step's outputs
+        self.assertEqual((("a",), (("a", ("bin/*",)),), ("zip",)), (s.deps, s.takes, s.stages))
+        self.refused("so no step can have that name", OK.replace("step.a", "step.stage"))
         self.refused("the name is taken by pipeline/steps.toml", OK, checks='[check.a]\nrun = "run/a.sh"\nwhy = "x"')
         self.refused("[target.t] names 'q'", OK + '[target.t]\nwhy = "t"\nsteps = ["q"]')
         with self.assertRaisesRegex(PipeError, "no target, step or entry is called 'al'.*Did you mean all"):
@@ -147,6 +157,8 @@ class Discover(unittest.TestCase):
         for text in ('schema = 1\ndeps = "a"', 'schema = 1\ncores = 2'):
             with self.assertRaisesRegex(PipeError, "must hold schema = 1, reads = .patterns. and deps = .steps., nothing else"):
                 load(OK, checks=self.ENTRY + 'reads = "checks.toml"', read={"t/two/checks.toml": text}.get)
+        with self.assertRaisesRegex(PipeError, "t/two/checks.toml: a stage of the build belongs into the deps of the step's own table"):
+            load(OK, checks=self.ENTRY + 'reads = "checks.toml"', read={"t/two/checks.toml": 'schema = 1\ndeps = ["stage:zip"]'}.get)
 
     def test_two_files_of_one_name(self):
         tree = {**TREE, "t/three/A.Tests.csproj": "100644"}

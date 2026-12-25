@@ -2,7 +2,7 @@
 # The server pack holds only the components that a server gets, no .exe (rented hosts block them), each file the runtime zip's bytes at its
 # manifest path, safe names, sorted, one time, and a second build of it has the same bytes; the systemd units beside it are the source's.
 set -euo pipefail
-source pipeline/run/release-version.sh
+source pipeline/run/runtime-version.sh
 source pipeline/run/release-time.sh
 runtime=$PIPE_IN/release/runtime
 cp "$runtime/kiln-server-$version.zip" "$TMPDIR"/   # the second build is made beside it

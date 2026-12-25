@@ -575,6 +575,7 @@ class StageGlue(Scratch):
             "stage_keys=()",
             "declare -A plan=([cli]=run [runtime]=reuse) plan_from=([cli]=- [runtime]=c0ffee1)",
             "resume_py() { python3 -I \"$lib/resume.py\" \"$@\"; }",
+            'early_stage() { echo "$1" >>"$work/early"; }',
             extract("die"), extract("stage_run"), extract("stage_done"), body])
         return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
 
@@ -585,17 +586,20 @@ class StageGlue(Scratch):
         self.assertIn("cur=[]", r.stdout)
         s = resume.read_stamp(self.work, "cli")
         self.assertEqual((s["commit"], s["key"], list(s["outputs"])), ("c1", {"version": "9"}, [str(out)]))
+        self.assertEqual("cli\n", (self.work / "early").read_text(), "given out once it is stamped")
         r = self.bash('if stage_run cli; then die "broken"; fi')
         self.assertEqual(r.returncode, 1)
         self.assertIn("release: broken", r.stderr)
         self.assertIsNone(resume.read_stamp(self.work, "cli"))
         self.assertTrue((self.work / "stamps" / "cli.failed").exists())
+        self.assertEqual("cli\n", (self.work / "early").read_text(), "a stage that died gives nothing out")
 
     def test_a_reused_stage_is_skipped_and_said_so(self):
         r = self.bash('if stage_run runtime; then echo BUILT; fi; echo "cur=[$cur_stage]"')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("BUILT", r.stdout)
         self.assertIn("== runtime: reused, built from c0ffee1", r.stdout)
+        self.assertEqual("runtime\n", (self.work / "early").read_text(), "a resumed release gives out what it keeps")
         self.assertFalse((self.work / "stamps" / "runtime.started").exists())
 
     def test_a_stage_cut_off_stays_started(self):

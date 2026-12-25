@@ -33,6 +33,11 @@
     <Compile Include="../../../mods/tests/labbot-test/BotPeers.cs" Link="LabBotPeers.cs" />
     <!-- Every labbot:control request gets an answer, an error when its op threw (LabBotRepliesTests). -->
     <Compile Include="../../../mods/tests/labbot-test/Replies.cs" Link="LabBotReplies.cs" />
+    <!-- What the lab agent makes of buttons, hits and events, without a game (LabAgentTests). -->
+    <Compile Include="../../../mods/tests/lab-agent/ActionBar.cs" Link="LabAgentActionBar.cs" />
+    <Compile Include="../../../mods/tests/lab-agent/Buttons.cs" Link="LabAgentButtons.cs" />
+    <Compile Include="../../../mods/tests/lab-agent/Hits.cs" Link="LabAgentHits.cs" />
+    <Compile Include="../../../mods/tests/lab-agent/EventLog.cs" Link="LabAgentEventLog.cs" />
     <!-- Links skip on a Windows account that cannot make them (DirHashTests). -->
     <Compile Include="../Kiln.Host.Tests/TestLinks.cs" Link="Shared/TestLinks.cs" />
   </ItemGroup>
