@@ -178,6 +178,8 @@ def turned_canvases(build, image, img, funcs, h, rva, val):
     check(halves >= 2, f'{build}: about the rectangle\'s own centre (x + w * 0.5, y + h * 0.5)')
 
     gate, edges, draw = rva['ui/MapCanvasEdgeGate'], rva['ui/MapCanvasEdges'], rva['ui/MapCanvasDraw']
+    quads = [c for c in h['calls_to'](image, quad) if h['root_of'](funcs, img, c)[0] == draw]
+    check(len(quads) == 2, f'{build}: the terrain and the fog quad of ui/MapCanvasDraw both go through it ({len(quads)})')
     check(h['root_of'](funcs, img, gate)[0] == edges and img[gate - 5] == 0xE8 and
           img[gate:gate + 5] == bytes.fromhex('48 85 c0 0f 84') and
           not any(gate < t < gate + 9 for t in branch_targets(img, edges, gate + 0x1000)),

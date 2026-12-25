@@ -103,9 +103,9 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     /// 90 puts east at the top. Set it to the player's facing for a minimap that turns with them. The map turns about the
     /// centre of <see cref="Clip"/>; the rectangle, the scale and the centre of <see cref="World"/> stay, and
     /// <see cref="ToUi(double, double)"/> and <see cref="VisibleWorld"/> follow. Text and icons you draw stay upright. Any
-    /// finite value (450 is 90). The frame art past the map's edges is not drawn on a turned canvas. Where
-    /// <see cref="Map.CanvasRotationAvailable"/> is false a turned canvas is not drawn. Turning costs a little more than a
-    /// north-up canvas: the game loads the map tiles of the turned view. Since 1.0.</summary>
+    /// finite value (450 is 90). The art the game paints past the map's edges is not drawn on a turned canvas. Where
+    /// <see cref="Map.CanvasRotationAvailable"/> is false a turned canvas is not drawn. Turning adds no draws: the game turns
+    /// the same map pieces as it builds them. Since 1.0.</summary>
     public double Rotation { get; init; }
 
     // Rotation in [0, 360).
