@@ -33,9 +33,9 @@ caps on package installation.
 Kiln unpacks a package into `kiln/data/<id>/.kiln-content/<sha256>/` (the profile's data folder when it has its own)
 and reads the files there. Since 0.2.0-dev.33.35 the package's bytes are in memory only while Kiln reads and unpacks
 it, outside the .NET heap, not for as long as the game runs: a large package costs that memory at the start, and again
-when it is updated during a game. The folder is Kiln's. A file changed or removed in it is reported by name when it is
-read (a DLL and a file up to 1 MiB are checked by content, a bigger one by size), and a restart unpacks the package
-again.
+when it is updated during a game. The folder is Kiln's. A file changed or removed in it (a DLL and a file up to 1 MiB are
+checked by content, a bigger one by size) is read from the `.kiln` itself, or reported by name when that has changed too,
+and a restart unpacks the package again.
 
 `.kiln` is **not** `.kilnpack`. The latter is a Crucible modpack (`application/vnd.kiln.pack+zip`) and opens the
 modpack preview. A `.kiln` is a single mod (`application/vnd.kiln.mod+zip`) and takes the normal mod-install path.

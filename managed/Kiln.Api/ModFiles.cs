@@ -7,9 +7,10 @@ namespace Kiln;
 /// Paths are relative to the mod root and use <c>/</c>; lexical traversal is refused. Folder mods follow
 /// links made by the user or mod manager, including targets outside the folder. Write persistent files to
 /// <see cref="ModContext.DataDirectory"/> instead. A package view shows the package as it was loaded until a reload.
-/// Since 0.2.0-dev.33.35 its files are read from the folder Kiln unpacked it into: one that was changed or removed there
-/// makes a read throw <see cref="IOException"/> (a DLL and a file up to 1 MiB are checked by content, a bigger one by
-/// size). A view of a version that a reload replaced cannot open files any more.</summary>
+/// Since 0.2.0-dev.33.35 its files are read from the folder Kiln unpacked it into; one that was changed or removed there
+/// (a DLL and a file up to 1 MiB are checked by content, a bigger one by size) is read from the <c>.kiln</c> itself, and
+/// a read throws <see cref="IOException"/> when that has changed too. A view of a version that a reload replaced cannot
+/// open files any more.</summary>
 public sealed class ModFiles
 {
     private readonly string _directory;

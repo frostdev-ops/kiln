@@ -17,10 +17,11 @@ lists the whole mod; a missing directory returns an empty list. `Exists` tests f
 `ReadAllBytes` throw `FileNotFoundException` for missing files or directories opened as files. Invalid paths throw
 `ArgumentException`. Dispose streams after use. Folder views do not follow filesystem links. A package view shows the
 package as it was loaded until a reload; separate calls to `Open` have independent stream positions. Since
-0.2.0-dev.33.35 the files are read from the folder Kiln unpacked the package into, not from a copy in memory: one that
-was changed or removed there makes `Open` or `ReadAllBytes` throw `IOException` naming it (a DLL and a file up to 1 MiB
-are checked by content, a bigger one by size). A restart of the game unpacks the package again. After a reload that
-brought another version, a view of the old one cannot open files any more: its folder is gone.
+0.2.0-dev.33.35 the files are read from the folder Kiln unpacked the package into, not from a copy in memory. One that
+was changed, removed or locked there (a DLL and a file up to 1 MiB are checked by content, a bigger one by size) is read
+from the `.kiln` itself, with a warning in `kiln.log`; when that was updated or removed too, `Open` and `ReadAllBytes`
+throw `IOException` naming the file. A restart of the game unpacks the package again. After a reload that brought another
+version, a view of the old one cannot open files any more: its folder is gone.
 
 Keep settings under `kiln/config/` through Kiln's configuration API. For writable state and your own caches, retain the
 existing `Context.DataDirectory` name: it is `kiln/data/<id>/`, not the mod's install location. Since 0.2.0-dev.33.35 the
