@@ -3,9 +3,11 @@
 # What the steps that pack the launcher share (launcher-packages.sh, setup.sh): sourced, not run. Tauri's bundler as today's
 # tools/launcher/build-linux.sh and build-windows.sh use it, --bundle-only: they pack a program that is there and compile nothing.
 #   - its own packages come from fetch-launcher-bun, and what it would download while it packs from fetch-pack-tools (pack-tools.txt)
-#   - it asks cargo for the names in the manifests, so the workspace is here with an empty file for each source (rust-stubs.py)
+#   - it asks cargo for the names in the manifests, so the workspace is here with an empty file for each source (rust-stubs.py), and KILN_RUST
+#     says which cargo of the build image answers. Either would do: nothing is compiled
 #   - what goes in beside the program lies in $pack under a fixed name with a fixed time: the same files give the same package
 . pipeline/run/runtime-env.sh
+export KILN_RUST=linux
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1577836800}   # a step without a stamp: any fixed day
 version=${KILN_RELEASE_VERSION:-$("$src/tools/release/version.sh" build)}
 name=${KILN_RELEASE_NAME:-$version}

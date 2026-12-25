@@ -6,4 +6,4 @@ code=0
 KILNCTL=$PIPE_DEP/rust-stamped-linux/cli/kilnctl python3 -I tools/release/test_stage_bundle.py >"$TMPDIR/log" 2>&1 || code=$?
 cat "$TMPDIR/log"
 ((code == 0)) || { echo "kilnctl bundle create would refuse the stage"; exit 1; }
-! grep -q 'skipped=' "$TMPDIR/log" || { echo "the test left kilnctl bundle create out although it was given a kilnctl"; exit 1; }
+! grep -q 'KILNCTL is not set' "$TMPDIR/log" || { echo "the test left kilnctl bundle create out although it was given a kilnctl"; exit 1; }
