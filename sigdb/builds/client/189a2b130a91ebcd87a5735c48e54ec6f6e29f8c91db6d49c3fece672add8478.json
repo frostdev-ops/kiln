@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2815,
-    "constants": 2937,
-    "features": 579
+    "symbols": 2819,
+    "constants": 2943,
+    "features": 581
   },
   "features": {
     "abilities.attributes": true,
@@ -400,6 +400,8 @@
     "players.singleton_map": true,
     "players.skill_knowledge": true,
     "players.skills": true,
+    "players.step_holds": true,
+    "players.step_zone": true,
     "players.xp_gained": true,
     "queries.collider_residency": true,
     "queries.collider_volume": true,
@@ -1380,6 +1382,8 @@
     "players/AttrRecompute": "0x2c36a0",
     "players/AttrRecomputeNeed": "0x237e90",
     "players/ButtonHeld": "0x479e30",
+    "players/ControlRowFirst": "0x2dfe9a",
+    "players/ControlRowMore": "0x2e102b",
     "players/EmitEvent": "0x968050",
     "players/EquipmentVisibility": "0xec4340",
     "players/FallDamageSystem": "0x27aba0",
@@ -1424,6 +1428,8 @@
     "players/WriteAttributes": "0x2c4e00",
     "players/WriteMotion": "0x25e540",
     "players/XpForLevel": "0xeb8650",
+    "players/ZoneTickCountdown": "0x2f5f5b",
+    "players/ZoneTickState": "0x2f5eff",
     "players/client.ListAppend": "0x2bdf3a",
     "preview/AnimationGuidText": "0x1dc8fa0",
     "preview/AppearancePrefix": "0x1250770",
@@ -3758,6 +3764,10 @@
     "players/list.name": "0xc0",
     "players/list.position": "0x10",
     "players/list.stride": "0x240",
+    "players/outsideZone.countdown": "0x20",
+    "players/outsideZone.flags": "0x34",
+    "players/outsideZone.outsideBit": "0x20000",
+    "players/outsideZone.state": "0x60",
     "players/progress.entity": "0x10",
     "players/progress.preferred_base.size": "0x10",
     "players/rec.account": "0x48",
@@ -3780,6 +3790,8 @@
     "players/singleton.stride": "0xe8",
     "players/skill.iter_tree": "0xd0",
     "players/skill.node_costs": "0x84",
+    "players/step.row": "0xf0",
+    "players/step.rowSize": "0x5c8",
     "players/type.count": "0x48",
     "players/type.enum_values": "0x60",
     "players/type.fields": "0x58",
@@ -9934,6 +9946,29 @@
       "constants": {},
       "features": {
         "players.jump_type": "static"
+      }
+    },
+    "player-steps": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "players/ControlRowFirst": "static",
+        "players/ControlRowMore": "static",
+        "players/ZoneTickCountdown": "static",
+        "players/ZoneTickState": "static"
+      },
+      "constants": {
+        "players/outsideZone.countdown": "static",
+        "players/outsideZone.flags": "static",
+        "players/outsideZone.outsideBit": "static",
+        "players/outsideZone.state": "static",
+        "players/step.row": "static",
+        "players/step.rowSize": "static"
+      },
+      "features": {
+        "players.step_holds": "static",
+        "players.step_zone": "static"
       }
     },
     "player-storage": {
