@@ -7,6 +7,7 @@
 #include <functional>
 #include <cmath>
 
+#include "ecs_lookup.h"
 #include "game_functions/world.g.h"
 #include "transform_layout.h"
 #include "world_internal.h"
@@ -47,10 +48,12 @@ bool read_at(uintptr_t base, uint64_t offset, T& value) {
            seh_copy(&value, reinterpret_cast<const void*>(base + offset), sizeof value);
 }
 
-KilnResult registered_component(uintptr_t storage, uint32_t hash, uint32_t max_slots) {
+// A component's number in one of the registry's maps (`map_at` in the registry): KILN_OK with it, NOT_FOUND when that map
+// has no such component or cannot be read.
+KilnResult component_number(uintptr_t storage, int64_t map_at, uint32_t hash, uint32_t max_slots, uint16_t* number) {
     uintptr_t registry = 0;
-    if (!read_at(storage, 0, registry) || !registry || L.reg_components < 0) return KILN_ERR_NOT_FOUND;
-    const uintptr_t map = registry + L.reg_components;
+    if (!read_at(storage, 0, registry) || !registry || map_at < 0) return KILN_ERR_NOT_FOUND;
+    const uintptr_t map = registry + map_at;
     uint64_t slots = 0;
     uintptr_t bits = 0, keys = 0, values = 0;
     if (!read_at(map, L.map.cap, slots)) return KILN_ERR_NOT_FOUND;
@@ -63,10 +66,7 @@ KilnResult registered_component(uintptr_t storage, uint32_t hash, uint32_t max_s
         uint32_t key = 0;
         if (!read_at(bits, (slot >> 6) * sizeof occupied, occupied) || !((occupied >> (slot & 63)) & 1) ||
             !read_at(keys, slot * sizeof key, key)) return KILN_ERR_NOT_FOUND;
-        if (key == hash) {
-            uint16_t type = 0;
-            return read_at(values, slot * sizeof type, type) ? KILN_OK : KILN_ERR_NOT_FOUND;
-        }
+        if (key == hash) return read_at(values, slot * sizeof *number, *number) ? KILN_OK : KILN_ERR_NOT_FOUND;
         slot = (slot + 1) & (slots - 1);
     }
     return KILN_ERR_NOT_FOUND;
@@ -78,7 +78,8 @@ KilnResult find_complete(uintptr_t world, uint32_t hash, KilnEntity* out, uint32
                          uint32_t* out_count, uint32_t max_slots) {
     if (!L.map.ok() || L.world_storage < 0 || L.storage_entities < 0 || L.entity_id < 0) return KILN_ERR_UNAVAILABLE;
     const uintptr_t storage = storage_of(world);
-    if (const auto rc = registered_component(storage, hash, max_slots); rc != KILN_OK) return rc;
+    uint16_t type = 0;
+    if (const auto rc = component_number(storage, L.reg_components, hash, max_slots, &type); rc != KILN_OK) return rc;
     const uintptr_t map = storage + L.storage_entities;
     uint64_t slots = 0;
     uint32_t expected = 0;
@@ -168,8 +169,88 @@ const void* component_in_step(KilnEntity entity, uint32_t hash, uint32_t* out_si
     return s.ptr;
 }
 
+// ---- template values ----
+
+namespace {
+// What is known of each component a template value was asked of, by its name hash: its size (kiln.types, asked once), and
+// whether a bad value of it is in the log already. Filled and read on the tick thread and on the game's workers.
+constexpr uint32_t kKinds = 1024;             // kiln.types knows 634 components on the supported builds
+constexpr uint32_t kKindProbe = 16;           // full there: the hash is looked up every time
+constexpr uint64_t kKindLogged = 1ull << 31;  // over the size, under the hash
+std::atomic<uint64_t> g_kinds[kKinds];
+
+std::atomic<uint64_t>* kind_of(uint32_t hash) {
+    for (uint32_t i = 0; i < kKindProbe; ++i) {
+        auto& cell = g_kinds[(hash + i) % kKinds];
+        const uint64_t held = cell.load(std::memory_order_acquire);
+        if (!held || held >> 32 == hash) return &cell;
+    }
+    return nullptr;
+}
+
+// An entity's record: the engine's own lookup in the world's entity map, 0 when it isn't there.
+uintptr_t record_of(uintptr_t storage, uint32_t entity) {
+    const uintptr_t map = storage + L.storage_entities;
+    uint64_t slots = 0;
+    uintptr_t bits = 0, keys = 0, values = 0;
+    if (!read_at(map, L.map.cap, slots) || !slots || (slots & (slots - 1)) || !read_at(map, L.map.bits, bits) ||
+        !read_at(map, L.map.keys, keys) || !read_at(map, L.map.values, values)) return 0;
+    uint64_t slot = ecs::engine::id_hash(entity) & (slots - 1);
+    for (uint64_t probe = 0; probe < slots; ++probe, slot = (slot + 1) & (slots - 1)) {
+        uint64_t occupied = 0;
+        uint32_t key = 0, named = 0;
+        uintptr_t record = 0;
+        if (!read_at(bits, (slot >> 6) * sizeof occupied, occupied) || !((occupied >> (slot & 63)) & 1) ||
+            !read_at(keys, slot * sizeof key, key)) return 0;
+        if (key == entity)
+            return read_at(values, slot * sizeof record, record) && read_at(record, L.entity_id, named) && named == entity ? record : 0;
+    }
+    return 0;
+}
+
+// Whether the entity's template gives it a value of that component: the template's own list, which the game fills an
+// entity's slots from when it creates it. GetTemplateComponent doesn't ask that: it tests the archetype's one component
+// bitset, which a component's per-entity half sets as well. A component without a template part (DefaultInventory and 472
+// others of 634) has no column of slots then, and the "slot" it reads is the chunk's own header or its list of
+// entities; a component with both parts, whose template names only the per-entity one, has a slot nobody ever filled
+// (docs/re/world.md "Template values").
+bool template_gives(uintptr_t world, uint32_t hash, uint32_t entity) {
+    constexpr uint64_t kMost = 4096;      // more values than there are components: not a list
+    struct Span { uintptr_t at; uint64_t count; } values{};
+    uint16_t type = 0;
+    uintptr_t info = 0;
+    const uintptr_t storage = storage_of(world);
+    if (component_number(storage, L.reg_templates, hash, 1u << 20, &type) != KILN_OK) return false;
+    const uintptr_t record = record_of(storage, entity);
+    if (!record || !read_at(record, L.entity_template, info) || !read_at(info, L.template_values, values) ||
+        !values.at || values.count > kMost) return false;
+    const uint64_t stride = 1ull << L.template_value_shift;
+    uint8_t block[1024];                  // the entry {u16 component, .., the value's address at +8}
+    for (uint64_t i = 0, n = sizeof block / stride; i < values.count; i += n) {
+        n = std::min(n, values.count - i);
+        if (!seh_copy(block, reinterpret_cast<const void*>(values.at + i * stride), n * stride)) return false;
+        for (uint64_t k = 0; k < n; ++k)
+            if (uint16_t listed; std::memcpy(&listed, block + k * stride, sizeof listed), listed == type) return true;
+    }
+    return false;
+}
+
+bool readable(const void* at, uint32_t size) {
+    const auto from = reinterpret_cast<uintptr_t>(at);
+    uint8_t byte;
+    for (uint64_t offset = 0; offset < size; offset += 4096)
+        if (!read_at(from, offset, byte)) return false;
+    return read_at(from, size - 1, byte);
+}
+}  // namespace
+
+bool template_values_known() {
+    return L.map.ok() && L.world_storage >= 0 && L.storage_entities >= 0 && L.reg_templates >= 0 && L.entity_id >= 0 &&
+           L.entity_template >= 0 && L.template_values >= 0 && L.template_value_shift >= 4 && L.template_value_shift < 8;
+}
+
 // The template value of a component (GetTemplateComponent returns a bare pointer): its size is the reflected size of the
-// type with that hash in kiln.types, looked up once per hash; no kiln.types or an unknown hash reads nothing.
+// type with that hash in kiln.types; no kiln.types or an unknown hash reads nothing.
 static uint32_t reflected_size(uint32_t hash) {
     static std::atomic<const KilnTypesApi*> g_types{nullptr};  // a program update may call this on a game worker
     const KilnTypesApi* types = g_types.load(std::memory_order_acquire);
@@ -191,13 +272,39 @@ static uint32_t reflected_size(uint32_t hash) {
 const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_size) {
     if (out_size) *out_size = 0;
     const uintptr_t world = g_world.load(std::memory_order_acquire);
-    if (!F.entities || !world || !entity || !hash || !may_touch_world()) return nullptr;
-    const uint32_t size = reflected_size(hash);
-    if (!size) return nullptr;
+    if (!F.entities || !world || !entity || !hash || !may_touch_world() || !template_values_known()) return nullptr;
+    std::atomic<uint64_t>* kind = kind_of(hash);
+    uint64_t held = kind ? kind->load(std::memory_order_acquire) : 0;
+    uint32_t size = held >> 32 == hash ? static_cast<uint32_t>(held & (kKindLogged - 1)) : 0;
+    if (!size) {
+        size = reflected_size(hash);
+        if (!size || size >= kKindLogged) return nullptr;
+        // another thread may take the cell for its component meanwhile: then this one is asked again next time
+        if (held = 0; kind && !kind->compare_exchange_strong(held, uint64_t{hash} << 32 | size) && held >> 32 != hash) kind = nullptr;
+    }
+    if (!template_gives(world, hash, entity)) return nullptr;
     const auto res = gf::world::getTemplateComponent::call(g_owner, reinterpret_cast<void*>(world), hash, entity);
     if (!res.ok() || !res.value) return nullptr;
+    if (!readable(res.value, size)) {
+        if (kind && !(kind->fetch_or(kKindLogged) & kKindLogged))
+            KW_W("entity %u: the game's own pointer to its template's component 0x%08x (%u bytes) leads nowhere; it reads "
+                 "as none (said once for each component)", entity, hash, size);
+        return nullptr;
+    }
     if (out_size) *out_size = size;
     return res.value;
+}
+
+KilnResult template_read(KilnEntity entity, uint32_t hash, void* out, uint32_t capacity, uint32_t* out_size) {
+    if (out_size) *out_size = 0;
+    if (!entity || !hash || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!may_touch_world()) return KILN_ERR_WRONG_THREAD;
+    if (!F.entities || !g_world.load(std::memory_order_acquire) || !template_values_known()) return KILN_ERR_UNAVAILABLE;
+    uint32_t size = 0;
+    const void* value = template_component(entity, hash, &size);
+    if (!value || (capacity && !seh_copy(out, value, std::min(capacity, size)))) return KILN_ERR_NOT_FOUND;
+    if (out_size) *out_size = size;
+    return KILN_OK;
 }
 
 bool exists(KilnEntity entity) {

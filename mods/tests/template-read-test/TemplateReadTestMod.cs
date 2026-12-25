@@ -191,7 +191,7 @@ public sealed class TemplateReadTestMod : Mod
         else
         {
             await Steps(1);
-            var read = typeof(World).GetMethod("ReadTemplateBytes", BindingFlags.NonPublic | BindingFlags.Static)!.CreateDelegate<Func<EntityId, string, byte[]?>>();
+            var read = Reader();
             var answers = 0;
             foreach (var b in bushes) if (read(b, "DefaultInventory") is not null) answers++;
             Check(answers == 0, $"World.ReadTemplateBytes(DefaultInventory) on {bushes.Length} fresh bushes: {answers} answered bytes, though no template holds that type's value");
@@ -291,34 +291,57 @@ public sealed class TemplateReadTestMod : Mod
         Check(wrong == 0, $"where the game has one it answered the game's own for {answered} of {answered + wrong}");
     }
 
+    /// <summary>What one read costs, on an entity the world loaded itself: Kiln's native answer, and the copy a C# caller gets.</summary>
     private static unsafe void Speed()
     {
-        var records = Records();
-        var t = TypeOf("MiningNode");
-        var hit = records.FirstOrDefault(r => Listed(*(byte**)((byte*)r.Value + 0x28)).ContainsKey(t)).Key;
-        var miss = records.FirstOrDefault(r => !Bit(*(byte**)((byte*)r.Value + 0x18), t)).Key;
-        var d = TypeOf("DynamicMiningNode") < 0 ? "CurrentTransform" : "DynamicMiningNode";
-        static double Best(uint entity, uint hash)
+        var absent = TypeOf("MiningNode");
+        foreach (var (e, at) in Records().OrderBy(r => r.Key))
         {
-            uint size = 0;
-            var best = double.MaxValue;
-            for (var k = 0; k < 30; k++)
-            {
-                var from = Stopwatch.GetTimestamp();
-                for (var i = 0; i < 20000; i++) _template(entity, hash, &size);
-                best = Math.Min(best, Stopwatch.GetElapsedTime(from).TotalNanoseconds / 20000);
-            }
-            return best;
+            var archetype = *(byte**)((byte*)at + 0x18);
+            var t = Listed(*(byte**)((byte*)at + 0x28)).Keys.FirstOrDefault(t => Bit(archetype, t), -1);
+            if (t < 0 || !Bit(archetype, TypeOf("CurrentTransform")) || Bit(archetype, absent)) continue;
+            var read = Reader();
+            var name = Name(t);
+            Say("INFO", $"SPEED ns a call, best of 30 x 20000, entity {e}: its template's {name} {Best(e, Hash(name)):F1}, a type without a template part {Best(e, Hash("CurrentTransform")):F1}, " +
+                        $"a type it doesn't have {Best(e, Hash("MiningNode")):F1}; World.ReadTemplateBytes({name}) {Copy(read, e, name):F1}, of a type it doesn't have {Copy(read, e, "MiningNode"):F1}");
+            return;
         }
-        Say("INFO", $"SPEED ns a call, best of 30 x 20000: a template value ({hit}, MiningNode) {Best(hit, Hash("MiningNode")):F1}; none in the archetype ({miss}) {Best(miss, Hash("MiningNode")):F1}; " +
-                    $"a type without a template part ({hit}, CurrentTransform) {Best(hit, Hash("CurrentTransform")):F1}");
+        Say("INFO", "SPEED: no entity to ask");
+    }
+
+    private static Func<EntityId, string, byte[]?> Reader() =>
+        typeof(World).GetMethod("ReadTemplateBytes", BindingFlags.NonPublic | BindingFlags.Static)!.CreateDelegate<Func<EntityId, string, byte[]?>>();
+
+    private static unsafe double Best(uint entity, uint hash)
+    {
+        uint size = 0;
+        var best = double.MaxValue;
+        for (var k = 0; k < 30; k++)
+        {
+            var from = Stopwatch.GetTimestamp();
+            for (var i = 0; i < 20000; i++) _template(entity, hash, &size);
+            best = Math.Min(best, Stopwatch.GetElapsedTime(from).TotalNanoseconds / 20000);
+        }
+        return best;
+    }
+
+    private static double Copy(Func<EntityId, string, byte[]?> read, uint entity, string name)
+    {
+        var best = double.MaxValue;
+        for (var k = 0; k < 30; k++)
+        {
+            var from = Stopwatch.GetTimestamp();
+            for (var i = 0; i < 20000; i++) read(new EntityId(entity), name);
+            best = Math.Min(best, Stopwatch.GetElapsedTime(from).TotalNanoseconds / 20000);
+        }
+        return best;
     }
 
     /// <summary>The bytes of every type of every entity, through Kiln's own copy.</summary>
     private async Task Everything()
     {
         await Steps(1);
-        var read = typeof(World).GetMethod("ReadTemplateBytes", BindingFlags.NonPublic | BindingFlags.Static)!.CreateDelegate<Func<EntityId, string, byte[]?>>();
+        var read = Reader();
         var names = Enumerable.Range(0, (int)Types).Select(Name).ToArray();
         long bytes = 0, none = 0;
         var n = 0;

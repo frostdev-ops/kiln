@@ -7,7 +7,6 @@
 #include "../ecs_lookup.h"
 #include "../entities.cpp"
 
-#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -230,6 +229,9 @@ int main() {
     kw::L.reg_templates = kTemplates;
     kw::L.entity_layout = kLayoutAt;
     kw::L.entity_id = kIdAt;
+    kw::L.entity_template = kTemplateAt;
+    kw::L.template_values = kValuesAt;
+    kw::L.template_value_shift = 4;
     kw::F.entities = true;
 
     constexpr uint32_t kBushes = 12;
@@ -260,6 +262,66 @@ int main() {
     check(!p && !size, "a component the entity doesn't have: none");
     p = kw::template_component(kBushes + 1, hash_of(kFilled), &size);
     check(!p && !size, "an entity that is gone: none");
+
+    // a template with more values than fit into one block of the read, the one asked for last
+    Game wide(1);
+    wide.values.assign(300, Entry{600, {}, &kOwn});
+    wide.values.push_back({kFilled, {}, &kOwn});
+    put(wide.info, kValuesAt, wide.values.data());
+    put(wide.info, kValuesAt + 8, uint64_t{wide.values.size()});
+    g_game = &wide;
+    kw::g_world.store(reinterpret_cast<uintptr_t>(wide.world.data()));
+    check(kw::template_component(1, hash_of(kFilled), &size) == &kOwn, "the last of 301 listed values: found");
+    // records and templates that are gone themselves
+    put(wide.info, kValuesAt, g_gone);
+    check(!kw::template_component(1, hash_of(kFilled), &size), "a template whose list can't be read: none");
+    put(wide.info, kValuesAt, wide.values.data());
+    put(wide.info, kValuesAt + 8, ~0ull);
+    check(!kw::template_component(1, hash_of(kFilled), &size), "a template whose count makes no sense: none");
+    put(wide.records[0], kTemplateAt, uintptr_t{0});
+    check(!kw::template_component(1, hash_of(kFilled), &size), "an entity without a template: none");
+    put(wide.records[0], kTemplateAt, g_gone);
+    check(!kw::template_component(1, hash_of(kFilled), &size), "an entity whose template can't be read: none");
+    g_game = &game;
+    kw::g_world.store(reinterpret_cast<uintptr_t>(game.world.data()));
+
+    // the guarded copy
+    uint8_t bytes[kSize + 1];
+    std::memset(bytes, 0xee, sizeof bytes);
+    check(kw::template_read(1, hash_of(kFilled), bytes, kSize, &size) == KILN_OK && size == kSize && !std::memcmp(bytes, &kOwn, kSize) &&
+              bytes[kSize] == 0xee, "a copy of the whole value");
+    std::memset(bytes, 0xee, sizeof bytes);
+    check(kw::template_read(1, hash_of(kFilled), bytes, 2, &size) == KILN_OK && size == kSize && bytes[1] == 2 && bytes[2] == 0xee,
+          "a copy of its first two bytes, with the size of all");
+    std::memset(bytes, 0xee, sizeof bytes);
+    check(kw::template_read(1, hash_of(kFilled), bytes, sizeof bytes, &size) == KILN_OK && size == kSize && bytes[kSize] == 0xee,
+          "into more room than it has: its own bytes, no more");
+    check(kw::template_read(1, hash_of(kFilled), nullptr, 0, &size) == KILN_OK && size == kSize, "its size alone");
+    check(kw::template_read(1, hash_of(kFilled), bytes, 4, nullptr) == KILN_OK, "without asking for the size");
+    for (const uint16_t none : {kDynamicOnly, kNotListed, kEmpty, kLost, kMissing}) {
+        std::memset(bytes, 0xee, sizeof bytes);
+        check(kw::template_read(3, hash_of(none), bytes, kSize, &size) == KILN_ERR_NOT_FOUND && !size && bytes[0] == 0xee,
+              "a copy where the game has no value (" + std::to_string(none) + "): not found, nothing written");
+    }
+    check(kw::template_read(1, hash_of(kFilled), nullptr, 4, &size) == KILN_ERR_INVALID_ARGUMENT, "a copy into nothing: refused");
+
+    // a bad value is said once for its component, however often and on however many entities it is asked for
+    for (int round = 0; round < 3; ++round)
+        for (uint32_t bush = 1; bush <= kBushes; ++bush)
+            for (const uint16_t t : {kFilled, kDynamicOnly, kNotListed, kEmpty, kLost, kSwapped, kMissing}) kw::template_component(bush, hash_of(t), &size);
+    check(kw::g_log.size() == 1 && kw::g_log[0].find("reads as none") != std::string::npos,
+          std::to_string(kw::g_log.size()) + " line(s) in the log for the one component whose value is gone");
+    check(g_size_reads == 7, "kiln.types is asked for each component's size once (" + std::to_string(g_size_reads) + " for 7)");
+
+    // the engine is asked nothing where the read isn't allowed or its places aren't known
+    api.on_tick_thread = [] { return false; };
+    check(!kw::template_component(1, hash_of(kFilled), &size) && kw::template_read(1, hash_of(kFilled), bytes, 4, &size) == KILN_ERR_WRONG_THREAD,
+          "off the tick thread: none");
+    api.on_tick_thread = [] { return true; };
+    kw::L.template_values = -1;
+    check(!kw::template_component(1, hash_of(kFilled), &size) && kw::template_read(1, hash_of(kFilled), bytes, 4, &size) == KILN_ERR_UNAVAILABLE,
+          "a game build whose templates' lists aren't found: none, instead of whatever a slot holds");
+    kw::L.template_values = kValuesAt;
 
     std::printf(g_failed ? "template_read_test: %d FAILED\n" : "template_read_test: all passed\n", g_failed);
     return g_failed ? 1 : 0;

@@ -44,11 +44,57 @@ public unsafe class CompatAliasTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static void* Template(uint entity, uint hash, uint* size)
+    static int Template(uint entity, uint hash, void* into, uint capacity, uint* size)
     {
         _templateCalls++;
+        *size = 0;
+        if (_template == null || entity != 17 || hash != World.ComponentHash("RuntimePickupItem")) return 2;  // KILN_ERR_NOT_FOUND
+        new ReadOnlySpan<byte>(_template, (int)Math.Min(capacity, _templateSize)).CopyTo(new Span<byte>(into, (int)capacity));
         *size = _templateSize;
-        return entity == 17 && hash == World.ComponentHash("RuntimePickupItem") ? _template : null;
+        return 0;
+    }
+
+    [Theory]
+    [InlineData(0, 0)]              // none
+    [InlineData(3, 1)]
+    [InlineData(512, 1)]
+    [InlineData(513, 2)]            // more than the first copy's room: asked again with all of it
+    [InlineData(1 << 16, 2)]
+    [InlineData((1 << 16) + 1, 1)]  // no component of the game
+    public void ReadTemplateBytes_copies_all_of_a_template_value_or_answers_null(int size, int calls)
+    {
+        var table = (TemplateReadTable*)NativeMemory.AllocZeroed((nuint)sizeof(TemplateReadTable));
+        ((WorldNative.Table*)table)->Header = new ServiceHeader { Size = (uint)sizeof(TemplateReadTable), Version = 1 };
+        table->TemplateRead = &Template;
+        var old = Backend.Current;
+        Backend.Current = new TableBackend((nint)table);
+        WorldNative.Reset();
+        var value = Enumerable.Range(0, Math.Max(size, 1)).Select(i => (byte)(i * 7 + 1)).ToArray();
+        try
+        {
+            fixed (byte* p = value)
+            {
+                _template = size == 0 ? null : p;
+                (_templateSize, _templateCalls) = ((uint)size, 0);
+                var read = World.ReadTemplateBytes(new EntityId(17), "RuntimePickupItem");
+                if (size is 0 or > 1 << 16) Assert.Null(read);
+                else Assert.Equal(value, read);
+                Assert.Equal(Math.Max(calls, 1), _templateCalls);
+                Assert.Null(World.ReadTemplateBytes(new EntityId(18), "RuntimePickupItem"));
+                Assert.Null(World.ReadTemplateBytes(EntityId.None, "RuntimePickupItem"));
+                Assert.True(World.HasTemplateReads);
+                ((WorldNative.Table*)table)->Header.Size = 680;  // the table before 33.32: its pointer isn't taken
+                Assert.Null(World.ReadTemplateBytes(new EntityId(17), "RuntimePickupItem"));
+                Assert.False(World.HasTemplateReads);
+            }
+        }
+        finally
+        {
+            Backend.Current = old;
+            WorldNative.Reset();
+            NativeMemory.Free(table);
+            _template = null;
+        }
     }
 
     [Theory]
@@ -60,11 +106,11 @@ public unsafe class CompatAliasTests
     [InlineData("dynamic", true)]
     public void A_required_template_fallback_must_succeed_for_TryGet_to_succeed(string scenario, bool expected)
     {
-        var table = (TemplateComponentTable*)NativeMemory.AllocZeroed((nuint)sizeof(TemplateComponentTable));
+        var table = (TemplateReadTable*)NativeMemory.AllocZeroed((nuint)sizeof(TemplateReadTable));
         var world = (WorldNative.Table*)table;
-        world->Header = new ServiceHeader { Size = (uint)(scenario == "old-table" ? 664 : sizeof(TemplateComponentTable)), Version = 1 };
+        world->Header = new ServiceHeader { Size = (uint)(scenario == "old-table" ? 680 : sizeof(TemplateReadTable)), Version = 1 };
         world->Component = &Component;
-        table->TemplateComponent = scenario == "null-function" ? null : &Template;
+        table->TemplateRead = scenario == "null-function" ? null : &Template;
         var old = Backend.Current;
         Backend.Current = new TableBackend((nint)table);
         WorldNative.Reset();

@@ -92,6 +92,9 @@ struct Layout {
     MapFields map;
     int64_t storage_entities = -1, entity_layout = -1;
     int64_t entity_id = -1;  // u32 entity id in an entity record (spawn/record.id): a record names the entity it is of
+    // the template of an entity record (spawn/record.template), and in it the values it gives an entity: {entries,
+    // count}, an entry 1 << shift bytes {u16 component number, .., the value's address at +8}
+    int64_t entity_template = -1, template_values = -1, template_value_shift = -1;
     int64_t tp_applied = -1, tp_find_ground = -1, tp_target_entity = -1, tp_add_size = -1, tp_remove_size = -1;
     int64_t actor_state = -1;
     // the engine's slice record that types/ProgramRunner runs (world.slice_record): its program-table entry, archetype
@@ -354,7 +357,11 @@ bool may_touch_world();  // tick thread or inside a program
 const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size);
 // As component(), for Kiln's own stage of a wrapped program: the step runs there, on any thread, and component() refuses.
 const void* component_in_step(KilnEntity entity, uint32_t hash, uint32_t* out_size);
+// The template value of a component, or null when the entity's template gives none: never a pointer that cannot be read.
 const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_size);
+// The same as a guarded copy of its first `capacity` bytes; *out_size: all of its bytes.
+KilnResult template_read(KilnEntity entity, uint32_t hash, void* out, uint32_t capacity, uint32_t* out_size);
+bool template_values_known();  // the places in Layout both go by resolved on this build
 bool exists(KilnEntity entity);
 KilnResult transform(KilnEntity entity, KilnTransform* out);
 KilnResult position(KilnEntity entity, KilnVec3* out);

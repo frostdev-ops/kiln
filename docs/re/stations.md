@@ -1503,7 +1503,7 @@ out/research/rcstock/ANSWER.md. S = server, C = client, RVAs from image base 0x1
 - **The overlay.** kiln-items (basestock.cpp, sigdb feature `stations.stock_overlay`) keeps, per template GUID, the effective
   crafting stock it is given (kiln.internal.basestock v1, basestock_internal.h; step 2's storage binder gives it the registry's
   values). Per world, a value makes an entry only when it differs from that world's own component (the template info's bit at
-  InventoryCraftingStock's type index: `ComponentMapFind(registry + 0x30, hash)`, the template-component map
+  InventoryCraftingStock's type index: `ComponentMapFind(registry + 0x30, hash)`, the map of all components
   GetTemplateComponent uses (S `0x64fafd`), else the dynamic map `+0x88`, as the collector does, S `0x64fdce` / `0x64fde4`).
   A post-hook on RebuildBaseStock then, after the game's rebuild: drops from each list A the ids whose entity record's
   template info (`EntityRecord+0x28`, through the storage's entity map) is a removed one, in place, order kept; and appends

@@ -1129,6 +1129,21 @@
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.15 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
     },
+    "world.template_values": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:679",
+        "sigdb/symbols/client.d/gamedata.json:679"
+      ],
+      "confidence": "checked",
+      "note": "where a TemplateInfo lists the values it gives (entry: u16 component number, pointer at +8): the condition kiln.world's template_component and template_read ask before they trust GetTemplateComponent's slot (docs/re/world.md, Template values)"
+    },
     "world.tracked_writes": {
       "kind": "managed-row",
       "sides": [
