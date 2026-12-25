@@ -5,7 +5,8 @@ schema = 1
 [check.launcher-unit]
 run      = "pipeline/run/launcher.sh test ./unit ./unit-tests ./scripts"
 src      = ["launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "agent/**", "crates/**", "docs/**", "managed/**", "mods/**", "native/services/**",
-            "regmap/**", "schema/**", "sigdb/types/**", "templates/**", "tools/launcher/**", "tools/release/**", "VERSION"]
+            "native/plugins/shroudforge/src/plugin.cpp", "regmap/**", "schema/**", "sigdb/types/**", "sigdb/builds/**", "templates/**",
+            "tests/fixtures/**", "tools/launcher/**", "tools/release/**", "CREDITS.md", "VERSION"]
 covers   = ["launcher/unit/**/*.test.ts", "launcher/unit/**/*.test.tsx", "launcher/unit-tests/*.test.ts", "launcher/scripts/*.test.ts",
             "launcher/scripts/*.test.tsx"]
 needs    = ["bun"]
@@ -114,7 +115,8 @@ why      = "the asset service's tests"
 [check.vscode-unit]
 run      = "pipeline/run/vscode.sh"
 src      = ["tools/vscode/**", "branding/logo/**", "crates/kiln-manage/src/catalog/testdata/**", "mods/samples/**", "managed/Kiln.Sdk/**", "native/services/vfx/*.h",
-            "native/services/vfx/cook/*.h", "tools/launcher/**", "schema/**", "agent/**", "managed/services/Kiln.Abilities/**", "tools/impact/**"]
+            "native/services/vfx/cook/*.h", "tools/launcher/**", "schema/**", "agent/**", "managed/services/Kiln.Abilities/**", "tools/impact/**",
+            "tools/kfc/**"]
 covers   = ["tools/vscode/test/unit/*.test.ts"]
 needs    = ["node", "npm"]
 cache    = ["npm"]

@@ -39,6 +39,7 @@ schema = 1
 "native/plugins/dllmod/tests/run_plugin.py" = "needs Wine and the built DLLs"
 "native/plugins/emf/lua/tests/run-wine.sh" = "needs Wine and the built test programs"
 "crates/sfi/kiln-sfi/tests/wine/run.py" = "needs Wine and the built DLLs"
+"native/services/items/tests/windows_runtime_test.sh" = "needs Windows itself, with its SDK"
 
 # Another program or another repository.
 "native/services/screen/tests/test_gpu.py" = "needs a graphics chip"
@@ -60,6 +61,8 @@ schema = 1
 # Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and let its entry find it.
 "native/plugins/shroudtopia/tests/runtime.py" = "red: its made-up core lacks kiln::api_service"
 "native/services/vfx/shaders/test/test_mod_module.py" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
+"native/services/vfx/tests/bindings_test.sh" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
+"native/services/vfx/tests/run_shader.sh" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
 "native/spikes/sehprobe/recovery_test.py" = "red: it cuts hk_itemupdate out of newcontent.cpp, and that function has gone"
 "tools/client-checks/test_one_verdict.py" = "red: 14 client checks still ask the player to go on"
 "tools/client-checks/test_plan.py" = "red: the gate rule in native/CMakeLists.txt also calls cmake/base_fingerprint.py, which its made-up tree lacks"

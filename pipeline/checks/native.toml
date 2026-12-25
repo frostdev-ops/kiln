@@ -5,11 +5,17 @@ schema = 1
 
 [check.native]
 discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native/**/test-*.sh", "native/services/ui/tests/run-game-retire-host.sh",
-            "native/services/vfx/tests/run_shader.sh", "!native/third_party/**",
-            "!native/core/tests/test-caps-lab.sh", "!native/core/tests/test-sfi-stamp.sh", "!native/core/tests/test-unload-lab.sh",
-            "!native/services/tools/tests/test-tool-content.sh",
-            "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh", "!native/services/ui/tests/test-addon-wine.sh",
-            "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh"]
+            "!native/third_party/**", "!native/core/tests/test-caps-lab.sh", "!native/core/tests/test-sfi-stamp.sh",
+            "!native/core/tests/test-unload-lab.sh", "!native/services/tools/tests/test-tool-content.sh",
+            "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh",
+            "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh",
+            "!native/services/items/tests/windows_runtime_test.sh", "!native/services/vfx/tests/bindings_test.sh", "!native/**/test-*-wine.sh",
+            "!native/plugins/set/test-wine.sh", "!native/core/tests/test-clr-wine-apc.sh", "!native/core/tests/test-compat.sh",
+            "!native/core/tests/test-hooks-gate.sh", "!native/core/tests/test-hooks-typed.sh", "!native/core/tests/test-hooks-v2.sh",
+            "!native/core/tests/test-progress-window.sh", "!native/plugins/shroudforge/tests/test-host-chain.sh", "!native/proxy/tests/test-chain.sh",
+            "!native/proxy/tests/test-staged-gate.sh", "!native/services/chat/tests/run.sh", "!native/services/content/tests/run.sh",
+            "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
+            "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh"]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
 src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**",
@@ -25,6 +31,33 @@ class    = "pure"
 owner    = "framework"
 protects = "the native services, run on the host without a game"
 why      = "native suite {name}"
+
+# The suites that build DLLs and programs for Windows and run them under Wine. `windows-sdk` promises Microsoft's CRT and SDK in the folder
+# $XWIN_ROOT, as cargo-xwin lays them out: pipe check native-windows --has windows-sdk. A machine without them answers 3, "not run".
+[check.native-windows]
+discover = ["native/**/test-*-wine.sh", "native/plugins/set/test-wine.sh", "native/core/tests/test-clr-wine-apc.sh",
+            "native/core/tests/test-compat.sh", "native/core/tests/test-hooks-gate.sh", "native/core/tests/test-hooks-typed.sh",
+            "native/core/tests/test-hooks-v2.sh", "native/core/tests/test-progress-window.sh", "native/plugins/shroudforge/tests/test-host-chain.sh",
+            "native/proxy/tests/test-chain.sh", "native/proxy/tests/test-staged-gate.sh", "native/services/chat/tests/run.sh",
+            "native/services/content/tests/run.sh", "native/services/items/tests/run.sh", "native/services/net/tests/steam_standin/run.sh",
+            "native/services/repl/tests/run.sh", "native/services/skills/tests/run.sh", "native/services/ui/tests/run.sh",
+            "!native/services/ui/tests/test-addon-wine.sh"]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**",
+            "launcher/src/**", "launcher/src-tauri/**", "VERSION"]
+needs    = ["g++", "clang-cl", "lld-link", "cmake", "ninja", "dotnet", "python3", "wine", "windows-sdk"]
+env      = ["XWIN_ROOT"]
+cache    = ["native-suites"]
+cores    = 4
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 120
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services as Windows runs them"
+why      = "native suite under Wine {name}"
 
 # The same kind of tests, written in Python.
 [check.native-python]
