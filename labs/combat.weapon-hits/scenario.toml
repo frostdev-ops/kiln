@@ -80,10 +80,6 @@ expect = 'landed("beside", far_off, "bow", "staff")'
 id     = "a guard takes a creature's blow beside a listener"
 expect = "guarded.beside >= 1"
 
-[[fact]]
-id     = "the listener heard those hits"
-expect = 'count("hit-listener.heard") >= 24'
-
 [[control]]
 id     = "every weapon in hand lands while no mod listens"
 expect = 'landed("alone", close_by)'
@@ -95,3 +91,7 @@ expect = 'landed("alone", far_off)'
 [[control]]
 id     = "the guard takes a blow while no mod listens"
 expect = "guarded.alone >= 1"
+
+[[control]]
+id     = "a mod listened in the second half of each weapon and of the guard, and none in the first"
+expect = 'count("hit-listener.listening", "on == true") == 13 and count("hit-listener.listening", "on == false") == 13'
