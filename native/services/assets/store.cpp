@@ -1036,7 +1036,7 @@ size_t drop_lost_locked(const Key* only = nullptr) {
 void note_covered_locked(const ResItem& put, std::string_view mod) {
     const ResView* v = g_res.load(std::memory_order_acquire);
     const Served* sv = v ? v->key(put.key) : nullptr;
-    if (!sv || sv->is_new || sv->data != put.bytes) return;
+    if (!sv || (sv->is_new && !put.replaces) || sv->data != put.bytes) return;
     CoveredChanges c{{put.owner, put.key, std::string(mod), 0}, put.bytes, put.size, {}};
     const std::vector<size_t>& at = g_item_at[put.key];
     for (size_t i : at) {
