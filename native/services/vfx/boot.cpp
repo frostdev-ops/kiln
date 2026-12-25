@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -459,6 +460,49 @@ std::vector<std::string> mod_folders() {
         std::sort(found.begin(), found.end());
         for (std::string& f : found)
             if (std::find(out.begin(), out.end(), f) == out.end()) out.push_back(std::move(f));
+    }
+    return out;
+}
+
+// The models the installed mods' files name (model_claims.h): content packs, blocks files, and the cooked models assets.json
+// ships. Model particles read it at the first model asked (model_particle.cpp), with read_mod's containment and limits.
+kvx::mp::Installed installed_models(const std::set<std::string>& excluded) {
+    kvx::mp::Installed out;
+    for (const std::string& dir : mod_folders()) {
+        try {
+            const fs::path d = to_path(dir);
+            std::error_code ec;
+            const fs::path manifest = d / L"kiln.mod.json";
+            const bool package = kiln::mod_files::package_content(g_api, d);
+            if (!fs::exists(manifest, ec) || (package && !kiln::mod_files::plain_package_path(d, manifest))) continue;
+            const ojson j = kvb::parse_relaxed(read_text(manifest));
+            if (!j.is_object() || !j.contains("id") || !j["id"].is_string()) continue;
+            kvb::ModInput files;
+            files.id = j["id"].get<std::string>();
+            if (excluded.count(files.id)) continue;
+            const std::optional<std::wstring> root = kvx_generated::containment_root(package, [&] {
+                OwnedHandle rh(open_for_read(d, true));
+                return rh.ok() ? final_path(rh.h) : std::wstring();
+            });
+            if (!root) continue;
+            add_limited(d, package, *root, d / L"content", "content", kvx_generated::kBlocks, &files);
+            add_limited(d, package, *root, d / L"blocks", "blocks", kvx_generated::kBlocks, &files);
+            add_limited(d, package, *root, d / L"blocks" / L"generated", "blocks/generated", kvx_generated::kGenerated, &files);
+            for (const auto& [name, text] : files.documents) {
+                const ojson doc = kvb::parse_relaxed(text);
+                if (name.rfind("content/", 0) == 0) out.pack(doc);
+                else out.blocks(files.id, doc);
+            }
+            const fs::path list = d / L"assets" / L"assets.json";
+            const auto size = fs::file_size(list, ec);
+            if (ec || size > kvx_generated::kBlocks.file_bytes || (package && !kiln::mod_files::plain_package_path(d, list))) continue;
+            const std::string text = read_text(list);
+            if (kvx_generated::depth_ok(text, kvx_generated::kBlocks.depth))
+                out.manifest(to_utf8(d / L"assets"), kvb::parse_relaxed(text),
+                             [&](const std::string& file) { return !package || kiln::mod_files::plain_package_path(d, to_path(file)); });
+        } catch (const std::exception& e) {  // one mod's files: its own models draw once a world has learned them
+            KV_W("vfx: %s: its files could not be read for its models: %s", dir.c_str(), e.what());
+        }
     }
     return out;
 }
@@ -1171,8 +1215,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             g_modules = modules;
         }
         opt.modules = &modules;
-        // model particles (api-appearance D): the models an earlier session learned (model_particle.cpp)
-        kvx::mp::load(api, self);
+        // model particles (api-appearance D): the models an earlier session learned, or the mods' own files name (model_particle.cpp)
+        kvx::mp::load(api, self, [excluded = boot ? boot->excluded : std::set<std::string>{}] { return installed_models(excluded); });
         if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
         const char* fingerprint = diff.empty() && material_diff.empty() ? "ok" : "changed";
         const std::string fingerprint_detail = diff.empty() ? material_diff : diff;
