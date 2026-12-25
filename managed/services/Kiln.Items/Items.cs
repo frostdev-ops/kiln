@@ -96,10 +96,12 @@ public static unsafe partial class Items
     /// <summary>
     /// Finds an item by id ("0x2b0cf1d5", "722268629"), debug name ("Material_T1_Wood_Logs") or display name
     /// ("Wood Logs"), exact match first, then ignoring case. Returns null when nothing matches. Display names come
-    /// from the dashboard catalog shipped with Kiln; when several items share one, a non-blueprint wins.
+    /// from the dashboard catalog shipped with Kiln; when several items share one, a non-blueprint wins. While the game's
+    /// items are not read yet (<see cref="All"/> is empty: the first moments of a world) it returns null for every name, so
+    /// a null then does not say the item does not exist.
     /// </summary>
     /// <param name="nameOrId">An id (<c>"0x2b0cf1d5"</c>, <c>"722268629"</c>), a debug name or a display name.</param>
-    /// <returns>The item, or null when nothing matches.</returns>
+    /// <returns>The item, or null when nothing matches (or the game's items are not read yet).</returns>
     /// <example><code>
     /// ItemInfo? logs = Items.Lookup("Material_T1_Wood_Logs");
     /// </code></example>
@@ -330,7 +332,9 @@ public static unsafe partial class Items
     }
 
     /// <summary>Give by name or id (see <see cref="Lookup"/>); an unknown name completes with
-    /// <see cref="ItemsStatus.UnknownItem"/>.</summary>
+    /// <see cref="ItemsStatus.UnknownItem"/>. While the game's items are not read yet (<see cref="All"/> is empty: the first
+    /// moments of a world) no name can be looked up: it completes with <see cref="ItemsStatus.Unavailable"/> then, nothing
+    /// happened, and the same call can be tried again.</summary>
     /// <param name="target">Whose inventory receives it.</param>
     /// <param name="item">An id, debug name or display name, as <see cref="Lookup"/> takes.</param>
     /// <param name="count">How many (default 1).</param>
@@ -344,9 +348,12 @@ public static unsafe partial class Items
         GiveOptions options = GiveOptions.None)
     {
         var info = Lookup(item);
-        return info == null
-            ? Task.FromResult(ItemsResult.Fail(ItemsStatus.UnknownItem, target, ItemId.None, count, $"no item named '{item}'"))
-            : Give(target, info.Id, count, gear, options);
+        if (info != null) return Give(target, info.Id, count, gear, options);
+        // with no list yet the name was not looked up at all: a caller told "no such item" gives up for good
+        return Task.FromResult(All.Count == 0
+            ? ItemsResult.Fail(ItemsStatus.Unavailable, target, ItemId.None, count,
+                $"the game's items are not read yet (a few seconds after a world starts), so '{item}' cannot be looked up: nothing happened")
+            : ItemsResult.Fail(ItemsStatus.UnknownItem, target, ItemId.None, count, $"no item named '{item}'"));
     }
 
     /// <summary>
