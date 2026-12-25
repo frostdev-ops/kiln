@@ -71,6 +71,7 @@ internal sealed class ProfileLooks : IServerCharacterLooks
         if (all || n.EyeBrows != null) o.EyeBrows = split.EyeBrows;
         if (all || n.Eyes != null) o.Eyes = split.Eyes;
         if (all) o.Parts = null;   // the preset's own parts, then the named ones
+        if (all) o.Places = split.Places;   // a preset's places replace what was in places
         if (n.Parts is { Count: > 0 } parts)
         {
             foreach (var slotName in parts.Keys)

@@ -541,6 +541,7 @@ internal static class BlocksStartup
     {
         if (step % 10 != 3) return;
         ToolFamilyRegistry.Retry();
+        BodyPlaceRegistry.Retry();
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
         _reloads ??= Events.On<ModReloadedEvent>(Reloaded);
         BlockRuntime.WriteReports();
