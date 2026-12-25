@@ -663,7 +663,8 @@ steps = ["source-archive", "shroudforge-source", "programs-linux", "sign-program
          "library-check-pack", "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "sign-updater", "folder-texts",
          # what stops it early, before the long steps are through
          "public-cut", "third-party-compiler", "check-programs-linux", "check-programs-windows-signed", "gate-stage", "gate-launcher-pages", "api-compat",
-         "server-image", "release-checks", "release-gate", "deliver"]
+         # release-checks is what release.sh asks for too; these three are for a folder that this target makes
+         "server-image", "release-checks", "check-rpm", "check-folder-names", "check-beta-folder", "release-gate", "deliver"]
 
 # -- what comes from the network
 

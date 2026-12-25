@@ -155,7 +155,7 @@ class OwnContainers(unittest.TestCase):
         engine._docker_slice = lambda: execute.Engine._docker_slice(engine)
         for there, needs, want in ((["--cgroup-parent", self.SLICE], ("docker",), self.SLICE), ([], ("docker",), None), (["--cgroup-parent", self.SLICE], ("g++",), None)):
             engine._slice = None
-            step = types.SimpleNamespace(name="s", env=(), private=(), out=(), stamp=False, src=(), needs=needs)
+            step = types.SimpleNamespace(name="s", kind="check", env=(), private=(), out=(), stamp=False, src=(), needs=needs)
             with self.subTest(there=there, needs=needs), mock.patch.object(seals.images(), "cgroup_parent", return_value=there) as asked:
                 env = [execute.Engine._env(engine, step, 1, 1) for _ in range(2)][-1]
                 self.assertEqual((want, want is not None, int("docker" in needs)), (env.get("PIPE_DOCKER_SLICE"), env["PATH"].startswith(f"{execute.HERE}/shims:"), asked.call_count))

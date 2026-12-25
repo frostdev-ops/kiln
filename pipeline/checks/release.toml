@@ -8,12 +8,12 @@ why   = "what a finished release folder must pass: pipe run release-checks --inp
 # in the order of their lines; the first ones are in steps.toml
 steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
          "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
-         "check-updater-absent-installed", "check-updater-present", "check-rpm", "check-bundle", "check-plugins", "check-sfi", "check-cli",
+         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
          "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
          "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
          "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
          "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
-         "check-third-party-compiler", "check-shroudforge-source", "check-folder-names", "check-beta-folder"]
+         "check-third-party-compiler", "check-shroudforge-source"]
 
 [check.check-sig]
 run     = "pipeline/run/check-sig.sh"

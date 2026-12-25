@@ -147,9 +147,11 @@ class TheCatalogue(Catalogue):
                                                              "pipeline/image/lock.toml (its commit too) and here")
 
     def test_every_check_of_this_file_is_asked_for(self):
-        """check-rpm is not: only a stable release has an rpm, and pipe-checks.sh asks for it then."""
+        """check-rpm is not: only a stable release has an rpm, and pipe-checks.sh asks for it then. The other two look at what release.sh sees to itself."""
         asked = {self.graph.steps[s].entry for s in self.graph._names("release-checks")}
-        self.assertEqual({"check-rpm"}, set(self.graph.entries) - asked)
+        self.assertEqual({"check-rpm", "check-folder-names", "check-beta-folder"}, set(self.graph.entries) - asked)
+        with open(f"{KILN}/pipeline/steps.toml", "rb") as f:   # the target that makes a release by itself asks for them
+            self.assertLessEqual({"check-rpm", "check-folder-names", "check-beta-folder"}, set(tomllib.load(f)["target"]["release"]["steps"]))
 
     def test_the_start_test_wants_only_the_folder_that_its_step_gives_it(self):
         """The step of the Nexus build has no linux/. The made-up distro ends the script before it needs Docker."""
@@ -181,15 +183,19 @@ class WhileItIsBuilt(Catalogue):
     def made_by(self, path):
         return next(s for s, p in self.MADE if re.fullmatch(p, path))
 
-    def of(self, stages):
-        """The steps when these stages are finished and nothing else is there."""
+    def lying_there(self, stages):
+        """The folders when these stages are finished and nothing else is there."""
         folders = {"release": keys.Folder("release", self.rel, grows=True), "relay": keys.Folder("relay", f"{self.home}/relay", grows=True)}
         for f in (*FILES, "SHA256SUMS"):
             if self.made_by(f) in stages:
                 folders["release"].add(f)
         for f in os.listdir(f"{self.home}/relay") if "folder" in stages else ():
             folders["relay"].add(f)
-        return graphs.load(self.tree, folders)
+        return folders
+
+    def of(self, stages):
+        """The steps at that moment."""
+        return graphs.load(self.tree, self.lying_there(stages))
 
     def setUp(self):
         super().setUp()
@@ -215,7 +221,7 @@ class WhileItIsBuilt(Catalogue):
                 self.assertIn(s.name, then.steps, f"{s.name} is not there yet when {', '.join(need)} are finished")
                 t = then.steps[s.name]
                 self.assertEqual((s.inputs, s.run, s.src, s.why, s.problem), (t.inputs, t.run, t.src, t.why, t.problem), s.name)
-                open_ = types.SimpleNamespace(names=self.STAGES, open=[x for x in self.STAGES if x not in need])
+                open_ = types.SimpleNamespace(names=self.STAGES, open=[x for x in self.STAGES if x not in need], folders=self.lying_there(need))
                 self.assertIn(s.name, [x.name for x in stages.startable(then.wanted(target), open_)])
             self.assertEqual(set(late.split()), waits, f"{target}: what waits for the whole folder")
 
