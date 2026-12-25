@@ -238,7 +238,10 @@ class Below(InSlice):
         self.assertEqual(os.getuid(), os.stat(f"/proc/{engine}").st_uid)
         with open(f"/proc/{engine}/oom_score_adj", encoding="ascii") as f:
             rather = int(f.read())
+        asked = subprocess.run(["sudo", "-n", "systemctl", "restart", f"{self.unit}.service"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertIn("refuse", asked.stderr, "as needrestart does after the machine's daily update")
         time.sleep(1)
+        self.assertEqual(engine, self.main_pid())
         with open(f"{self.home}/go", "w", encoding="ascii"):
             pass
         self.until(lambda: self.lines() and self.lines()[-1]["ev"] == "done", "the end of the run")
