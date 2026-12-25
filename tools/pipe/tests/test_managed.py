@@ -164,7 +164,9 @@ class TheBuild(Managed):
         self.assertEqual({"Lib", "Kiln.Testing", "Kiln.Host", "X.Tests", "Y.Tests", "Kiln.DevTools.Tests", "Paperwing.Tests",
                           "RegistryProofTest.Tests", "ApiScan", "ApiCompatReport"},
                          {p.split("/")[1] for p in got if p.startswith("bin/")})
-        self.assertEqual({"api/Lib.dll": "Libdll", "api/Lib.xml": "Libxml", "api/Lib.sources": "nowarn \nmanaged/x.cs\n", "api/Kiln.Host.dll": "Kiln.Hostdll"},
+        sources = "nowarn \nmanaged/x.cs\n"
+        self.assertEqual({"api/Lib.dll": "Libdll", "api/Lib.xml": "Libxml", "api/Lib.sources": sources, "api/Kiln.Testing.dll": "Kiln.Testingdll",
+                          "api/Kiln.Testing.xml": "Kiln.Testingxml", "api/Kiln.Testing.sources": sources, "api/Kiln.Host.dll": "Kiln.Hostdll"},
                          {p: t for p, t in got.items() if p.startswith("api/")}, "what the checks of the API read")
         self.assertEqual(["Lib.dll", "Lib.pdb", "Lib.xml"], sorted(p.split("/")[3] for p in got if "/Lib/" in p), "a library leaves its own files")
         self.assertIn("bin/Kiln.Host/release/Other.dll", got)
@@ -181,7 +183,8 @@ class TheBuild(Managed):
         self.write("managed/Kiln.Host/leaks", "x")
         self.steps_of("managed-check")
         self.pipe("run", "all", want=1)
-        self.assertIn("these outputs name the folder they were built in: bin/Kiln.Host/release/Kiln.Host.dll\n", self.pipe("log", "managed-check").stdout)
+        self.assertIn("these outputs name the folder they were built in: bin/Kiln.Host/release/Kiln.Host.dll api/Kiln.Host.dll\n",
+                      self.pipe("log", "managed-check").stdout)
 
     def test_a_record_without_a_project(self):
         self.write("managed/services/Two/PublicAPI.Shipped.txt", "x")

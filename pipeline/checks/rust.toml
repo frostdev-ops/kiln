@@ -23,7 +23,8 @@ why      = "kiln-manage without features, and kilnctl"
 
 [check.one-library]
 run      = "pipeline/run/cargo.sh pipeline/run/python-test.py tools/launcher/test_one_library.py"
-src      = ["Cargo.toml", "Cargo.lock", "crates/**", "launcher/src-tauri/**", "runner/kilnctl/**", "tools/launcher/shipped-runtime.sh", "pipeline/run/python-test.py"]
+src      = ["Cargo.toml", "Cargo.lock", "crates/**", "launcher/src-tauri/**", "runner/kilnctl/**", "tools/launcher/shipped-runtime.sh",
+            "tools/launcher/test_one_library.py", "pipeline/run/python-test.py"]
 needs    = ["cargo"]
 cache    = ["cargo"]
 limit_s  = 300
