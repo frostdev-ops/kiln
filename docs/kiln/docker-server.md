@@ -446,7 +446,7 @@ Run multiple independent modded servers on the same host by copying the Compose 
 | `KILN_POLICY`, `KILN_SAMPLES`, `KILN_ENABLE` | `ask` (`any` if unverified allowed), `false`, `true` | `kilnctl` build policy, sample mod deployment, and Kiln enable switch |
 | `WINEFSYNC` | `1` | `0` runs Wine without fsync ([server speed](#server-speed-fsync-and-ntsync)) |
 | `REQUIRE_NTSYNC` | `auto` | Read only by a `kilnctl` older than 0.2.0-dev.33.34 (a pinned `KILN_VERSION`): `true` refuses a start without `/dev/ntsync` |
-| `WINEDEBUG`, `STOP_TIMEOUT` | `-all`, `90` | Wine debug flags and graceful stop timeout in seconds |
+| `WINEDEBUG`, `STOP_TIMEOUT` | `-all`, `90` | Wine debug flags and graceful stop timeout in seconds. A game that hangs after its save is complete on disk is ended earlier, and the log then says "the world is saved" ([A stop that hangs](kilnctl.md#a-stop-that-hangs), since 0.2.0-dev.33.35) |
 | `SERVER_CONFIG_MODE` | `merge` | `merge`, `env`, or `file` |
 | `SERVER_NAME`, `SERVER_IP`, `SERVER_SLOT_COUNT`, `QUERY_PORT` | `Kiln Enshrouded Server`, `0.0.0.0`, `16`, `15637` | Core server metadata, bind IP, slots (`MAX_PLAYERS`/`SERVER_SLOTS` aliases), and single UDP game/query port |
 | `SERVER_PASSWORD`, `USER_GROUPS`, `GAME_SETTINGS_*` | unset | Password (`Friend` group), custom JSON `userGroups`, and game rule overrides |
