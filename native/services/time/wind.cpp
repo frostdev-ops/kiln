@@ -193,7 +193,9 @@ bool read_layout(Layout* l) {
            constant("time/weather.inst_phenomenon", &l->phenomenon) && constant("time/weather.inst_rotation", &l->rotation) &&
            constant("time/weather.inst_speed", &l->speed) && constant("time/weather.inst_spawned", &l->spawned) &&
            constant("time/weather.inst_despawn", &l->despawn) && constant("time/weather.res_phenomena", &l->res_phenomena) &&
-           constant("time/weather.res_phenomenon_stride", &l->phenomenon_stride);
+           constant("time/weather.res_phenomenon_stride", &l->phenomenon_stride) &&
+           constant("time/weather.res_phen_spawn_fade", &l->spawn_fade) &&
+           constant("time/weather.res_phen_despawn_fade", &l->despawn_fade);
 }
 
 }  // namespace

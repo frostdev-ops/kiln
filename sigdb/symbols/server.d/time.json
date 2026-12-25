@@ -260,7 +260,9 @@
         {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "F3 41 0F 10 7E {time/weather.inst_rotation:d8} 0F 57 C0 F3 45 0F 10 4E"},
         {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "F3 41 0F 59 46 {time/weather.inst_speed:d8} 45 0F 57 DB"},
         {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 4E {time/weather.inst_spawned:d8} E8 ?? ?? ?? ?? 44 0F 28 E0"},
-        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 56 {time/weather.inst_despawn:d8} E8 ?? ?? ?? ?? F3 44 0F 59 E0"}
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "49 8B 56 {time/weather.inst_despawn:d8} E8 ?? ?? ?? ?? F3 44 0F 59 E0"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "48 83 7C 3E {time/weather.res_phen_spawn_fade:d8} 00 45 0F 28 E6"},
+        {"scope": {"symbol": "weather/SampleAt", "size": 1280}, "pattern": "44 0F 28 E0 48 83 7C 3E {time/weather.res_phen_despawn_fade:d8} 00 7E"}
       ]
     }
   },
@@ -375,6 +377,12 @@
     },
     "time/weather.inst_stride": {
       "value": 72
+    },
+    "time/weather.res_phen_spawn_fade": {
+      "min_votes": 1
+    },
+    "time/weather.res_phen_despawn_fade": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -514,7 +522,9 @@
         "time/weather.inst_speed",
         "time/weather.inst_spawned",
         "time/weather.inst_despawn",
-        "time/weather.inst_stride"
+        "time/weather.inst_stride",
+        "time/weather.res_phen_spawn_fade",
+        "time/weather.res_phen_despawn_fade"
       ]
     }
   }

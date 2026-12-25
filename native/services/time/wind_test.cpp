@@ -27,7 +27,7 @@ struct Fake {
         l.mode = 8; l.layers = 0xc8; l.layer_count = 0xd0; l.layer_stride = 0x18; l.layer_cur = 12; l.layer_prev = 16;
         l.inst_shift = 0x50; l.inst_mask = 0x60; l.inst_page_count = 0x30; l.inst_pages = 0x28; l.inst_stride = stride;
         l.phenomenon = 1; l.rotation = 0x20; l.speed = 0x28; l.spawned = 0x30; l.despawn = 0x38;
-        l.res_phenomena = 0x6c; l.phenomenon_stride = 0xb0;
+        l.res_phenomena = 0x6c; l.phenomenon_stride = 0xb0; l.spawn_fade = 0x58; l.despawn_fade = 0x60;
         put(ws, l.layers, layers.data());
         put<uint64_t>(ws, l.layer_count, 1);
         ws[l.inst_shift] = 2;  // four entries a page
@@ -43,8 +43,8 @@ struct Fake {
         put<uint32_t>(res, l.res_phenomena + 4, 2);
         for (int i = 0; i < 2; ++i) {
             const size_t rec = l.res_phenomena + 0x100 + i * 0xb0;
-            put<int64_t>(res, rec + 0x58, (i ? 30 : 20) * kSecond);  // spawn fade
-            put<int64_t>(res, rec + 0x60, (i ? 30 : 20) * kSecond);  // despawn fade
+            put<int64_t>(res, rec + l.spawn_fade, (i ? 30 : 20) * kSecond);
+            put<int64_t>(res, rec + l.despawn_fade, (i ? 30 : 20) * kSecond);
         }
     }
     template <typename T>
@@ -159,8 +159,11 @@ void table_tests() {
     check(near(g.drift(110 * kSecond).speed, 10 + 0.4 * 20, 0.01), "the fade times come from the phenomenon table");
     check(layout_ok(g.l) && !layout_ok(Layout{}), "the layout is checked before it is used");
     Layout bad = g.l;
-    bad.phenomenon_stride = 0xb8;
-    check(!layout_ok(bad), "another phenomenon size turns kiln.wind off");
+    bad.phenomenon_stride = 0x60;
+    check(!layout_ok(bad), "a fade time outside the phenomenon record turns kiln.wind off");
+    bad = g.l;
+    bad.despawn_fade = -1;
+    check(!layout_ok(bad), "a constant sigdb does not give turns kiln.wind off");
 }
 
 Drift at_speed(float speed) {

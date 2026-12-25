@@ -21,25 +21,25 @@ struct Layout {
     int64_t mode = -1, layers = -1, layer_count = -1, layer_stride = -1, layer_cur = -1, layer_prev = -1;
     int64_t inst_shift = -1, inst_mask = -1, inst_page_count = -1, inst_pages = -1, inst_stride = -1;
     int64_t phenomenon = -1, rotation = -1, speed = -1, spawned = -1, despawn = -1;
-    int64_t res_phenomena = -1, phenomenon_stride = -1;
+    int64_t res_phenomena = -1, phenomenon_stride = -1, spawn_fade = -1, despawn_fade = -1;  // the record's fade times
 };
 
 // The parts the sampler's patterns fix byte for byte (they are the pattern): a page record is 64 bytes, its entries are
 // at +8 and their count at +0x10; an entry's generation is its low 31 bits, the instance follows at +8.
-constexpr int64_t kPageStride = 64, kPageEntries = 8, kPageCount = 0x10, kEntryInstance = 8;
-// The phenomenon record (WeatherSystemPhenomenonResource, 176 bytes, the reflected layout): the fade-in and fade-out times.
-// Read only while the captured stride is 176, as kiln.time reads its other fields.
-constexpr int64_t kPhenomenonSize = 0xb0, kSpawnFade = 0x58, kDespawnFade = 0x60;
+constexpr int64_t kPageStride = 64;  // kiln-game-value: sigdb @time.weather_instances (its pattern holds the shift by 6: a build where it differs has no time.wind)
+constexpr int64_t kPageEntries = 8;
+constexpr int64_t kPageCount = 0x10;  // kiln-game-value: sigdb @time.weather_instances (its pattern holds this read)
+constexpr int64_t kEntryInstance = 8;
 constexpr int64_t kForever = INT64_MAX;
 
 inline bool layout_ok(const Layout& l) {
     const int64_t all[] = {l.mode, l.layers, l.layer_count, l.layer_stride, l.layer_cur, l.layer_prev, l.inst_shift,
                            l.inst_mask, l.inst_page_count, l.inst_pages, l.inst_stride, l.phenomenon, l.rotation, l.speed,
-                           l.spawned, l.despawn, l.res_phenomena, l.phenomenon_stride};
+                           l.spawned, l.despawn, l.res_phenomena, l.phenomenon_stride, l.spawn_fade, l.despawn_fade};
     for (const int64_t v : all)
         if (v < 0 || v > 0x1000) return false;
-    return l.phenomenon_stride == kPhenomenonSize && l.inst_stride >= 48 && l.inst_stride <= 512 &&
-           l.despawn + 8 <= l.inst_stride - kEntryInstance;
+    return l.spawn_fade + 8 <= l.phenomenon_stride && l.despawn_fade + 8 <= l.phenomenon_stride && l.inst_stride >= 48 &&
+           l.inst_stride <= 512 && l.despawn + 8 <= l.inst_stride - kEntryInstance;
 }
 
 template <typename T>
@@ -154,11 +154,12 @@ inline bool read_cloud(const uint8_t* ws, const uint8_t* resource, uint32_t hand
         // a BlobArray: {i32 offset from the field, u32 count}
         const uint8_t* field = resource + l.res_phenomena;
         const int32_t rel = get<int32_t>(field, 0);
-        const uint32_t count = get<uint32_t>(field, 4), index = inst[l.phenomenon];
+        const uint32_t count = get<uint32_t>(field, 4);  // kiln-game-value: not a game value: the engine's BlobArray {i32 offset, u32 count}
+        const uint32_t index = inst[l.phenomenon];
         if (rel && index < count) {
             const uint8_t* record = field + rel + static_cast<int64_t>(index) * l.phenomenon_stride;
-            c.fade_in = get<int64_t>(record, kSpawnFade);
-            c.fade_out = get<int64_t>(record, kDespawnFade);
+            c.fade_in = get<int64_t>(record, l.spawn_fade);
+            c.fade_out = get<int64_t>(record, l.despawn_fade);
         }
     }
     *out = c;

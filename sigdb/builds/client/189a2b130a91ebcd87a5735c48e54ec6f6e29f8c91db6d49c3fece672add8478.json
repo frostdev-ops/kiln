@@ -90,7 +90,7 @@
   },
   "declared": {
     "symbols": 2594,
-    "constants": 2850,
+    "constants": 2852,
     "features": 561
   },
   "features": {
@@ -4400,6 +4400,8 @@
     "time/weather.res_layer_nothing": "0x18",
     "time/weather.res_layer_stride": "0xc8",
     "time/weather.res_layers": "0x5c",
+    "time/weather.res_phen_despawn_fade": "0x60",
+    "time/weather.res_phen_spawn_fade": "0x58",
     "time/weather.res_phenomena": "0x6c",
     "time/weather.res_phenomenon_stride": "0xb0",
     "tools/area.abandoned": "0x46",
@@ -11467,6 +11469,8 @@
         "time/weather.res_layer_nothing": "static",
         "time/weather.res_layer_stride": "static",
         "time/weather.res_layers": "static",
+        "time/weather.res_phen_despawn_fade": "static",
+        "time/weather.res_phen_spawn_fade": "static",
         "time/weather.res_phenomena": "static",
         "time/weather.res_phenomenon_stride": "static"
       },

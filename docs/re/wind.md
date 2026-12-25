@@ -88,7 +88,10 @@ these weights, the heading the shorter way round, so it turns over the game's fa
 
 Probe `@time.weather_instances`, inside `weather/SampleAt`, captures `time/weather.inst_shift`, `inst_mask`,
 `inst_page_count`, `inst_pages`, `inst_phenomenon`, `inst_rotation`, `inst_speed`, `inst_spawned`, `inst_despawn`;
-`inst_stride` is pinned by the pattern itself (72, client 80). The client exe calls out for an instance's place and
+`inst_stride` is pinned by the pattern itself (72, client 80). The same probe captures the phenomenon record's fade
+times, `res_phen_spawn_fade` and `res_phen_despawn_fade`, where the sampler reads them; the record's size is
+`res_phenomenon_stride`, `kiln.time`'s. The page records (64 B, entries `+8`, count `+0x10`) are bytes of the pattern:
+a build where they differ has no `time.wind`. The client exe calls out for an instance's place and
 fade where the server computes them in line, so `client.d/time.json` has its own patterns and two captured helpers.
 Each pattern matches exactly once on server 26430253, 27054986, 27094742, 27235125 and 27410843 and on client
 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447, with the same offsets on all.

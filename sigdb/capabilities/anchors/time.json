@@ -48,11 +48,11 @@
     "native/services/time/wind.cpp:77-107": "void on_layers_after",
     "native/services/time/wind.cpp:139-157": "KilnResult sample_at",
     "native/services/time/wind.cpp:182": "const KilnWindApi kTable",
-    "native/services/time/wind.cpp:201-229": "void start(const KilnApi",
-    "native/services/time/wind.cpp:221": "auto sub = gf::time::",
-    "native/services/time/wind.cpp:227": "if (api->register_service",
+    "native/services/time/wind.cpp:203-231": "void start(const KilnApi",
+    "native/services/time/wind.cpp:223": "auto sub = gf::time::",
+    "native/services/time/wind.cpp:229": "if (api->register_service",
     "native/services/time/wind_core.h:29": "constexpr int64_t kPageStride",
-    "native/services/time/wind_core.h:32": "constexpr int64_t kPhenomenonSize",
+    "native/services/time/wind_core.h:31": "constexpr int64_t kPageCount",
     "native/services/time/wind_core.h:144-165": "inline bool read_cloud"
   }
 }

@@ -69,7 +69,9 @@
         {"scope": {"symbol": "time/WeatherInstancePosition", "size": 256}, "pattern": "48 8B 42 {time/weather.inst_spawned:d8} 49 B9"},
         {"scope": {"symbol": "time/WeatherInstancePosition", "size": 256}, "pattern": "F3 44 0F 10 42 {time/weather.inst_rotation:d8} 0F 57 C0 F3 44 0F 10 4A {time/weather.inst_speed:d8}"},
         {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 8B 49 {time/weather.inst_spawned:d8} E8"},
-        {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 8B 56 {time/weather.inst_despawn:d8} E8"}
+        {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 8B 56 {time/weather.inst_despawn:d8} E8"},
+        {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 83 7A {time/weather.res_phen_spawn_fade:d8} 00 49 8B D8"},
+        {"scope": {"symbol": "time/WeatherInstanceFade", "size": 128}, "pattern": "48 83 7F {time/weather.res_phen_despawn_fade:d8} 00 7E"}
       ]
     }
   },
@@ -109,7 +111,9 @@
         "time/weather.inst_speed",
         "time/weather.inst_spawned",
         "time/weather.inst_despawn",
-        "time/weather.inst_stride"
+        "time/weather.inst_stride",
+        "time/weather.res_phen_spawn_fade",
+        "time/weather.res_phen_despawn_fade"
       ]
     }
   }
