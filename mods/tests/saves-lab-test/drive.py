@@ -45,6 +45,7 @@ ALL = ["two", "more", "release", "leave", "stop", "hard", "turns", "hosted"]
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--only", default=",".join(ALL), help="points to ask, of: " + ", ".join(ALL))
 ap.add_argument("--old-a", default="head", choices=["head", "3331", "3332"], help="the files world A runs on in 'two'")
+ap.add_argument("--turns-old", default="3331", choices=["3331", "3332"], help="the older release in 'turns'")
 a = ap.parse_args()
 ONLY = a.only.split(",")
 
@@ -842,7 +843,9 @@ def hard():
 
 
 def turns():
-    """One character on a 33.31 server (world C) and this build's (world D) in turns, and C updated and set back."""
+    """One character on an older release's server (world C) and this build's (world D) in turns, and C updated and set back."""
+    old = a.turns_old
+    rel = f"33.{old[2:]}"
     p = Player("TurnsTester")
     carry = {}
 
@@ -865,7 +868,7 @@ def turns():
         same(p.copy(), carry, f"{where}: the player's copy when leaving")
         p.leave()
 
-    start("3331", "C")
+    start(old, "C")
     p.join().ready()
     t0 = items(p, 10, "T0")
     t1 = items(p, 3, "T1")
@@ -880,13 +883,13 @@ def turns():
     used = dict(list(t0.items())[:2])
     visit("head", "D", put=t1, use_up=used, what="1")
     two_worlds("C", "D")
-    visit("3331", "C", put=t2, what="2")
+    visit(old, "C", put=t2, what="2")
     visit("head", "D", put=t3, what="3")
     visit("head", "C", what="4 (C updated)")
-    visit("3331", "C", what="5 (C set back to 33.31)")
+    visit(old, "C", what=f"5 (C set back to {rel})")
     visit("head", "D", what="6")
-    # an update lost on the 33.31 server, then C updated: the old server never noted what it sent
-    start("3331", "C")
+    # an update lost on the {rel} server, then C updated: the old server never noted what it sent
+    start(old, "C")
     p.join().ready()
     p.drop = True
     p.put("bag", t4)
@@ -894,7 +897,7 @@ def turns():
     p.leave()
     start("head", "D")
     p.join().ready()
-    same(p.state()["storage"], carry, "turns 7: D: the copy without what 33.31 never sent")
+    same(p.state()["storage"], carry, f"turns 7: D: the copy without what {rel} never sent")
     p.save()
     others = [server_document("C", p.character)["revision"]]
     newer_than(p, max(others), churn)
@@ -906,11 +909,11 @@ def turns():
     held = holding(p.held())
     unknown = [l for l in lines()[since:] if "is not known, and they are not held" in l]
     if held == t4:
-        check(True, f"turns 7: what only the 33.31 server had is set aside: {brief(held)}")
+        check(True, f"turns 7: what only the {rel} server had is set aside: {brief(held)}")
     elif not held and unknown:
-        info(f"turns 7: what only the 33.31 server had is not set aside; kiln.log says it is not known: {unknown[-1].split('] ', 2)[-1][:200]}")
+        info(f"turns 7: what only the {rel} server had is not set aside; kiln.log says it is not known: {unknown[-1].split('] ', 2)[-1][:200]}")
     else:
-        check(False, f"turns 7: what only the 33.31 server had: set aside {brief(held)}, {differ(held, t4)}; kiln.log {'says not known' if unknown else 'says nothing'}")
+        check(False, f"turns 7: what only the {rel} server had: set aside {brief(held)}, {differ(held, t4)}; kiln.log {'says not known' if unknown else 'says nothing'}")
     p.leave()
 
 
