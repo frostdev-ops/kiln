@@ -19,14 +19,15 @@ internal static class RulesCrafting
 
     internal static EffectiveRules Supported(EffectiveRules rules)
     {
-        var hooks = RulesNative.Hooks;
+        var (hooks, hooks2) = RulesNative.BothHooks;
         if (rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0 &&
             Interlocked.Exchange(ref _altarRemovalUnavailableSaid, 1) == 0)
             RulesRuntime.Log(LogLevel.Warn, "active altar removal stays off: the native rules.active_altar_removal hook is unavailable on this build; other rules still apply");
-        return Supported(rules, hooks, rules.FlightPose == FlightPose.Levitate && Capabilities.Is(RulesNative.LevitateCapability));
+        return Supported(rules, hooks, rules.FlightPose == FlightPose.Levitate && Capabilities.Is(RulesNative.LevitateCapability), hooks2);
     }
 
-    internal static EffectiveRules Supported(EffectiveRules rules, uint hooks, bool levitate = false)
+    internal static EffectiveRules Supported(EffectiveRules rules, uint hooks, bool levitate = false,
+        uint hooks2 = uint.MaxValue)
     {
         if (rules.FlightPose == FlightPose.Levitate && !RulesNative.SupportsLevitate(hooks, levitate))
             rules = rules with { FlightPose = FlightPose.Superman };
@@ -37,6 +38,7 @@ internal static class RulesCrafting
         var noClip = rules.NoClip && (hooks & RulesNative.HookNoClip) == 0;
         var noGlider = rules.NoGlider && (hooks & RulesNative.HookNoGlider) == 0;
         var noFall = rules.FallSpeed != 1 && (hooks & RulesNative.HookFallSpeed) == 0;
+        var noAirJumps = (rules.AirJumps is not null || rules.AirJumpSpeed is not null) && (hooks2 & RulesNative.Hook2AirJumps) == 0;
         var noAltarPlacement = rules.ActiveAltarPlacement != ActiveAltarPlacementRules.None &&
             (hooks & RulesNative.HookActiveAltarPlacement) == 0;
         var noAltarRemoval = rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0;
@@ -44,7 +46,7 @@ internal static class RulesCrafting
             (hooks & RulesNative.HookToolRadius) == 0;
         var noMineAny = rules.MineAnyMaterial && (hooks & RulesNative.HookMineAny) == 0;
         if (!noCraft && !noKeep && !noFly && !noSteer && !noClip && !noGlider && !noFall && !noAltarPlacement && !noAltarRemoval &&
-            !noRadius && !noMineAny)
+            !noRadius && !noMineAny && !noAirJumps)
             return rules;
         var denied = rules.Denied.ToList();
         if (noCraft) denied.Add("freeCraftingUnavailable");
@@ -54,6 +56,7 @@ internal static class RulesCrafting
         if (noClip) denied.Add("noClipUnavailable");
         if (noGlider) denied.Add("noGliderUnavailable");
         if (noFall) denied.Add("fallSpeedUnavailable");
+        if (noAirJumps) denied.Add("airJumpsUnavailable");
         if (noAltarPlacement) denied.Add("activeAltarPlacementUnavailable");
         if (noAltarRemoval) denied.Add("activeAltarRemovalUnavailable");
         if (noRadius) denied.Add("toolRadiusUnavailable");
@@ -61,6 +64,7 @@ internal static class RulesCrafting
         return rules with
         {
             NoGlider = rules.NoGlider && !noGlider, FallSpeed = noFall ? 1 : rules.FallSpeed,
+            AirJumps = noAirJumps ? null : rules.AirJumps, AirJumpSpeed = noAirJumps ? null : rules.AirJumpSpeed,
             NoClip = rules.NoClip && !noClip,
             ActiveAltarPlacement = noAltarPlacement ? ActiveAltarPlacementRules.None : rules.ActiveAltarPlacement,
             IgnoreActiveAltarRemovalInhibitors = rules.IgnoreActiveAltarRemovalInhibitors && !noAltarRemoval,

@@ -1,3 +1,13 @@
 #nullable enable
 Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
 Kiln.RuleZoneStatus.ModUnloaded = 5 -> Kiln.RuleZoneStatus
+Kiln.EffectiveRules.AirJumps.get -> int?
+Kiln.EffectiveRules.AirJumps.init -> void
+Kiln.EffectiveRules.AirJumpSpeed.get -> double?
+Kiln.EffectiveRules.AirJumpSpeed.init -> void
+Kiln.PlayerRules.AirJumps.get -> int?
+Kiln.PlayerRules.AirJumps.init -> void
+Kiln.PlayerRules.AirJumpSpeed.get -> double?
+Kiln.PlayerRules.AirJumpSpeed.init -> void
+Kiln.RulesStatus.AirJumps.get -> bool
+Kiln.RulesStatus.AirJumps.init -> void

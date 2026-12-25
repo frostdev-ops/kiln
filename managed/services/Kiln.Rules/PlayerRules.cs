@@ -21,6 +21,7 @@ namespace Kiln;
 /// <item><see cref="CharacterFlight"/>: an explicit <see cref="CharacterFlightMode.Off"/> wins, then the widest mode.</item>
 /// <item><see cref="FlightPose"/>, <see cref="FlightVerticalSpeed"/>, <see cref="FlightVerticalSprintFactor"/>: the rule set
 /// set last that names one wins.</item>
+/// <item><see cref="AirJumps"/>, <see cref="AirJumpSpeed"/>: the largest wins (since 1.0).</item>
 /// <item><see cref="SkillCost"/>: the smallest wins (the server's <c>minSkillCost</c> is its floor).</item>
 /// <item>Player view distances: the smallest explicitly set value wins; unset contributes nothing.</item>
 /// <item><see cref="NoClip"/>: a switch like the others (an explicit false wins), and each rule set's request is used up
@@ -239,6 +240,27 @@ public sealed record PlayerRules
 
     internal static float CleanFallSpeed(float v) => float.IsFinite(v) && v >= 0 ? Math.Min(v, (float)FallSpeedLimit) : 1f;
 
+    // ---- jumps in the air (since 1.0; kiln.rules' air jump hooks) ----
+
+    /// <summary>How many times the character can jump while in the air, after a jump or after walking off a ledge, with no
+    /// double jump skill needed: 1 is one more jump in the air, 0 is none (a learned double jump does nothing), 250 or more
+    /// never runs out. <c>null</c> (the default) leaves the game's own double jump. The jump from the ground does not count,
+    /// a jump comes 0.2 seconds after the last one at the earliest, and the count starts again on the ground. A jump in the
+    /// air takes the place of opening the glider; the glider opens once the jumps are used up. Only while falling: swimming,
+    /// climbing, mounted, a glide, character flight and NoClip are left alone. Among rule sets the largest wins. The jump
+    /// runs in the player's game too, so it applies to a player only once their game confirmed it has the hooks (Kiln's
+    /// rules channel); until then that player has the game's own double jump. Denied where this server's build has no hook
+    /// (<c>airJumpsUnavailable</c>; <see cref="RulesStatus.AirJumps"/>). See also <c>playerState.airJumpsUsed</c>. Since
+    /// 1.0.</summary>
+    public int? AirJumps { get; init; }
+
+    /// <summary>The least upward speed, in metres per second, of a jump in the air made while the character is falling, so
+    /// that jumping in a long fall still lifts. Jumps that are still rising keep the game's own push. <c>null</c> (the
+    /// default) or 0 is the game's own; no upper limit. It works with or without <see cref="AirJumps"/>, on the game's own
+    /// double jump too. Among rule sets the largest wins. Held back for a player and denied like <see cref="AirJumps"/>.
+    /// Since 1.0.</summary>
+    public double? AirJumpSpeed { get; init; }
+
     // ---- character flight (needs Kiln in the player's game: the flight runs in the game's prediction too) ----
 
     /// <summary>The character itself flies (not the building spark): airborne, it takes off; jump climbs, sneak sinks,
@@ -453,6 +475,7 @@ public sealed record PlayerRules
         UnlimitedGliding = other.UnlimitedGliding ?? UnlimitedGliding, GlideSink = other.GlideSink ?? GlideSink,
         GlideBoost = other.GlideBoost ?? GlideBoost, GlideSteer = other.GlideSteer ?? GlideSteer,
         NoGlider = other.NoGlider ?? NoGlider, FallSpeed = other.FallSpeed ?? FallSpeed,
+        AirJumps = other.AirJumps ?? AirJumps, AirJumpSpeed = other.AirJumpSpeed ?? AirJumpSpeed,
         Water = other.Water ?? Water,
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         CharacterFlightTakeoff = other.CharacterFlightTakeoff ?? CharacterFlightTakeoff,
@@ -498,6 +521,9 @@ public sealed record PlayerRules
         Frac("minShroudTime", MinShroudTime);
         Mult("glideSink", GlideSink);
         Mult("fallSpeed", FallSpeed);
+        if (AirJumps is < 0) p.Add($"airJumps: {AirJumps} is not a number of jumps (0 or more)");
+        if (AirJumpSpeed is { } js && !(double.IsFinite(js) && js >= 0) && !double.IsPositiveInfinity(js))
+            p.Add($"airJumpSpeed: {js} is not a speed (0 or more m/s)");
         if (FlightPose is { } pose && !Enum.IsDefined(pose)) p.Add($"flightPose: {(int)pose} is not a flight pose");
         if (FlightVerticalSpeed is { } vs && !(double.IsFinite(vs) && vs >= 0))
             p.Add($"flightVerticalSpeed: {vs} is not a speed (0 or more m/s)");
@@ -752,6 +778,12 @@ public sealed record EffectiveRules
     /// <summary>The multiplier on how fast the character falls outside a glide (<see cref="PlayerRules.FallSpeed"/>), 0 to
     /// <see cref="PlayerRules.FallSpeedLimit"/>. 1 is the game's own fall. Since 0.2.0-dev.32.12.</summary>
     public double FallSpeed { get; init; } = 1;
+    /// <summary>The number of jumps in the air in force (<see cref="PlayerRules.AirJumps"/>); null is the game's own double
+    /// jump. Since 1.0.</summary>
+    public int? AirJumps { get; init; }
+    /// <summary>The least upward speed of a jump from a fall in force (<see cref="PlayerRules.AirJumpSpeed"/>), m/s; null
+    /// is the game's own. Since 1.0.</summary>
+    public double? AirJumpSpeed { get; init; }
     /// <summary>The water refill in force (<see cref="PlayerRules.Water"/>); null when no rule set asks for one.</summary>
     public WaterRule? Water { get; init; }
     /// <summary>The character flight mode in force (<see cref="PlayerRules.CharacterFlight"/>); <see cref="CharacterFlightMode.Off"/> when none.</summary>
@@ -826,7 +858,7 @@ public sealed record EffectiveRules
                              DigRadius == 1 && RakeRadius == 1 && OvergrowthRadius == 1 && DecayRadius == 1 && !MineAnyMaterial &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
-                             !NoGlider && FallSpeed == 1 && Water is null &&
+                             !NoGlider && FallSpeed == 1 && AirJumps is null && AirJumpSpeed is null && Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
                              PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null;
 
@@ -846,7 +878,7 @@ public sealed record EffectiveRules
         (FlightArmed && CharacterFlightTakeoff == CharacterFlightTakeoff.FlightKey ? RulesNative.FlightKey : 0) |
         (FlightArmed && CharacterFlightTakeoff == CharacterFlightTakeoff.FlightKey && FlightOn ? RulesNative.FlightOn : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0) |
         (FlightArmed || NoClip ? PoseBits(FlightPose) : 0) |
-        (MineAnyMaterial ? RulesNative.MineAny : 0),
+        (MineAnyMaterial ? RulesNative.MineAny : 0) | (AirJumps is not null ? RulesNative.AirJumps : 0),
         Single(BuildCost), Single(BuildRefund), Single(DigDamage), (float)MinShroudTime, Single(GlideSink),
         Single(GlideBoost?.Thrust ?? 0), Single(GlideBoost?.MaxSpeed ?? 0), Single(GlideBoost?.Lift ?? 0),
         Single(GlideBoost?.Coast ?? 0), Single(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
@@ -855,7 +887,9 @@ public sealed record EffectiveRules
         DigRadius: (float)DigRadius, RakeRadius: (float)RakeRadius, OvergrowthRadius: (float)OvergrowthRadius,
         DecayRadius: (float)DecayRadius,
         FlightVerticalSpeed: FlightArmed || NoClip ? Single(FlightVerticalSpeed) : RulesNativePart.DefaultFlightVerticalSpeed,
-        FlightVerticalSprint: FlightArmed || NoClip ? Single(FlightVerticalSprintFactor) : RulesNativePart.DefaultFlightVerticalSprint);
+        FlightVerticalSprint: FlightArmed || NoClip ? Single(FlightVerticalSprintFactor) : RulesNativePart.DefaultFlightVerticalSprint,
+        AirJumps: AirJumps is { } jumps ? Math.Max(jumps, 0) : 0,
+        AirJumpSpeed: AirJumpSpeed is { } speed && speed > 0 ? Single(speed) : 0f);
 
     // A speed or factor as kiln.rules takes it: one past the float range is the largest float (no upper limit), never Infinity,
     // which kiln.rules reads as no value (a factor of 1, a boost of 0).
@@ -932,6 +966,8 @@ public sealed record EffectiveRules
         if (GlideBoost is { } g) parts.Add("glide " + (GlideSteer is null ? g.ToString() : g.SteeredText()));
         if (NoGlider) parts.Add("no glider");
         if (FallSpeed != 1) parts.Add(FallSpeed == 0 ? "no falling" : $"falls x{FallSpeed:0.##}");
+        if (AirJumps is { } n) parts.Add(n >= 250 ? "jumps in the air: no limit" : $"jumps in the air: {n}");
+        if (AirJumpSpeed is { } up and > 0) parts.Add($"a jump from a fall at {up:0.##} m/s or more");
         if (Water is { } w) parts.Add("water: " + w);
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add((CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas" : "character flight (anywhere") +
@@ -1061,6 +1097,8 @@ internal static class RulesMath
             GlideSteer = Steer(sets.Select(s => s.Rules.GlideSteer)),
             NoGlider = Switch(r => r.NoGlider),
             FallSpeed = Math.Min(Product(r => r.FallSpeed), PlayerRules.FallSpeedLimit),
+            AirJumps = Largest(sets.Select(s => s.Rules.AirJumps)),
+            AirJumpSpeed = LargestSpeed(sets.Select(s => s.Rules.AirJumpSpeed)),
             Water = Water(sets.Select(s => s.Rules.Water)),
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             CharacterFlightTakeoff = Takeoff(sets.Select(s => s.Rules.CharacterFlightTakeoff)) ?? pick,
@@ -1075,6 +1113,23 @@ internal static class RulesMath
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
         return e;
+    }
+
+    // AirJumps and AirJumpSpeed: the largest any rule set asks for; null when none does.
+    private static int? Largest(IEnumerable<int?> values)
+    {
+        int? result = null;
+        foreach (var v in values)
+            if (v is { } x && x >= 0) result = result is { } r ? Math.Max(r, x) : x;
+        return result;
+    }
+
+    private static double? LargestSpeed(IEnumerable<double?> values)
+    {
+        double? result = null;
+        foreach (var v in values)
+            if (v is { } x && x > 0) result = result is { } r ? Math.Max(r, x) : x;
+        return result;
     }
 
     private static ActiveAltarPlacementRules AltarPlacement(IEnumerable<ActiveAltarPlacementRules?> requests)
