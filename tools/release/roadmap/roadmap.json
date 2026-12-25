@@ -9639,6 +9639,13 @@
           "area": "content",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "A main menu that froze with many effects",
+          "text": "Effects are no longer built a second time when the game starts.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
         }
       ]
     },
