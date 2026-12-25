@@ -52,6 +52,14 @@ def asked(graph, tree, ids, tier=None, base=None):
     return Asked("check:changed", f"what the {len(paths)} files changed since {commit[:9]} touch", list(because), because, later)
 
 
+def again(graph, tree, target):
+    """What another machine was asked for, from the target of its run."""
+    words = target.removeprefix("check:")
+    if words == "changed":
+        raise PipeError("check:changed depends on what one machine compares with: name the checks, or a tier")
+    return asked(graph, tree, [], words) if words in TIERS else asked(graph, tree, words.split("+"))
+
+
 def named(graph, text):
     """An entry, a step, or a pattern of them: api-*"""
     checks = entries(graph)
