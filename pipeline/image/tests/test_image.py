@@ -188,6 +188,8 @@ class Machine(unittest.TestCase):
             with self.subTest(groups=groups), mock.patch.object(image, "open", mock.mock_open(read_data=groups + "\n"), create=True):
                 with mock.patch.object(image, "docker", lambda *_: "systemd\n"):
                     self.assertEqual(["--cgroup-parent", want] if want else [], image.cgroup_parent())
+                    whole = groups[3:].partition(want or "/")[0] + (want or "")
+                    self.assertEqual(["--cgroup-parent", whole] if want else [], image.cgroup_parent(build=True))
                 with mock.patch.object(image, "docker", lambda *_: "cgroupfs\n"):
                     self.assertEqual([], image.cgroup_parent())
 

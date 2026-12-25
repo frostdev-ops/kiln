@@ -50,6 +50,12 @@ def containers(step, label="kiln.step"):
     return subprocess.run(["docker", "ps", "-aq", "--filter", f"label={label}={step}"], check=True, capture_output=True, text=True).stdout.split()
 
 
+def sweep(value, label="kiln.step"):
+    """Ends what a red test left, without the code under test: the machine belongs to others too."""
+    for box in containers(value, label):
+        subprocess.run(["docker", "rm", "--force", box], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def stubborn(run, marker):
     """A container of this run that does not end when its engine does."""
     subprocess.run(["docker", "run", "--detach", "--interactive", "--rm", "--network", "none", "--label", f"kiln.run={run}", "--entrypoint", "sleep",
@@ -114,7 +120,8 @@ class Sealed(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="seal-test-", ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         c = Case(f"{os.path.realpath(tmp.name)}/c", script, *args, **kw)
-        self.addCleanup(lambda: self.assertEqual([], containers(c.name), "a container is left"))
+        self.addCleanup(sweep, c.name)
+        self.addCleanup(lambda: self.assertEqual([], containers(c.name), "a container is left"))  # looks before sweep does
         return c
 
     def ended(self, c, why, exit=None, **more):
@@ -419,7 +426,6 @@ class Ends(Sealed):
         self.assertFalse(free(alive), "nothing says that the step lives")
         # Frozen, so that it cannot end by itself in the moment between two looks
         subprocess.run(["docker", "pause", *containers(c.name)], check=True, stdout=subprocess.DEVNULL)
-        self.addCleanup(seals.end_left, run)
         p.kill()  # SIGKILL: it can clean up nothing
         p.wait()
         if with_docker_run:
@@ -447,7 +453,8 @@ class Ends(Sealed):
 
     def test_what_a_killed_engine_left_is_ended_by_the_next_one_and_only_that(self):
         mine, other = os.urandom(6).hex(), os.urandom(6).hex()
-        self.addCleanup(seals.end_left, other)
+        self.addCleanup(sweep, mine, "kiln.run")
+        self.addCleanup(sweep, other, "kiln.run")
         stubborn(mine, self.marker)
         stubborn(other, self.marker + "1")
         self.assertEqual([], seals.end_left(mine))

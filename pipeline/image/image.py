@@ -184,19 +184,20 @@ def tidy(current):
         print(f"image: removed the older image {image[7:19]}")
 
 
-def cgroup_parent():
+def cgroup_parent(build=False):
     """The option that keeps a container in the slice of the job that starts it, under the limits of that slice. Docker's service
     starts the containers, so without it they are under no limit of the job. [] where Docker cannot: without systemd, or in a slice
-    of a user's own systemd."""
+    of a user's own systemd. A container's option takes the slice's name; that of an image's build takes its whole path, and puts
+    the containers beside the slice when it gets the name."""
     try:
         with open("/proc/self/cgroup", encoding="utf-8") as f:
             parts = next((x[3:].strip() for x in f if x.startswith("0::")), "").split("/")
     except FileNotFoundError:
         return []
-    slices = [p for p in parts if p.endswith(".slice")]
+    slices = [i for i, p in enumerate(parts) if p.endswith(".slice")]
     if not slices or any(p.startswith("user@") for p in parts) or docker("info", "--format", "{{.CgroupDriver}}").strip() != "systemd":
         return []
-    return ["--cgroup-parent", slices[-1]]
+    return ["--cgroup-parent", "/".join(parts[:slices[-1] + 1]) if build else parts[slices[-1]]]
 
 
 def inside(image, *cmd, **kw):
@@ -320,7 +321,7 @@ def _build(d, r, want):
         try:
             run("docker", "buildx", "build", "--load", "--platform", "linux/amd64", "--progress", "plain", "--provenance", "false",
                 "--build-arg", f"BASE={d['base']['image']}", "--build-arg", f"APT_SNAPSHOT={d['base']['apt_snapshot']}",
-                "--build-arg", f"JOBS={jobs}", *cgroup_parent(), "--build-context", f"dl={tmp}", "--build-context", f"tools={HERE / 'tools'}",
+                "--build-arg", f"JOBS={jobs}", *cgroup_parent(build=True), "--build-context", f"dl={tmp}", "--build-context", f"tools={HERE / 'tools'}",
                 "--label", f"kiln.image.recipe={r}", "--tag", name, "-f", HERE / "Dockerfile", HERE / "tools")
         except subprocess.CalledProcessError as e:
             raise ImageError(f"docker buildx build ended with {e.returncode}: the failed step is in the output above") from None

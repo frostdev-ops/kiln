@@ -127,7 +127,7 @@ class Joined(seal_tests.Sealed):
         (box,) = [x for x in seal_tests.containers("lib") if marker in subprocess.run(["docker", "top", x], capture_output=True, text=True).stdout]
         run = subprocess.run(["docker", "inspect", "--format", '{{index .Config.Labels "kiln.run"}}', box], check=True, capture_output=True, text=True).stdout.strip()
         self.assertTrue(run)
-        self.addCleanup(seal.end_left, run)
+        self.addCleanup(seal_tests.sweep, run, "kiln.run")
         seal_tests.stubborn(run, marker + "1")
         p.kill()
         p.wait()
