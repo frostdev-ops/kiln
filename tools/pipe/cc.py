@@ -14,6 +14,7 @@
                link more or less changes such a file's inode, so only the time of its content says whether it changed
     CC_LOG     a file that gets a line for each call
     PIPE_CORES or CMAKE_BUILD_PARALLEL_LEVEL: no more compilers than that at once, whoever starts them, as far as they share TMPDIR
+    CC_PLACES  FOLDER:N, no more than N at once of all that name this folder: of all steps that run side by side, each with its own TMPDIR
 
 A unit is the compiler (its content), the arguments as they stand, the folder it runs in (as PWD names it, if that is the same folder: so do
 the compilers) and the environment values that the compiler reads. For each unit the cache holds the last few results, and with each the compiler's own list of the files it read (-MD),
@@ -42,8 +43,9 @@ import shutil
 import subprocess
 import sys
 import time
+import zlib
 
-FORMAT = 2
+FORMAT = 3
 KEEP = 4             # results for each unit
 TICK = 10_000_000    # nanoseconds by which a file's time may be behind the clock
 # what the compilers read from the environment: values that go into the unit's name …
@@ -128,9 +130,13 @@ VALUE = {"-I", "-D", "-U", "-include", "-isystem", "-iquote", "-idirafter", "-Xl
 
 def gnu_calls(compiler, args, tmp):
     """(the compiles, one per source, the link or None, the reason why the whole must run as it is)"""
-    flags, link, sources, out, i = [], [], [], "", 0
+    flags, link, sources, out, listed, i = [], [], [], "", {}, 0
     while i < len(args):
         a = args[i]
+        if a in ("-MD", "-MT", "-MF") and i + 1 < len(args):   # how CMake asks for the list of the files that were read
+            listed[a] = "" if a == "-MD" else args[i + 1]
+            i += 1 if a == "-MD" else 2
+            continue
         if a in ("-x", "-") or PASS.match(a) or PASS_GNU.match(a) or a == "-o" and i + 1 == len(args):
             return [], None, f"option {a}"
         if a == "-o":
@@ -152,13 +158,16 @@ def gnu_calls(compiler, args, tmp):
     only = "-c" in args
     if not sources or only and (len(sources) > 1 or any(isinstance(x, str) for x in link)):
         return [], None, "not one source into one object"
+    if listed and not (only and "-MD" in listed and listed.get("-MT") and listed.get("-MF")):
+        return [], None, "option -M, in another way than CMake's"
     search = folders(flags)
     calls = []
     for n, s in enumerate(sources):
         obj = (out or os.path.basename(s).rpartition(".")[0] + ".o") if only else f"{tmp}/{n}.o"
         # g++ does not write the object's name into it, clang-cl does
-        unit = [compiler, *flags, "-c", s]
-        calls.append(Call([*unit, "-o", obj, "-MD", "-MF", f"{tmp}/{n}.d"], s, obj, f"{tmp}/{n}.d", search,
+        unit = [compiler, *flags, *(["-MT", listed["-MT"]] if listed else []), "-c", s]
+        dep = listed.get("-MF") or f"{tmp}/{n}.d"
+        calls.append(Call([*unit, "-o", obj, "-MD", "-MF", dep], s, obj, dep, search,
                           "clang" in os.path.basename(compiler), unit=unit))  # clang++ for Windows looks like Microsoft's compiler
     if only:
         return calls, None, ""
@@ -526,11 +535,11 @@ class Cache:
         """Puts the object and the list where the compiler would have. False if they are damaged or gone."""
         try:
             with open(f"{result}.o", "rb") as f:
-                obj = f.read()
+                obj = zlib.decompress(f.read())
             if hashlib.sha256(obj).hexdigest() != said["obj"]:
                 return False
             os.utime(f"{result}.json")
-        except OSError:
+        except (OSError, zlib.error):
             return False
         write(call.obj, obj)
         write(call.dep, said["list"].encode("utf-8", "surrogateescape"))
@@ -585,7 +594,7 @@ class Cache:
         os.makedirs(unit, exist_ok=True)
         # the name says what the result was made from, so the same name is the same result on every machine (packs.py takes them along)
         name = f"{unit}/{hashlib.sha256(json.dumps([deps, absent, there, present], sort_keys=True).encode('utf-8', 'surrogateescape')).hexdigest()[:24]}"
-        write(f"{name}.o", obj)
+        write(f"{name}.o", zlib.compress(obj, 1))   # debug information becomes a quarter of its size, at 140 MB/s
         body = json.dumps(said).encode("utf-8", "surrogateescape")
         write(f"{name}.json", hashlib.sha256(body).hexdigest().encode() + b"\n" + body)
         for old in self.results(unit)[KEEP:]:
@@ -611,30 +620,36 @@ def drop(result):
 # ---------------------------------------------------------------- a call
 
 class Turn:
-    """One of as many places as the step has cores. The system gives it back when this process ends, however that happens."""
+    """One of as many places as the step has cores, then one of those that all steps share. The system gives them back when this process
+    ends, however that happens."""
 
     def __init__(self, tmp):
         n = os.environ.get("PIPE_CORES") or os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL") or ""
-        self.places = [f"{tmp}/place.{i}" for i in range(int(n))] if n.isdigit() else []
-        self.fd = None
+        folder, _, all_ = os.environ.get("CC_PLACES", "").rpartition(":")
+        self.places = [[f"{d}/place.{i}" for i in range(int(c))] for d, c in ((tmp, n), (folder, all_)) if d and c.isdigit() and int(c)]
+        self.fds = []
 
     def __enter__(self):
+        for places in self.places:
+            self.fds.append(self.wait(places))
+
+    @staticmethod
+    def wait(places):
         pause = 0.002
-        while self.places:
-            for p in self.places:
+        while True:
+            for p in places:
                 fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o600)
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    self.fd = fd
-                    return
+                    return fd
                 except BlockingIOError:
                     os.close(fd)
             time.sleep(pause)
             pause = min(pause * 1.5, 0.1)
 
     def __exit__(self, *_):
-        if self.fd is not None:
-            os.close(self.fd)
+        for fd in self.fds:
+            os.close(fd)
 
 
 def environment():

@@ -284,6 +284,20 @@ class Odd(Folder):
         self.assertEqual([("/", False)], cc.folders(["-I/"]))
         self.assertTrue(cc.gnu_calls("g++", ["a.cpp", "-o"], "/tmp")[2])  # an option without its value: the compiler says so
 
+    def test_the_list_that_cmake_asks_for(self):
+        cmake = ["-Iinc", "-MD", "-MT", "x/a.o", "-MF", "x/a.d", "-o", "x/a.o", "-c", "a.cpp"]
+        calls, link, why = cc.gnu_calls("g++", cmake, "/tmp/mine")
+        self.assertEqual((1, None, ""), (len(calls), link, why))
+        c = calls[0]
+        self.assertEqual(("", "a.cpp", "x/a.o", "x/a.d", [("inc", False)]), (c.why, c.source, c.obj, c.dep, c.search))
+        self.assertEqual(["g++", "-Iinc", "-MT", "x/a.o", "-c", "a.cpp", "-o", "x/a.o", "-MD", "-MF", "x/a.d"], c.cmd)
+        self.assertIn("x/a.o", c.unit)       # it stands in the list
+        self.assertNotIn("x/a.d", c.unit)
+        for args in (["-MD", "-c", "a.cpp"], ["-MD", "-MF", "a.d", "-c", "a.cpp"], ["-MF", "a.d", "-MT", "a.o", "-c", "a.cpp"], ["-MMD", "-MT", "a.o", "-MF", "a.d", "-c", "a.cpp"],
+                     ["-MD", "-MT", "a.o", "-MF", "a.d", "a.cpp"], ["-MD", "-MT", "a.o", "-MF", "a.d", "-MP", "-c", "a.cpp"], ["-c", "a.cpp", "-MF"]):
+            with self.subTest(args):
+                self.assertIn("option -M", cc.gnu_calls("g++", args, "/tmp/mine")[2])
+
     def test_environment(self):
         for n in cc.ENV_PASS:
             with self.subTest(n):

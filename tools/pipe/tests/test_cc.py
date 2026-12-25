@@ -349,6 +349,21 @@ class Gnu(Folder):
         self.assertEqual([("compiled", "b.cpp"), ("taken", "a.cpp")], self.rows())
         self.assertEqual(1, subprocess.run([f"{self.home}/out/x"]).returncode)
 
+    def test_a_call_of_cmakes(self):
+        cmake = ["g++", "-O1", "-MD", "-MT", "x/b.o", "-MF", "../out/b.d", "-o", "../out/b.o", "-c", "b.cpp"]
+        made = []
+        for want in ("compiled", "taken"):
+            self.expect(want, *cmake)
+            with open("../out/b.d", encoding="utf-8") as d, open("../out/b.o", "rb") as o:
+                made.append((d.read(), o.read()))
+            os.unlink("../out/b.d")
+            os.unlink("../out/b.o")
+        self.assertEqual(made[0], made[1])
+        self.assertRegex(made[0][0], r"^x/b\.o: b\.cpp [^:]*\bb\.h\n$")
+        subprocess.run(cmake, check=True)
+        with open("../out/b.d", encoding="utf-8") as d, open("../out/b.o", "rb") as o:
+            self.assertEqual(made[0], (d.read(), o.read()))
+
     def test_a_failure_is_told_once_in_the_compilers_words(self):
         self.write("b.cpp", "int g() { return nothing; }\n")
         r, own = self.call(*self.all), subprocess.run(self.all, capture_output=True, text=True)
