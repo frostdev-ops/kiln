@@ -104,7 +104,9 @@ Tick-thread events are:
   kept.
 
 Unregistered, overflow, and filter parking may restore automatically when the key becomes usable. Requested, stale,
-and locked parking is held back; registration alone does not release it. `PlayerStorageParkReason.ReturnedOutsideKiln`
+and locked parking is held back; registration alone does not release it. Records that only waited for their mod or for
+room lie in one list with held ones, since a storage has one; since 0.2.0-dev.33.32 they return by themselves and the
+held ones stay. `PlayerStorageParkReason.ReturnedOutsideKiln`
 means the server held its copy because character items were likely returned outside Kiln; an admin should release it
 only if that is wrong, through `Items.PlayerStorages.ReturnOrphans`. Records from a newer document version remain
 read-only. A missing item definition parks the record as `Unregistered`. The server retries once after 25
@@ -145,6 +147,13 @@ History retains at most 8 carried pairs and 32 server pairs, also bounded by enc
 1 MiB server. Equal contents can share witness aliases within those bounds. Byte trimming protects current contents,
 parked records, quarantine, and the newest history entry. Irreducible excess preserves the previous durable copy and
 reports degraded persistence rather than deleting items to fit.
+
+Since 0.2.0-dev.33.32, when a player's own copy is loaded and replaces a server's storage for them, items only that
+server had are held beside it (reason "changed elsewhere since this server's copy") for an admin to release, not
+dropped. [Character data](character-data.md#player-storage-copies-since-020-dev307) says what counts as the same item,
+what stays on the server when it does not fit into the player's copy, and when the server cannot tell and holds nothing.
+One storage's held and waiting list takes at most 64 stacks; further ones go to quarantine (below) and cannot be
+released.
 
 There is one parked bag per key, holding at most 64 records in this document version. If a key has both live storage
 and a held bag when it is unregistered or shrunk, the held records and stricter reason win. Live records are renumbered
@@ -379,6 +388,9 @@ client (the fill is checked on the host and against the static reads of all nine
 
 ## Changelog
 
+- **0.2.0-dev.33.32:** items only a server had are held for an admin (`/playerstorage list` and `release`) when the
+  player's own copy replaces its storage for them; before, they were dropped. Items waiting for their mod come back
+  with it even while held ones lie in the same list.
 - **0.2.0-dev.30.8:** storage no longer switches itself off at start ("client inventory guard is unavailable"): the
   guard's reading of `PlayerInput.fromClient` stopped at its first member that is not an action (an enum), on dedicated
   servers and hosted worlds alike. The capability text now names the check that failed, and for a game function another
