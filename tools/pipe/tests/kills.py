@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Kills every publish step at 20 moments and starts it again. The world must then look exactly as if nobody had killed it: one upload,
-one tag, one release, nothing half done. The test_publish_kills_*.py take one part each, so they can run beside each other."""
+one tag, one release, nothing half done. The kills_*.py take one part each, so they can run beside each other."""
 import concurrent.futures
 import hashlib
 import json
@@ -13,7 +13,7 @@ from tests.world import KINDS, V, World, read, run
 
 import release
 
-TRIES, WORKERS = 20, int(os.environ.get("KILL_WORKERS", "4"))
+TRIES, WORKERS = 20, int(os.environ.get("KILL_WORKERS") or os.environ.get("PIPE_CORES") or 4)
 ONLY = os.environ.get("KILL_ONLY")   # one step's name, while somebody works on its script
 READY = ("publish-closing", "publish-site-commit", "publish-branch", "publish-draft", "publish-upload", "publish-site-stage", "publish-nexus-ready", "publish-before")
 GO = ("publish-folder", "publish-github", "publish-manifests", "publish-feed", "publish-api", "publish-mcp", "publish-site", "publish-main", "publish-site-source",

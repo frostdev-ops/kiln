@@ -12,8 +12,25 @@ cores    = 2
 ram_gb   = 2
 tier     = "merge"
 class    = "pure"
-limit_s  = 300     # each test_publish_kills_* kills its steps 80 to 100 times: a minute or two, three on a busy machine
+limit_s  = 600     # half a minute on a free machine; one that is full took five times as long
 est_s    = 30
 owner    = "pipeline"
 protects = "keys, results, retries, and that nothing a step starts stays behind"
 why      = "the engine's own tests: {name}"
+
+[check.pipe-kills]
+discover = "tools/pipe/tests/kills_*.py"
+run      = "pipeline/run/pipe-tests.sh {name}"
+src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/publish.toml", "pipeline/run/*.sh", "tools/release/lib/*", "tools/release/templates/*",
+            "tools/release/*.example.toml", "tools/release/nexus.py", "tools/release/test_nexus.py", "tools/release/roadmap.py", "tools/release/github-draft.sh",
+            "tools/status/feed.py", "tools/docs-site/latest.py", "launcher/src-tauri/tauri.conf.json", "docker/server/scripts/*.py", "docker/server/tests/*.py"]
+needs    = ["git", "g++", "objdump", "rsync", "curl", "zip"]
+cores    = 4
+ram_gb   = 2
+tier     = "full"      # what a release is published with, before it is built; a change of a publish script runs it by hand
+class    = "pure"
+limit_s  = 1800      # 80 to 100 kills in each file: two minutes on a free machine
+est_s    = 130
+owner    = "pipeline"
+protects = "exactly one upload, one tag and one release, however often publishing is killed"
+why      = "every publish step killed at 20 moments and started again: {name}"
