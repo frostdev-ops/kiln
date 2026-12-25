@@ -57,7 +57,7 @@ internal sealed class PageConflicts : IKilnPage
         _readAt = now;
         // the mods' names now (the catalog's snapshot is the render thread's), for the worker
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).Mods) names.TryAdd(m.Id, m.Name);
+        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).AllParts()) names.TryAdd(m.Id, m.Name);
         ThreadPool.UnsafeQueueUserWorkItem(_ =>
         {
             try

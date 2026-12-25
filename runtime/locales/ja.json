@@ -573,6 +573,7 @@
       "path_copied": "コピーしました",
       "path_not_copied": "コピーできませんでした",
       "settings": "設定",
+      "settings_only": "設定のみです。ゲームで使用するには {id} をインポートするか有効にしてください。",
       "raw_id": "モッド ID",
       "raw_engine": "エンジン",
       "raw_folder": "フォルダー",

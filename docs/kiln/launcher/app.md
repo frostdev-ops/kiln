@@ -1595,7 +1595,7 @@ quarantine. If Kiln cannot verify the matching bundle, check the installed versi
 without `settingsFor` — the Mods list, details panel, load order, kept-version list in Settings, Deck screen and removal confirmations show
 each entry's real engine and ID (`Engine · id`) and state only what is known, without grouping, switching,
 removing, or inferring a settings/gameplay role from the name. Kiln never pairs by name
-or by archive. `kilnctl profile add` also uses installed pairs, respects persisted opt-outs and reports missing gameplay without prompting.
+or by archive. The Mods page in the game shows a pair as one row too (from Kiln 1.0): the gameplay mod's name and version, both engines, **Settings** for the Kiln package's settings, and the worse of the two states, naming the part that failed; either engine's filter and search find it. A settings package that is switched off leaves the row on with a note. `kilnctl profile add` also uses installed pairs, respects persisted opt-outs and reports missing gameplay without prompting.
 Activation warns about missing support and leaves your runtime choices alone.
 That note, and Logs > Engines' "Turned off in Runtime", have an **Open Runtime** link (Runtime's tab is hidden by
 default).

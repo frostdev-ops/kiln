@@ -580,6 +580,7 @@
       "path_copied": "Copiado",
       "path_not_copied": "Não foi possível copiar",
       "settings": "Configurações",
+      "settings_only": "Apenas configurações. Importe ou ative {id} para usar o mod no jogo.",
       "raw_id": "ID do mod",
       "raw_engine": "Engine",
       "raw_folder": "Pasta",

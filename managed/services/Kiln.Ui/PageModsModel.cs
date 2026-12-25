@@ -297,9 +297,38 @@ internal static class ModsRules
         _ => ModCatalog.EngineName(engine),
     };
 
-    /// <summary>A row's second line: "Iona Vale · Kiln", or the engine alone while no author is known.</summary>
-    public static string Subtitle(CatalogMod m, ModAbout? about) =>
-        about is { Authors.Length: > 0 } a ? a.Authors + " · " + EngineLabel(m.Engine) : EngineLabel(m.Engine);
+    /// <summary>A row's engines in its words: "Greeneye + Kiln" for a pair.</summary>
+    public static string EnginesLabel(CatalogMod m) => string.Join(" + ", m.Parts().Select(p => EngineLabel(p.Engine)).Distinct());
+
+    /// <summary>A row's second line: "Iona Vale · Kiln", or the engine alone while no author is known. A pair in trouble
+    /// says which part: "Iona Vale · Kiln: Failed".</summary>
+    public static string Subtitle(CatalogMod m, ModAbout? about)
+    {
+        var bad = m.Pair.Where(p => p.NeedsAttention).ToArray();
+        var engines = bad.Length switch
+        {
+            0 => EnginesLabel(m),
+            1 => (ModPairs.PartName(m.Pair, bad[0]) ?? EngineLabel(bad[0].Engine)) + ": " + bad[0].Chip,
+            _ => EnginesLabel(m) + ": " + bad[0].Chip,
+        };
+        return about is { Authors.Length: > 0 } a ? a.Authors + " · " + engines : engines;
+    }
+
+    /// <summary>What a pair's detail says about its settings part: "Kiln · Version 1.0.0", and its state while it is not
+    /// loaded.</summary>
+    public static string SettingsLine(CatalogMod part)
+    {
+        var line = EngineLabel(part.Engine);
+        if (part.Version.Length > 0) line += " · " + KilnText.T("modspage.detail.version", ("version", VersionText(part)));
+        return part.State == ModRunState.Loaded && !part.Missing ? line : line + " · " + part.Chip;
+    }
+
+    /// <summary>The Kiln mod of a row whose notes per version the detail shows, or null.</summary>
+    public static CatalogMod? ChangelogPart(CatalogMod m)
+    {
+        if (m.Engine == "kiln" && m.Changelog.Count > 0) return m;
+        return m.Companion is { Engine: "kiln", Changelog.Count: > 0 } settings ? settings : null;
+    }
 
     /// <summary>A row's badge: the state's words and tone; a package kiln-sfi warns about shows that warning instead (the
     /// do-not-save warning stays attached to its package).</summary>
@@ -476,10 +505,10 @@ internal sealed class ModsLibrary
         _snapVersion = snap.Version;
         _factsStamp = stamp;
         _generation = generation;
-        var duplicates = DuplicateInstalls.Group(snap.Mods);
+        var duplicates = DuplicateInstalls.Group([.. snap.AllParts()]);
         Total = snap.Mods.Count - duplicates.Values.Count(v => v.Count == 0);
         var kiln = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var m in snap.Mods)
+        foreach (var m in snap.AllParts())
             if (m.Engine == "kiln") kiln.Add(m.Name);
         KilnNames = kiln;
 
@@ -487,8 +516,8 @@ internal sealed class ModsLibrary
         Dictionary<ModsRow, string>? authors = Sort is ModsSort.AuthorAz or ModsSort.AuthorZa ? new(ReferenceEqualityComparer.Instance) : null;
         foreach (var m in snap.Mods)
         {
-            if (duplicates.TryGetValue(m, out var copies) && copies.Count == 0) continue;
-            if (Engine != ModsEngine.All && ModsRules.GroupOf(m.Engine) != Engine) continue;
+            if (duplicates.TryGetValue(m, out var under) && under.Count == 0) continue;
+            if (Engine != ModsEngine.All && !m.Parts().Any(p => ModsRules.GroupOf(p.Engine) == Engine)) continue;
             var state = ModsRules.StateOf(m, facts.NeedsRestart(m));
             if (!ModsRules.InTab(state, Tab)) continue;
             var about = facts.About(m);
@@ -498,10 +527,14 @@ internal sealed class ModsLibrary
             var (badge, tone) = m.CrashSkipped && dns is null
                 ? (KilnText.T("modspage.state.skipped"), UiTone.Warn) : ModsRules.Badge(state, dns);
             var subtitle = ModsRules.Subtitle(m, about);
-            if (copies is not null || m.ExtraGameFolder is not null)
+            // a pair's copies are those of either part
+            List<CatalogMod> copies = [];
+            foreach (var part in m.Parts())
+                if (duplicates.TryGetValue(part, out var found)) copies.AddRange(found);
+            if (copies.Count > 0 || m.ExtraGameFolder is not null)
                 subtitle = KilnText.T("modspage.detail.duplicate") + " · " + subtitle;
             rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), subtitle, badge, tone, dns,
-                ModsRules.VersionText(m)) { Duplicates = copies ?? [] });
+                ModsRules.VersionText(m)) { Duplicates = copies });
             authors?.Add(rows[^1], about?.Authors ?? "");
         }
         if (Sort != ModsSort.LoadOrder) rows = ModsRules.Sorted(rows, Sort, authors);
@@ -511,7 +544,7 @@ internal sealed class ModsLibrary
         if (_pending is { } want && !ReferenceEquals(snap, CatalogSnapshot.Empty) && snap.Mods.Count > 0)
         {
             _pending = null;
-            var i = rows.FindIndex(r => r.Mod.Id == want.Mod && (want.Engine is null || r.Mod.Engine == want.Engine));
+            var i = rows.FindIndex(r => r.Mod.Is(want.Engine, want.Mod));
             if (i >= 0)
             {
                 SelectIndex(i);
@@ -660,10 +693,10 @@ internal sealed record ModDetail
         // dependencies (Kiln mods): the first required one that is not loaded names the error
         var needs = new List<(string, UiTone)>();
         string? missing = null;
-        if (m.Engine == "kiln")
-            foreach (var d in m.Dependencies)
+        foreach (var part in m.Parts())
+            foreach (var d in part.Engine == "kiln" ? part.Dependencies : [])
             {
-                var dep = d.Id == "kiln" ? null : f.Snapshot.Mods.FirstOrDefault(x => x.Engine == "kiln" && x.Id == d.Id);
+                var dep = d.Id == "kiln" ? null : f.Snapshot.AllParts().FirstOrDefault(x => x.Engine == "kiln" && x.Id == d.Id);
                 var have = d.Id == "kiln" || dep is { State: ModRunState.Loaded };
                 var name = d.Id == "kiln" ? "Kiln" : dep is not null ? ModsRules.DisplayName(dep) : ModsRules.Words(d.Id);
                 var range = d.VersionRange is "*" or "" ? "" : d.VersionRange;
@@ -683,6 +716,8 @@ internal sealed record ModDetail
         else if (m.Engine == "kiln")
             pairs.Add((KilnText.T("modspage.detail.load_order"), m.LoadIndex >= 0
                 ? KilnText.T("modspage.detail.position", ("number", m.LoadIndex + 1)) : KilnText.T("modspage.detail.not_loaded")));
+
+        if (m.Companion is { } controls) pairs.Add((KilnText.T("modspage.detail.settings"), ModsRules.SettingsLine(controls)));
 
         // the main action: the mod's own entry in the game's menu, else ShroudForge's or an EMF mod's switch, else the
         // installation
@@ -717,7 +752,7 @@ internal sealed record ModDetail
             (primary, primaryLabel, disabled) = (ModPrimaryAction.Enable, KilnText.T("modspage.detail.enable"), true);
             switchNotes.Add((KilnText.T("emf.switch.profile_off"), UiTone.Warn));
         }
-        else if (EmfSwitch.KindOf(m) == EmfSwitchKind.Switch && f.SwitchOn is { } emfOn)
+        else if (!m.CrashSkipped && EmfSwitch.KindOf(m) == EmfSwitchKind.Switch && f.SwitchOn is { } emfOn)
         {
             primary = emfOn ? ModPrimaryAction.Disable : ModPrimaryAction.Enable;
             primaryLabel = emfOn ? KilnText.T("modspage.detail.disable") : KilnText.T("modspage.detail.enable");
@@ -725,21 +760,32 @@ internal sealed record ModDetail
             if (EmfSwitch.Dependants(m, f.Snapshot) is { Count: > 0 } stop)
                 switchNotes.Add((KilnText.T("emf.switch.dependants", ("mods", string.Join(", ", stop))), UiTone.Warn));
         }
+        // a switch or Try again has the main action's place: the menu entries of the mod's Kiln settings are all in the list
+        // below it
+        if (primary != ModPrimaryAction.MenuEntry) (entry, more) = (null, f.Entries);
 
         var raw = new List<(string, string)> { (KilnText.T("modspage.detail.raw_id"), m.Id) };
-        var engineWord = m.Word.Length > 0 && !string.Equals(m.Word, m.Engine, StringComparison.OrdinalIgnoreCase)
-            ? ModCatalog.EngineName(m.Engine) + " · " + m.Word : ModCatalog.EngineName(m.Engine);
+        var word = m.Parts()[0].Word;  // (a pair's row has the worse part's)
+        var engineWord = word.Length > 0 && !string.Equals(word, m.Engine, StringComparison.OrdinalIgnoreCase)
+            ? ModCatalog.EngineName(m.Engine) + " · " + word : ModCatalog.EngineName(m.Engine);
         raw.Add((KilnText.T("modspage.detail.raw_engine"), engineWord));
         var path = m.Folder is { Length: > 0 } folder ? folder : null;
         var pathRow = path is null ? -1 : raw.Count;
         if (path is not null) raw.Add((KilnText.T("modspage.detail.raw_folder"), path));
         if (m.Imported is { } imported) raw.Add((KilnText.T("modspage.detail.raw_added"), ModImported.Day(imported)));
+        if (m.Companion is { } second)
+        {
+            raw.Add((KilnText.T("modspage.detail.raw_id"), second.Id));
+            raw.Add((KilnText.T("modspage.detail.raw_engine"), second.Word.Length > 0
+                ? ModCatalog.EngineName(second.Engine) + " · " + second.Word : ModCatalog.EngineName(second.Engine)));
+            if (second.Folder is { Length: > 0 } theirs) raw.Add((KilnText.T("modspage.detail.raw_folder"), theirs));
+        }
         var note = f.Snapshot.Engines.FirstOrDefault(e => e.Kind == m.Engine)?.Note;
         var notes = string.Join(" ", new[] { ModCatalog.EngineAbout(m.Engine), note ?? "" }.Where(t => t.Length > 0));
 
         return new ModDetail
         {
-            Caption = KilnText.T("modspage.detail.kind", ("engine", ModsRules.EngineLabel(m.Engine))),
+            Caption = KilnText.T("modspage.detail.kind", ("engine", ModsRules.EnginesLabel(m))),
             Title = row.Title,
             Byline = byline,
             Homepage = about is { Url.Length: > 0 } ? about.Url : null,
@@ -767,7 +813,7 @@ internal sealed record ModDetail
             Needs = needs,
             EngineNotes = notes,
             DoNotSave = row.DoNotSave,
-            Changelog = m.Engine == "kiln" ? m.Changelog : [],
+            Changelog = ModsRules.ChangelogPart(m)?.Changelog ?? [],
             ChangelogMuted = f.ChangelogMuted,
         };
     }

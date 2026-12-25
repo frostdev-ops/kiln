@@ -157,6 +157,11 @@ For example, `kiln:worst-map-controls` can declare `greeneye:unlock-map-markers`
 `kiln:worst-map-hd` remains independent, even if the same archive contains all three. The launcher
 does not follow chains or choose between several settings mods for one gameplay mod.
 
+Players see the pair as one mod: in the launcher's Mods list and Pack Studio, and on the Mods page in the game
+(from Kiln 1.0). The row has the gameplay mod's name and version and names both engines, its settings are the
+ones your package declares, and a part that failed to load is named. Settings whose gameplay mod is missing or
+switched off stay their own row and say which mod to turn on.
+
 <a id="joineffects"></a>
 ## What the mod changes when players join (`joinEffects`, since 0.2.0-dev.32.27)
 A mod that writes into every character that joins (Kindred Flame merges the world's shared progression into them), or

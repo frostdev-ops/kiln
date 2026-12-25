@@ -695,7 +695,9 @@ function hasRawSettingsFor(row: ModRow): boolean {
 }
 
 /** Links unambiguous 1:1 declared settings companions onto their gameplay rows. Orphaned companions (in the profile
- *  without their target gameplay mod, or switched on while gameplay is off) remain unlinked so they stay visible. */
+ *  without their target gameplay mod, or switched on while gameplay is off) remain unlinked so they stay visible.
+ *  The game's Mods page has this rule and attachFoundPairs' too (managed/services/Kiln.Ui/ModPairs.cs): both are tested
+ *  with the cases of schema/fixtures/mod-pairs.json. */
 function attachPairs(rows: ModRow[], profile: Profile | null): void {
   const targeted = new Set(rows.map((r) => r.settingsFor).filter(Boolean));
   const byKey = new Map(rows.map((r) => [r.key, r]));

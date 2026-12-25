@@ -2122,7 +2122,7 @@ internal static class SettingsIcons
             if (Mods.Get(modId)?.Directory is { Length: > 0 } dir) return ("kiln", dir);
         }
         catch (Exception) { }
-        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).Mods.FirstOrDefault(m => m.Id == modId);
+        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).AllParts().FirstOrDefault(m => m.Id == modId);
         return (row?.Engine ?? "kiln", row?.Folder);
     }
 }

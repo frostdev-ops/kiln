@@ -547,6 +547,7 @@
       "path_copied": "Copied",
       "path_not_copied": "Could not copy",
       "settings": "Settings",
+      "settings_only": "Settings only. Import or enable {id} for gameplay.",
       "raw_id": "Mod id",
       "raw_engine": "Engine",
       "raw_folder": "Folder",

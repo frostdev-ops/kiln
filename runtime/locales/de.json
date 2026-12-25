@@ -580,6 +580,7 @@
       "path_copied": "Kopiert",
       "path_not_copied": "Konnte nicht kopiert werden",
       "settings": "Einstellungen",
+      "settings_only": "Nur Einstellungen. Importiere oder aktiviere {id} für die Spielfunktionen.",
       "raw_id": "Mod-ID",
       "raw_engine": "Engine",
       "raw_folder": "Ordner",

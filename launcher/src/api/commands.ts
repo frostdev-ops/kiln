@@ -4506,8 +4506,9 @@ export interface OwnPack {
   profile: ProfileId;
   profileName: string;
   /** Mods that differ between that profile and the version shown (empty: the same mods at the same versions).
-   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. */
-  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null }[];
+   *  `profile` absent: only the version has it; `pack` absent: only the profile has it. `settingsFor`: it is the
+   *  settings part of that mod (one mod with it, a line of its own where its versions say something the mod's do not). */
+  differs: { kind: ModKind; id: string; name: string; profile?: string | null; pack?: string | null; settingsFor?: SettingsFor }[];
 }
 /** What "Update your profile from the pack" did (crucible_own_update's task result). */
 export interface OwnUpdateResult {

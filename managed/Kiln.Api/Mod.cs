@@ -143,6 +143,11 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// none Kiln can read (kiln.log says why). Kiln's main menu shows the new entries once after the mod updates, and the Mods page
     /// lists them all. Since 0.2.0-dev.32.28.</summary>
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
+
+    /// <summary>The mod this one holds the settings of (<c>"settingsFor"</c> in its <c>kiln.mod.json</c>), as Kiln.Host read
+    /// it; the engine is empty for a declaration Kiln cannot read; null when the manifest has none. For Kiln's Mods page,
+    /// which shows the two as one mod.</summary>
+    internal (string Engine, string Id)? SettingsFor { get; init; }
 }
 
 /// <summary>One version's notes from the mod's <c>kiln.mod.json</c> <c>"changelog"</c>. Since 0.2.0-dev.32.28.</summary>

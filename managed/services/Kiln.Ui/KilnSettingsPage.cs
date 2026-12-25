@@ -178,7 +178,7 @@ internal static class SettingsOwners
             if (Mods.Get(modId) is { LoadIndex: >= 0 } m) return m.LoadIndex;
         }
         catch (Exception) { }
-        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).Mods.FirstOrDefault(r => r.Id == modId);
+        var row = ModCatalog.Snapshot(TimeSpan.FromSeconds(30)).AllParts().FirstOrDefault(r => r.Id == modId);
         return row is { LoadIndex: >= 0 } ? row.LoadIndex : int.MaxValue;
     }
 
