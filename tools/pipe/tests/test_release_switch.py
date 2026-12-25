@@ -36,6 +36,12 @@ def bash(text, **env):
                           capture_output=True, timeout=60)
 
 
+def writable(src, dst):
+    """A copy that can be written over again: in a step the files are read only."""
+    shutil.copy(src, dst)
+    os.chmod(dst, os.stat(dst).st_mode | 0o200)
+
+
 class Catalogue(MadeUp):
     """The real step files over a made-up repository and a made-up release folder."""
     TOML = ("pipeline/steps.toml", "pipeline/checks/release.toml")
@@ -318,7 +324,7 @@ class TheSwitch(MadeUp):
         os.makedirs(f"{self.home}/out", exist_ok=True)
         with open(f"{self.home}/out/a.txt", "w", encoding="ascii") as f:
             f.write("a\n")
-        shutil.copytree(PIPE, f"{self.repo}/tools/pipe", ignore=shutil.ignore_patterns("tests", "__pycache__"), dirs_exist_ok=True)
+        shutil.copytree(PIPE, f"{self.repo}/tools/pipe", ignore=shutil.ignore_patterns("tests", "__pycache__"), dirs_exist_ok=True, copy_function=writable)
         self.write(".gitignore", "__pycache__/\n")
         self.steps(steps)
         self.commit()

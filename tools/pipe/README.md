@@ -277,6 +277,12 @@ carries over any connection. The connection, the door and every helper may go aw
   an engine that died without an answer is started again, at most three times in all. Its own exit is 0 once there is an answer.
   A unit that everybody forgot ends after 8 hours (`PIPE_UNIT_MAX_S`), as if it was stopped. The door may also say `pipe hold --post DIR …`: with
   `--post` that is this command, without it the hold of a release.
+- **A machine whose jobs have a memory limit together** (`slices.py`): the system's slice `kiln-jobs.slice` (`PIPE_SLICE`, empty = off) has a
+  `MemoryMax`, and `sudo -n` works. There the engine is a unit of the system, with the uid of whoever started it, in a slice of the run's own,
+  `kiln-jobs-pipe_<unit>.slice`; the steps' scopes and the sealed steps' containers lie in it too. The end of the unit, whatever it was, ends the
+  slice with everything in it. The engine gives out no more memory than the limit allows. If all jobs together reach it, the kernel ends the
+  biggest process, a step before its engine, and that is `INFRA`, not red. A pipe that is started in a job of such a machine puts its scopes
+  into that job's slice. A step that starts containers by itself gives them `--cgroup-parent` with the last slice in `/proc/self/cgroup`.
 - **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
   tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
   again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.

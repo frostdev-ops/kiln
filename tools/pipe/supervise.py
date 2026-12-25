@@ -23,6 +23,7 @@ PAGE = os.sysconf("SC_PAGE_SIZE")
 GRACE_S = 0.5            # for helpers that end by themselves right after the command, a `tee` for example
 FULL = 8 << 20           # a disk with less free than this is full
 STOOD_S = 2.0            # longer than this between two looks: everything here stood still (a frozen scope, a machine asleep)
+NO_MEMORY = "the kernel ended a process of it: the whole machine, or the job that pipe runs in, had no memory left"
 
 
 def subreaper():
@@ -189,6 +190,16 @@ def killed_on_the_machine():
         return 0
 
 
+def rather(score):
+    """How gladly the kernel ends this process, and what it starts from now on, when memory runs out. Returns how it was."""
+    with open("/proc/self/oom_score_adj", "r+", encoding="ascii") as f:
+        before = int(f.read())
+        if score != before:
+            f.seek(0)
+            f.write(str(score))
+    return before
+
+
 def answer(**fields):
     print(json.dumps({"why": "machinery", "exit": None, **fields}), flush=True)
 
@@ -235,16 +246,20 @@ def _stuck(pids):
 
 def watch(task, group):
     ended = []
-    signal.signal(signal.SIGTERM, lambda *_: ended.append("stopped"))
+    signal.signal(signal.SIGTERM, lambda *_: ended.append("told"))
     began, killed = time.monotonic(), killed_on_the_machine()
     out = {"why": "exit", "exit": None, "signal": 0, "left": 0, "note": ""}
     with open(task["log"], "ab") as log:
+        mine = rather(task["rather"]) if task.get("rather") else None   # for the step, not for this watcher
         try:
             child = subprocess.Popen(task["argv"], cwd=task["cwd"], env=task["env"], stdin=subprocess.DEVNULL, stdout=log,
                                      stderr=log, start_new_session=True)
         except OSError as e:
             answer(note=f"cannot start {task['argv'][0]}: {e.strerror}. Its first line must be #! and a program that this machine has")
             return
+        finally:
+            if mine is not None:
+                rather(mine)
     gate = select.poll()
     gate.register(0, select.POLLIN | select.POLLHUP)
     main_fd = os.pidfd_open(child.pid)
@@ -286,10 +301,12 @@ def watch(task, group):
         by_kernel = "machine"
     if by_kernel == "own":
         ended.insert(0, "memory")
+    elif by_kernel and set(ended) == {"told"}:
+        ended.clear()   # systemd ends a scope in which the kernel ended a process, if nothing else was agreed: nobody stopped the step
     if ended:
-        out.update(why=ended[0], exit=None)
+        out.update(why="stopped" if ended[0] == "told" else ended[0], exit=None)
     elif by_kernel:
-        out.update(why="machinery", exit=None, note="the kernel ended a process of it: the whole machine, or the job that pipe runs in, had no memory left")
+        out.update(why="machinery", exit=None, note=NO_MEMORY)
     elif out["exit"] != 0 and min(least, free(task["disks"])) < FULL:
         out["why"] = "disk"
     if stuck:
