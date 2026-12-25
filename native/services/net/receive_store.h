@@ -18,7 +18,11 @@ namespace knet::rstore {
 inline constexpr uint64_t kMiB = uint64_t{1} << 20;
 inline constexpr uint64_t kGameSize = kMiB;          // the game's own size for a client: only this one is changed
 inline constexpr uint64_t kWanted = 8 * kMiB;
-inline constexpr uint64_t kLeftAtLeast = 32 * kMiB;  // of the parent heap, after the session's three message heaps
+// Of the parent heap, after the session's three message heaps. The session is one of the last things made in it: 169 to 172 of
+// its 210 MiB are in use by then (117 players' logs, 95 of this build), about 0.1 MiB more afterwards, so 6 to 9 MiB stay free
+// with the larger store. What no longer fits goes to the engine's fallback heap (512 MiB): this keeps the raise from being
+// what fills the heap, no more.
+inline constexpr uint64_t kLeftAtLeast = 4 * kMiB;
 inline constexpr char kParentHeap[] = "Game_ClientPermanent";
 
 // The parent heap the three message heaps are made in, as it is when the session is made (known: false when not readable).

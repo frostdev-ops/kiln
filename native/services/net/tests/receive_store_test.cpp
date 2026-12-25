@@ -22,32 +22,35 @@ rs::Heap heap(uint64_t used_mib, uint64_t cap_mib = 210) { return {true, used_mi
 rs::Sizes game(uint64_t receive = M) { return {8 * M, receive, 16 * M}; }
 
 void sizes() {
-    const rs::Plan p = rs::plan(game(), heap(20));
+    // What the heap really holds when the session is made: 169.2 to 171.9 MiB in 117 players' logs (docs/re/network.md).
+    for (uint64_t used : {uint64_t{169}, uint64_t{172}})
+        check(rs::plan(game(), heap(used)).choice == rs::Choice::grow, "raised with what a running game has in that heap by then");
+    const rs::Plan p = rs::plan(game(), heap(172));
     check(p.choice == rs::Choice::grow && p.have == M && p.size == 8 * M, "the game's 1 MiB is made 8 MiB");
-    check(p.left == (210 - 20 - 32) * M, "what is left counts the session's three message heaps at the new size");
+    check(p.left == (210 - 172 - 32) * M, "what is left counts the session's three message heaps at the new size");
     for (uint64_t have : {uint64_t{512} * 1024, 2 * M, 8 * M, 16 * M, 50 * M}) {
-        const rs::Plan q = rs::plan(game(have), heap(20));
+        const rs::Plan q = rs::plan(game(have), heap(172));
         check(q.choice == rs::Choice::other_size && q.size == have, "a size that is not the game's own stays");
     }
-    // 8 (send) + 8 (receive) + 16 (meta) taken, 32 must stay: 210 - 64 = 146 MiB may be in use
-    check(rs::plan(game(), heap(146)).choice == rs::Choice::grow, "exactly 32 MiB left: raised");
-    const rs::Plan full = rs::plan(game(), {true, 146 * M + 1, 210 * M});
-    check(full.choice == rs::Choice::no_room && full.size == M, "less than 32 MiB left: the store stays the game's");
+    // 8 (send) + 8 (receive) + 16 (meta) taken, 4 must stay: 210 - 36 = 174 MiB may be in use
+    check(rs::plan(game(), heap(174)).choice == rs::Choice::grow, "exactly 4 MiB left: raised");
+    const rs::Plan full = rs::plan(game(), {true, 174 * M + 1, 210 * M});
+    check(full.choice == rs::Choice::no_room && full.size == M, "less than 4 MiB left: the store stays the game's");
     check(rs::plan(game(), heap(210)).choice == rs::Choice::no_room, "a full heap: not raised");
     const rs::Plan unknown = rs::plan(game(), rs::Heap{});
     check(unknown.choice == rs::Choice::grow && unknown.size == 8 * M, "an unreadable heap does not stop it");
-    check(rs::plan({0, M, 0}, heap(150)).choice == rs::Choice::grow, "without the other sizes only the store counts");
+    check(rs::plan({0, M, 0}, heap(198)).choice == rs::Choice::grow, "without the other sizes only the store counts");
 }
 
 void lines() {
-    const std::string grown = rs::made_line(rs::plan(game(), heap(20)));
-    check(has(grown, "1 MiB raised to 8 MiB") && has(grown, "Game_ClientPermanent had 20 of 210 MiB in use"), "the raise, with the heap's fill");
-    const std::string other = rs::made_line(rs::plan(game(16 * M), heap(20)));
+    const std::string grown = rs::made_line(rs::plan(game(), heap(169)));
+    check(has(grown, "1 MiB raised to 8 MiB") && has(grown, "Game_ClientPermanent had 169 of 210 MiB in use"), "the raise, with the heap's fill");
+    const std::string other = rs::made_line(rs::plan(game(16 * M), heap(169)));
     check(has(other, "is 16 MiB, not the game's own 1 MiB") && has(other, "Kiln leaves it"), "another's size: named, and left");
     const std::string small = rs::made_line(rs::plan(game(512 * 1024), rs::Heap{}));
     check(has(small, "512 KiB") && has(small, "could not be read"), "a smaller size is in KiB, an unreadable heap said");
     const std::string full = rs::made_line(rs::plan(game(), heap(190)));
-    check(has(full, "stays 1 MiB") && has(full, "had 190 of 210 MiB in use") && has(full, "less than 32 MiB"), "too little room, said");
+    check(has(full, "stays 1 MiB") && has(full, "had 190 of 210 MiB in use") && has(full, "less than 4 MiB"), "too little room, said");
 
     const std::string w = rs::drop_warning(8 * M, 2233, "kiln.content: registries ready check", 1447.4);
     check(has(w, "its store for received messages (8 MiB) was full") && has(w, "did not read it for 2.2 s") &&

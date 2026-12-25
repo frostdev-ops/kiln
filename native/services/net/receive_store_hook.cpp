@@ -78,7 +78,7 @@ void* make_session(void* result, void* parent, void* config) {
     void* made = g_hook.call<void*>(result, parent, config);
     if (grow) std::memcpy(field, &p.have, sizeof p.have);
     g_size.store(p.size, std::memory_order_relaxed);
-    g_log(p.choice == Choice::no_room ? KILN_LOG_WARN : KILN_LOG_INFO, line.c_str());
+    g_log(KILN_LOG_INFO, line.c_str());  // the game's own size is no fault: nothing a player could do about it
     return made;
 }
 

@@ -129,17 +129,17 @@ uint64_t made_with() { return g_made.empty() ? 0 : g_made.back().receive; }
 void raised() {
     start();
     ParentHeap heap;
-    heap.fill(12 * M, 210 * M);
+    heap.fill(172 * M, 210 * M);  // what a running game has in it by then (docs/re/network.md)
     session(heap);
     check(g_made.size() == 1 && made_with() == 8 * M && g_made[0].send == 8 * M && g_made[0].meta == 16 * M && g_made[0].parent == &heap,
           "the game's 1 MiB is made 8 MiB; the other sizes and the parent heap as they were");
-    check(rs::store_size() == 8 * M && said(KILN_LOG_INFO, "1 MiB raised to 8 MiB") && said(KILN_LOG_INFO, "had 12 of 210 MiB in use"),
+    check(rs::store_size() == 8 * M && said(KILN_LOG_INFO, "1 MiB raised to 8 MiB") && said(KILN_LOG_INFO, "had 172 of 210 MiB in use"),
           "one line with the heap's fill");
 }
 void another() {
     start();
     ParentHeap heap;
-    heap.fill(12 * M, 210 * M);
+    heap.fill(172 * M, 210 * M);  // what a running game has in it by then (docs/re/network.md)
     session(heap, 16 * M);
     check(made_with() == 16 * M && rs::store_size() == 16 * M && said(KILN_LOG_INFO, "not the game's own 1 MiB"), "a larger size stays");
 }
@@ -148,7 +148,7 @@ void full() {
     ParentHeap heap;
     heap.fill(180 * M, 210 * M);
     session(heap);
-    check(made_with() == M && rs::store_size() == M && said(KILN_LOG_WARN, "stays 1 MiB"), "a full heap: the game's own size, warned");
+    check(made_with() == M && rs::store_size() == M && said(KILN_LOG_INFO, "stays 1 MiB"), "a full heap: the game's own size, said");
 }
 void other_heap() {
     start();
