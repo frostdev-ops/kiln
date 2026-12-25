@@ -288,7 +288,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public ModManager(IHostServices host, string modsDirectory, string dataDirectory, ModManagerOptions? options = null)
     {
         _host = host;
-        _startGuard = options.StartGuard ?? new NativeStartGuard(host);
+        _startGuard = options?.StartGuard ?? new NativeStartGuard(host);
         _modsDirectory = modsDirectory;
         _dataDirectory = dataDirectory;
         _options = options ?? new ModManagerOptions();
@@ -666,8 +666,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             ulong startMark = 0;
             if ((m.HasCode || m.Libraries is not null) && !BeginStart(m, c.Directory, c.Package, out startMark))
             {
-                if (publications?.GetValueOrDefault(m.Id) is { } held)
-                    (setupFailures ??= []).TryAdd(held, $"mod {m.Id} is {NativeStartGuard.Reason}");
+                if (publications?.GetValueOrDefault(m.Id) is { } heldSet)
+                    (setupFailures ??= []).TryAdd(heldSet, $"mod {m.Id} is {NativeStartGuard.Reason}");
                 SetRecord(c, ModState.Skipped, NativeStartGuard.Reason);
                 LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} {m.Version} {NativeStartGuard.Reason}. It is tried again when its " +
                                                "files change, or after Try again on the Mods page or in the launcher");
