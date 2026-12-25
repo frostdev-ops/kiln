@@ -36650,7 +36650,7 @@
         },
         "characters.decodeEntity": {
           "id": 652,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "server",
           "stability": "internal",
@@ -36677,7 +36677,7 @@
         },
         "decisions.buildBlockLoop": {
           "id": 653,
-          "since": "0.1.50",
+          "since": "1.0.0",
           "kind": "function",
           "side": "both",
           "stability": "service",
