@@ -483,6 +483,11 @@ for a program that changes how the game draws an entity it did not make (the wea
   game's own client programs use (40 of its 197 client programs have a `tpl` list). No game program uses `tpl` on a
   component that also changes per entity (`SlotAttachment`, `Hide`), so that is not proven: read such a template's values
   from its data (`Content.Templates`) or keep the live value before your first write.
+- **Hiding an entity (`Hide`).** `Hide` is replicated: for an entity the server sends, the server's value reaches the
+  client again when the server writes it. Your own client program that writes `Hide` runs after the game's
+  `dynamic_render_model`, which reads it, so its write shows one step later. For equipment drawn on a character
+  (`VisualEquipment`), write `Hide` in an After wrap of the game's client program `local_visual_equipment_hide`
+  instead: it runs before the draw in the same step. Write only when the value differs.
 - **Typed.** Kiln.Game's `Ecs.SlotAttachment` (with `Ecs.Offset`, `Ecs.AttachmentSlot`, `Ecs.AttachmentTarget`),
   `Ecs.EquipmentAnimationSets` (`Ecs.PrimaryAnimationSet`, `Ecs.SecondaryAnimationSet`), `Ecs.DespawnLink` and
   `Ecs.ModelResource` are the game's layouts on the client build too (its type table equals the server's, 1839 types),
