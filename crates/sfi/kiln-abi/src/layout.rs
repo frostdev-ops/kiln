@@ -7581,7 +7581,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesCellsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesCellsApi, ground) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesCellsApi, cast) == 16);
-    assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesCellsApi, box) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesCellsApi, r#box) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, size) == 0);

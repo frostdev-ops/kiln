@@ -523,5 +523,5 @@ pub struct KilnQueriesCellsApi {
     pub header: KilnServiceHeader,
     pub ground: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryGroundRequest, *mut KilnQueryGroundResult) -> KilnResult>,
     pub cast: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryCastRequest, *mut KilnQueryCastResult) -> KilnResult>,
-    pub box: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryBoxRequest, *mut u16, u32, *mut KilnQueryBoxResult) -> KilnResult>,
+    pub r#box: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryBoxRequest, *mut u16, u32, *mut KilnQueryBoxResult) -> KilnResult>,
 }

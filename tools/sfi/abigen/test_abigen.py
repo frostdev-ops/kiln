@@ -139,6 +139,7 @@ typedef struct KilnApi {
 enum { KILN_HIGH_ENUM = 0x80000000u };
 typedef struct KilnOpaque KilnOpaque;
 typedef struct KilnHasSelf { uint32_t self; KilnOpaque *opaque; } KilnHasSelf;
+typedef struct KilnHasBox { uint32_t box; uint32_t type; } KilnHasBox;  // fine names in C, reserved in Rust
 ''')
         result = GEN.generate(root, 'clang')
         text = result['src/bindings.rs']
@@ -148,6 +149,9 @@ typedef struct KilnHasSelf { uint32_t self; KilnOpaque *opaque; } KilnHasSelf;
         self.assertIn('pub struct KilnOpaque { _private: [u8; 0] }', text)
         self.assertIn('pub self_: u32,', text)
         self.assertIn('offset_of!(crate::KilnHasSelf, self_) == 0', result['src/layout.rs'])
+        self.assertIn('pub r#box: u32,', text)
+        self.assertIn('pub r#type: u32,', text)
+        self.assertIn('offset_of!(crate::KilnHasBox, r#box) == 0', result['src/layout.rs'])
 
     def test_float_macros_clang_prints_in_hex(self):
         # clang writes a float constant whose six-digit %e form would not give it back in hex (0x3F847AE140000000
