@@ -236,14 +236,24 @@ export function itemTints(t) {
   return Array.isArray(t) && t.length === 3 && t.every((x) => Array.isArray(x) && x.length >= 3 && x.slice(0, 3).every(byte)) ? t.map((x) => x.slice(0, 3)) : null;
 }
 
+/** A mod model's material mapping (`{ gltfMat: gameMatGuidOrName, "*": ... }`), or null when absent/empty. */
+function materialsOf(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const m = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (typeof val === 'string' && val.trim()) m[k] = val.trim();
+  }
+  return Object.keys(m).length ? m : null;
+}
+
 /**
  * The look to draw -> "the draw": {gender, parts: [{slot, kind: 'game', model: the index's model key, morphs: {shape:
  * weight}, gradient: 'hair' | 'beard' | null, tint, tints?, fallback?} | {slot, kind: 'gltf', model: 'mod:<url>', url,
- * attach, morphs, gradient, tint, fallback?}], gltf: the mod parts among them, colours: {skin, eyebrows, eyes: {bytes} |
+ * attach, materials?, morphs, gradient, tint, fallback?}], gltf: the mod parts among them, colours: {skin, eyebrows, eyes: {bytes} |
  * {linear}; hair, beard: {gradient} | {stops} | null}, shape: {height, width} | null, base: the files' prefix | null,
  * editor: the mod models' prefix (`urls.editor`) | null, preset: its id (hex) | null, mask: [flag] (the blend mask) |
  * null, gameItems: {hair, beard} (the game's own bytes under the look's layer, `scene.base`) for a part's fallback,
- * posed}. Reads lane char3d-parts' `scene.model` (parts' model {kind: 'game', key} | {kind: 'gltf', url, attach},
+ * posed}. Reads lane char3d-parts' `scene.model` (parts' model {kind: 'game', key} | {kind: 'gltf', url, attach, materials?},
  * morphs [flag], colours with `bytes`, `eyeBrows`, `urls`) and the plain form above. `base` is the scene's `base` look.
  */
 export function normaliseDraw(d, base = null) {
@@ -265,7 +275,8 @@ export function normaliseDraw(d, base = null) {
     const fb = p.fallback && typeof p.fallback === 'object' && p.fallback.key != null ? { key: String(p.fallback.key), morphs: p.fallback.morphs ?? [] } : null;
     const common = { slot: p.slot, morphs, gradient, tint, ...(tints ? { tints } : {}), ...(fb ? { fallback: fb } : {}) };
     if (mod) {
-      const g = { ...common, kind: 'gltf', model: `mod:${m.url}`, url: m.url, attach: m.attach ?? null };
+      const mats = materialsOf(m.materials);
+      const g = { ...common, kind: 'gltf', model: `mod:${m.url}`, url: m.url, attach: m.attach ?? null, ...(mats ? { materials: mats } : {}) };
       parts.push(g); gltf.push(g);
     } else parts.push({ ...common, kind: 'game', model: String(key) });
   }

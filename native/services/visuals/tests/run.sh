@@ -89,7 +89,12 @@ done
     -I"$abi" -I"$here/.." "$here/body_attach_test.cpp" -o "$out/body-attach-asan"
 "$out/body-attach-asan"
 
+# Body-slot head-shape masks (Jaw01..Jaw16 on EyeBrow and body slots 0..body_last, body_masks_core.h)
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_masks_test.cpp" -o "$out/body-masks-asan"
+"$out/body-masks-asan"
+
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"
 
-echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + held items + start order + ASan/UBSan + TSan)"
+echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + held items + body masks + start order + ASan/UBSan + TSan)"

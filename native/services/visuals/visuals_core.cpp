@@ -481,16 +481,19 @@ void Store::rebuild_and_publish_locked() {
                 } else if (is_body_style_slot(s)) {
                     // an item or a hide goes through ResolveEquipmentVisuals; a gradient through the worker's tap
                     if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
+                    if (s == KILN_VISUAL_HAIR && mode == KILN_VISUAL_ITEM) eff.has_body_mask_item = true;
                     if (colored && mode != KILN_VISUAL_HIDE && arr[s].colors.color1 != 0) eff.has_hair_colors = true;
                 } else if (is_body_color_slot(s)) {
                     if (colored && mode == KILN_VISUAL_KEEP) eff.has_body_colors = true;
                 } else if (is_body_part_slot(s)) {
                     if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
+                    if (mode == KILN_VISUAL_ITEM) eff.has_body_mask_item = true;
                 }
             }
         }
         if (eff.has_body_colors) ++next->body_color_entities;
         if (eff.has_hair_colors) ++next->hair_color_entities;
+        if (eff.has_body_mask_item) ++next->body_mask_entities;
         next->entities.push_back(eff);
     }
     std::sort(next->entities.begin(), next->entities.end(),
@@ -501,6 +504,7 @@ void Store::rebuild_and_publish_locked() {
     active_count_.store(next->active_entries, std::memory_order_release);
     body_color_entities_.store(next->body_color_entities, std::memory_order_release);
     hair_color_entities_.store(next->hair_color_entities, std::memory_order_release);
+    body_mask_entities_.store(next->body_mask_entities, std::memory_order_release);
     if (old) retired_.push_back(old);
     reclaim_retired_locked();
 }

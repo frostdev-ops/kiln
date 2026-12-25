@@ -572,3 +572,43 @@ test("the fixture's hairstyles and beards are the editor's look lists (every pic
   expect(index.items.get((catalog.listOf("hair") as { id: number }[])[1].id)?.name).toBe(hairName(2));
   expect(index.items.get(beards[0].id)?.name).toBe(beardName(2));
 });
+
+test("mod body parts on EyeBrow, Hair and other body slots take Jaw01..16 morphs and variants, and carry materials", () => {
+  const skinGuid = "00000000-0000-0000-0000-00000000fac3";
+  const raw = syntheticModLooks();
+  raw.items.push(
+    { id: "7f00be10", key: "character-looks:horns", mod: "character-looks", kind: "part", slot: "EyeBrow", name: "Kiln_Horns",
+      model: { gltf: "modded/looks/character-looks/models/horns.glb", morphs: ["Female", "Jaw03"], materials: { "*": skinGuid } },
+      visualModels: [
+        { mask: ["Jaw05"], model: { gltf: "modded/looks/character-looks/models/horns-j5.glb", morphs: ["Female"], materials: { "*": skinGuid } } },
+        { mask: ["Female", "Jaw05"], model: { gltf: "modded/looks/character-looks/models/horns-j5f.glb", morphs: [], materials: { "*": skinGuid } } },
+      ],
+      hides: [], fits: [] } as any,
+    { id: "7f00be11", key: "character-looks:jaw-hair", mod: "character-looks", kind: "hair", name: "Kiln_JawHair",
+      model: { gltf: "modded/looks/character-looks/models/jhair.glb", morphs: ["Female", "Jaw03"] },
+      visualModels: [{ mask: ["Hood"], model: { gltf: "modded/looks/character-looks/models/jhair-hood.glb", morphs: ["Jaw03"] } }],
+      hides: [], fits: [] } as any,
+  );
+  const ml = P.readModLooks(raw);
+  // Preset 03 raises Jaw03 (and wears a hood): EyeBrow mod part gets Jaw03 morph and carries its materials mapping
+  const p3 = lookOf(3);
+  const m3 = P.resolveModel({ look: p3, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m3, "eyeBrow")).toMatchObject({
+    source: "mod",
+    tint: "body",
+    model: { kind: "gltf", url: "modded/looks/character-looks/models/horns.glb", attach: null, materials: { "*": skinGuid } },
+    morphs: ["Jaw03"],
+  });
+  const m3f = P.resolveModel({ look: { ...p3, body: 0 }, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m3f, "eyeBrow").morphs).toEqual(["Female", "Jaw03"]);
+  // Preset 05 raises Jaw05: selects the Jaw05 / Female|Jaw05 variant on EyeBrow
+  const p5 = lookOf(5);
+  const m5 = P.resolveModel({ look: p5, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m5, "eyeBrow").model).toMatchObject({ url: "modded/looks/character-looks/models/horns-j5.glb", materials: { "*": skinGuid } });
+  const m5f = P.resolveModel({ look: { ...p5, body: 0 }, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m5f, "eyeBrow").model.url).toBe("modded/looks/character-looks/models/horns-j5f.glb");
+  // Mod hair with Jaw morphs and non-Jaw Hood variant: under Preset 03's hood, still picks the Hood variant AND applies Jaw03 morph
+  const mHair = P.resolveModel({ look: { ...p3, hair: 0x7f00be11 }, base: p3, mods: { hair: 0x7f00be11 } }, index, ml);
+  expect(part(mHair, "hair").model.url).toBe("modded/looks/character-looks/models/jhair-hood.glb");
+  expect(part(mHair, "hair").morphs).toEqual(["Jaw03"]);
+});
