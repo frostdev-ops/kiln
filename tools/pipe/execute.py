@@ -519,11 +519,21 @@ class Engine:
         e = self.before.pop(t.step.name, None)
         r = self.run.result(t.step.name) if e and e["key"] == t.key else None
         if not r or r["key"] != t.key or r["verdict"] != e["verdict"] or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
-            return False
+            return self._had_passed_earlier(t)
         t.state, t.result = "done", r
         self._gate(t)
         if self.far:
             self.far.passed(t)
+        return True
+
+    def _had_passed_earlier(self, t):
+        """Beside a build that goes on after an answer: a check of the run before, on the same files."""
+        r = self.run.earlier and t.step.kind in ("check", "lab") and self.run.earlier.result(t.step.name)
+        if not r or r["key"] != t.key or r["verdict"] != "PASS" or not all(self.store.get(o["sha256"]) for o in r["outputs"]):
+            return False
+        self.run.keep(r)
+        self.run.journal.write("end", step=t.step.name, key=t.key, verdict="PASS", wall_s=0.0, message=f"as it was in {self.run.earlier.name}")
+        t.state, t.result = "done", r
         return True
 
     def _passed(self, t):

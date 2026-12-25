@@ -107,6 +107,7 @@ class Run:
         self.journal = None
         self.lock = None
         self.mark = hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:16]
+        self.earlier = None   # the run before this one, whose passed checks count here too when their keys are the same (Runs.open)
         self._accepted = {}
         self._again = None
         self.read_accepts()
@@ -345,7 +346,8 @@ class Runs:
 
     def open(self, target, identity, plan):
         """(Run, state): "new", "resumed", or "busy" when another engine runs the same thing now. The same command goes on with its
-        last run unless that one gave an answer."""
+        last run unless that one gave an answer. Beside a build (--stages) the new run knows that one as `earlier`: a build that is mended and
+        goes on makes most of its files again as they were."""
         os.makedirs(self.root, exist_ok=True)
         ident = hashlib.sha256(canonical(identity)).hexdigest()[:8]
         base = re.sub(r"[^A-Za-z0-9_.-]", "-", target)[:60] + f"-{ident}"
@@ -369,6 +371,7 @@ class Runs:
             run.take()
             run.write_plan(plan)
             run.journal = formats.Journal(run.journal_path)
+            run.earlier = last if "stages" in plan else None
             return run, "new"
         finally:
             os.close(guard)

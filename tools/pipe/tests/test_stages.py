@@ -163,6 +163,33 @@ class AsItGoes(Beside):
         began = [e["step"] for e in events(self) if e["ev"] == "start"]
         self.assertEqual((6, 6), (len(began), len(set(began))), "nothing ran twice")
 
+    def test_a_build_that_goes_on_after_an_answer(self):
+        """Red, mended and built again: what passed and has the same files is not looked at again, the red one is."""
+        count = f'echo "$1" >>{self.home}/count\n'
+        self.write("run/look.sh", f'#!/bin/sh -e\n{count}[ "$1" != both ] || grep -q mended "$PIPE_IN/release/b.exe"\n')
+        for s in FILES:
+            self.stage(s)
+        self.ends(self.begin(), 1)
+        os.unlink(f"{self.home}/count")
+        for s in FILES:
+            os.unlink(f"{self.lists}/{s}.json")
+        self.stage("zip")
+        p = self.begin()
+        self.until("source", "zip", "each/a-1.0.zip")
+        self.assertFalse(os.path.exists(f"{self.home}/count"), "they ran again")
+        self.lists_("setup", self.files("setup", {"b.exe": "mended"}))
+        self.stage("folder")
+        self.ends(p, 0)
+        with open(f"{self.home}/count", encoding="ascii") as f:
+            self.assertEqual(["both", "each", "sums"], sorted(f.read().split()))
+        self.assertIn("as it was in all-", json.dumps(events(self)))
+        # and without --stages every check runs, as always
+        os.unlink(f"{self.home}/count")
+        for _ in range(2):
+            self.pipe(*self.ARGS, "--input", f"release={self.out}", want=0)
+        with open(f"{self.home}/count", encoding="ascii") as f:
+            self.assertEqual(12, len(f.read().split()))
+
     def test_a_red_step_is_red_at_once_and_the_rest_goes_on(self):
         self.write("run/look.sh", '#!/bin/sh -e\n[ "$1" != zip ]\n')
         p = self.begin()

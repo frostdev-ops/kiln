@@ -246,7 +246,8 @@ The engine looks there every second. Only listed files exist for it. When a step
 
 Without `--stages` the `stage:` words mean nothing, and they are not in the key: the steps, keys and lines are those of a run on the finished folder.
 A listed file never changes. One that does, that is not what its list says, or that no stage has listed once all are there, ends the run
-(`INFRA`). `--early-cores N` promises steps only N cores until the last stage is listed. The same command again goes on with the run, as always.
+(`INFRA`). `--early-cores N` promises steps only N cores until the last stage is listed. The same command again goes on with the run, as always; after an answer too:
+what passed stays as it is while its files are the same, what was red runs again.
 
 ## Several machines
 
