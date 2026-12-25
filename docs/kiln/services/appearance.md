@@ -336,6 +336,7 @@ var worn = BodyPlaces.Of(player.Entity);                       // server and cli
 BodyPlaces.Clear(player.Entity, "my-mod:back");
 
 BodyPlaces.TryOn(player.Entity, "my-mod:back", parts[0].Id);   // client: only on this PC, not saved
+var tried = BodyPlaces.TriedOn(player.Entity);                 // client: what is tried on, by place (since 1.0)
 BodyPlaces.EndTryOn(player.Entity);
 var state = BodyPlaces.StateOf(player.Entity, "my-mod:back");  // client: drawn, or why not
 

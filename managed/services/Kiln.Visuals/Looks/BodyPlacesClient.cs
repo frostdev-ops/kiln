@@ -68,6 +68,18 @@ internal static class BodyPlacesClient
         Announce(entity, now);
     }
 
+    /// <summary>The places tried on for an entity, by name (null: the place empty).</summary>
+    internal static IReadOnlyDictionary<BodyPlaceRef, PlacedPart?> TriedOn(uint entity)
+    {
+        KeyValuePair<uint, PlacedRow?>[] tried;
+        lock (Gate) tried = Tried.TryGetValue(entity, out var t) ? [.. t] : [];
+        var list = new Dictionary<BodyPlaceRef, PlacedPart?>(tried.Length);
+        foreach (var (number, row) in tried)
+            if (BodyPlaceCatalog.PlaceByNumber(number) is { } p)
+                list[new BodyPlaceRef(p.Key)] = row is { } r ? new PlacedPart(new LookItemRef(r.Item), PlaceColors.From(in r)) : null;
+        return list.AsReadOnly();
+    }
+
     internal static PlacedPartState StateOf(uint entity, uint place) => State?.Invoke(entity, place) ?? PlacedPartState.Unavailable;
 
     internal static IReadOnlyDictionary<BodyPlaceRef, PlacedPart> PartsOf(uint entity)

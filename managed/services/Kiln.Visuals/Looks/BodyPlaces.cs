@@ -326,6 +326,7 @@ public static class BodyPlaces
     /// <param name="part">The part's item; null: the place empty.</param>
     /// <param name="colors">Colours of its own; null: the character's.</param>
     /// <returns>False without a game client that draws parts in places, or for a place or part no loaded mod has.</returns>
+    /// <seealso cref="TriedOn"/>
     [ClientOnly, TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TryOn(EntityId character, BodyPlaceRef place, LookItemRef? part, PartColors? colors = null)
     {
@@ -337,6 +338,14 @@ public static class BodyPlaces
         if (BodyPlaceCatalog.PartByItem(item.Value) is null) return false;
         return BodyPlacesClient.TryOn(character.Value, number, PlaceColors.Row(number, item.Value, PlaceColors.Saved(colors)));
     }
+
+    /// <summary>What <see cref="TryOn"/> has over what a character wears on this PC, by place: the part tried there, or null
+    /// for a place tried empty. Empty when nothing is tried on. Since 1.0.</summary>
+    /// <param name="character">A character's entity.</param>
+    /// <returns>The places being tried.</returns>
+    [ClientOnly, TickThreadOnly]
+    public static IReadOnlyDictionary<BodyPlaceRef, PlacedPart?> TriedOn(EntityId character) =>
+        BodyPlacesClient.TriedOn(character.Value);
 
     /// <summary>Takes back every <see cref="TryOn"/> on a character: it shows what it wears again.</summary>
     /// <param name="character">A character's entity.</param>

@@ -418,7 +418,11 @@ public sealed class BodyPlacesTests : IDisposable
 
         Assert.True(BodyPlaces.TryOn(P, "m:back", null));
         Assert.Equal(Ears, Assert.Single(_written[^1].Draw!.Parts).Item);
+        var tried = BodyPlaces.TriedOn(P);
+        Assert.Equal((2, Ears), (tried.Count, tried["m:head-top"]!.Part.Value));
+        Assert.Null(tried["m:back"]);
         BodyPlaces.EndTryOn(P);
+        Assert.Empty(BodyPlaces.TriedOn(P));
         Assert.Equal(Pack, Assert.Single(_written[^1].Draw!.Parts).Item);
         Assert.False(_shown[^1].TryOn);
     }
