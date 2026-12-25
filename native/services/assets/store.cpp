@@ -2438,6 +2438,15 @@ uint32_t store_sound_take(const uint8_t guid[16]) {
     return KILN_ASSETS_SOUND_UNREAD;
 }
 
+void report_unreadable(const BlobFile& file, const std::string& why) {
+    static std::mutex said_mu;
+    static std::unordered_set<std::string> said;
+    std::lock_guard lock(said_mu);
+    if (said.insert(file.name + '\n' + why).second)
+        LOGW("assets: %s cannot be read: %s. Where the game reads it, it gets zeros: that model, picture or sound may be "
+             "missing until the next start", file.name.c_str(), why.c_str());
+}
+
 KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;

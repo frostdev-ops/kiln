@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "blob_file.h"
 #include "kiln_api.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
@@ -364,6 +365,7 @@ struct Extent {
     uint64_t size;
     const uint8_t* data;
     SoundNote* note = nullptr;
+    std::shared_ptr<const BlobFile> file{};  // `data` null: the bytes are read from a mod's cooked file
 };
 struct ContentSnap {
     uint64_t gen = 0;
