@@ -8,9 +8,18 @@
     rust-stubs.py only [FILE...]  the same for these files and the named tests. Any other source that is not there is an error: a
                                   forgotten build script would otherwise be a program without its icon, and nobody would hear of it
     rust-stubs.py names           the names of Kiln's packages, one a line
+    rust-stubs.py left FOLDER [PACKAGE...]
+                                  an error if cargo's folder holds a file of these packages (of Kiln's, without one). What cargo made
+                                  of an empty file must not stay: the real file is older, so cargo would take the empty program for it
+    rust-stubs.py compiled LOG [PACKAGE=TIMES...]
+                                  the step's report: how often cargo compiled each package of Kiln. With PACKAGE=TIMES an error if it was
+                                  another number of times (`+`: at least once): a program that was not compiled here is an old one
 
 Run in the folder of the workspace's Cargo.toml. Kiln's packages are the workspace's members and what they name by a path."""
+import collections
+import json
 import os
+import re
 import sys
 import tomllib
 
@@ -71,6 +80,39 @@ def write(root=".", only=None):
     return made
 
 
+def left(folder, only=(), root="."):
+    """The files below cargo's folder that belong to these packages, by the names of both of cargo's layouts: deps/libNAME-HASH.rlib,
+    .fingerprint/NAME-HASH/ up to 1.99, build/NAME/HASH/ since 1.100, and NAME itself beside them. Empty folders do not count."""
+    names = set()
+    for _, m in packages(root):
+        name = m["package"]["name"]
+        if not only or name in only:
+            names |= {name, m.get("lib", {}).get("name", name), *(b["name"] for b in m.get("bin", ()))}
+    if unknown := set(only) - names:
+        sys.exit(f"rust-stubs: no package of Kiln: {', '.join(sorted(unknown))}")
+    one = "|".join(re.escape(n.replace("-", "_")).replace("_", "[-_]") for n in sorted(names))
+    theirs = re.compile(rf"(?:lib)?(?:{one})(?:-[0-9a-f]{{16}})?(?:\.[\w.]+)?")
+    paths = (os.path.relpath(f"{d}/{f}", folder) for d, _, files in os.walk(folder) for f in files)
+    return sorted(p for p in paths if any(theirs.fullmatch(part) for part in p.split("/")))
+
+
+def compiled(log, must=(), root="."):
+    """(the step's report, what is wrong, what is only slow) of cargo's own lines."""
+    every = collections.Counter(re.findall(r"(?m)^ *Compiling (\S+) v", log))
+    ours = {n: every.pop(n, 0) for n in sorted(m["package"]["name"] for _, m in packages(root))}
+    wrong, slow = [], [f"{n} was compiled {k} times" for n, k in ours.items() if k > 2]
+    must = dict(m.split("=") for m in must)
+    for name, times in must.items():
+        if name not in ours:
+            sys.exit(f"rust-stubs: no package of Kiln: {name}")
+        if (ours[name] < 1) if times == "+" else ours[name] != int(times):
+            wrong.append(f"{name} was compiled {ours[name]} times here, not {'once or more' if times == '+' else times}")
+    if must:
+        slow += [f"{n} was compiled again, an earlier step has it" for n, k in ours.items() if k and n not in must]
+        slow += [f"{sum(every.values())} crates of others were compiled again, rust-deps has them"] if every else []
+    return {"facts": {"compiled": {"ours": {n: k for n, k in ours.items() if k}, "others": sum(every.values())}}}, wrong, slow
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["write"]:
         print("empty in place of a source:", *write())
@@ -78,5 +120,16 @@ if __name__ == "__main__":
         print("empty in place of a source:", *write(only=sys.argv[2:]))
     elif sys.argv[1:] == ["names"]:
         print(*(m["package"]["name"] for _, m in packages()), sep="\n")
+    elif sys.argv[1:2] == ["left"] and len(sys.argv) > 2:
+        if found := left(sys.argv[2], sys.argv[3:]):
+            sys.exit("rust-stubs: something of ours is left in cargo's folder:\n" + "\n".join(found[:20]))
+    elif sys.argv[1:2] == ["compiled"] and len(sys.argv) > 2:
+        with open(sys.argv[2], encoding="utf-8", errors="replace") as f:
+            report, wrong, slow = compiled(f.read(), sys.argv[3:])
+        print(json.dumps(report))
+        for line in slow:
+            print(f"rust: SLOW, not wrong: {line}", file=sys.stderr)
+        if wrong:
+            sys.exit(f"rust: {'; '.join(wrong)}: the programs of this step would not be new ones")
     else:
         sys.exit(__doc__)

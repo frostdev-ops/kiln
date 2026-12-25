@@ -9,10 +9,9 @@ python3 pipeline/run/rust-stubs.py write
 compile "${programs[@]}" --lib
 compile "${direct[@]}"
 compile "${nexus[@]}"
-mapfile -t names < <(ours)
+mapfile -t names < <(python3 pipeline/run/rust-stubs.py names)
 "${cargo_clean[@]}" --release --offline "${names[@]/#/-p=}"
 rm -f "$made"/*.{d,rlib,exe,pdb} "$made/kiln-launcher"
-left=$(for n in "${names[@]}"; do find "$CARGO_TARGET_DIR" -name "*${n//-/_}-*" -o -name "$n-*"; done | sort -u)
-[[ -z $left ]] || { printf 'rust-deps: something of ours is left in the folder:\n%s\n' "$left" >&2; exit 1; }
+python3 pipeline/run/rust-stubs.py left "$CARGO_TARGET_DIR"
 give
 compiled

@@ -488,7 +488,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
            "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
            "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
            "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
-deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "cook-helper", "launcher-web"]
+deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "launcher-web"]
 kind    = "build"
 out     = ["cli/kilnctl", "cli/kiln", "direct/kiln-launcher", "nexus/kiln-launcher"]
 env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
@@ -505,7 +505,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
            "VERSION", "tools/release/version.sh", "agent/skills/kiln-modding/references/versions.md", "crates/kiln-cli/src/main.rs",
            "runner/kilnctl/src/main.rs", "launcher/src-tauri/build.rs", "launcher/src-tauri/src/main.rs", "launcher/src-tauri/src/this_program.rs",
            "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
-deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows", "cook-helper", "launcher-web"]
+deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows", "launcher-web"]
 kind    = "build"
 out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb", "direct/kiln-launcher.exe", "direct/kiln_launcher.pdb",
            "nexus/kiln-launcher.exe", "nexus/kiln_launcher.pdb"]

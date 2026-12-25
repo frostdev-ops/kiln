@@ -253,6 +253,43 @@ class Stubs(unittest.TestCase):
     def test_the_names_are_those_of_every_package_of_ours(self):
         self.assertEqual(["app", "lib-a", "lib-b"], [m["package"]["name"] for _, m in self.stubs.packages(self.root)])
 
+    def test_what_is_left_of_ours_in_cargos_folder_is_found_in_both_of_its_layouts(self):
+        h, target = "0123456789abcdef", f"{self.root}/target"
+        others = (f"release/deps/liblib_ab-{h}.rlib", f"release/build/lib-a-sys/{h}/out/x.o", f"release/.fingerprint/app-dirs-{h}/lib-app_dirs",
+                  "release/deps/apple.d")
+        for name in others:
+            self.write(f"target/{name}", "")
+        os.makedirs(f"{target}/release/build/app/{h}")   # an empty folder is nothing
+        self.assertEqual([], self.stubs.left(target, root=self.root))
+        for name in (f"release/deps/liblib_a-{h}.rlib", f"release/deps/lib_a-{h}.d", f"release/.fingerprint/lib-a-{h}/lib-lib_a.json", f"release/build/app-{h}/build-script-build",
+                     f"release/build/app/{h}/out/app", f"x86_64-pc-windows-msvc/release/build/lib-b/{h}/fingerprint/lib-lib_b", "x86_64-pc-windows-msvc/release/app.exe",
+                     "release/app", "release/app.d"):
+            with self.subTest(name):
+                self.write(f"target/{name}", "")
+                self.assertEqual([name], self.stubs.left(target, root=self.root))
+                os.unlink(f"{target}/{name}")
+        self.write(f"target/release/deps/liblib_a-{h}.rlib", "")
+        self.assertEqual([], self.stubs.left(target, ["app"], root=self.root))   # asked for one package alone
+        with self.assertRaises(SystemExit):
+            self.stubs.left(target, ["ap"], root=self.root)   # a name with a slip in it would find nothing for ever
+
+    LOG = "   Compiling lib-a v1.0.0 (/k/src/a)\n   Compiling serde v1.0.0\nwarning: Compiling x v1\n   Compiling lib-a v1.0.0 (/k/src/a)\n   Compiling app v1.0.0 (/k/src/app)\n"
+
+    def test_a_program_that_was_not_compiled_here_is_red(self):
+        report, wrong, slow = self.stubs.compiled(self.LOG, root=self.root)
+        self.assertEqual(({"facts": {"compiled": {"ours": {"app": 1, "lib-a": 2}, "others": 1}}}, [], []), (report, wrong, slow))
+        self.assertEqual([], self.stubs.compiled(self.LOG, ["app=1", "lib-a=+"], root=self.root)[1])
+        for must in ("app=2", "lib-b=1", "lib-b=+"):
+            with self.subTest(must):
+                self.assertEqual(1, len(self.stubs.compiled(self.LOG, [must], root=self.root)[1]))
+        with self.assertRaises(SystemExit):
+            self.stubs.compiled(self.LOG, ["ap=1"], root=self.root)
+
+    def test_what_is_compiled_again_is_said_but_not_red(self):
+        report, wrong, slow = self.stubs.compiled(self.LOG, ["app=1"], root=self.root)
+        self.assertEqual(([], ["lib-a was compiled again, an earlier step has it", "1 crates of others were compiled again, rust-deps has them"]), (wrong, slow))
+        self.assertEqual(["lib-a was compiled 3 times"], self.stubs.compiled(self.LOG + self.LOG[:40], root=self.root)[2])
+
 
 class BunPackages(unittest.TestCase):
     LOCK = '''{"lockfileVersion": 1, "packages": {
@@ -278,6 +315,34 @@ class BunPackages(unittest.TestCase):
 
 
 class SharedLines(unittest.TestCase):
+    def test_a_step_takes_the_one_thing_that_its_deps_bring(self):
+        """The release's own steps have other names (rust-windows-signed); of two that bring the same thing none is the right one."""
+        with open(f"{RUN}/rust-env.sh", encoding="utf-8") as f:
+            brought = re.search(r"(?ms)^brought\(\).*?^}", f.read())[0]
+        with tempfile.TemporaryDirectory() as deps:
+            def ask():
+                r = subprocess.run(["bash", "-euo", "pipefail", "-c", f"{brought}\nx=$(brought 'rust-windows*/target.tar.zst')\necho \"$x\""],
+                                   env={**os.environ, "PIPE_DEP": deps}, capture_output=True, text=True)
+                return r.returncode, r.stdout.strip()
+
+            def bring(step):
+                os.makedirs(f"{deps}/{step}")
+                open(f"{deps}/{step}/target.tar.zst", "w", encoding="ascii").close()
+            bring("rust-deps-windows")
+            self.assertEqual((1, ""), ask())
+            bring("rust-windows-signed")
+            self.assertEqual((0, f"{deps}/rust-windows-signed/target.tar.zst"), ask())
+            bring("rust-windows")
+            self.assertEqual((1, ""), ask())
+
+    def test_a_program_has_only_one_way_to_a_sound_helper(self):
+        """The signed helper or the unsigned one: whoever makes the libraries decides, and the programs' step has none to choose from."""
+        with open(f"{KILN}/pipeline/steps.toml", "rb") as f:
+            every = tomllib.load(f)["step"]
+        for s in SYSTEMS:
+            self.assertIn("cook-helper", every[f"rust-{s}"]["deps"])
+            self.assertNotIn("cook-helper", every[f"rust-stamped-{s}"]["deps"])
+
     def test_a_shell_reads_every_script(self):
         for name in ("rust-env", "rust-deps", "rust-sources", "rust", "rust-stamped", "launcher-web", "cook-helper", "check-programs"):
             r = subprocess.run(["bash", "-n", f"{RUN}/{name}.sh"], capture_output=True, text=True)
