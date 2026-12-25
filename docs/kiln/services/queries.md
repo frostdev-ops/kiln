@@ -28,6 +28,8 @@ Two things to know before anything else:
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
 | `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
 | `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
+| `Queries.ReadCells(world, from, sizeX, sizeY, sizeZ)` | `queries.cells` | since 1.0: the half-metre cells of a box, all or nothing ([The cells themselves](#the-cells-themselves-and-what-is-loaded-since-10)) |
+| `Queries.IsAreaLoaded(world, center, radius = 16)` | `queries.cells` | since 1.0: whether the ground of a square is loaded; null when not known |
 | `Queries.ShroudAt(at)` | `queries.shroud` | since 0.2.0-dev.33.28: whether a point is in the shroud, and whether a player can live there ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)) |
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
@@ -558,6 +560,34 @@ ball of 4 m over 64 m half a million, which is no question for every frame).
 **How.** Native table `kiln.queries.cells` v1 (`services/kiln_queries.h`), a second table of kiln.queries: it reads
 through the engine's voxel reader (`build/VoxelGridReady`, `build/VoxelGridRead`, the reader locks the game's own
 readers take), asks whether a tile is loaded first, and writes nothing. A fault turns `queries.cells` off for the process.
+
+### The cells themselves, and what is loaded (since 1.0)
+
+`Queries.ReadCells` gives the half-metre cells of a box (at most 128 a side, 64 m) for a mod with its own idea of the
+ground: a free place to put somebody, a slice for its own picture of a cave, where a material lies. All or nothing: with
+one cell of the box not loaded the answer is `NotLoaded` and there are no cells.
+
+`Queries.IsAreaLoaded(world, center, radius)` says whether the ground of a square is there, without copying a cell: true,
+false, or **null when that can't be known** (the world is not there, the square leaves the world, `queries.cells` is off).
+
+```csharp
+// Wait for the ground round the goal, then find the first free cell above its lowest one.
+if (!Capabilities.Is("queries.cells")) return;
+if (Queries.IsAreaLoaded(WorldKind.Client, goal, radius: 8) != true) return; // not yet, or not known: ask again later
+var cells = Queries.ReadCells(WorldKind.Client, goal with { Y = goal.Y - 2 }, 1, 16, 1);
+if (!cells.Ok) return;
+for (var y = 0; y < cells.SizeY; y++)
+    if ((cells[0, y, 0] & 0xff) == 0) // the low byte is the material, 0 is nothing
+    {
+        Mark(cells.Origin with { Y = cells.Origin.Y + y * cells.CellSize });
+        break;
+    }
+```
+
+A cell is the material in the low byte (1 to 127 terrain, 128 and up a building's block) and how full it is in the high
+byte; `cells[x, y, z]` counts from `Origin`, the low corner of the first cell. Nothing is kept between calls and the cost
+grows with the box. On a player joined to someone else's server both answer from what that player's own game has streamed
+in: a far place is not loaded there, which says nothing about what the server has. The server needs no mod for it.
 
 ## The playable area and the shroud (kiln#142 G2)
 

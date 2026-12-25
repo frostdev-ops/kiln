@@ -83,8 +83,46 @@ public readonly record struct ShapeCastReading(bool Ok, string? Reason, bool Hit
     public bool Free => Ok && !Hit;
 }
 
+/// <summary>The game's own half-metre cells in a box (<see cref="Queries.ReadCells"/>). Since 1.0. Not
+/// <see cref="Ok"/>: nothing is known, and <see cref="Reason"/> says why: <c>WorldNotReady</c>, <c>NotLoaded</c> (the game
+/// has not loaded all of the box), <c>OutOfGrid</c>.</summary>
+/// <param name="Ok">True when every cell of the box was read.</param>
+/// <param name="Reason">Why nothing is known; null when <see cref="Ok"/>.</param>
+/// <param name="Origin">The low corner of the first cell, in metres.</param>
+/// <param name="CellSize">Metres along one side of a cell.</param>
+public readonly record struct CellBoxReading(bool Ok, string? Reason, WorldPosition Origin, double CellSize) : IKilnResult
+{
+    /// <summary>Cells along x; 0 when not <see cref="Ok"/>.</summary>
+    public int SizeX { get; init; }
+
+    /// <summary>Cells along y, the height; 0 when not <see cref="Ok"/>.</summary>
+    public int SizeY { get; init; }
+
+    /// <summary>Cells along z; 0 when not <see cref="Ok"/>.</summary>
+    public int SizeZ { get; init; }
+
+    /// <summary>The packed cells, x first, then y, then z: the material in the low byte (1 to 127 terrain, 128 and up a
+    /// building's block) and how full the cell is in the high byte. Empty when not <see cref="Ok"/>.</summary>
+    public ReadOnlyMemory<ushort> Cells { get; init; }
+
+    /// <summary>The cell <paramref name="x"/>, <paramref name="y"/>, <paramref name="z"/> counted from <see cref="Origin"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The cell is outside the box, or the box was not read.</exception>
+    public ushort this[int x, int y, int z] =>
+        (uint)x < (uint)SizeX && (uint)y < (uint)SizeY && (uint)z < (uint)SizeZ
+            ? Cells.Span[(z * SizeY + y) * SizeX + x]
+            : throw new ArgumentOutOfRangeException(nameof(x), $"CellBoxReading: cell {x}, {y}, {z} is outside {SizeX} x {SizeY} x {SizeZ}");
+}
+
 public static unsafe partial class Queries
 {
+    /// <summary>The most cells along one side of <see cref="ReadCells"/>: 64 m. Since 1.0.</summary>
+    public const int MaxCellsPerSide = 128;
+
+    /// <summary>The largest radius of <see cref="IsAreaLoaded"/>, in metres. Since 1.0.</summary>
+    public const double MaxLoadedRadius = 64;
+
+    private const double CellMetres = 0.5;
+
     /// <summary>The largest ball radius and box half size of <see cref="ShapeCast"/>, in metres. Since 0.2.0-dev.33.28.</summary>
     public const double MaxCastSize = 4;
 
@@ -162,6 +200,91 @@ public static unsafe partial class Queries
         return new ShapeCastReading(result.Ok != 0, result.Ok != 0 ? null : CellsReason(result.Reason), result.Hit != 0, result.Distance,
                                     result.Length, result.Stop.Position) { StartedInside = result.Inside != 0 };
     }
+
+    /// <summary>The game's own half-metre cells of a box as they are now, in the server's world or in the world the
+    /// player's own game draws: terrain and buildings, never creatures, props, placed objects or water. Since 1.0.
+    /// <para>All or nothing: a box with one cell the game has not loaded answers <c>NotLoaded</c>, never a box with holes in
+    /// it. Nothing is kept: each call reads anew, and the cost grows with the box, so ask for no more than you need and not
+    /// every frame.</para></summary>
+    /// <param name="world">As <see cref="GroundHeight"/>.</param>
+    /// <param name="from">Any point of the first cell: the box's low corner.</param>
+    /// <param name="sizeX">Cells along x, 1 to <see cref="MaxCellsPerSide"/>.</param>
+    /// <param name="sizeY">Cells along y, the height, 1 to <see cref="MaxCellsPerSide"/>.</param>
+    /// <param name="sizeZ">Cells along z, 1 to <see cref="MaxCellsPerSide"/>.</param>
+    /// <exception cref="ArgumentException">A coordinate is not finite, a size is out of range, or <paramref name="world"/> is
+    /// no world.</exception>
+    /// <exception cref="KilnUnavailableException"><c>queries.cells</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">As <see cref="GroundHeight"/>.</exception>
+    [RequiresCapability("queries.cells")]
+    public static CellBoxReading ReadCells(WorldKind world, WorldPosition from, int sizeX, int sizeY, int sizeZ)
+    {
+        const string api = "Queries.ReadCells";
+        var kind = CellWorld(world, api);
+        Finite(from, api, nameof(from));
+        Side(sizeX, nameof(sizeX));
+        Side(sizeY, nameof(sizeY));
+        Side(sizeZ, nameof(sizeZ));
+        QueriesCaps.Require(QueriesCaps.Cells);
+        var t = QueriesNative.CellsWithBox;
+        if (t == null) throw QueriesCaps.Off(QueriesCaps.Cells);
+        var request = BoxRequest(kind, from, sizeX, sizeY, sizeZ);
+        var result = new QueriesNative.BoxResult { Size = (uint)sizeof(QueriesNative.BoxResult) };
+        var cells = new ushort[sizeX * sizeY * sizeZ];
+        fixed (ushort* into = cells)
+            CellsAnswer(t->Box(Services.CallerOwner, &request, into, (uint)cells.Length, &result), api, result.Reason);
+        return result.Ok == 0
+            ? new CellBoxReading(false, CellsReason(result.Reason), default, 0)
+            : new CellBoxReading(true, null, result.Origin.Position, result.Cell) { SizeX = sizeX, SizeY = sizeY, SizeZ = sizeZ, Cells = cells };
+
+        static void Side(int n, string name)
+        {
+            if (n < 1 || n > MaxCellsPerSide) throw new ArgumentException($"{api}: {name} {n} is not 1 to {MaxCellsPerSide}", name);
+        }
+    }
+
+    /// <summary>Whether the game has loaded the ground of the square of <paramref name="radius"/> metres round
+    /// <paramref name="center"/>, at its height: what a mod waits for before it moves somebody there, or before it trusts
+    /// that nothing is there. Since 1.0.
+    /// <para><b>Null: not known</b> (the world is not there, the square leaves the world's grid, or <c>queries.cells</c> is off
+    /// or older than 1.0). False: some of it is not loaded. Nothing is streamed in by asking. Good for a few times a second,
+    /// not for every frame with a large radius.</para></summary>
+    /// <param name="world">As <see cref="GroundHeight"/>.</param>
+    /// <param name="center">The middle of the square.</param>
+    /// <param name="radius">Metres from the middle to each side, 0 to <see cref="MaxLoadedRadius"/>.</param>
+    /// <exception cref="ArgumentException">A coordinate is not finite, the radius is out of range, or
+    /// <paramref name="world"/> is no world.</exception>
+    /// <exception cref="InvalidOperationException">As <see cref="GroundHeight"/>.</exception>
+    public static bool? IsAreaLoaded(WorldKind world, WorldPosition center, double radius = 16)
+    {
+        const string api = "Queries.IsAreaLoaded";
+        var kind = CellWorld(world, api);
+        Finite(center, api, nameof(center));
+        if (!(radius >= 0 && radius <= MaxLoadedRadius)) throw new ArgumentException($"{api}: radius {radius} is not 0 to {MaxLoadedRadius} m", nameof(radius));
+        if (!Capabilities.Is(QueriesCaps.Cells)) return null;
+        var t = QueriesNative.CellsWithBox;
+        if (t == null) return null;
+        var from = new WorldPosition(center.X - radius, center.Y, center.Z - radius);
+        // one cell more than the square is wide, as `from` need not be a cell's corner
+        var side = (int)Math.Ceiling(radius * 2 / CellMetres) + 1;
+        for (var z = 0; z < side; z += MaxCellsPerSide)
+            for (var x = 0; x < side; x += MaxCellsPerSide)
+            {
+                var request = BoxRequest(kind, new WorldPosition(from.X + x * CellMetres, from.Y, from.Z + z * CellMetres),
+                                         Math.Min(side - x, MaxCellsPerSide), 1, Math.Min(side - z, MaxCellsPerSide));
+                var result = new QueriesNative.BoxResult { Size = (uint)sizeof(QueriesNative.BoxResult) };
+                var rc = t->Box(Services.CallerOwner, &request, null, 0, &result);
+                if (rc == QueriesNative.Unavailable) return null;
+                CellsAnswer(rc, api, result.Reason);
+                if (result.Ok == 0) return CellsReason(result.Reason) == "NotLoaded" ? false : null;
+            }
+        return true;
+    }
+
+    private static QueriesNative.BoxRequest BoxRequest(uint world, WorldPosition from, int x, int y, int z) => new()
+    {
+        Size = (uint)sizeof(QueriesNative.BoxRequest), World = world, From = new(from),
+        SizeX = (uint)x, SizeY = (uint)y, SizeZ = (uint)z,
+    };
 
     // the native world kind; the server's only on the tick thread (said before the table is asked)
     private static uint CellWorld(WorldKind world, string api)
@@ -267,4 +390,36 @@ internal static unsafe partial class QueriesNative
 
     /// <summary>kiln.queries.cells' table, or null. Looked up again while it is missing.</summary>
     public static CellsTable* Cells => _cells != null ? _cells : (_cells = Services.Get<CellsTable>(CellsService, Version));
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoxRequest  // 48 bytes
+    {
+        public uint Size, World;
+        public Vec3 From;
+        public uint SizeX, SizeY, SizeZ, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BoxResult  // 56 bytes
+    {
+        public uint Size, Ok;
+        public NativeStr Reason;
+        public Vec3 Origin;
+        public double Cell;
+    }
+
+    /// <summary>The table with its third entry (since 1.0): an older service's table is too short and answers null.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CellsTableWithBox
+    {
+        public CellsTable Base;
+        public delegate* unmanaged[Cdecl]<ulong, BoxRequest*, ushort*, uint, BoxResult*, int> Box;
+    }
+
+    private static CellsTableWithBox* _cellsWithBox;
+
+    public static CellsTableWithBox* CellsWithBox =>
+        _cellsWithBox != null ? _cellsWithBox : (_cellsWithBox = Services.Get<CellsTableWithBox>(CellsService, Version));
+
+    internal static void ForgetCellsWithBox() => _cellsWithBox = null;
 }

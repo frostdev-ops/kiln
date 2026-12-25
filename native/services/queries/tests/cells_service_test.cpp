@@ -303,8 +303,65 @@ int main() {
     yawed.yaw_degrees = 0, yawed.shape = 2;
     cast(yawed, KILN_ERR_INVALID_ARGUMENT);
 
+    // a box of the client world's own cells, x first, then y, then z (cells 21..23, 15..16, 20..21)
+    KilnQueryBoxRequest q{};
+    q.size = sizeof q;
+    q.world = KILN_WORLD_CLIENT;
+    q.from = KilnVec3{10.9, 7.6, 10.0};
+    q.cells[0] = 3, q.cells[1] = 2, q.cells[2] = 2;
+    KilnQueryBoxResult br{};
+    br.size = sizeof br;
+    const auto take = [&](const KilnQueryBoxRequest& ask, uint16_t* into, uint32_t capacity, KilnResult want = KILN_OK) {
+        br.size = sizeof br;
+        CHECK(table->box(3, &ask, into, capacity, &br) == want);
+    };
+    uint16_t held[13] = {};
+    held[12] = 0x1234;
+    take(q, held, 12);
+    CHECK(br.ok == 1 && br.reason.len == 0 && br.cell == 0.5 && br.origin.x == 10.5 && br.origin.y == 7.5 && br.origin.z == 10.0);
+    const uint16_t want[12] = {0xFF01, 0xFFC8, 0xFF01, 0, 0xFFC8, 0, 0xFF01, 0xFFC8, 0xFF01, 0, 0xFFC8, 0};
+    CHECK(std::memcmp(held, want, sizeof want) == 0 && held[12] == 0x1234);
+    const int copied = client_world.reads;
+    take(q, nullptr, 0);  // only whether it is all loaded: nothing is copied
+    CHECK(br.ok == 1 && client_world.reads == copied);
+    far_side_unloaded = true;
+    auto edge = q;
+    edge.from = KilnVec3{31, 7.6, 10};  // its last cells are in the tile that is not there
+    edge.cells[0] = 4;
+    take(edge, nullptr, 0);
+    CHECK(br.ok == 0 && text(br.reason) == "NotLoaded");
+    uint16_t more[16] = {};
+    take(edge, more, 16);
+    CHECK(br.ok == 0 && text(br.reason) == "NotLoaded");
+    far_side_unloaded = false;
+    auto off = q;
+    off.from.x = -5;
+    take(off, held, 12);
+    CHECK(br.ok == 0 && text(br.reason) == "OutOfGrid");
+    take(q, held, 11, KILN_ERR_BUFFER_TOO_SMALL);
+    take(q, nullptr, 12, KILN_ERR_INVALID_ARGUMENT);
+    auto bad = q;
+    bad.cells[0] = 0;
+    take(bad, nullptr, 0, KILN_ERR_INVALID_ARGUMENT);
+    bad.cells[0] = KILN_QUERY_BOX_MAX_SIDE + 1;
+    take(bad, nullptr, 0, KILN_ERR_INVALID_ARGUMENT);
+    bad = q, bad.reserved = 1;
+    take(bad, held, 12, KILN_ERR_INVALID_ARGUMENT);
+    bad = q, bad.world = KILN_WORLD_PREDICTION;
+    take(bad, held, 12, KILN_ERR_INVALID_ARGUMENT);
+    bad = q, bad.size = 16;
+    take(bad, held, 12, KILN_ERR_INVALID_ARGUMENT);
+    on_tick = false;
+    bad = q, bad.world = KILN_WORLD_SERVER;
+    take(bad, held, 12, KILN_ERR_WRONG_THREAD);
+    take(q, held, 12);  // the client world from any thread
+    CHECK(br.ok == 1);
+    on_tick = true;
+
     // a new client world is bound at its first step; a closed one answers nothing
     kq::cells_world_closed(KILN_WORLD_CLIENT);
+    take(q, held, 12);
+    CHECK(br.ok == 0 && text(br.reason) == "WorldNotReady");
     CHECK(text(ground(ground_request(KILN_WORLD_CLIENT, 10, 9, 10)).reason) == "WorldNotReady");
     CHECK(ground(ground_request(KILN_WORLD_SERVER, 10, 9, 10)).ok == 1);
     client_session = 2;
@@ -330,6 +387,8 @@ int main() {
     const int asked = server_world.reads;
     ground(ground_request(KILN_WORLD_SERVER, 10, 9, 10), KILN_ERR_UNAVAILABLE);
     cast(ball_request(KILN_WORLD_SERVER, 0.5, {8, 10, 10}, {14, 10, 10}), KILN_ERR_UNAVAILABLE);
+    q.world = KILN_WORLD_SERVER;
+    take(q, nullptr, 0, KILN_ERR_UNAVAILABLE);
     CHECK(heard_faults == 1 && server_world.reads == asked);
 
     // a build without the voxel reader: no table, the row says why

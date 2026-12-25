@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder localPlayer (reads ecs::VoxelGrid of the server or the client world for kiln.queries.cells: the ground under a point, ball and box casts; reads only)
+// gate: binder localPlayer (reads ecs::VoxelGrid of the server or the client world for kiln.queries.cells: the ground under a point, ball and box casts, the raw cells of a box; reads only)
 // gate: raw-function calls build/VoxelGridRead and build/VoxelGridReady, resolved through kiln::gate::functions, at their addresses: their typed calls are bound to the server's tick thread, the client world is asked from the caller's thread (the engine's own reader locks); build/voxel.base_size is a global float
 // kiln.queries.cells (services/kiln_queries.h "the world's own cells", since 0.2.0-dev.33.28).
 //
@@ -120,15 +120,19 @@ bool guarded_read(uintptr_t fn, uintptr_t wrapper, const ReadRequest* request, b
 class GameCells final : public kc::Source {
 public:
     explicit GameCells(const Binding& b) : b_(b) {}
-    kc::Read read(const int32_t first[3], uint16_t out[kc::kBlockCells]) override {
+    kc::Read ready(const int32_t first[3]) override {
         // a tile is whole blocks, so a block is in one tile: its middle is asked
         const int32_t tx = first[0] / b_.tile[0], tz = first[2] / b_.tile[1];
         alignas(16) const float middle[4] = {static_cast<float>(b_.grid.origin[0] + (tx + 0.5) * b_.tile[0] * b_.grid.cell),
                                              static_cast<float>(b_.grid.origin[1] + (first[1] + 0.5) * b_.grid.cell),
                                              static_cast<float>(b_.grid.origin[2] + (tz + 0.5) * b_.tile[1] * b_.grid.cell), 0.0f};
-        bool ready = false, ok = false;
-        if (!guarded_ready(g_game.ready, b_.wrapper, middle, &ready)) return kc::Read::Failed;
-        if (!ready) return kc::Read::NotLoaded;
+        bool loaded = false;
+        if (!guarded_ready(g_game.ready, b_.wrapper, middle, &loaded)) return kc::Read::Failed;
+        return loaded ? kc::Read::Loaded : kc::Read::NotLoaded;
+    }
+    kc::Read read(const int32_t first[3], uint16_t out[kc::kBlockCells]) override {
+        if (const kc::Read r = ready(first); r != kc::Read::Loaded) return r;
+        bool ok = false;
         const ReadRequest request{out, kc::kBlockCells, {kc::kEdge, kc::kEdge, kc::kEdge}, static_cast<uint32_t>(g_game.level),
                                   {first[0], first[1], first[2]}, 0};
         if (!guarded_read(g_game.read, b_.wrapper, &request, &ok)) return kc::Read::Failed;
@@ -300,15 +304,60 @@ void fault(Bound& b) {
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the game's voxel reader faulted");
 }
 
-const KilnQueriesCellsApi kCellsTable = {{sizeof(KilnQueriesCellsApi), KILN_QUERIES_CELLS_VERSION}, &t_cells_ground, &t_cells_cast};
+const KilnQueriesCellsApi kCellsTable = {{sizeof(KilnQueriesCellsApi), KILN_QUERIES_CELLS_VERSION}, &t_cells_ground, &t_cells_cast,
+                                         &t_cells_box};
 
 }  // namespace
 
 static_assert(sizeof(KilnQueryGroundRequest) == 40 && sizeof(KilnQueryGroundResult) == 48 && sizeof(KilnQueryCastRequest) == 96 &&
-                  sizeof(KilnQueryCastResult) == 72 && sizeof(KilnQueriesCellsApi) == 24,
+                  sizeof(KilnQueryCastResult) == 72 && sizeof(KilnQueryBoxRequest) == 48 && sizeof(KilnQueryBoxResult) == 56 &&
+                  sizeof(KilnQueriesCellsApi) == 32,
               "kiln.queries.cells v1");
-static_assert(KILN_QUERY_CAST_MAX_LENGTH == kc::kMaxCast && KILN_QUERY_CAST_MAX_HALF == kc::kMaxHalf && KILN_QUERY_RAY_MAX_LENGTH == kc::kMaxDown,
+static_assert(KILN_QUERY_CAST_MAX_LENGTH == kc::kMaxCast && KILN_QUERY_CAST_MAX_HALF == kc::kMaxHalf && KILN_QUERY_RAY_MAX_LENGTH == kc::kMaxDown &&
+                  KILN_QUERY_BOX_MAX_SIDE == kc::kMaxBoxSide,
               "the header's limits are the core's");
+
+KilnResult KILN_CALL t_cells_box(KilnOwner, const KilnQueryBoxRequest* req, uint16_t* cells, uint32_t capacity, KilnQueryBoxResult* out) {
+    if (!start(out)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!req || req->size < sizeof(KilnQueryBoxRequest) || req->reserved != 0 ||
+        (req->world != KILN_WORLD_SERVER && req->world != KILN_WORLD_CLIENT) || !coordinates(req->from) || (!cells && capacity))
+        return KILN_ERR_INVALID_ARGUMENT;
+    uint32_t total = 1;
+    for (const uint32_t n : req->cells) {
+        if (n < 1 || n > kc::kMaxBoxSide) return KILN_ERR_INVALID_ARGUMENT;
+        total *= n;
+    }
+    if (cells && capacity < total) return KILN_ERR_BUFFER_TOO_SMALL;
+    const char* why = nullptr;
+    if (const KilnResult r = admit(req->world, &why); r != KILN_OK) {
+        if (why) out->reason = KilnStr{why, std::strlen(why)};
+        return r;
+    }
+    const double from[3] = {req->from.x, req->from.y, req->from.z};
+    Bound& b = req->world == KILN_WORLD_SERVER ? g_server : g_client;
+    kc::Answer answer;
+    int32_t first[3] = {0, 0, 0};
+    double cell = 0, origin[3] = {0, 0, 0};
+    {
+        std::lock_guard lock(b.mutex);
+        if (!b.now.wrapper) return refuse(out, KQC_STR("WorldNotReady"));
+        GameCells source(b.now);
+        answer = kc::box(b.now.grid, source, from, req->cells, cells, first);
+        cell = b.now.grid.cell;
+        for (int a = 0; a < 3; ++a) origin[a] = b.now.grid.origin[a];
+    }
+    if (answer == kc::Answer::ReadFailed) fault(b);
+    switch (answer) {
+        case kc::Answer::ReadFailed: return KILN_ERR_UNAVAILABLE;
+        case kc::Answer::NotLoaded: return refuse(out, KQC_STR("NotLoaded"));
+        case kc::Answer::OutOfGrid: return refuse(out, KQC_STR("OutOfGrid"));
+        default: break;
+    }
+    out->ok = 1;
+    out->cell = cell;
+    out->origin = KilnVec3{origin[0] + first[0] * cell, origin[1] + first[1] * cell, origin[2] + first[2] * cell};
+    return KILN_OK;
+}
 
 KilnResult KILN_CALL t_cells_ground(KilnOwner, const KilnQueryGroundRequest* req, KilnQueryGroundResult* out) {
     if (!start(out)) return KILN_ERR_INVALID_ARGUMENT;

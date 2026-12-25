@@ -698,14 +698,17 @@
       "api": [
         "KilnQueriesCellsApi.ground",
         "KilnQueriesCellsApi.cast",
+        "KilnQueriesCellsApi.box",
         "Queries.GroundHeight",
         "Queries.ShapeCast",
-        "Queries.CellsAvailable"
+        "Queries.CellsAvailable",
+        "Queries.ReadCells",
+        "Queries.IsAreaLoaded"
       ],
       "evidence": [
-        "native/services/queries/cells.cpp:120-145",
-        "native/services/queries/cells.cpp:153-185",
-        "native/services/queries/cells.cpp:219-248"
+        "native/services/queries/cells.cpp:120-149",
+        "native/services/queries/cells.cpp:157-189",
+        "native/services/queries/cells.cpp:223-252"
       ],
       "confidence": "checked",
       "note": "Reads only, as kiln.camera and kiln.client.build_cursor read a world's cells: ecs::VoxelGrid's interface of the server world (tick thread) or the client world (any thread), checked against the resolved reader and ready, then the engine's own voxel reader on 8x8x8 blocks, ready asked first so that nothing is streamed in, kept for 250 ms. A fault turns the row off for the process. No game run yet."
