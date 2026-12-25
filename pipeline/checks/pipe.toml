@@ -1,0 +1,17 @@
+# The engine's own tests: every fault it must notice is planted there. One step per file, since they take a while.
+schema = 1
+
+[check.pipe-tests]
+discover = "tools/pipe/tests/test_*.py"
+run      = "pipeline/run/pipe-tests.sh {name}"
+src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/run/check-*.sh", "pipeline/run/release-version.sh", "tools/release/lib/release.py"]
+needs    = ["git", "g++", "objdump"]
+cores    = 2
+ram_gb   = 2
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 30
+owner    = "pipeline"
+protects = "keys, results, retries, and that nothing a step starts stays behind"
+why      = "the engine's own tests: {name}"

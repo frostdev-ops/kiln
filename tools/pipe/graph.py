@@ -372,9 +372,7 @@ def expand(d, tree, inputs, read=None):
     read(path) gives a repository file's text; it is only asked for the files that `reads` names."""
     repo = Files(tree)
     given = {k: Files(v) for k, v in inputs.items()}
-    for k in inputs:
-        if k not in d.inputs:
-            raise PipeError(f"--input {k}: no such input folder.{_near(k, d.inputs)} Known: {', '.join(d.inputs) or 'none'}")
+    check_inputs(d, inputs)
     bad, steps, entries, absent, named = [], {}, {}, {}, set()
 
     def files(patterns, at):
@@ -543,11 +541,22 @@ def _cycle(steps):
     return None
 
 
-def load(tree, inputs):
-    """tree: keys.Tree; inputs: {name: keys.Folder}"""
+def declared(tree):
+    """The step files of a keys.Tree, before any file is looked for."""
     texts = {p: tree.read(p).decode("utf-8", "replace") for p in tree.files
              if p == STEPS_FILE or (CHECKS.fullmatch(p) and p not in NOT_ENTRIES)}
     if STEPS_FILE not in texts:
         raise PipeError(f"{tree.repo} has no {STEPS_FILE}: this is not a repository pipe knows")
-    return expand(parse(texts), {p: m for p, (m, _) in tree.files.items()}, {k: list(f.files) for k, f in inputs.items()},
+    return parse(texts)
+
+
+def check_inputs(d, names):
+    for k in names:
+        if k not in d.inputs:
+            raise PipeError(f"--input {k}: no such input folder.{_near(k, d.inputs)} Known: {', '.join(d.inputs) or 'none'}")
+
+
+def load(tree, inputs, d=None):
+    """tree: keys.Tree; inputs: {name: keys.Folder}"""
+    return expand(d or declared(tree), {p: m for p, (m, _) in tree.files.items()}, {k: list(f.files) for k, f in inputs.items()},
                   lambda p: tree.read(p).decode("utf-8", "replace"))

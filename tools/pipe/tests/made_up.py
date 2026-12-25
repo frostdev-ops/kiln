@@ -69,3 +69,72 @@ class MadeUp(unittest.TestCase):
     def newest_run(self):
         found = [e for e in os.scandir(self.runs) if e.is_dir() and os.path.exists(f"{e.path}/plan.json")]
         return max(found, key=lambda e: os.stat(f"{e.path}/plan.json").st_mtime_ns).name
+
+
+# A small build: a script step makes a header, g++ builds a program with it, and two checks, one of them a Python test.
+STEPS = '''
+[target.all]
+why = "everything"
+steps = ["unit", "says"]
+
+[step.header]
+run = "run/header.sh"
+why = "value.h"
+kind = "build"
+src = ["src/value.txt"]
+out = ["value.h"]
+
+[step.prog]
+run = "run/prog.sh"
+why = "the program"
+kind = "build"
+src = ["src/*.cpp", "src/*.h"]
+deps = ["header"]
+out = ["bin/*"]
+
+[step.says]
+run = "run/says.sh 42"
+why = "the program says 42"
+kind = "check"
+deps = ["prog"]
+
+[step.unit]
+run = "run/unit.sh"
+why = "the unit tests"
+kind = "check"
+src = ["tests/*.py"]
+'''
+
+
+class SmallBuild(MadeUp):
+    def setUp(self):
+        super().setUp()
+        self.write("src/value.txt", "42\n")
+        self.write("src/main.cpp", '#include <cstdio>\n#include "value.h"\n#include "word.h"\nint main() { printf(WORD, VALUE); }\n')
+        self.write("src/word.h", '#define WORD "%d\\n"\n')
+        self.write("run/header.sh", '#!/bin/sh -e\necho "#define VALUE $(cat src/value.txt)" >"$PIPE_OUT/value.h"\n')
+        self.write("run/prog.sh", '#!/bin/sh -e\nmkdir "$PIPE_OUT/bin"\ng++ -I"$PIPE_DEP/header" -Isrc src/main.cpp -o "$PIPE_OUT/bin/prog"\n')
+        self.write("run/says.sh", '#!/bin/sh -e\ngot=$("$PIPE_DEP/prog/bin/prog")\necho "it says $got"\n[ "$got" = "$1" ]\n')
+        self.write("run/unit.sh", '#!/bin/sh -e\nexec python3 -m unittest discover -s tests\n')
+        self.write("tests/test_a.py", "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(4, 2 + 2)\n")
+        self.write("docs/notes.md", "nobody reads this\n")
+        self.steps(STEPS)
+        self.commit("first")
+
+    def one(self, script, fields="", name="x", kind="check", more=""):
+        """A repository with one more step whose script is given, and the target `one`."""
+        self.write(f"run/{name}.sh", "#!/bin/bash\n" + textwrap.dedent(script))
+        self.steps(STEPS + f'\n[step.{name}]\nrun = "run/{name}.sh"\nwhy = "{name}"\nkind = "{kind}"\n{textwrap.dedent(fields)}\n{more}')
+
+
+def alive(pid):
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            return f.read().rpartition(b")")[2].split()[0] != b"Z"
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def events(case, run=None):
+    import formats
+    return formats.Journal.read(f"{case.runs}/{run or case.newest_run()}/journal.jsonl")
