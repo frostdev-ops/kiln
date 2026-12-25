@@ -14,10 +14,20 @@ and can lose them.
 Every stack is another item, so "item: count" says where each one is. A stack counts in the storage, set aside on this
 server (the parked lists of its saved document), in the backpack or on the ground; none may be in two places or nowhere.
 
+A release while leaving or stopping is judged by what was saved, not by the live backpack: the witness in the
+character's document is the hash of the inventory that was captured, so stacks gone from the set-aside list under an
+unchanged witness are lost.
+
 Points: two (a lost last update, two servers), more (a second one: more than 64 stacks set aside), release (full
 backpack, then room), leave (release while leaving), stop (release at a server stop), hard (hard stops mid-way), turns
-(33.31 and this build in turns), hosted (not asked: no hosted world on a dedicated server). --only picks some; --old-a
-3332 runs world A of "two" on that release's files (the old behaviour: must fail).
+(an older release and this build in turns, --turns-old 3331 or 3332), rejoin (leave a running server and come back in
+another player slot), hosted (not asked: no hosted world on a dedicated server). --only picks some; --old-a 3332 runs
+world A of "two" on that release's files (the old behaviour: must fail).
+
+A lab fault to know about: a lab bot's player handle is its slot plus a fixed generation (native/services/labbot/bot.h),
+so a bot that comes back into the same slot of a running server looks to Kiln like the visit that just ended. Its extra
+storage then stays empty and every save logs "refused freeze". Restart the server between the two visits, or move the
+bot to another slot as "rejoin" does, until the generation counts up per join.
 Prints PASS/FAIL/INFO lines and "RESULT passed" (exit 0), "RESULT failed" (1) or "RESULT incomplete" (3).
 """
 import argparse
