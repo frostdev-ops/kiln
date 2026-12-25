@@ -2,6 +2,7 @@
 """Compile the production shim/Win32 adapter with host I/O mocks, then call it through a synthetic mod's IAT."""
 import os
 from pathlib import Path
+import re
 import subprocess
 root = Path(__file__).resolve().parents[4]
 source = (root/'native/plugins/shroudtopia/src/original_memcmp.cpp').read_text()
@@ -13,6 +14,8 @@ api = (root/'native/core/src/api.cpp').read_text()
 lookup = api[api.index('const void* lookup_service('):api.index('    if (internal_name(sv(name)) && !services)')] + '    (void)services;\n    return nullptr;\n}\n'
 start = api.index('const void* KILN_CALL api_service(')
 lookup += api[start:api.index('\n', start)] + '\n'
+# the oldest version of Kiln's table that the plugin takes, as its own header says
+needed = re.search(r'^constexpr uint32_t kOriginalCodeNeeded = \d+;$', (root/'native/plugins/shroudtopia/src/shroudtopia_internal.h').read_text(), re.M)[0]
 
 out = Path(os.environ['KILN_OUT'])/'original-runtime'
 out.mkdir(parents=True, exist_ok=True)
@@ -202,7 +205,7 @@ int main(int,char** argv){
 }
 '''
 cpp=out/'test.cpp'
-cpp.write_text(preamble+core_adapter+production+main)
+cpp.write_text(preamble+core_adapter+'namespace kshroud { '+needed+' }\n'+production+main)
 subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-pthread','-fsanitize=address,undefined',
     '-I'+str(root/'native/plugins/shroudtopia/src'),'-I'+str(root/'native/plugins/compat'),str(cpp),'-o',str(out/'test')],check=True)
 failed=False
