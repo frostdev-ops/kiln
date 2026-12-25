@@ -11,12 +11,12 @@
  * The rule (strength 0..1; drift in metres per second of the weather's clock; rain, snow, blizzard are the weights of
  * weather_at at that place):
  *   d        = clamp01((drift - 10) / 25), and 0 when there is no drift
- *   strength = clamp01(0.10 + 0.40 * d + 0.30 * (rain + snow) + 0.50 * blizzard)
+ *   strength = clamp01(0.10 + 0.40 * d + 0.30 * (rain + snow) + 0.65 * blizzard)
  *   force    = CALM below 0.25, BREEZY below 0.55, STRONG below 0.75, STORM from 0.75
  * The direction is the drift's; with no drift there is none (has_direction 0, dir 0 0), never a made-up one.
  *
- * Directions: world metres, x east, z north; heading 0 north (+z), 90 east (+x). The direction is where the air (the
- * clouds) goes TO. */
+ * Directions: world metres, x east, z north; heading 0 north (+z), 90 east (+x). A direction says where the clouds (and
+ * Kiln's wind) go TO, not where they come from. */
 #ifndef KILN_WIND_H
 #define KILN_WIND_H
 #include <stdint.h>
@@ -36,7 +36,7 @@ typedef struct KilnCloudDrift {
     uint32_t reserved;
     float heading_deg;   /* 0..360 */
     float speed_mps;     /* metres per second of the weather's clock (the day/night clock) */
-    float dir_x, dir_z;  /* the unit vector of heading_deg */
+    float dir_x, dir_z;  /* the unit vector of heading_deg: where the clouds go TO */
 } KilnCloudDrift;
 
 typedef struct KilnWeatherAt {
@@ -50,7 +50,7 @@ typedef struct KilnWindAt {
     uint32_t force;         /* KILN_WIND_* */
     float strength;         /* 0..1 */
     uint32_t has_direction; /* 0: no cloud drift, heading and dir are 0 */
-    float heading_deg;
+    float heading_deg;      /* the drift's: where the wind blows TO */
     float dir_x, dir_z;
 } KilnWindAt;
 
@@ -61,7 +61,8 @@ typedef struct KilnWindApi {
     KilnResult(KILN_CALL* drift)(KilnCloudDrift* out);
     /* The game's own weather sample at a world position (metres). Tick thread (it calls the game).
      * KILN_ERR_UNAVAILABLE as drift; KILN_ERR_WRONG_THREAD; KILN_ERR_INVALID_ARGUMENT (a position that is not finite or is
-     * farther than 1,000,000 m from the origin); KILN_ERR_INTERNAL (the game's call faulted). */
+     * farther than 1,000,000 m from the origin); KILN_ERR_INTERNAL (the game's call faulted: once, then the place reads are
+     * off with KILN_ERR_UNAVAILABLE until a restart, and kiln.log says so). */
     KilnResult(KILN_CALL* weather_at)(double x, double y, double z, KilnWeatherAt* out);
     /* Kiln's own wind at a position: the rule above. Tick thread. Same errors as weather_at. */
     KilnResult(KILN_CALL* wind_at)(double x, double y, double z, KilnWindAt* out);

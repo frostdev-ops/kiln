@@ -147,7 +147,8 @@ KilnResult sample_at(double x, double y, double z, float out[4], Snapshot* at) {
     // only the WeatherSystem that the last update ran, while it is still the server world's
     if (!at->ws || g_sample_broken.load() || server_weather() != at->ws) return KILN_ERR_UNAVAILABLE;
     KilnResult status = KILN_ERR_INTERNAL;
-    if (!guarded_sample(at->ws, &t, at->now, out, &status)) {
+    // the core catches a fault inside the game's function and answers KILN_GF_ERR_FAULTED
+    if (!guarded_sample(at->ws, &t, at->now, out, &status) || status == KILN_GF_ERR_FAULTED) {
         g_sample_broken.store(true);
         logf(KILN_LOG_ERROR, "wind: the game's weather sampler faulted; the weather at a place is off until a restart");
         return KILN_ERR_INTERNAL;
@@ -162,10 +163,10 @@ KilnResult KILN_CALL weather_at(double x, double y, double z, KilnWeatherAt* out
     Snapshot at;
     const KilnResult rc = sample_at(x, y, z, s, &at);
     if (rc != KILN_OK) return rc;
-    out->clear = s[0];
-    out->rain = s[1];
-    out->snow = s[2];
-    out->blizzard = s[3];
+    out->clear = static_cast<float>(unit(s[0]));  // sample_ok lets a rounding error past 0 or 1 through
+    out->rain = static_cast<float>(unit(s[1]));
+    out->snow = static_cast<float>(unit(s[2]));
+    out->blizzard = static_cast<float>(unit(s[3]));
     return KILN_OK;
 }
 
@@ -213,6 +214,14 @@ void start(const KilnApi* api, KilnOwner owner) {
         logf(KILN_LOG_WARN, "wind: the weather's layout differs from the known one (instance %lld B, phenomenon %lld B); "
              "kiln.wind is off", static_cast<long long>(g_layout.inst_stride),
              static_cast<long long>(g_layout.phenomenon_stride));
+        return;
+    }
+    // The server world's own WeatherSystem is found by name, and a game that hosts must hear when that world closes (a
+    // dedicated server ends with it): without either the reads would answer nothing for ever, or read a closed world.
+    if (!api->feature(KilnStr{"singletons", 10}) ||
+        (api->side() == KILN_SIDE_CLIENT && !api->feature(KilnStr{"world.lifecycle", 15}))) {
+        logf(KILN_LOG_WARN, "wind: this build lacks singletons or world.lifecycle, which finding the server's weather needs; "
+             "kiln.wind is off");
         return;
     }
     KilnHandle h = 0;

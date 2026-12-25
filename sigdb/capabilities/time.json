@@ -500,7 +500,7 @@
         {
           "symbol": "time/WeatherUpdateLayers",
           "mode": "observe",
-          "at": "native/services/time/wind.cpp:223"
+          "at": "native/services/time/wind.cpp:232"
         }
       ],
       "api": [
@@ -512,7 +512,7 @@
       "evidence": [
         "native/services/time/wind.cpp:77-107",
         "native/services/time/wind.cpp:139-157",
-        "native/services/time/wind.cpp:203-231",
+        "native/services/time/wind.cpp:204-232",
         "native/services/time/wind_core.h:144-165"
       ],
       "confidence": "checked",
@@ -535,7 +535,7 @@
         {
           "symbol": "time/WeatherUpdateLayers",
           "mode": "observe",
-          "at": "native/services/time/wind.cpp:223"
+          "at": "native/services/time/wind.cpp:232"
         }
       ],
       "api": [
@@ -544,8 +544,8 @@
         "Time.KilnWindAt"
       ],
       "evidence": [
-        "native/services/time/wind.cpp:182",
-        "native/services/time/wind.cpp:229"
+        "native/services/time/wind.cpp:183",
+        "native/services/time/wind.cpp:238"
       ],
       "confidence": "checked"
     }

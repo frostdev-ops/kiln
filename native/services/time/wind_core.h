@@ -182,7 +182,7 @@ inline double unit(double v) { return v > 0 ? (v < 1 ? v : 1) : 0; }  // NaN: 0
 inline float strength(const Drift& d, float rain, float snow, float blizzard) {
     const double fast = d.has ? unit((static_cast<double>(d.speed) - 10.0) / 25.0) : 0.0;
     const double wet = unit(static_cast<double>(rain) + static_cast<double>(snow));
-    return static_cast<float>(unit(0.10 + 0.40 * fast + 0.30 * wet + 0.50 * unit(blizzard)));
+    return static_cast<float>(unit(0.10 + 0.40 * fast + 0.30 * wet + 0.65 * unit(blizzard)));
 }
 
 // The thresholds are compared with a hair of slack, so a sum that is a threshold by the rule is not one float step short.

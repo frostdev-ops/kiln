@@ -3,75 +3,16 @@
 // lookup in a fake WeatherSystem (empty layer list, stale handle, no resource), and Kiln's wind rule.
 #include <cstdio>
 #include <limits>
-#include <vector>
 
-#include "wind_core.h"
+#include "wind_fake.h"
 
 namespace {
 using namespace kiln::wind;
+using namespace kiln::wind::test;
 int failures = 0;
 void check(bool ok, const char* what) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", what); failures += !ok; }
 bool near(double a, double b, double e = 1e-3) { return std::fabs(a - b) <= e; }
 bool same_heading(double a, double b, double e = 1e-2) { return std::fabs(std::remainder(a - b, 360.0)) <= e; }
-
-constexpr int64_t kSecond = 1'000'000'000;
-constexpr float kPi = 3.14159265358979f;
-
-// A WeatherSystem of one cloud layer with a two-page handle table, and a resource with two phenomena.
-struct Fake {
-    Layout l;
-    std::vector<uint8_t> ws = std::vector<uint8_t>(0x100, 0), layers = std::vector<uint8_t>(0x18, 0),
-                         pages = std::vector<uint8_t>(2 * 64, 0), res = std::vector<uint8_t>(0x800, 0);
-    std::vector<uint8_t> entries[2];
-    explicit Fake(int64_t stride = 72) {
-        l.mode = 8; l.layers = 0xc8; l.layer_count = 0xd0; l.layer_stride = 0x18; l.layer_cur = 12; l.layer_prev = 16;
-        l.inst_shift = 0x50; l.inst_mask = 0x60; l.inst_page_count = 0x30; l.inst_pages = 0x28; l.inst_stride = stride;
-        l.phenomenon = 1; l.rotation = 0x20; l.speed = 0x28; l.spawned = 0x30; l.despawn = 0x38;
-        l.res_phenomena = 0x6c; l.phenomenon_stride = 0xb0; l.spawn_fade = 0x58; l.despawn_fade = 0x60;
-        put(ws, l.layers, layers.data());
-        put<uint64_t>(ws, l.layer_count, 1);
-        ws[l.inst_shift] = 2;  // four entries a page
-        put<uint64_t>(ws, l.inst_mask, 3);
-        put<uint64_t>(ws, l.inst_page_count, 2);
-        put(ws, l.inst_pages, pages.data());
-        for (int p = 0; p < 2; ++p) {
-            entries[p].assign(static_cast<size_t>(4 * stride), 0);
-            put(pages, p * 64 + 8, entries[p].data());
-            put<uint64_t>(pages, p * 64 + 0x10, 4);
-        }
-        put<int32_t>(res, l.res_phenomena, 0x100);
-        put<uint32_t>(res, l.res_phenomena + 4, 2);
-        for (int i = 0; i < 2; ++i) {
-            const size_t rec = l.res_phenomena + 0x100 + i * 0xb0;
-            put<int64_t>(res, rec + l.spawn_fade, (i ? 30 : 20) * kSecond);
-            put<int64_t>(res, rec + l.despawn_fade, (i ? 30 : 20) * kSecond);
-        }
-    }
-    template <typename T>
-    static void put(std::vector<uint8_t>& b, size_t at, T v) { std::memcpy(&b[at], &v, sizeof v); }
-    // an instance in `slot` with generation `gen`; the handle that names it
-    uint32_t add(uint32_t slot, uint32_t gen, uint8_t layer, uint8_t phen, float rotation, float speed, int64_t spawned,
-                 int64_t despawn) {
-        std::vector<uint8_t>& page = entries[slot >> 2];
-        const size_t e = (slot & 3) * static_cast<size_t>(l.inst_stride);
-        put<uint32_t>(page, e, gen | 0x80000000u);  // the game sets the top bit on a live entry
-        const size_t i = e + 8;
-        page[i] = layer;
-        page[i + 1] = phen;
-        put(page, i + 0x20, rotation);
-        put(page, i + 0x28, speed);
-        put(page, i + 0x30, spawned);
-        put(page, i + 0x38, despawn);
-        return gen << 16 | slot;
-    }
-    void running(uint32_t current, uint32_t previous) {
-        put(layers, l.layer_cur, current);
-        put(layers, l.layer_prev, previous);
-    }
-    Drift drift(int64_t now, bool resource = true) const {
-        return read_drift(ws.data(), resource ? res.data() : nullptr, l, now);
-    }
-};
 
 void fade_tests() {
     check(near(fade(0, 10 * kSecond, 20 * kSecond), 0.5) && near(fade(0, 30 * kSecond, 20 * kSecond), 1) &&
@@ -190,9 +131,11 @@ void rule_tests() {
     check(force_of(strength(at_speed(10), 1, 0, 0)) == KILN_WIND_BREEZY, "rain under a slow drift is breezy");
     check(near(strength(at_speed(19.375f), 1, 0, 0), 0.55) && force_of(strength(at_speed(19.375f), 1, 0, 0)) == KILN_WIND_STRONG,
           "exactly 0.55 is strong");
-    check(near(strength(none, 0, 0, 1), 0.60) && near(strength(at_speed(35), 0, 0, 1), 1.0) &&
+    check(near(strength(none, 0, 0, 1), 0.75) && near(strength(at_speed(35), 0, 0, 1), 1.0) &&
               near(strength(at_speed(35), 0.5f, 0.5f, 0), 0.80),
-          "a blizzard weighs 0.50, rain and snow together 0.30");
+          "a blizzard weighs 0.65, rain and snow together 0.30");
+    check(force_of(strength(none, 0, 0, 1)) == KILN_WIND_STORM && force_of(strength(at_speed(10), 0, 0, 1)) == KILN_WIND_STORM,
+          "a full blizzard is a storm, whatever the drift");
     const float nan = std::numeric_limits<float>::quiet_NaN();
     check(strength(at_speed(nan), nan, nan, nan) >= 0.0f && strength(at_speed(nan), nan, nan, nan) <= 1.0f,
           "numbers that are none give a strength in range");
