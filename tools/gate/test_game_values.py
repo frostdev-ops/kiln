@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECK = os.path.join(HERE, 'game_values.py')
@@ -369,6 +370,14 @@ class Repo(unittest.TestCase):
         rc, out = self.run_check()
         self.assertEqual(rc, 1, out)
         self.assertIn('native/services/x/new.cpp:1', out)
+
+    def test_several_processes_give_what_a_loop_gives(self):
+        items = ['%d.cpp' % i for i in range(500)]
+        for cores, here in (('1', True), ('4', False)):
+            with unittest.mock.patch.dict(os.environ, PIPE_CORES=cores):
+                got = game_values.folder.each(lambda x: (x, os.getpid()), items)
+            self.assertEqual(items, [x for x, _ in got])
+            self.assertEqual(here, {pid for _, pid in got} == {os.getpid()})
 
     def test_a_folder_without_sources_is_no_pass(self):
         rc, out = self.run_check()

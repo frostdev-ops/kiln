@@ -681,8 +681,7 @@ def main(argv=None):
     counts = collections.Counter()
     stale, records = [], []
     used = collections.Counter()
-    for f in files:
-        hits, bad = scan(a.root, f)
+    for f, (hits, bad) in zip(files, folder.each(lambda f: scan(a.root, f), files)):
         for line, text in bad:
             findings.append('%s:%d: "kiln-game-value: %s": say the source or the reason (%s)' % (
                 f, line, text, ', '.join(x.strip() for x in ANNOTATION_FORMS)))
