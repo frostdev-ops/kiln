@@ -17661,9 +17661,11 @@
             "parts": 8,
             "release": 32,
             "renew": 24,
+            "resend": 56,
+            "send_range": 64,
             "status": 48
           },
-          "size": 56
+          "size": 72
         },
         "KilnWorldAreaInfo": {
           "align": 8,
@@ -17717,9 +17719,19 @@
             "size": 0
           },
           "size": 64
+        },
+        "KilnWorldSendRange": {
+          "align": 4,
+          "fields": {
+            "factor": 8,
+            "flags": 4,
+            "reserved": 12,
+            "size": 0
+          },
+          "size": 16
         }
       },
-      "sha256": "19afd8a0a494934653c82b5deb04ac208e46475c256a699858cacf00c5b14594"
+      "sha256": "4b637928d85a13b5c3dfe196ed404d7bbe449706e04fe79bc24d29c006151569"
     },
     "native/core/abi/services/kiln_world_budget.h": {
       "function_macros": [],
@@ -18258,7 +18270,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "72c50781616b2bdfe64676c24ed281f2a5bf5742a476dd056e91fe7f38580630",
+    "src/layout.rs": "60d965fb0415acad7141960d3ed8ccc7dd7df1a8ebccf98b8886db6b8f93f882",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18408,7 +18420,7 @@
     "src/services/kiln_visuals.rs": "505809b1b85194617742c6956d8aa7ca58218e75c946591a9e903a25eb7b1c5d",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "5600a7b14832e2857960616b63f2b471fd401a99a2678d69871233d73aa23b97",
-    "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
+    "src/services/kiln_world_area.rs": "a9690a143183588d82730a13db8c98e9619b94d790381749f47e5574994973fa",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",

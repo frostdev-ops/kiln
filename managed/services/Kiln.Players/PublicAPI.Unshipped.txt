@@ -59,7 +59,7 @@ Kiln.SendRange.Deconstruct(out float Factor, out bool Resending) -> void
 Kiln.SendRange.Equals(Kiln.SendRange other) -> bool
 ~override Kiln.SendRange.Equals(object obj) -> bool
 override Kiln.SendRange.GetHashCode() -> int
-override Kiln.SendRange.ToString() -> string!
+~override Kiln.SendRange.ToString() -> string
 static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> bool
 static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
 static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool

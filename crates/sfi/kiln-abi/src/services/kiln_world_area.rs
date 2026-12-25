@@ -27,6 +27,8 @@ pub const KILN_WORLD_AREA_REFUSED_TOO_MANY: i32 = 2;
 pub const KILN_WORLD_AREA_RELEVANT: i32 = 4;
 pub const KILN_WORLD_AREA_SERVICE: &[u8] = b"kiln.world.area\0";
 pub const KILN_WORLD_AREA_VERSION: u32 = 1;
+pub const KILN_WORLD_SEND_CUT: i32 = 1;
+pub const KILN_WORLD_SEND_RESENDING: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -79,6 +81,15 @@ pub struct KilnWorldAreaStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnWorldSendRange {
+    pub size: u32,
+    pub flags: u32,
+    pub factor: f32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnWorldAreaApi {
     pub header: KilnServiceHeader,
     pub parts: Option<unsafe extern "C" fn() -> u32>,
@@ -87,4 +98,6 @@ pub struct KilnWorldAreaApi {
     pub release: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub info: Option<unsafe extern "C" fn(u64, *mut KilnWorldAreaInfo) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnWorldAreaStatus) -> KilnResult>,
+    pub resend: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
+    pub send_range: Option<unsafe extern "C" fn(u32, *mut KilnWorldSendRange) -> KilnResult>,
 }

@@ -12495,7 +12495,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaStatus, creature_skipped) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaStatus, cells_kept) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaStatus, faults) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldAreaApi>() == 56);
+    assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldSendRange>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_world_area::KilnWorldSendRange>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, flags) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, factor) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldSendRange, reserved) == 12);
+    assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldAreaApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_world_area::KilnWorldAreaApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, parts) == 8);
@@ -12504,6 +12510,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, release) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, info) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, status) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, resend) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaApi, send_range) == 64);
     assert!(core::mem::size_of::<crate::services::kiln_world_budget::KilnProgramAccessLimits>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_world_budget::KilnProgramAccessLimits>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnProgramAccessLimits, templates) == 0);
