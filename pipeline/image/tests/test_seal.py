@@ -111,7 +111,7 @@ class View(Sealed):
         self.addCleanup(os.environ.pop, "SECRET_OF_OURS")
         c = self.case("""
             find /k/src /k/dep /k/in -type f | sort >$PIPE_OUT/seen
-            for f in /k/src/new /k/dep/new /k/in/new /new /usr/new /opt/python/new; do ! touch $f 2>/dev/null || echo "wrote $f"; done
+            for f in /k/src/new /k/dep/new /k/in/new /new /usr/new /var/tmp/new; do ! touch $f 2>/dev/null || echo "wrote $f"; done
             chmod 777 /k/src/a.txt 2>/dev/null && echo "changed a mode"
             echo cached >>$PIPE_CACHE/obj/x; touch $HOME/h $TMPDIR/t
             { id -un; pwd; hostname; env | cut -d= -f1 | sort | tr '\\n' ' '; echo; echo "$PATH"; ls /sys/class/net; } >$PIPE_OUT/me
@@ -212,6 +212,8 @@ class Ends(Sealed):
         self.ended(self.case(self.sleepers + "sleep 50", limit_s=2), "limit")
         self.assertEqual([], processes(self.marker))
 
+    @unittest.skipUnless(os.environ.get("PIPE_TEST_KERNEL"), "PIPE_TEST_KERNEL=1 runs it: the kernel ends a process for memory, "
+                                                             "and a machine shared with others may take that for its own shortage")
     def test_more_memory_than_its_limit(self):
         e = self.ended(self.case("python3 -c 'x = bytearray(400 << 20); print(len(x))'", ram_gb=0.2), "memory")
         self.assertGreater(e.peak_mb, 100)
