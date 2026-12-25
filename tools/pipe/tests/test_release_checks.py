@@ -260,6 +260,7 @@ class TheScan(OneCheck):
             deep = packed([("x", deep)])
         for path, data, words in (("a.zip", packed([("b", b"b" * 500)])[:60], "samples/a.zip: cannot open the zip archive to check it"),
                                   ("a.7z", b"7z\xbc\xaf\x27\x1c" + b"\0" * 60, "samples/a.7z: cannot open the packed archive to check it"),
+                                  ("a.dmg", b"\xff" * 512 + b"koly" + b"\0" * 508, "samples/a.dmg: cannot open the packed archive to check it"),
                                   ("deep.zip", deep, "a zip archive inside more than 8 others: not looked into")):
             with self.subTest(path):
                 self.assertIn(words, self.scan(path, data, 1))

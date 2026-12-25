@@ -515,13 +515,17 @@ def archive_kind(path, data):
     return None
 
 
+# 7z, cab, rar, lz4, squashfs, a Windows installer (.msi), a Mac package
+PACKED = (b"7z\xbc\xaf\x27\x1c", b"MSCF\0\0\0\0", b"Rar!\x1a\x07", b"\x04\x22\x4d\x18", b"hsqs", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"xar!")
+
+
 def packed_kind(path, data):
     """What archive_kind leaves out or to the file's name: a tar, or something compressed, that 7z opens or fails on. None for a program."""
     if data[:4] == b"\x7fELF" or data[:2] == b"MZ":
         return None
     if data[:2] == b"\x1f\x8b" and data[2:3] != b"\x08" or data[:3] == b"BZh" and data[4:10] != b"1AY&SY":
         return None  # it only begins like gzip or bzip2
-    if data.startswith((b"7z\xbc\xaf\x27\x1c", b"MSCF\0\0\0\0", b"Rar!\x1a\x07")):
+    if data.startswith(PACKED) or data[-512:-508] == b"koly":  # the last: a Mac disk image
         return "packed"
     return GlibcScan.archive(path, data[:512])
 
@@ -963,7 +967,7 @@ def main():
     c.add_argument("dir")
     c.add_argument("files", nargs="*", help="only these files (paths inside dir)")
     c.add_argument("--secret-file", action="append", default=[])
-    c.add_argument("--strict", action="store_true", help="also open what is an archive only by its content (tar, gz, xz, zstd, 7z, cab), at any "
+    c.add_argument("--strict", action="store_true", help="also open what is an archive only by its content (tar, gz, xz, 7z, cab, msi), at any "
                                                          "depth, and fail on one that cannot be opened")
     c.add_argument("--tmp")
     c.set_defaults(fn=cmd_scan)
