@@ -2,18 +2,19 @@
 """Blows with each weapon, first while no mod listens to hits and then while one does.
 
 What `blows` keeps is { weapon: { alone: BLOWS, beside: BLOWS } }, alone and beside a listener. BLOWS is { asked, begun, hits, heard, again,
-why }: how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the listening
-mod heard, how often all of it was done again, and why one did not begin. What was done again stands in the result, health.struck_again.
+pace, ever, why }: how many blows were asked for, how many the game began, how many hits on the target its server took, how many of them the
+listening mod heard, how often all of it was done again, the server's steps a second meanwhile, how many hits there were with the blows that were
+done again, and why one did not begin. What was done again stands in the result, health.struck_again.
 """
 from datetime import datetime
 
-from lab import seen
+from lab import judge, seen
 
 HALVES = {"alone": "off", "beside": "on"}
 # A weapon can pass its target within one long step, whatever mods there are, so blows that missed are struck once more. Beside a listener only when
 # the server was slow or the same weapon missed without a listener too: else a miss is what this scenario is there to find.
 TRIES = 2
-SLOW = 54  # server steps a second
+SLOW = judge.STEADY  # server steps a second
 
 
 def _listen(lab, who, half):
@@ -47,7 +48,7 @@ def _strike(lab, half, hands, targets, again):
         hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
         heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
         done = [e for e in lab.record.events[since[0]:] if e["event"] == "swing.done" and e["bot"] == bot.id]
-        out[name] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again,
+        out[name] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again, ever=hits,
                          why=next((e["error"] for e in done if e.get("error")), ""))
     lab.mark(f"{half} done")
     lab.came("mark", count=2, within_s=5, since=since)
@@ -70,7 +71,7 @@ def blows(lab, weapons, targets, times, once=(), needs=None):
             for again in range(TRIES):
                 got, pace = _strike(lab, half, hands, targets, again)
                 for name, b in got.items():
-                    out[name][half] = b
+                    out[name][half] = dict(b, pace=pace, ever=b["hits"] + out[name].get(half, {}).get("ever", 0))
                 hands = {player: (name, k) for player, (name, k) in hands.items()
                          if got[name]["hits"] < k and (half == "alone" or pace < SLOW or out[name]["alone"]["again"])}
                 if not hands or again == TRIES - 1:
@@ -98,15 +99,25 @@ def guard(lab, who, weapon, shield, attacker):
 
 def landed(record, half, kept, *weapons):
     """Whether each blow with these weapons (all, when none is named) took health from the target, and beside a listener was heard by it:
-    a hit that Kiln never held for the mod says nothing about hits that it holds."""
+    a hit that Kiln never held for the mod says nothing about hits that it holds.
+
+    A slow server only ever takes hits away, one blow in a hundred. So blows that all landed did so at any pace, and a weapon that never hit, not
+    even when it struck again, is no matter of the pace either (0.2.0-dev.33.31 lost every close blow at 20 steps a second as at 60). Only when
+    some landed and some did not, a slow server gives no answer."""
     j = seen.Facts()
     for name in weapons or kept:
         b = kept.get(name, {}).get(half)
         if not b:
             j.fact(f"{name}: not tried", None)
-        elif b["begun"] < b["asked"]:
+            continue
+        if b["begun"] < b["asked"]:
             j.fact(f"{name}: the game began {b['begun']} of {b['asked']} blows ({b['why'].partition(' (states: ')[0]})", None)  # the states are in the events
+            continue
+        found = f"{name}: {b['hits']} hits of {b['asked']} blows" + (f", {b['heard']} heard by the mod" if half == "beside" else "")
+        if b["hits"] >= b["asked"]:
+            j.fact(found, half == "alone" or b["heard"] >= b["asked"])
+        elif b["ever"] and b["pace"] < SLOW:
+            j.fact(f"{found} at {b['pace']:g} steps a second, and below {SLOW:g} a blow can pass its target", None)
         else:
-            j.fact(f"{name}: {b['hits']} hits of {b['asked']} blows" + (f", {b['heard']} heard by the mod" if half == "beside" else ""),
-                   b["hits"] >= b["asked"] and (half == "alone" or b["heard"] >= b["asked"]))
+            j.fact(found + (", none when it struck again" if b["again"] and not b["ever"] else ""), False)
     return j

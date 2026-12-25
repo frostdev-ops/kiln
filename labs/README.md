@@ -281,8 +281,9 @@ A step of `kind = "lab"` finds the parts in `$PIPE_PARTS` ([tools/pipe/README.md
 the step's output `lab/`. The engine makes the second try of a red step, so none is made here. Such a step has no packages of NuGet: `gate-lab-mods` brings them
 and builds the lab mods of all gates, as parts under the hash of their sources. So both steps name the same sources.
 
-A server that gets its processor time late answers nothing about blows. The release runs the labs before everything else on the machine
-(`PIPE_FIRST=gate-lab`), and a lab with `needs = ["steady"]` on a server below 54 steps a second is UNSURE, not red.
+On a server that gets its processor time late, one blow in a hundred passes its target. The release runs the labs before everything else on the machine
+(`PIPE_FIRST=gate-lab`), and `gate-weapon-hits` says UNSURE when some blows of a weapon landed and some did not below 54 steps a second. All blows landed, or
+none did: that says the same at any pace.
 
 What no lab here sees: the player's own game with Kiln in it, a kill in the very middle of a write, and mods that are not public. For those, `pipe lab run gate-own-mods --also
 own-mods=FOLDER` takes any folder with `kiln/mods/`.

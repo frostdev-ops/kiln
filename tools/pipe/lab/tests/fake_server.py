@@ -19,7 +19,7 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
     port_taken    true: the lab port cannot be opened           never         true: a swing's blows never begin
     listener      what goes wrong while the mod hit-listener listens: it "loses" the hits that it heard, it hears "nothing",
                   the bot "sits" and strikes no blow, its command is "dead", or one hit is lost "once", or
-                  "both" one with and one without it
+                  "both" one with and one without it, or every second one of a swing's, "half"
     without_command  true: hit-listener has no command
     builds        {"this": {...}, "last": {...}}: what goes wrong only in that Kiln; `build` in its fake-build.json says which one it is
     idle          Kiln does nothing, for this reason              errors        [text]: error lines of a start
@@ -388,8 +388,8 @@ class Server:
             if self.how.get("never") or self.listening and self.trouble == "sits":
                 self.tell("swing.done", bot=b["id"], weapon="", blow=n + 1, started=False, error="the bot sits")
                 return
-            gone = self.trouble == "both" or self.listening and self.trouble in ("loses", "once")
-            if gone and self.trouble != "loses":
+            gone = self.trouble == "both" or self.listening and (self.trouble in ("loses", "once") or self.trouble == "half" and n % 2 == 1)
+            if gone and self.trouble in ("both", "once"):
                 self.trouble = "once" if self.trouble == "both" else ""
             if self.listening and self.trouble != "nothing":
                 self.tell("hit-listener.heard", by=b["entity"], target=q["target"], impact=n)

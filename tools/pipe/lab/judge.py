@@ -405,7 +405,8 @@ def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=Fals
         return "UNSURE", f"a control does not hold, so the facts say nothing: {_some(off)}"
     if needs_steady and not (steady is not None and steady >= STEADY):
         return "UNSURE", (f"the server made {steady:.0f} steps a second and the scenario needs {STEADY:.0f}" if steady is not None
-                          else "nobody counted the server's steps, and the scenario needs a steady server")
+                          else "nobody counted the server's steps, and the scenario needs a steady server") + \
+            (f". Seen to be wrong meanwhile: {_some(wrong)}" if wrong else "")
     if wrong:
         return blame_facts(wrong, _some(wrong) + (f". Also not seen: {_some(blind)}" if blind else "") + (f". Before that {late}" if late else ""), last)
     if blind:

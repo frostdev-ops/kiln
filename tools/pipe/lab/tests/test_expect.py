@@ -164,6 +164,10 @@ class Verdicts(unittest.TestCase):
                 ("UNSURE", self.says("gone", "x", [bad], []))):  # with the last release asked: test_last.py
             self.assertEqual(want, got)
 
+    def test_a_slow_server_hides_nothing(self):
+        _, text = judge.decide("done", "", [self.good, self.bad], [self.good], steady=40.0, needs_steady=True)
+        self.assertEqual(text, "the server made 40 steps a second and the scenario needs 54. Seen to be wrong meanwhile: bad: f")
+
     def test_second_tries(self):
         def r(v, m=""):
             return dict(verdict=v, exit=0, began="b", wall_s=1.0, message=m, evidence="e")

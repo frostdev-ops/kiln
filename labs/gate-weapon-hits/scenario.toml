@@ -5,7 +5,6 @@ level   = "server"
 gate    = true
 touches = ["managed/services/Kiln.Combat/**", "native/services/combat/**", "mods/tests/lab-agent/**", "mods/tests/hit-listener/**"]
 limit_s = 300
-needs   = ["steady"]  # below 54 server steps a second a blow can pass its target, with any Kiln
 
 # 0.2.0-dev.33.31 lost most hits as soon as a mod listened to hits
 [server]
