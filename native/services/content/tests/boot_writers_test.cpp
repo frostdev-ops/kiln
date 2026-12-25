@@ -660,9 +660,9 @@ void fishing_page_examples() {
         std::vector<Batch> batches;
         std::vector<Refusal> refused;
         std::string err;
-        check(pack.is_object() && pack.value("format", 0) == 1 && pack.contains("registry") &&
-                  lower_section(pack["registry"], "pack", "1.0.0", "content/fishing.json", schema, &batches, &refused, &err) && refused.empty() && !batches.empty(),
-              name + ": loads (" + err + (refused.empty() ? "" : refused.front().reason) + ")");
+        const bool loads = pack.is_object() && pack.value("format", 0) == 1 && pack.contains("registry") &&
+                           lower_section(pack["registry"], "pack", "1.0.0", "content/fishing.json", schema, &batches, &refused, &err) && refused.empty() && !batches.empty();
+        check(loads, name + ": loads (" + err + (refused.empty() ? "" : refused.front().reason) + ")");
         for (const Batch& b : batches) {
             edits += b.edits.size();
             for (const auto& [field, row] : rm.registries["fishing"].rows) rm.build.rows["fishing." + field] = map::BuildRow::Ok;

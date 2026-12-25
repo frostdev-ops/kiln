@@ -4,8 +4,8 @@
 kiln.log ("Unproven: fishing.wait.min is not proven for ...; this edit was not applied"), and the game fishes as it does without
 the pack. To give more fish per catch today, use [`Fishing.SetCatchRule`](../../services/fishing.md) from a mod.
 
-The `fishing` registry holds three kinds of entries — select by trait so your edit reaches only the entries that have those
-fields:
+The `fishing` registry holds three kinds of entries. Select by trait, beside the id or pattern every `select` needs
+(`{ "id": "*", "has": ["fish"] }`), so your edit reaches only the entries that have those fields:
 
 - `"has": ["catch"]` — the 18 catch templates (16 fish templates plus the boot and treasure containers). Live fields
   (`applies: "now"`): `wait.min`, `wait.max`, `biteAttempts.min`, `biteAttempts.max`, `fights`, `endurance`, `power`, `speed`,
@@ -67,10 +67,10 @@ and `kind`.
   "format": 1,
   "registry": {
     "alter": [
-      { "registry": "fishing", "select": { "has": ["fish"] }, "field": "catchCountFactor", "op": 3 },
-      { "registry": "fishing", "select": { "has": ["catch"] }, "field": "wait.min", "op": { "mul": 0.5 } },
-      { "registry": "fishing", "select": { "has": ["catch"] }, "field": "wait.max", "op": { "mul": 0.5 } },
-      { "registry": "fishing", "select": { "has": ["spot"] }, "field": "spotRadius", "op": 8 }
+      { "registry": "fishing", "select": { "id": "*", "has": ["fish"] }, "field": "catchCountFactor", "op": 3 },
+      { "registry": "fishing", "select": { "id": "*", "has": ["catch"] }, "field": "wait.min", "op": { "mul": 0.5 } },
+      { "registry": "fishing", "select": { "id": "*", "has": ["catch"] }, "field": "wait.max", "op": { "mul": 0.5 } },
+      { "registry": "fishing", "select": { "id": "*", "has": ["spot"] }, "field": "spotRadius", "op": 8 }
     ]
   }
 }
