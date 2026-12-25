@@ -8,6 +8,11 @@
 #include <vector>
 #include <thread>
 #include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <future>
+#include <mutex>
+#include <optional>
 
 #include "../../../core/abi/services/kiln_ui.h"
 
@@ -23,6 +28,9 @@ struct Ev {
     uint32_t mods;
     bool operator==(const Ev&) const = default;
 };
+// A poll that did not get a busy controller (no value).
+bool busy(const std::optional<uint32_t>& kept) { return !kept; }
+[[maybe_unused]] bool busy(uint32_t) { return false; }
 }  // namespace
 
 int main() {
@@ -124,6 +132,77 @@ int main() {
         return down;
     });
     check(callbacks == 1, "reentrant poll: no deadlock or duplicate edge when a raw subscriber polls again");
+
+    // A mod's handler runs while the controller is held, and may itself wait for a thread that polls: nobody waits for it
+    // for good. A hang ends the test with a FAIL.
+    std::thread([] {
+        std::this_thread::sleep_for(std::chrono::seconds(10));
+        std::puts("FAIL a poll and a mod's press handler wait for each other");
+        std::fflush(stdout);
+        std::_Exit(1);
+    }).detach();
+    std::puts("busy controller fixture: a handler waits for the thread that polls the same controller");
+    std::fflush(stdout);
+    {
+        Controllers pads;
+        std::mutex mods;  // a lock of the mod's own
+        std::promise<void> inside;
+        std::atomic<int> downs{0}, ups{0};
+        auto slow = [&](uint32_t, bool down, uint32_t) {
+            ++(down ? downs : ups);
+            inside.set_value();
+            std::lock_guard lk(mods);
+            return down;
+        };
+        auto quick = [&](uint32_t, bool down, uint32_t) {
+            ++(down ? downs : ups);
+            return down;
+        };
+        std::thread other;
+        bool poll_busy = false, gone_busy = false;
+        {
+            std::lock_guard lk(mods);
+            other = std::thread([&] { pads.step(0, 0x1000, slow); });
+            inside.get_future().wait();
+            poll_busy = busy(pads.step(0, 0x1000, quick));
+            gone_busy = busy(pads.disconnect(0, quick));
+            pads.reset(0);  // nobody listens any more, says the other thread: not now
+        }
+        other.join();
+        check(poll_busy && gone_busy && downs == 1 && ups == 0, "busy controller: a poll and a disconnect come back with nothing done");
+        check(pads.step(0, 0x1000, quick) == 0x1000u && downs == 1, "busy controller: then A is still held and kept, no second press");
+        check(pads.disconnect(0, quick) == 0u && ups == 1, "busy controller: and let go once");
+    }
+    std::puts("busy controller fixture: a handler polls the second controller, whose handler waits for it");
+    std::fflush(stdout);
+    {
+        Controllers pads;
+        std::mutex gate;  // the mod's handlers one at a time (kiln.ui's gate of a subscriber)
+        std::promise<void> first_inside, second_inside;
+        bool nested_busy = false;
+        int second_downs = 0;
+        std::thread first([&] {
+            pads.step(0, 0x1000, [&](uint32_t, bool, uint32_t) {
+                std::lock_guard lk(gate);
+                first_inside.set_value();
+                second_inside.get_future().wait();
+                nested_busy = busy(pads.step(1, 0, [](uint32_t, bool, uint32_t) { return false; }));
+                return false;
+            });
+        });
+        first_inside.get_future().wait();
+        std::thread second([&] {
+            pads.step(1, 0x1000, [&](uint32_t, bool, uint32_t) {
+                ++second_downs;
+                second_inside.set_value();
+                std::lock_guard lk(gate);
+                return false;
+            });
+        });
+        first.join();
+        second.join();
+        check(nested_busy && second_downs == 1, "busy controller: two controllers, neither thread waits for good");
+    }
 
     // B closes Kiln's menu while held: the game never sees that B go down after the menu closed
     CaptureTail tail;
