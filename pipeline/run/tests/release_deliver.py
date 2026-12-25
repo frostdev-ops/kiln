@@ -137,6 +137,29 @@ class Deliver(Step):
         self.step("deliver.py", says="has been public", code=1)
         self.assertEqual("a mended program", self.read(f"built/{V}/release/runtime/kilnctl"))
 
+    def test_somebody_works_on_that_version(self):
+        """`pipe go` reads the folder: it must not be another one half way."""
+        self.step("deliver.py")
+        self.dep("programs", "release/runtime/kilnctl", "a mended program", 0o555)
+        self.sums()
+        with release.working(release.State(f"{self.t}/state", V), "pipe go"):
+            self.step("deliver.py", says=f"another command works on {V} here right now", code=1, KILN_DELIVER_WAIT_S="0.3")
+        self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
+        self.assertEqual(("the program", [V]), (self.read(f"built/{V}/release/runtime/kilnctl"), os.listdir(f"{self.t}/built")))
+        self.step("deliver.py", says="another build of")
+
+    def test_a_disk_with_no_room(self):
+        """Of the stand-in's own making: the real disk is never filled."""
+        for what, says in (("statvfs", "GB free, and this release needs 1.1: make room there"), ("copyfile", "it could not be written to")):
+            with self.subTest(what):
+                self.write("planted/sitecustomize.py", "import errno, os, shutil, types\n" + (
+                    "os.statvfs = lambda at: types.SimpleNamespace(f_bavail=1000, f_frsize=1000000)\n" if what == "statvfs" else
+                    "real, n = shutil.copyfile, []\ndef copyfile(a, b):\n    n.append(b)\n    if len(n) > 3:\n        raise OSError(errno.ENOSPC, 'No space left on device')\n"
+                    "    return real(a, b)\nshutil.copyfile = copyfile\n"))
+                self.step("deliver.py", says=says, code=1, PYTHONPATH=f"{self.t}/planted")
+                self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
+                self.assertEqual([], os.listdir(f"{self.t}/built") if os.path.isdir(f"{self.t}/built") else [])
+
     def test_what_the_steps_before_must_leave(self):
         self.dep("sign-programs", "release/runtime/kilnctl", "a second one")
         self.step("deliver.py", says="release/runtime/kilnctl is made by two steps: programs and sign-programs", code=1)

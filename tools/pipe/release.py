@@ -27,6 +27,7 @@ import os
 import re
 import shlex
 import sys
+import time
 import tomllib
 import zoneinfo
 
@@ -570,6 +571,32 @@ class State:
         """What holds the release now, from the ledger (`pipe hold`) or from its data file in that checkout, or ""."""
         reason = self.now()["held"] or (held_in_data(checkout, self.version) if checkout else "")
         return f"on hold: {reason}" if reason else ""
+
+
+@contextlib.contextmanager
+def working(state, who, wait=0.0):
+    """One command at a time works on a release. Yields False when another one is still at it after `wait` seconds (only with wait)."""
+    os.makedirs(state.path, exist_ok=True)
+    fd = os.open(f"{state.path}/work.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    until, mine = time.monotonic() + wait, False
+    try:
+        while not mine:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                mine = True
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    break
+                time.sleep(0.1)
+        if not mine and not wait:
+            other = os.pread(fd, 200, 0).decode(errors="replace") or "another command"
+            raise PipeError(f"{other} works on {state.version} right now: pipe status {state.version} shows how far it is", "INFRA")
+        if mine:
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, who.encode(), 0)
+        yield mine
+    finally:
+        os.close(fd)
 
 
 def held_in_data(checkout, version):

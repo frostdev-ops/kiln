@@ -58,30 +58,7 @@ def state_of(version):
     return release.State(release.private()["state"], version)
 
 
-@contextlib.contextmanager
-def working(state, who, wait=0.0):
-    """One command at a time works on a release. Yields False when another one is still at it after `wait` seconds (only with wait)."""
-    os.makedirs(state.path, exist_ok=True)
-    fd = os.open(f"{state.path}/work.lock", os.O_RDWR | os.O_CREAT, 0o644)
-    until, mine = time.monotonic() + wait, False
-    try:
-        while not mine:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                mine = True
-            except BlockingIOError:
-                if time.monotonic() >= until:
-                    break
-                time.sleep(0.1)
-        if not mine and not wait:
-            other = os.pread(fd, 200, 0).decode(errors="replace") or "another command"
-            raise PipeError(f"{other} works on {state.version} right now: pipe status {state.version} shows how far it is", "INFRA")
-        if mine:
-            os.ftruncate(fd, 0)
-            os.pwrite(fd, who.encode(), 0)
-        yield mine
-    finally:
-        os.close(fd)
+working = release.working
 
 
 def machine_of(a):

@@ -8,7 +8,8 @@ file, where `pipe run release:VERSION` looks for it. That it is there says nothi
     deliver.py --verify    the folder there is that, byte for byte, and SHA256SUMS names its files
 
 Another build of the same version that lies there is kept beside it, as VERSION.before, until the next one comes. One that has gone public is
-never replaced: what players have must stay the folder that its receipt speaks of."""
+never replaced: what players have must stay the folder that its receipt speaks of. While `pipe run release:VERSION`, `pipe go` or another run's
+deliver works on that version, this one waits, and then gives up."""
 import filecmp
 import json
 import os
@@ -21,6 +22,8 @@ import release  # noqa: E402
 from formats import PipeError  # noqa: E402
 
 PARTS = ("release", "symbols")
+WAIT_S = float(os.environ.get("KILN_DELIVER_WAIT_S", 120))
+SPARE = 1 << 30   # what is left free on that disk
 
 
 def stop(text):
@@ -56,6 +59,17 @@ def wanted():
     return out, "".join(f"{x}\n" for x in lines)
 
 
+def room(top, files):
+    """Half a folder helps nobody, and a full disk stops everything else on this machine."""
+    at = top
+    while not os.path.isdir(at):
+        at = os.path.dirname(at)
+    v, need = os.statvfs(at), sum(os.path.getsize(x) for x in files.values()) + SPARE
+    if v.f_bavail * v.f_frsize < need:
+        raise PipeError(f"deliver: {top} has {v.f_bavail * v.f_frsize / 1e9:.1f} GB free, and this release needs {need / 1e9:.1f}: make room there (folders called "
+                        "VERSION.before are builds that were replaced). Nothing was written", "INFRA")
+
+
 def differs(at, files, lines):
     """What is not as it must be in the folder at, or "" """
     for x in sorted({*walk(at), "relay/signed.jsonl"} ^ {*files, "relay/signed.jsonl"}):
@@ -88,7 +102,7 @@ def main(args):
         sys.exit(__doc__)
     version, p = os.environ.get("KILN_RELEASE_NAME") or stop("KILN_RELEASE_NAME is not set"), release.private()
     top = os.path.abspath(os.path.expanduser(p["build.to"]))
-    at, new, before = f"{top}/{version}", f"{top}/.{version}.new", f"{top}/{version}.before"
+    at = f"{top}/{version}"
     files, lines = wanted()
     if args:
         why = differs(at, files, lines) if os.path.isdir(at) else "it is not there"
@@ -97,18 +111,33 @@ def main(args):
         if subprocess.run([sys.executable, "-I", "tools/release/lib/release.py", "sums", "--check", f"{at}/release"]).returncode:
             stop(f"{at}/release: SHA256SUMS does not name what is there")
         return print(f"{at}: {len(files) + 1} files")
+    state = release.State(p["state"], version)
+    with release.working(state, "the end of a build", wait=WAIT_S) as alone:
+        if not alone:
+            raise PipeError(f"deliver: another command works on {version} here right now, and may read the folder that this would replace: pipe status {version} "
+                            "shows how far it is. Start the run again when it is done", "INFRA")
+        bring(state, top, version, files, lines)
+
+
+def bring(state, top, version, files, lines):
+    at, new, before = f"{top}/{version}", f"{top}/.{version}.new", f"{top}/{version}.before"
     if os.path.isdir(at) and not differs(at, files, lines):
         return print(f"{at} has this build already")
-    if os.path.isdir(at) and release.State(p["state"], version).now()["ever_public"]:
+    if os.path.isdir(at) and state.now()["ever_public"]:
         stop(f"{version} has been public, and this is another build of it: what is built anew gets a new number. {at} stays as it is")
     if os.path.lexists(new):   # of a try that was ended in the middle
         shutil.rmtree(new)
-    for x, here in files.items():
-        os.makedirs(os.path.dirname(f"{new}/{x}"), exist_ok=True)
-        shutil.copyfile(here, f"{new}/{x}")   # never a link: the store's files are for reading only
-        os.chmod(f"{new}/{x}", 0o755 if os.access(here, os.X_OK) else 0o644)
-    with open(f"{new}/relay/signed.jsonl", "w", encoding="utf-8") as f:
-        f.write(lines)
+    room(top, files)
+    try:
+        for x, here in files.items():
+            os.makedirs(os.path.dirname(f"{new}/{x}"), exist_ok=True)
+            shutil.copyfile(here, f"{new}/{x}")   # never a link: the store's files are for reading only
+            os.chmod(f"{new}/{x}", 0o755 if os.access(here, os.X_OK) else 0o644)
+        with open(f"{new}/relay/signed.jsonl", "w", encoding="utf-8") as f:
+            f.write(lines)
+    except OSError as e:
+        shutil.rmtree(new, ignore_errors=True)
+        raise PipeError(f"deliver: it could not be written to {top}: {e.strerror}. Nothing of it is left there", "INFRA") from None
     if os.path.isdir(at):
         if os.path.isdir(before):
             shutil.rmtree(before)
