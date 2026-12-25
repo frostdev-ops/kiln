@@ -219,7 +219,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2471"
+          "at": "native/services/rules/rules.cpp:2495"
         },
         {
           "symbol": "stations/client.UiAvailableCount",
@@ -315,7 +315,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         }
       ],
       "writes": [
@@ -675,7 +675,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2471"
+          "at": "native/services/rules/rules.cpp:2495"
         },
         {
           "symbol": "ui/GemForgeAffordSlot",
@@ -783,7 +783,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         }
       ],
       "writes": [
@@ -893,7 +893,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         }
       ],
       "writes": [
@@ -941,7 +941,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         }
       ],
       "writes": [
@@ -4288,7 +4288,7 @@
         {
           "symbol": "gameplay/DeliverEvents",
           "mode": "steer",
-          "at": "native/services/players/playerstate.cpp:1523"
+          "at": "native/services/players/playerstate.cpp:1589"
         }
       ],
       "writes": [
@@ -4298,14 +4298,14 @@
             "gameplay/DeliverEvents",
             "players/InputApply"
           ],
-          "at": "native/services/players/playerstate.cpp:1521-1526"
+          "at": "native/services/players/playerstate.cpp:1587-1592"
         }
       ],
       "api": [
         "PlayerStates.HoldClientActions"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1521-1526"
+        "native/services/players/playerstate.cpp:1587-1592"
       ],
       "confidence": "checked"
     },
@@ -4364,7 +4364,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         },
         {
           "symbol": "rules/RecipePayAlt",
@@ -4396,8 +4396,8 @@
         "sigdb/symbols/server.d/rules.json:548",
         "native/services/rules/creative.cpp:375-386",
         "native/services/rules/creative.cpp:225-250",
-        "native/services/rules/rules.cpp:1221-1222",
-        "native/services/rules/rules.cpp:2409-2415"
+        "native/services/rules/rules.cpp:1226-1227",
+        "native/services/rules/rules.cpp:2428-2434"
       ],
       "confidence": "checked",
       "note": "Producer kiln.rules (creative.cpp binds it); the InventoryPay hook it shares also carries kiln.items' crafting sources. api: free crafting through Kiln.Rules' player flags (member name not traced)."
@@ -4617,7 +4617,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         }
       ],
       "writes": [
@@ -4661,7 +4661,7 @@
         "native/services/items/stations.cpp:7276-7304",
         "native/services/items/stations.cpp:1396-1490",
         "native/services/items/stations.cpp:7855-7858",
-        "native/services/rules/rules.cpp:1221-1230",
+        "native/services/rules/rules.cpp:1226-1235",
         "managed/services/Kiln.Blocks/World/Stations/StationsOutputs.cs:22"
       ],
       "confidence": "checked"
@@ -4702,7 +4702,7 @@
         {
           "symbol": "rules/InventoryPay",
           "mode": "steer",
-          "at": "native/services/rules/rules.cpp:2412"
+          "at": "native/services/rules/rules.cpp:2431"
         }
       ],
       "writes": [
@@ -4741,7 +4741,7 @@
         "native/services/items/stations.cpp:2015-2149",
         "native/services/items/stations.cpp:1950-2003",
         "native/services/rules/creative.cpp:255",
-        "native/services/rules/rules.cpp:1231-1233",
+        "native/services/rules/rules.cpp:1236-1238",
         "managed/services/Kiln.Blocks/World/Stations/StationsOutputs.cs:26"
       ],
       "confidence": "checked",

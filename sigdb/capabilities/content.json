@@ -1239,8 +1239,8 @@
       "evidence": [
         "native/services/content/gamedata_clones.cpp:4048",
         "native/services/content/gamedata_clones.cpp:3009-3034",
-        "native/services/players/playerstate.cpp:1049-1055",
-        "native/services/players/playerstate.cpp:1518",
+        "native/services/players/playerstate.cpp:1075-1081",
+        "native/services/players/playerstate.cpp:1584",
         "native/services/content/gamedata_clones.cpp:3009-3034"
       ],
       "confidence": "checked",
