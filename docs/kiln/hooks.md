@@ -95,6 +95,9 @@ a Creative Mode update that moves the code does not break the search patch.
 - `Memory.Write<T>(addr, value)` — SEH-guarded write (not reversible).
 - `Memory.Patch(addr, bytes…)` — overwrites bytes, remembering the originals; **restored automatically** when the
   handle is removed or the mod unloads. The canonical access transformer.
+- `Memory.PatchGroup(new PatchPlace(addr, bytes), …)` (since 1.0) — several patches switched together, all or none,
+  with `Set(on)`, `State` and `Remove()`; restored when the mod unloads
+  ([services/hooks.md](services/hooks.md#several-patches-switched-together-patch-groups-since-10)).
 
 ## Symbols and scanning
 - `Symbols.Get(name)` / `TryGet` — a sigdb symbol's absolute address (core names, or `<modid>/name` from a shipped
@@ -197,6 +200,6 @@ priority and need no change.
 ## C table (`kiln_hooks.h`, v1 + v2)
 The table grows at the end (the version stays 2). Check `header.size` before reading an appended member. See the header
 and [services/hooks.md](services/hooks.md) for each group, including owned memory, original code, typed hooks and their
-safety checks, checked installation and hooks inside another module. Detour handler:
+safety checks, checked installation, hooks inside another module, a brought prologue and patch groups. Detour handler:
 `uintptr_t(KilnHookCall*, void*)`; mid handler: `void(KilnRegisters*, void*)` (`KilnRegisters` mirrors safetyhook's
 Context64). See the header for the full contract.

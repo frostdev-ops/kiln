@@ -450,7 +450,7 @@ std::vector<std::unique_ptr<Group>>& groups() {
     static auto& g = *new std::vector<std::unique_ptr<Group>>;
     return g;
 }
-constexpr uint32_t kGroupLogTries = 20;    // about 5 s of waiting: one line
+constexpr uint32_t kGroupLogTries = 20;    // about 6 s of waiting: one line
 constexpr uint32_t kGroupForceTries = 40;  // a removal then writes although a thread cannot be checked (never one seen inside)
 
 // One place switched: told to the Native tier once no lock is held.
