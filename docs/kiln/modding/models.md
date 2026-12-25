@@ -652,7 +652,8 @@ Sample: `mods/samples/ModelPhysics` (a banner from `assets/physics.json` and a t
 ## Own bones
 Since 0.2.0-dev.33.34, not yet seen in a real game. A mod gives the player's character bones of its own: a **bone set** hangs them below any of the
 player's 102, models are skinned to them as to any bone, and they swing by themselves, are moved by [clips](#clips-for-bones) and code, or both.
-The game goes on playing its own animations on the player's bones.
+The game goes on playing its own animations on the player's bones. The blocks, the code (`CharacterBones`) and the limits:
+[character-bones.md](character-bones.md).
 
 ### The set's file
 1. Write the player's skeleton from your game: `kiln skeleton player player.glb --body none`. A body written with it is the game's: it never goes

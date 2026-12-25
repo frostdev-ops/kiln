@@ -65,7 +65,8 @@ place `(x, y, z)` in glTF is `(x, -z, y)` in Blender. Kiln turns it into the gam
 - By animation: put each clip in a file of its own with the same armature. Kiln samples it 30 times a second, from its first key to
   its last. A clip may turn, move and size bones, and may move your bones and the player's together.
 - A bone either swings or is animated, not both. Animate the first bones and let the ones behind them swing.
-- What the mesh doesn't fall through: balls you place on bones, up to 4 per line. Capsules don't work for bone lines.
+- What the mesh doesn't fall through: balls you place on bones, up to 4 per line (in a set whose bones all swing, on the player's
+  bones). Capsules don't work for bone lines.
 
 **Avoid:** renaming, moving, deleting or "cleaning up" a `j…` bone; a second armature; a new root bone; the importer's bone
 directions "Temperance" or "Fortune" (they turn the player's bones); a bone at the same place as its parent in a line that swings;
@@ -73,7 +74,8 @@ two versions of one set in different files (change one, then copy the armature i
 
 ## Bone sets
 
-A `boneSets` block (`BoneSetBlock`) names the file. Its full name is `mod:block`, its bones are `mod:block/bone`.
+A `boneSets` block (`BoneSetBlock`) names the file. Its full name is `mod:block`, its bones are `mod:block/bone`. What the cook
+checks in the file and writes from it: [models.md](models.md#own-bones).
 
 ```jsonc
 // blocks/bones.json
@@ -94,11 +96,12 @@ A `boneSets` block (`BoneSetBlock`) names the file. Its full name is `mod:block`
 |---|---|
 | `name` | The set's name as players read it. Default: the block's name |
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
-| `swing` | Lines of your bones the game swings by itself: the fields of a [chain](models.md#physics) (`rootJoint`, `tipJoint`, ...), 2 to 8 bones each |
+| `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`) |
 | `was` | The block's former name, after a rename |
 
-**Wearing it.** A worn look names the set it is weighted to with `bones`, by block name (`other-mod:name` for another mod's):
-`"look": { "model": "models/braid.glb", "bones": "braid" }`. A set whose bones **all swing** works wherever the player's own models
+**Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
+`"look": { "model": "models/braid.glb", "bones": "braid" }`. The set is one of the same mod: another mod's models can't be
+cooked on it. A set whose bones **all swing** works wherever the player's own models
 do: armour, cosmetics, hair, beards and body parts. A set with bones that don't swing is worn as a body part with a place of its
 own ([cosmetics.md](cosmetics.md)); the game's own slots refuse it with an
 error. A glTF file is used with one set, or with none, everywhere it appears.
@@ -106,7 +109,7 @@ error. A glTF file is used with one set, or with none, everywhere it appears.
 ## Clips
 
 A `boneClips` block (`BoneClipBlock`) is one animation of a glTF made from the same armature. Without a `set` it moves the player's
-bones only.
+bones only. How the cook reads the animation: [models.md](models.md#clips-for-bones).
 
 ```jsonc
 {
@@ -256,6 +259,7 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 |---|---|
 | Own bones in one set | 153 (the player has 102, and the game counts to 255) |
 | Bones one mesh is weighted to | 256 |
+| Clips one character plays at once | 32 on the player's bones, 64 on sets' own; past that the highest `order`s are kept |
 | A swinging line | 2 to 8 bones, at most 4 balls; no wind, and nothing in the world stops it (`angleLimit` and `reach` hold it back) |
 | Simulated models the game swings at once | 1,024 per frame |
 | Sets of characters with a pose of their own | 1,024 at once (the game's scene holds 4,096 poses) |

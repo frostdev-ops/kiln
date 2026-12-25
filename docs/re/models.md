@@ -553,7 +553,8 @@ RenderModel `0x0a4db420`, ClothData `0x2ced6d9a`, RenderClothMesh `0xffeba681`, 
 
 29 of the game's models on the player skeleton swing extra joints that aren't in it, each line hung on a player bone: the anchor follows the
 animated pose, the line's joints are slots of the model's palette. So a mod's own bones can swing on the player without a skeleton of their own
-(cook/boneset.py, models.md#own-bones). Read in this build's client:
+(cook/boneset.py, [models.md](../kiln/modding/models.md#own-bones); the mod's side:
+[character-bones.md](../kiln/modding/character-bones.md)). Read in this build's client:
 
 | Address | What |
 |---|---|
