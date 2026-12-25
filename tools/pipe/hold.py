@@ -15,11 +15,12 @@ import time
 import execute
 import keys
 import post as posts
+import release
 import runs
 import slices
 from formats import PipeError, infra
 
-OURS = (b"tools/pipe/", b"tools/release/lib/", b"pipeline/image/")
+OURS = (b"tools/pipe/", b"tools/release/lib/", b"pipeline/image/", release.NOTES.encode() + b"/")   # the last: what says whether a release is on hold
 STARTS = 3       # an engine that dies without an answer is started again, it goes on where it was
 UP_S = float(os.environ.get("PIPE_UP_S", 60))
 GONE_S = 75      # so long systemd may take to end a unit of the same name: its TimeoutStopSec, and a little

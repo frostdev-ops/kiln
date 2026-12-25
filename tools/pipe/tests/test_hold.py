@@ -198,6 +198,16 @@ class Hold(Several):
         self.assertRegex(r.stdout, "^[0-9a-f]{64}\n$", r.stderr[-600:])
         self.assertEqual([], [p for p in self.git("ls-files", image).split("\n") if not os.path.exists(f"{self.home}/tree/{p}")])
 
+    def test_the_engines_checkout_says_whether_the_release_is_held(self):
+        """The engine asks the data file on the disk before every step, and a file that is not there holds the release: no release would start on a machine."""
+        import hold
+        import release
+        for version, held in ("1.2.3", ""), ("1.2.4", "wait for the notes"):
+            self.write(release.data_path(version), f'schema = 1\nversion = "{version}"\nhold = "{held}"\n')
+        self.commit()
+        hold.checkout(self.repo, self.git("rev-parse", "HEAD"), f"{self.home}/tree")
+        self.assertEqual(["", "wait for the notes"], [release.held_in_data(f"{self.home}/tree", v) for v in ("1.2.3", "1.2.4")])
+
     def test_the_unit_has_an_end_of_its_own(self):
         from unittest import mock
 
