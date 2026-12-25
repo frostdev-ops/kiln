@@ -242,6 +242,8 @@ def place_faults(read, version, api):
         (f"{refs}/setup.md", rf"full MDK pack version: `{q(version)}` for this release", "the MDK pack version", version),
         (f"{refs}/setup.md", rf'<Project Sdk="Kiln\.Sdk/{q(version)}">', "the project's Sdk", version),
         (f"{refs}/setup.md", rf"\(`{q(api)}`\)", "the API number", api),
+        (f"{refs}/api-index/INDEX.md", rf"^- This copy is the release form for mod API {q(api)} ",
+         "the API index (python3 -I tools/docs-site/api_index.py --release-api NUMBER; the new entries are \"upcoming\" without it)", api),
         *((path, pattern.replace("@", q(api)), "the API number", api) for path, pattern in API_PLACES),
     ]
     beta = "-beta." in version  # a test build is announced nowhere: only the API number in the code must be its own

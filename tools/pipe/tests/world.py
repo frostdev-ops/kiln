@@ -492,6 +492,7 @@ why = "no secret in any file"
         named = OLD if self.v != self.plain else self.v   # a test build is announced nowhere
         put(f"{refs}/versions.md", f"**Current:** Kiln {named}, mod API {API}, MDK packs {named}.\n\n| Kiln | API |\n|---|---|\n| {named.split('-')[-1]} | {API} |\n")
         put(f"{refs}/setup.md", f'full MDK pack version: `{named}` for this release, the matching SDK (`{API}`)\n<Project Sdk="Kiln.Sdk/{named}">\n')
+        put(f"{refs}/api-index/INDEX.md", f"# The API\n- This copy is the release form for mod API {API} (`api_index.py --release-api {API}`).\n- More.\n")
         put(f"{self.kiln}/docs/kiln/release-notes/{self.v}.md", f"# Kiln {self.v}\n\nFewer surprises than before.\n\n- One thing works.\n- Another thing works.\n")
         self.data()
         self.commit(f"{self.v}: notes, roadmap, the skill's row")

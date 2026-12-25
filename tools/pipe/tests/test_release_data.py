@@ -114,6 +114,7 @@ class Places(unittest.TestCase):
         self.files = {
             f"{refs}/versions.md": f"**Current:** Kiln {V}, mod API {API}, MDK packs {V}.\n\n| dev.33.34 | {API} | x |\n",
             f"{refs}/setup.md": f'full MDK pack version: `{V}` for this release, SDK (`{API}`)\n<Project Sdk="Kiln.Sdk/{V}">\n',
+            f"{refs}/api-index/INDEX.md": f"# Index\n- This copy is the release form for mod API {API} (`x`): y.\n",
             "managed/Kiln.Api/Mods.cs": f'const string ApiVersion = "{API}";', "managed/Kiln.Api/PublicAPI.Shipped.txt": f'const Kiln.Mods.ApiVersion = "{API}" -> string!',
             "managed/Kiln.Sdk/Sdk/Kiln.Version.props": f"<KilnModApiVersion>{API}</KilnModApiVersion>", "crates/kiln-manage/src/profile.rs": f'pub const KILN_API: &str = "{API}";',
             "tools/release/roadmap/roadmap.json": '{"upcoming": [{"version": "%s"}], "released": [{"version": "0.2.0-dev.33.33"}]}' % V}
