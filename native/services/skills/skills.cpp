@@ -1403,21 +1403,34 @@ bool trim_one(uint8_t* iter, uint8_t* u, void* tree, uint8_t* ui) {
         g_trim.drop(at);
         return false;
     }
-    const int stranded = shadow::stranded_shadow(u, now.ids, now.levels, trim::kSlots);
-    const auto strands = [&](const trim::List& after) {
+    // Kiln nodes that already hang on nothing are not this step's doing
+    const auto loose_before = shadow::loose_shadow(u, now.ids, now.levels, trim::kSlots);
+    const auto newly_loose = [&](const trim::List& after) {
+        auto loose = shadow::loose_shadow(u, after.ids, after.levels, trim::kSlots);
+        std::erase_if(loose, [&](const auto& n) { return std::find(loose_before.begin(), loose_before.end(), n) != loose_before.end(); });
+        return loose;
+    };
+    const auto loose = [&](const trim::List& after) {
         repair::Plan plan;
         if (!shadow::repair_plan_for(u, after.ids, after.levels, trim::kSlots, &plan))
             plan = repair::plan(*graph, after.ids, after.levels, trim::kSlots);
-        return !plan.strip.empty() || shadow::stranded_shadow(u, after.ids, after.levels, trim::kSlots) > stranded;
+        return trim::Loose{std::move(plan.strip), static_cast<int>(newly_loose(after).size())};
     };
-    // the game's sum is read from the list itself: each candidate is written and counted, then the step taken is what stays
-    const auto step = trim::choose(trim::candidates(*graph, now, strands), now, [&](const trim::List& trial) -> std::optional<int> {
+    // the game's sum is read from the list itself: each list asked about is written and counted, then the step taken is what stays
+    const auto step = trim::next_step(*graph, now, loose, [&](const trim::List& trial) -> std::optional<int> {
         return put_list(u, trial) ? spent_now(ui, u, tree) : std::nullopt;
     });
     if (step) session.take(*step);
     const bool written = put_list(u, step ? session.after : now);
     gf::skills::uiRebuild::call(g_owner, ui, u, tree);
-    if (step && written) return true;
+    if (step && written) {
+        if (step->remove)
+            if (const auto went = newly_loose(session.after); !went.empty()) {
+                shadow::drop_loose_shadow(u, went);
+                session.kiln.insert(session.kiln.end(), went.begin(), went.end());
+            }
+        return true;
+    }
     g_trim.drop(at);
     return false;
 }

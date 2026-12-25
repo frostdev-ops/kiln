@@ -1924,6 +1924,38 @@ void kiln395_a_no_of_the_join_check_takes_out_only_what_is_not_linked() {
 }
 
 // kiln#393 (a): cancelable pre-unlock guard before game-tree and shadow nodes unlock, with refusal ring + force scope.
+// A tree over its points (trim_afford.h) gives back the game node a learned Kiln node hangs on only when nothing else is left; the
+// Kiln node then goes with it. Left in the table it would hang on nothing, and refuse every later unlearn of the character.
+void a_kiln_node_goes_with_the_game_node_that_held_it() {
+    using namespace overflow_fixture;
+    Scope scope;
+    Who p;
+    CHECK(p.learn(kNear) && p.learn(kLeaf) && p.learn(kStart) && p.learn(kHang));  // HANG on NEAR; START on a root
+    CHECK(loose_shadow(p.list, p.ids, p.lv, 256).empty());
+    for (int i = 0; i < 256; ++i)
+        if (p.ids[i] == kNear) {
+            std::memset(p.list + 4 + i * 4, 0, 4);
+            p.list[0x804 + i] = 0;
+        }
+    p.rebuild();
+    const auto loose = loose_shadow(p.list, p.ids, p.lv, 256);
+    CHECK(loose == (std::vector<std::pair<uint32_t, uint8_t>>{{kHang, 1}}));
+    CHECK(!p.unlearn(kLeaf));  // what a Kiln node left behind does
+    const uint64_t before = g_seq;
+    drop_loose_shadow(p.list, loose);
+    CHECK(loose_shadow(p.list, p.ids, p.lv, 256).empty());
+    KilnSkillsShadowChange c[4] = {};
+    uint32_t n = 0;
+    CHECK(t_changes(before, c, 4, &n) == KILN_OK && n == 1 && c[0].node == kHang && c[0].old_level == 1 && c[0].new_level == 0 &&
+          c[0].reason == KILN_SKILLS_SHADOW_LOGIN && c[0].entity == kPlayer);
+    CHECK(level_of(key_of(KILN_WORLD_SERVER, kPlayer), kStart) == 1);  // the others stay
+    CHECK(p.unlearn(kLeaf));
+    drop_loose_shadow(p.list, loose);  // gone already: nothing more to say
+    int whose = 0;
+    drop_loose_shadow(&whose, {{kStart, 1}});  // nobody's list
+    CHECK(level_of(key_of(KILN_WORLD_SERVER, kPlayer), kStart) == 1);
+}
+
 void kiln393_pre_unlock_guard_allows_cancels_and_respects_force() {
     set_tree({}, {});
     t_cost_wait(0);
@@ -2307,6 +2339,7 @@ int main() {
     kiln395_an_unseen_node_never_disconnects_a_tree();
     kiln395_a_known_bridge_still_holds_and_the_other_answers_stand();
     kiln395_a_no_of_the_join_check_takes_out_only_what_is_not_linked();
+    a_kiln_node_goes_with_the_game_node_that_held_it();
     kiln393_pre_unlock_guard_allows_cancels_and_respects_force();
     kiln393_named_pools_unlock_unlearn_respec_and_removed_pool_save_safety();
     kiln393_price_changes_remove_readd_backfill_client_nodes_and_ring_wrap();

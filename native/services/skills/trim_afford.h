@@ -64,61 +64,103 @@ inline std::unordered_map<uint32_t, uint32_t> depths(const repair::Graph& g, con
     return depth;
 }
 
-// What could go next, best first: the farthest from a root (one that hangs on a mod's node past the game's caps counts as
-// farthest), then the last learned (the highest slot). A node with two levels or more loses its top one; a node at its last
-// level leaves the list, and only when nothing learned hangs on it (`strands(list after)`). Ids the tree doesn't know are the
-// guard's other steps' business.
-template <class Strands>
-std::vector<Step> candidates(const repair::Graph& g, const List& l, Strands&& strands) {
+// The learned nodes' slots in the order they go: the farthest from a root first (one that hangs on a mod's node past the game's
+// caps counts as farthest), then the last learned (the highest slot). Ids the tree doesn't know are the guard's other steps'
+// business.
+inline std::vector<int> order(const repair::Graph& g, const List& l) {
     const auto depth = depths(g, l);
-    std::vector<std::pair<uint32_t, Step>> rows;
+    std::vector<std::pair<uint32_t, int>> rows;
     for (int i = 0; i < kSlots; ++i) {
         const uint32_t id = l.ids[i];
         if (!id) continue;
         const auto it = g.at.find(id);
         if (it == g.at.end() || g.nodes[it->second].type == kRoot) continue;
-        const RepairNode& n = g.nodes[it->second];
-        const int level = l.levels[i] >> 5;
-        if (n.max_level > 0 && level == 0) continue;  // not learned
-        Step s{i, 0, true};
-        if (n.max_level > 0 && level > 1) {
-            s.remove = false;
-            s.byte = static_cast<uint8_t>(((level - 1) << 5) | (l.levels[i] & 0x1f));
-        } else {
-            List after = l;
-            apply(after, s);
-            if (strands(after)) continue;
-        }
+        if (g.nodes[it->second].max_level > 0 && !(l.levels[i] >> 5)) continue;  // not learned
         const auto d = depth.find(id);
-        rows.emplace_back(d == depth.end() ? UINT32_MAX : d->second, s);
+        rows.emplace_back(d == depth.end() ? UINT32_MAX : d->second, i);
     }
-    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
-        return a.first != b.first ? a.first > b.first : a.second.slot > b.second.slot;
-    });
-    std::vector<Step> out;
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second > b.second; });
+    std::vector<int> out;
     out.reserve(rows.size());
     for (const auto& r : rows) out.push_back(r.second);
     return out;
 }
 
-// The one step to take: the first candidate that lowers the game's sum of spent points (`spent_with(list)`; no value: it can't
-// be told, and there is no step, so the game's own answer stands). When none lowers it (a free or pool-paid node hangs on a
-// dear one), the first removal, to get at what it hangs on.
-template <class SpentWith>
-std::optional<Step> choose(const std::vector<Step>& c, const List& l, SpentWith&& spent_with) {
-    if (c.empty()) return std::nullopt;
+// One level less of a slot's node: a node with two levels or more loses its top one, any other leaves the list.
+inline Step less(const repair::Graph& g, const List& l, int slot) {
+    const auto it = g.at.find(l.ids[slot]);
+    const int level = l.levels[slot] >> 5;
+    if (it == g.at.end() || g.nodes[it->second].max_level == 0 || level < 2) return {slot, 0, true};
+    return {slot, static_cast<uint8_t>(((level - 1) << 5) | (l.levels[slot] & 0x1f)), false};
+}
+
+// What a list would leave hanging on nothing: the slots of the game's nodes, and how many Kiln nodes (the shadow table's).
+struct Loose {
+    std::vector<int> slots;
+    int kiln = 0;
+    bool none() const { return slots.empty() && kiln == 0; }
+};
+
+// The one step to take. `spent_with(list)`: the game's sum of spent points (no value: it can't be told, there is no step, and the
+// game's own answer stands). `loose_with(list)`: what that list would leave hanging. A walk over the tree each, so it is asked only
+// about a step that would be taken, or about the nodes that are dear when no single step helps.
+template <class LooseWith, class SpentWith>
+std::optional<Step> next_step(const repair::Graph& g, const List& l, LooseWith&& loose_with, SpentWith&& spent_with) {
+    const std::vector<int> slots = order(g, l);
+    if (slots.empty()) return std::nullopt;
     const std::optional<int> now = spent_with(l);
     if (!now) return std::nullopt;
-    for (const Step& s : c) {
+    bool told = true;
+    const auto lowers = [&](const List& after) {
+        const std::optional<int> then = spent_with(after);
+        told = told && then.has_value();
+        return then && *then < *now;
+    };
+    const auto with = [&l](const Step& s) {
         List after = l;
         apply(after, s);
-        const std::optional<int> then = spent_with(after);
-        if (!then) return std::nullopt;
-        if (*then < *now) return s;
+        return after;
+    };
+    // the first that lowers the sum and holds nothing
+    for (const int slot : slots) {
+        const Step s = less(g, l, slot);
+        const List after = with(s);
+        const bool lower = lowers(after);
+        if (!told) return std::nullopt;
+        if (lower && (!s.remove || loose_with(after).none())) return s;
     }
-    for (const Step& s : c)
-        if (s.remove) return s;
-    return std::nullopt;
+    // None does. A dear node holds others (free ones, or a Kiln node), or its top levels were free (paid from a pool). Of the nodes
+    // that lower the sum once they are gone: the one with the least on it, one that holds a Kiln node last of all.
+    struct Dear {
+        Step own;
+        Loose holds;
+    };
+    std::optional<Dear> best;
+    const auto weight = [](const Loose& h) { return std::pair{h.kiln > 0, h.slots.size() + static_cast<size_t>(h.kiln)}; };
+    for (const int slot : slots) {
+        const Step own = less(g, l, slot);
+        Dear d{own, {}};
+        bool lower = false;
+        if (!own.remove) lower = lowers(with({slot, static_cast<uint8_t>((1 << 5) | (l.levels[slot] & 0x1f)), false}));
+        if (!lower) {
+            const List gone = with({slot, 0, true});
+            if ((lower = lowers(gone))) d.holds = loose_with(gone);
+        }
+        if (!told) return std::nullopt;
+        if (lower && (!best || weight(d.holds) < weight(best->holds))) best = std::move(d);
+    }
+    if (!best) return std::nullopt;
+    // its own free levels first, then what hangs on it, the farthest first; a Kiln node goes with the last game node that holds it
+    if (!best->own.remove || best->holds.slots.empty()) return best->own;
+    std::optional<Step> holder;
+    for (const int slot : slots) {
+        if (std::find(best->holds.slots.begin(), best->holds.slots.end(), slot) == best->holds.slots.end()) continue;
+        const Step s = less(g, l, slot);
+        const Loose left = s.remove ? loose_with(with(s)) : Loose{};
+        if (left.none()) return s;
+        if (left.slots.empty() && !holder) holder = s;
+    }
+    return holder;
 }
 
 // The copy: a line per learned node, "0x0000abcd 2" (id, level), in list order.
@@ -139,6 +181,7 @@ struct Session {
     List after;   // what the last round left
     int rounds = 0;
     uint8_t gone[kSlots] = {};  // levels given back, per slot (a removed node without levels counts as one)
+    std::vector<std::pair<uint32_t, uint8_t>> kiln;  // Kiln nodes (id, level) that went with the game node that held them
 
     void take(const Step& s) {
         ++rounds;
@@ -148,13 +191,15 @@ struct Session {
     int levels_given() const {
         int n = 0;
         for (uint8_t g : gone) n += g;
+        for (const auto& [_, level] : kiln) n += level;
         return n;
     }
-    // (node, level byte: the levels given back in the top three bits), in list order: what a strip record holds
+    // (node, level byte: the levels given back in the top three bits), in list order, then the Kiln nodes: what a strip record holds
     std::vector<std::pair<uint32_t, uint8_t>> given() const {
         std::vector<std::pair<uint32_t, uint8_t>> out;
         for (int i = 0; i < kSlots; ++i)
             if (gone[i]) out.emplace_back(before.ids[i], static_cast<uint8_t>(std::min<int>(gone[i], 7) << 5));
+        for (const auto& [id, level] : kiln) out.emplace_back(id, static_cast<uint8_t>(std::min<int>(level, 7) << 5));
         return out;
     }
 };

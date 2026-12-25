@@ -2606,15 +2606,15 @@ bool client_list(const void* unlocked) {
     return key && (key >> 32) == KILN_WORLD_CLIENT;
 }
 
-int stranded_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots) {
+std::vector<std::pair<uint32_t, uint8_t>> loose_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots) {
     const repair::Graph* ng = g_native_graph.get();
     const uint64_t key = unlocked ? owner_of(unlocked) : 0;
-    if (!ng || !key || !g_any.load(std::memory_order_acquire)) return 0;
+    if (!ng || !key || !g_any.load(std::memory_order_acquire)) return {};
     const NodesSnap* ns = g_nodes.get();
     const LevelsSnap* ls = ns ? g_levels.get() : nullptr;
-    if (!ls) return 0;
+    if (!ls) return {};
     const auto it = ls->m.find(key);
-    if (it == ls->m.end()) return 0;
+    if (it == ls->m.end()) return {};
     const Levels& lv = it->second;
     auto shadow_unlocked = [&](uint32_t sid) {
         const auto s = lv.find(sid);
@@ -2624,9 +2624,28 @@ int stranded_shadow(const void* unlocked, const uint32_t* ids, const uint8_t* le
     std::unordered_set<uint32_t> reached_native, reached_shadow;
     repair::walk_combined(*ng, &ns->sg, g_bridges_on.load(std::memory_order_acquire), [&](uint32_t id) { return learned.count(id) != 0; },
                           shadow_unlocked, reached_native, reached_shadow);
-    int n = 0;
-    for (const auto& [sid, _] : ns->sg.nodes) n += shadow_unlocked(sid) && !reached_shadow.count(sid);
-    return n;
+    std::vector<std::pair<uint32_t, uint8_t>> out;
+    for (const auto& [sid, level] : lv)
+        if (level && ns->sg.nodes.count(sid) && !reached_shadow.count(sid)) out.emplace_back(sid, level);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void drop_loose_shadow(const void* unlocked, const std::vector<std::pair<uint32_t, uint8_t>>& nodes) {
+    const uint64_t key = unlocked ? owner_of(unlocked) : 0;
+    if (!key || nodes.empty()) return;
+    std::lock_guard lock(g_mu);
+    edit_locked(key, [&](Levels& lv) {
+        bool any = false;
+        for (const auto& [id, _] : nodes) {
+            const auto it = lv.find(id);
+            if (it == lv.end()) continue;
+            record_locked(key, id, it->second, 0, KILN_SKILLS_SHADOW_LOGIN);
+            lv.erase(it);
+            any = true;
+        }
+        return any;
+    });
 }
 
 void set_tree_pools(std::unordered_map<uint32_t, std::string> node_pools) {

@@ -131,7 +131,8 @@ enum {
     KILN_SKILLS_SHADOW_RESET = 2,   /* a respec: the game's paid one (Reset hook) or shadow_reset (kiln.progression) */
     KILN_SKILLS_SHADOW_MIGRATE = 3, /* a shadow node's id found in UnlockedSkillNodes at join: moved into the table */
     KILN_SKILLS_SHADOW_SET = 4,     /* shadow_set */
-    KILN_SKILLS_SHADOW_LOGIN = 5,   /* the game's free reset at a join: its join check failed for the native tree */
+    KILN_SKILLS_SHADOW_LOGIN = 5,   /* a join: the game's free reset of the native tree, or the login guard took out the
+                                     * native node that held it (a tree that cost more than its points) */
 };
 
 typedef struct KilnSkillsShadowChange {
