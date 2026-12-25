@@ -98,18 +98,23 @@ class SideBySide(Base):
         self.assertIn("modelcook: no helper processes (TypeError: not this one)", said)
 
     def odd_helper(self, first):
-        """A helper.py whose first process does `first` once it was handed work; the others are the real one."""
-        script, mark = self.root / "odd.py", self.root / "odd.mark"
+        """A helper.py whose first process does `first` once it was handed work; the others are the real one, and begin after that: on a
+        busy machine they had made every model before the first one asked for work."""
+        script, mark, busy = self.root / "odd.py", self.root / "odd.mark", self.root / "odd.busy"
         mark.unlink(missing_ok=True)
+        busy.unlink(missing_ok=True)
         script.write_text(f"""import os, runpy, sys, time
 try:
     os.close(os.open({str(mark)!r}, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
 except FileExistsError:
+    end = time.monotonic() + 60
+    while not os.path.exists({str(busy)!r}) and time.monotonic() < end:
+        time.sleep(0.01)
     runpy.run_path({str(pool.HELPER)!r}, run_name="__main__")
 else:
     sys.path.insert(0, {str(HERE.parent)!r})
     from cook import pool
-    pool.serve = lambda messages, out: (messages(), messages(), {first})
+    pool.serve = lambda messages, out: (messages(), messages(), open({str(busy)!r}, 'w').close(), {first})
     runpy.run_path({str(pool.HELPER)!r}, run_name="__main__")
 """, encoding="utf-8")
         return mock.patch.object(pool, "HELPER", script)
