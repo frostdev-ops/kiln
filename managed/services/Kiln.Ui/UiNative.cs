@@ -244,6 +244,50 @@ internal static unsafe class UiNative
         // ---- appended in 0.2.0-dev.33.3 (kiln#271): the wired DualSense's touchpad (header.size >= InputTouchSize) ----
         public delegate* unmanaged[Cdecl]<uint, TouchStatus*, int> TouchStatusFn;
         public delegate* unmanaged[Cdecl]<ulong, TouchSample*, uint, uint, uint*, int> TouchRead;
+        // ---- appended in 1.0: sharing input with the game (header.size >= InputShareSize) ----
+        public delegate* unmanaged[Cdecl]<ulong, Share*, delegate* unmanaged[Cdecl]<ulong, uint, void*, void>, void*, ulong*, int> ShareTake;
+        public delegate* unmanaged[Cdecl]<ulong, Share*, int> ShareSet;
+        public delegate* unmanaged[Cdecl]<ulong, int> ShareEnd;
+        public delegate* unmanaged[Cdecl]<ShareInfo*, uint, uint, uint*, int> ShareList;
+        public delegate* unmanaged[Cdecl]<float*, int> ShareMovement;  // kiln.client.game_input's read
+    }
+
+    /// <summary>kiln.ui.input with the share slots (1.0, through share_movement).</summary>
+    internal const uint InputShareSize = 152;
+
+    /// <summary>KilnUiShare (kiln_ui_input.h, 1.0): share_take's and share_set's request.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Share
+    {
+        public uint Size, What;
+        public float LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger, MouseLook, MoveX, MoveY;
+        public uint Reserved;
+        public NativeStr Why;
+    }
+
+    /// <summary>KilnUiShareInfo (kiln_ui_input.h, 1.0): one live share.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShareInfo
+    {
+        public uint Size, What, Deciding, Flags;
+        public ulong Handle, Owner;
+        public float LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger, MouseLook, MoveX, MoveY;
+        public uint Reserved;
+        public ulong AgeMs;
+        public fixed byte Why[64];
+    }
+
+    public const uint ShareSuspended = 1;  // KILN_UI_SHARE_SUSPENDED
+
+    /// <summary>This kiln.ui.input has the share slots (1.0).</summary>
+    internal static bool InputHasShares
+    {
+        get
+        {
+            var t = Input;
+            return t != null && t->Header.Size >= InputShareSize && t->ShareTake != null && t->ShareSet != null && t->ShareEnd != null &&
+                   t->ShareList != null;
+        }
     }
 
     /// <summary>kiln.ui.input v1's first slots (0.2.0-dev.31.13, through pad_state): a table at least this big has the owned

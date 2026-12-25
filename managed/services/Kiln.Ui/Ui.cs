@@ -1012,8 +1012,25 @@ public sealed partial class UiWindow : IDisposable
             if (value) Placer.Opened();  // before _open: the render thread's first frame of this open is always its appearing one
             _open = value;
             UiEngine.Recount();
+            if (!value) EndShare();
         }
     }
+
+    // The input share tied to this window (GameInputShareOptions.Window): it ends when the window closes or goes.
+    private GameInputShare? _share;
+    internal GameInputShare? InputShare => Volatile.Read(ref _share);
+
+    internal void Attach(GameInputShare share)
+    {
+        var was = Interlocked.Exchange(ref _share, share);
+        if (was != null && !ReferenceEquals(was, share)) was.Dispose();  // one share a window
+        if (!share.Active) Detach(share);                               // ended while it was taken
+        else if (Disposed || !_open) share.Dispose();                   // closed while it was taken
+    }
+
+    internal void Detach(GameInputShare share) => Interlocked.CompareExchange(ref _share, null, share);
+
+    internal void EndShare() => Volatile.Read(ref _share)?.Dispose();
 
     /// <summary>Opens the window (<see cref="Open"/> = true).</summary>
     public void Show() => Open = true;
@@ -1067,6 +1084,7 @@ public sealed partial class UiWindow : IDisposable
         if (_open == open) return;
         _open = open;
         UiEngine.Recount();
+        if (!open) EndShare();
     }
 }
 

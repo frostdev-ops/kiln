@@ -1915,3 +1915,99 @@ static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput
 Kiln.UiDraw.Strikethrough() -> Kiln.UiDraw.PopScope
 Kiln.RenderDraw.Strikethrough() -> Kiln.UiDraw.PopScope
 Kiln.UiDraw.OuterWindowRect.get -> (float X, float Y, float Width, float Height)
+Kiln.GameInputChannels
+Kiln.GameInputChannels.Controller = 32 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.LeftStick = 1 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.LeftTrigger = 4 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.Mouse = 64 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.MouseLook = 16 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.Movement = 128 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.None = 0 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.RightStick = 2 -> Kiln.GameInputChannels
+Kiln.GameInputChannels.RightTrigger = 8 -> Kiln.GameInputChannels
+Kiln.GameInputFilter
+Kiln.GameInputFilter.Equals(Kiln.GameInputFilter other) -> bool
+Kiln.GameInputFilter.GameInputFilter() -> void
+Kiln.GameInputFilter.LeftStick.get -> System.Numerics.Vector2
+Kiln.GameInputFilter.LeftStick.init -> void
+Kiln.GameInputFilter.LeftTrigger.get -> float
+Kiln.GameInputFilter.LeftTrigger.init -> void
+Kiln.GameInputFilter.MouseLook.get -> float
+Kiln.GameInputFilter.MouseLook.init -> void
+Kiln.GameInputFilter.Movement.get -> System.Numerics.Vector2
+Kiln.GameInputFilter.Movement.init -> void
+Kiln.GameInputFilter.RightStick.get -> System.Numerics.Vector2
+Kiln.GameInputFilter.RightStick.init -> void
+Kiln.GameInputFilter.RightTrigger.get -> float
+Kiln.GameInputFilter.RightTrigger.init -> void
+Kiln.GameInputShare
+Kiln.GameInputShare.Active.get -> bool
+Kiln.GameInputShare.DisplayName.get -> string!
+Kiln.GameInputShare.Dispose() -> void
+Kiln.GameInputShare.Ended.get -> Kiln.GameInputShareEnd
+Kiln.GameInputShare.Filter.get -> Kiln.GameInputFilter
+Kiln.GameInputShare.Ok.get -> bool
+Kiln.GameInputShare.Reason.get -> string?
+Kiln.GameInputShare.Set(Kiln.GameInputChannels take, Kiln.GameInputFilter filter) -> bool
+Kiln.GameInputShare.Set(Kiln.GameInputFilter filter) -> bool
+Kiln.GameInputShare.Take.get -> Kiln.GameInputChannels
+Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.Closed = 7 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.Death = 4 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.Escape = 5 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.Failed = 9 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.FocusLost = 1 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.MenuHeld = 6 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.None = 0 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.ScreenChanged = 3 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.Unloaded = 8 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareEnd.WorldChanged = 2 -> Kiln.GameInputShareEnd
+Kiln.GameInputShareExtensions
+Kiln.GameInputShareExtensions.extension(Kiln.GameInput!)
+Kiln.GameInputShareInfo
+Kiln.GameInputShareInfo.<Clone>$() -> Kiln.GameInputShareInfo!
+Kiln.GameInputShareInfo.Age.get -> System.TimeSpan
+Kiln.GameInputShareInfo.Age.init -> void
+Kiln.GameInputShareInfo.Deciding.get -> Kiln.GameInputChannels
+Kiln.GameInputShareInfo.Deciding.init -> void
+Kiln.GameInputShareInfo.Deconstruct(out string? ModId, out string! DisplayName, out Kiln.GameInputChannels Take, out Kiln.GameInputChannels Deciding, out bool Suspended, out Kiln.GameInputFilter Filter, out System.TimeSpan Age) -> void
+Kiln.GameInputShareInfo.DisplayName.get -> string!
+Kiln.GameInputShareInfo.DisplayName.init -> void
+Kiln.GameInputShareInfo.Equals(Kiln.GameInputShareInfo? other) -> bool
+Kiln.GameInputShareInfo.Filter.get -> Kiln.GameInputFilter
+Kiln.GameInputShareInfo.Filter.init -> void
+Kiln.GameInputShareInfo.GameInputShareInfo(string? ModId, string! DisplayName, Kiln.GameInputChannels Take, Kiln.GameInputChannels Deciding, bool Suspended, Kiln.GameInputFilter Filter, System.TimeSpan Age) -> void
+Kiln.GameInputShareInfo.ModId.get -> string?
+Kiln.GameInputShareInfo.ModId.init -> void
+Kiln.GameInputShareInfo.Suspended.get -> bool
+Kiln.GameInputShareInfo.Suspended.init -> void
+Kiln.GameInputShareInfo.Take.get -> Kiln.GameInputChannels
+Kiln.GameInputShareInfo.Take.init -> void
+Kiln.GameInputShareOptions
+Kiln.GameInputShareOptions.DisplayName.get -> string?
+Kiln.GameInputShareOptions.DisplayName.init -> void
+Kiln.GameInputShareOptions.Filter.get -> Kiln.GameInputFilter
+Kiln.GameInputShareOptions.Filter.init -> void
+Kiln.GameInputShareOptions.GameInputShareOptions() -> void
+Kiln.GameInputShareOptions.OnEnd.get -> System.Action<Kiln.GameInputShareEnd>?
+Kiln.GameInputShareOptions.OnEnd.init -> void
+Kiln.GameInputShareOptions.Take.get -> Kiln.GameInputChannels
+Kiln.GameInputShareOptions.Take.init -> void
+Kiln.GameInputShareOptions.Update.get -> System.Func<Kiln.GameInputFilter, Kiln.GameInputFilter>?
+Kiln.GameInputShareOptions.Update.init -> void
+Kiln.GameInputShareOptions.Window.get -> Kiln.UiWindow?
+Kiln.GameInputShareOptions.Window.init -> void
+override Kiln.GameInputFilter.GetHashCode() -> int
+override Kiln.GameInputShareInfo.Equals(object? obj) -> bool
+override Kiln.GameInputShareInfo.GetHashCode() -> int
+override Kiln.GameInputShareInfo.ToString() -> string!
+static Kiln.GameInputFilter.operator !=(Kiln.GameInputFilter left, Kiln.GameInputFilter right) -> bool
+static Kiln.GameInputFilter.operator ==(Kiln.GameInputFilter left, Kiln.GameInputFilter right) -> bool
+static Kiln.GameInputShareExtensions.Share(Kiln.GameInputShareOptions! options) -> Kiln.GameInputShare!
+static Kiln.GameInputShareExtensions.extension(Kiln.GameInput!).Share(Kiln.GameInputShareOptions! options) -> Kiln.GameInputShare!
+static Kiln.GameInputShareExtensions.extension(Kiln.GameInput!).Shares.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameInputShareInfo!>!
+static Kiln.GameInputShareExtensions.get_Shares() -> System.Collections.Generic.IReadOnlyList<Kiln.GameInputShareInfo!>!
+static Kiln.GameInputShareInfo.operator !=(Kiln.GameInputShareInfo? left, Kiln.GameInputShareInfo? right) -> bool
+static Kiln.GameInputShareInfo.operator ==(Kiln.GameInputShareInfo? left, Kiln.GameInputShareInfo? right) -> bool
+~override Kiln.GameInputFilter.Equals(object obj) -> bool
+~override Kiln.GameInputFilter.ToString() -> string

@@ -378,6 +378,7 @@ internal static unsafe partial class UiEngine
         }
         w.ReleaseId();
         Recount();
+        w.EndShare();
     }
 
     public static UiScreen AddScreen(UiScreen s)
@@ -1138,7 +1139,8 @@ internal static unsafe partial class UiEngine
         // these stop the player only: Kiln's own placing (MoveTo, Resize, docking) is not held by them
         if (!o.Movable) flags |= ImGuiFlags.NoMove;
         if (!o.Resizable) flags |= ImGuiFlags.NoResize;
-        if (!o.Interactive && !ui.Capturing) flags |= ImGuiFlags.NoInputs;  // no mouse, no keyboard or pad focus
+        // no mouse, no keyboard or pad focus: unless something captures, or the window holds a panel share (GameInput.Share)
+        if (!o.Interactive && !ui.Capturing && w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
         var open = true;
         bool shown;
         var titles = w.Titles;  // one title for the whole frame (UiWindow.Title / TitleNote may change it on any thread)

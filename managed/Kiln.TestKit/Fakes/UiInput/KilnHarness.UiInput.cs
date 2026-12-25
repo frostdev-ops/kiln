@@ -90,6 +90,21 @@ public sealed class HarnessInput
         TouchResetAll();
     }
 
+    /// <summary>Ends input shares (<c>GameInput.Share</c>) as the game would for <paramref name="why"/>: the focus, the
+    /// world and death end every share; a screen change ends the mouse and controller shares; Escape ends the newest mouse
+    /// share; Menu / Start held ends the newest controller share. <see cref="FocusLost"/> and <see cref="WorldChange"/> do
+    /// the first two on their own. Since 1.0.</summary>
+    /// <remarks>The kit's shares say who holds what (<c>GameInput.Shares</c>) and tell the ends; what the game would read
+    /// under one is not modelled.</remarks>
+    /// <exception cref="ArgumentException">A reason the game never ends a share with (None, Closed, Unloaded,
+    /// Failed).</exception>
+    public void EndShares(GameInputShareEnd why)
+    {
+        if (why is < GameInputShareEnd.FocusLost or > GameInputShareEnd.MenuHeld)
+            throw new ArgumentException("a share does not end that way from the game's side", nameof(why));
+        UiInputFake.EndShares(_harness, (uint)why);
+    }
+
     /// <summary>The game saw the owned press of <paramref name="code"/> go down after all (in the game: Alt+F4, or a mouse
     /// record Kiln could not edit): its release reaches the game too (logged in <see cref="Game"/> as the down now).</summary>
     public void Leak(uint code, int controller = 0)

@@ -47,6 +47,18 @@ internal sealed class UiInputFakeState
     public ulong Seq, DroppedUpto;
 
     public static uint Id(uint vk, int controller) => (vk & 0xFFFF) | ((uint)controller << 16);
+
+    // input shares (GameInput.Share), oldest first
+    public sealed class Share
+    {
+        public ulong Handle, Owner;
+        public UiNative.Share Values;  // Why is not kept here: the pointer is the call's
+        public string Why = "";
+        public nint End, User;
+        public long Taken;
+    }
+
+    public readonly List<Share> Shares = [];
 }
 
 internal sealed unsafe class UiInputFake : IKitFake
@@ -87,6 +99,11 @@ internal sealed unsafe class UiInputFake : IKitFake
             t->GameRumble = &GameRumble;
             t->TouchStatusFn = &TouchStatusOf;
             t->TouchRead = &TouchRead;
+            t->ShareTake = &ShareTake;
+            t->ShareSet = &ShareSet;
+            t->ShareEnd = &ShareEndOf;
+            t->ShareList = &ShareList;
+            t->ShareMovement = &ShareMovement;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
@@ -112,7 +129,8 @@ internal sealed unsafe class UiInputFake : IKitFake
         RefreshTouch(harness);
     }
 
-    public void BeforeStep(KilnHarness harness, ulong step) { }
+    // the client step that asks each share's Update for its values
+    public void BeforeStep(KilnHarness harness, ulong step) => GameInputShare.RunUpdates();
 
     public void End(KilnHarness harness)
     {
@@ -259,8 +277,137 @@ internal sealed unsafe class UiInputFake : IKitFake
         return keep;
     }
 
+    // ---- input shares (1.0): who holds what and the ends; the game's side of a share is not modelled ----
+
+    private const uint ShareSticksAndTriggers = 1 | 2 | 4 | 8, SharePad = 32, ShareMouse = 64, ShareMove = 128;
+    private static ulong _nextShare = 0x7100;
+
+    /// <summary>Ends the shares <paramref name="why"/> (kiln_ui_input.h KILN_UI_SHARE_END_*) ends and tells them.</summary>
+    internal static void EndShares(KilnHarness harness, uint why)
+    {
+        var st = KitFakes.State<UiInputFakeState>(harness);
+        List<UiInputFakeState.Share> ended;
+        lock (st.Lock)
+        {
+            ended = why switch
+            {
+                3 => st.Shares.Where(s => (s.Values.What & (SharePad | ShareMouse)) != 0).ToList(),
+                5 => st.Shares.Where(s => (s.Values.What & ShareMouse) != 0).TakeLast(1).ToList(),
+                6 => st.Shares.Where(s => (s.Values.What & SharePad) != 0).TakeLast(1).ToList(),
+                _ => [.. st.Shares],
+            };
+            st.Shares.RemoveAll(ended.Contains);
+        }
+        foreach (var s in ended)
+            if (s.End != 0) ((delegate* unmanaged[Cdecl]<ulong, uint, void*, void>)s.End)(s.Handle, why, (void*)s.User);
+    }
+
+    private static bool Valid(UiNative.Share* s) => s != null && s->Size >= (uint)sizeof(UiNative.Share) && s->What != 0 &&
+                                                    (s->What & ~255u) == 0 && s->Reserved == 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareTake(ulong owner, UiNative.Share* values, delegate* unmanaged[Cdecl]<ulong, uint, void*, void> end,
+                                 void* user, ulong* out_)
+    {
+        if (out_ != null) *out_ = 0;
+        if (!Valid(values) || out_ == null) return FakeTables.InvalidArgument;
+        // as the native side: a server has no input to share
+        if (KitBackend.Instance.Harness is { Options.Side: HarnessSide.DedicatedServer }) return FakeTables.Unavailable;
+        if (State is not { } st) return FakeTables.Unavailable;
+        var share = new UiInputFakeState.Share
+        {
+            Owner = owner,
+            Values = *values,
+            Why = values->Why.Len == 0 ? "" : System.Text.Encoding.UTF8.GetString(values->Why.Ptr, (int)Math.Min(values->Why.Len, 63)),
+            End = (nint)end,
+            User = (nint)user,
+            Taken = Environment.TickCount64,
+        };
+        share.Values.Why = default;
+        lock (st.Lock)
+        {
+            share.Handle = ++_nextShare;
+            st.Shares.Add(share);
+        }
+        *out_ = share.Handle;
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareSet(ulong handle, UiNative.Share* values)
+    {
+        if (!Valid(values)) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.Unavailable;
+        lock (st.Lock)
+        {
+            if (st.Shares.Find(s => s.Handle == handle) is not { } share) return FakeTables.NotFound;
+            share.Values = *values;
+            share.Values.Why = default;
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareEndOf(ulong handle)
+    {
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock) return st.Shares.RemoveAll(s => s.Handle == handle) > 0 ? FakeTables.Ok : FakeTables.NotFound;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareList(UiNative.ShareInfo* items, uint itemSize, uint cap, uint* count)
+    {
+        if (count == null || (items == null && cap != 0) || (items != null && itemSize < (uint)sizeof(UiNative.ShareInfo)))
+            return FakeTables.InvalidArgument;
+        *count = 0;
+        if (State is not { } st) return FakeTables.Ok;
+        lock (st.Lock)
+        {
+            *count = (uint)st.Shares.Count;
+            // per channel the newest decides; a whole pad is above every stick and trigger
+            var deciding = new uint[st.Shares.Count];
+            uint taken = st.Shares.Any(s => (s.Values.What & SharePad) != 0) ? ShareSticksAndTriggers : 0u;
+            for (var i = st.Shares.Count - 1; i >= 0; i--)
+            {
+                deciding[i] = st.Shares[i].Values.What & ~taken;
+                taken |= st.Shares[i].Values.What;
+            }
+            for (var i = 0; i < st.Shares.Count && i < cap; i++)
+            {
+                var s = st.Shares[i];
+                var v = s.Values;
+                var info = (UiNative.ShareInfo*)((byte*)items + i * itemSize);
+                *info = new UiNative.ShareInfo
+                {
+                    Size = (uint)sizeof(UiNative.ShareInfo), What = v.What, Deciding = deciding[i], Handle = s.Handle, Owner = s.Owner,
+                    LeftX = v.LeftX, LeftY = v.LeftY, RightX = v.RightX, RightY = v.RightY, LeftTrigger = v.LeftTrigger,
+                    RightTrigger = v.RightTrigger, MouseLook = v.MouseLook, MoveX = v.MoveX, MoveY = v.MoveY,
+                    AgeMs = (ulong)Math.Max(0, Environment.TickCount64 - s.Taken),
+                };
+                var bytes = System.Text.Encoding.UTF8.GetBytes(s.Why);
+                for (var b = 0; b < bytes.Length && b < 63; b++) info->Why[b] = bytes[b];
+            }
+        }
+        return FakeTables.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShareMovement(float* xy)
+    {
+        if (xy == null) return FakeTables.InvalidArgument;
+        if (State is not { } st) return FakeTables.NotFound;
+        lock (st.Lock)
+        {
+            if (st.Shares.LastOrDefault(s => (s.Values.What & ShareMove) != 0) is not { } share) return FakeTables.NotFound;
+            xy[0] = share.Values.MoveX;
+            xy[1] = share.Values.MoveY;
+        }
+        return FakeTables.Ok;
+    }
+
     internal static void FocusLost(KilnHarness harness)
     {
+        EndShares(harness, 1);
         var st = KitFakes.State<UiInputFakeState>(harness);
         var notes = new List<(ulong, UiNative.OwnedInput)>();
         lock (st.Lock)
@@ -277,6 +424,7 @@ internal sealed unsafe class UiInputFake : IKitFake
 
     internal static void WorldChange(KilnHarness harness)
     {
+        EndShares(harness, 2);
         var st = KitFakes.State<UiInputFakeState>(harness);
         var notes = new List<(ulong, UiNative.OwnedInput)>();
         lock (st.Lock)

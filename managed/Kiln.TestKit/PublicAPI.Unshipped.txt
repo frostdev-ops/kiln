@@ -3,3 +3,4 @@ Kiln.TestKit.HarnessInput.SetDualSense(int controller, Kiln.PadButtons held, Sys
 Kiln.TestKit.KilnHarness.AddKnownMod(Kiln.KnownModInfo! mod) -> Kiln.TestKit.KilnHarness!
 Kiln.TestKit.KilnHarness.ClearKnownMods() -> Kiln.TestKit.KilnHarness!
 Kiln.TestKit.KilnHarness.KnownMods.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnownModInfo!>!
+Kiln.TestKit.HarnessInput.EndShares(Kiln.GameInputShareEnd why) -> void
