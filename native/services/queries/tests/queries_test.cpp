@@ -2512,6 +2512,88 @@ static void test_colliders_by() {
     fake_gate.frame_charge = old_charge;
 }
 
+// entities_with_by: entities_by's answer of the entities that have one component, read from that component's own list.
+struct WithEntity {
+    bool placed = false, has = false;
+    KilnVec3 at{};
+};
+static std::map<KilnEntity, WithEntity> with_world;
+static size_t with_positions = 0;
+
+static KilnResult with_find(uint32_t hash, KilnEntity* ids, uint32_t capacity, uint32_t* count) {
+    std::vector<KilnEntity> found;
+    for (const auto& [id, e] : with_world)
+        if (hash == 1 ? e.placed : hash == 100 && e.has) found.push_back(id);
+    *count = static_cast<uint32_t>(found.size());
+    if (hash != 1 && hash != 100) return KILN_ERR_NOT_FOUND;
+    for (size_t i = 0; i < found.size() && i < capacity; ++i) ids[i] = found[i];
+    return found.size() > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+static void test_entities_with() {
+    service_start(kRayMinLengthBits);
+    ++service_step;
+    service_world.find = &with_find;
+    service_world.component_hash = [](KilnStr n) -> uint32_t {
+        return std::string_view(n.ptr, n.len) == "Creature" ? 100u : 7u;
+    };
+    service_world.position = [](KilnEntity id, KilnVec3* out) -> KilnResult {
+        ++with_positions;
+        const auto it = with_world.find(id);
+        if (it == with_world.end() || !it->second.placed) return KILN_ERR_NOT_FOUND;
+        *out = it->second.at;
+        return KILN_OK;
+    };
+    CHECK(kTable.header.size >= offsetof(KilnQueriesApi, entities_with_by) + sizeof(kTable.entities_with_by));
+    const KilnStr creature{"Creature", 8};
+    uint64_t seed = 12345;
+    const auto roll = [&](uint32_t n) { return static_cast<uint32_t>((seed = seed * 6364136223846793005ull + 1) >> 33) % n; };
+    const auto at = [&] { return static_cast<double>(roll(41)) - 20; };  // whole metres: ties happen
+    std::vector<KilnEntity> all(512), with(512);
+    for (int world = 0; world < 200; ++world) {
+        with_world.clear();
+        for (uint32_t i = 1, n = roll(300); i <= n; ++i)
+            with_world[i] = {roll(10) != 0, roll(3) == 0, {at(), at() / 4, at()}};
+        KilnQueryEntityRequest r{};
+        r.size = sizeof r;
+        r.shape = roll(2) ? KILN_QUERY_SHAPE_BOX : KILN_QUERY_SHAPE_SPHERE;
+        r.center = {at(), at() / 4, at()};
+        r.radius = roll(25);
+        r.half_extents = {static_cast<double>(roll(15)), static_cast<double>(roll(6)), static_cast<double>(roll(15))};
+        r.exclude = roll(2) ? roll(300) : 0;
+        KilnQueryEntityResult a{}, b{};
+        a.size = b.size = sizeof a;
+        CHECK(t_entities(&r, all.data(), 512, &a) == KILN_OK && a.ok);
+        std::vector<KilnEntity> expected;
+        for (uint32_t i = 0; i < a.written; ++i)
+            if (with_world[all[i]].has) expected.push_back(all[i]);
+        const uint32_t capacity = world % 3 == 0 ? roll(5) : 512;
+        CHECK(kTable.entities_with_by(0, creature, &r, capacity ? with.data() : nullptr, capacity, &b) == KILN_OK && b.ok);
+        CHECK(b.total == expected.size() && b.written == std::min<size_t>(capacity, expected.size()));
+        CHECK(std::equal(with.begin(), with.begin() + b.written, expected.begin()));
+    }
+    // A wood of 10,000 entities, 100 of them creatures: one position read for each creature, not for each entity.
+    with_world.clear();
+    for (uint32_t i = 1; i <= 10000; ++i) with_world[i] = {true, i % 100 == 0, {at(), at() / 4, at()}};
+    KilnQueryEntityRequest r{};
+    r.size = sizeof r;
+    r.radius = 100;
+    KilnQueryEntityResult out{};
+    out.size = sizeof out;
+    std::vector<KilnEntity> ids(4096);
+    with_positions = 0;
+    const size_t charged = g_origins_read;
+    CHECK(kTable.entities_with_by(0, creature, &r, ids.data(), 4096, &out) == KILN_OK && out.ok && out.total == 100);
+    CHECK(with_positions == 100 && g_origins_read - charged == 100);
+    with_positions = 0;
+    CHECK(kTable.entities(&r, ids.data(), 4096, &out) == KILN_OK && out.total == 10000 && with_positions == 10000);
+    // A component nothing has, and arguments that are no query.
+    CHECK(kTable.entities_with_by(0, KilnStr{"Nothing", 7}, &r, ids.data(), 4096, &out) == KILN_OK && out.ok && out.total == 0);
+    CHECK(kTable.entities_with_by(0, KilnStr{"", 0}, &r, ids.data(), 4096, &out) == KILN_ERR_INVALID_ARGUMENT && !out.ok);
+    CHECK(kTable.entities_with_by(0, KilnStr{nullptr, 3}, &r, ids.data(), 4096, &out) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(kTable.entities_with_by(0, creature, nullptr, ids.data(), 4096, &out) == KILN_ERR_INVALID_ARGUMENT);
+}
+
 int main() {
     private_volume_contacts();
     test_grid();
@@ -2526,6 +2608,7 @@ int main() {
     test_ray_charge();
     test_ray_usage();
     test_entity_dependencies();
+    test_entities_with();
     test_placement_origins();
     test_placement_origin_batch();
     test_placement_volume_budget();

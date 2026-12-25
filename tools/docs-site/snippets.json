@@ -215,7 +215,8 @@
     "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method" },
       "5": { "wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"] },
-      "6": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
+      "6": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] },
+      "9": { "wrap": "method", "stubs": ["WorldPosition center"] }
     } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] }

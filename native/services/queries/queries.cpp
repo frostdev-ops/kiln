@@ -317,7 +317,9 @@ std::vector<KilnEntity> g_ids;       // tick thread scratch
 std::vector<kq::Origin> g_origins;
 size_t g_origins_read = 0;           // entity origins read so far (tick thread): what entities_by counts for its mod
 
-KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out) {
+// entities and entities_with_by: the entities that have the per-entity component `listed`, by their origins
+KilnResult entities_listed(uint32_t listed, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
+                           KilnQueryEntityResult* out) {
     if (!req || !out || req->size < sizeof(KilnQueryEntityRequest) || out->size < sizeof(KilnQueryEntityResult) || (capacity && !ids)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof(KilnQueryEntityResult));
@@ -333,16 +335,17 @@ KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* i
     if (!shape.box) shape.half[0] = shape.half[1] = shape.half[2] = 0;
     if (!kq::valid_shape(shape)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_world || !g_transform_hash || !g_api->feature(KQ_STR("world.entities")) || !g_api->feature(KQ_STR("world.find"))) return KILN_ERR_UNAVAILABLE;
+    if (!listed) return KILN_ERR_INVALID_ARGUMENT;  // no component named
     const Clock c = now();
     if (!world_ready(c)) {
         out->reason = KQ_STR("WorldNotReady");
         return KILN_OK;
     }
-    // every entity with a transform, then each one's position in the same callback: nothing moves in between
+    // every entity with that component, then each one's position in the same callback: nothing moves in between
     uint32_t count = 0;
     if (g_ids.size() < 4096) g_ids.resize(4096);
     for (int attempt = 0; attempt < 4; ++attempt) {
-        const KilnResult rc = g_world->find(g_transform_hash, g_ids.data(), static_cast<uint32_t>(g_ids.size()), &count);
+        const KilnResult rc = g_world->find(listed, g_ids.data(), static_cast<uint32_t>(g_ids.size()), &count);
         if (rc == KILN_OK) break;
         if (rc == KILN_ERR_NOT_FOUND) {
             count = 0;
@@ -369,6 +372,10 @@ KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* i
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_entities(const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity, KilnQueryEntityResult* out) {
+    return entities_listed(g_transform_hash, req, ids, capacity, out);
+}
+
 // ---- the Gate (lane G10's review): a query's reads counted against the asking mod's frame-read budget ----
 // kiln.internal.gate frame_charge (DESIGN 4.1, Q4: soft by default, the operator makes it strict); a Kiln without it
 // counts nothing and answers as before
@@ -393,16 +400,28 @@ namespace {
 KilnResult KILN_CALL t_ray_voxels_by(KilnOwner owner, const KilnQueryRayRequest* req, KilnQueryRayResult* out) {
     return ray_voxels(owner, req, out);
 }
-KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
-                                   KilnQueryEntityResult* out) {
-    const size_t read_before = g_origins_read;
-    const KilnResult rc = t_entities(req, ids, capacity, out);
+// The positions one call read are charged to its mod; over a strict budget the call gives nothing.
+KilnResult charged(KilnOwner owner, size_t read_before, KilnResult rc, KilnQueryEntityResult* out) {
     if (rc != KILN_OK || !out->ok) return rc;
     if (!charge(owner, static_cast<uint32_t>(g_origins_read - read_before))) {
         out->ok = 0, out->written = 0, out->total = 0;
         out->reason = KQ_STR("FrameBudget");
     }
     return KILN_OK;
+}
+KilnResult KILN_CALL t_entities_by(KilnOwner owner, const KilnQueryEntityRequest* req, KilnEntity* ids, uint32_t capacity,
+                                   KilnQueryEntityResult* out) {
+    const size_t read_before = g_origins_read;
+    const KilnResult rc = t_entities(req, ids, capacity, out);
+    return charged(owner, read_before, rc, out);
+}
+KilnResult KILN_CALL t_entities_with_by(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* req, KilnEntity* ids,
+                                        uint32_t capacity, KilnQueryEntityResult* out) {
+    // hash 0: no name, or no kiln.world to ask; entities_listed says which
+    const uint32_t hash = component.ptr && component.len && g_world && g_world->component_hash ? g_world->component_hash(component) : 0;
+    const size_t read_before = g_origins_read;
+    const KilnResult rc = entities_listed(hash, req, ids, capacity, out);
+    return charged(owner, read_before, rc, out);
 }
 
 // Exclusions name entities by id. They are taken only under kiln.world's entity lifetime ledger, and only for ids that
@@ -683,8 +702,11 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
                                &kq::t_water_clear_box, &kq::t_path_submit_ex, &kq::t_path_poll_ex,
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
                                &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
-                               &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set, &t_ray_usage, &t_colliders_by};
-static_assert(sizeof(KilnQueriesApi) == 232 && offsetof(KilnQueriesApi, colliders_by) == 224 &&
+                               &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set, &t_ray_usage, &t_colliders_by,
+                               &t_entities_with_by};
+static_assert(sizeof(KilnQueriesApi) == 240 && offsetof(KilnQueriesApi, entities_with_by) == 232,
+              "entities_with_by appends to the 232-byte kiln.queries prefix");
+static_assert(offsetof(KilnQueriesApi, colliders_by) == 224 &&
                   offsetof(KilnQueriesApi, ray_usage) == 216 && sizeof(KilnQueryRayUse) == 32 &&
                   sizeof(KilnQueryRayUsage) == 64,
               "colliders_by appends to the 224-byte kiln.queries prefix");

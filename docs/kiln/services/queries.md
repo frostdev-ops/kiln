@@ -32,6 +32,7 @@ Two things to know before anything else:
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
+| `Queries.EntitiesInSphereWith(component, center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | since 1.0: as `EntitiesInSphere`, of the entities that have the component ([Entities with a component](#entities-with-a-component-since-10)) |
 | `Queries.CollidersInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: entities whose physics collider overlaps the axis-aligned box, nearest origin first ([Colliders and props](#colliders-and-props-since-10)) |
 | `Queries.CollidersInSphere(center, radius, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: collider entities overlapping the sphere's enclosing box whose origin is within `radius`, nearest first |
 | `Queries.PropsInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.collider_volume` | since 1.0: non-creature, non-player root props whose physics collider overlaps the box, nearest first |
@@ -786,6 +787,32 @@ if (near.Ok)
   calls throw `KilnUnavailableException` naming `queries.collider_volume`. Verified by native and managed unit tests;
   dense-base live server profiling has not been run yet.
 
+## Entities with a component (since 1.0)
+
+A mod that asks which creatures are near a point, again and again, wants only a few of the entities there.
+`Queries.EntitiesInSphere` reads the position of every entity in the world, which takes milliseconds in a wood.
+`Queries.EntitiesInSphereWith` starts from the entities that have one component and reads only theirs.
+
+```csharp
+if (!Capabilities.Is("queries.overlap_origins")) return;
+var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
+if (near.Ok)
+    foreach (var mover in near.Entities)   // whatever has a Movement, creatures among them, nearest first
+        Log.Info($"near: {mover}");
+```
+
+- **The same answer** as `EntitiesInSphere` with the others left out: the same order, `exclude`, `max`, `Total` and
+  `Truncated`.
+- **The component** is one the entity itself has, named as for `World.Find` (`"Movement"` is `keen::ecs::Movement`).
+  What only its template lists doesn't count, as with `World.Has`. A name the world doesn't know gives an empty list,
+  so check the spelling.
+- **Cost.** One pass over the game's entity map to find who has the component, then a position read for each of those
+  only. The pass was measured at 0.43 ms for 2,800 entities, a one-time check included; the whole call has not been timed
+  in a wood in the game yet. Your mod's Gate frame budget is charged one read for each position.
+- **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A late call from a mod that already unloaded
+  returns `Ok = false`, `Reason = "OwnerRetired"`. A sphere only. Players need nothing new. A `kiln.queries` older than
+  1.0 throws `KilnUnavailableException`.
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
@@ -848,6 +875,9 @@ server's broad-phase physics scene for unique entities whose colliders overlap t
 `KilnQueryEntityRequest` (extents at most `KILN_QUERY_COLLIDER_MAX_EXTENT` = 256 m), writing ids into `out` sorted
 nearest first and counts/status into `KilnQueryEntityResult`. Tick thread, outside programs; requires
 `queries.collider_volume` ([Colliders and props](#colliders-and-props-since-10)).
+Since 1.0 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
+`entities_by` over the entities that have the per-entity component `component`
+([Entities with a component](#entities-with-a-component-since-10)).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)
