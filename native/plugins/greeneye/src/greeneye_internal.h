@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln-greeneye: shared between the plugin (plugin.cpp: Kiln, mod discovery, status) and the hook owner ported from
-// Greeneye Loader (hot.cpp: GreeneyeHost API 2, hooks, leases, hot reload).
+// Greeneye Loader (hot.cpp: GreeneyeHost API 3, hooks, leases, hot reload).
 #pragma once
 
 #include <string>

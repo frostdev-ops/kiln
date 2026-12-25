@@ -166,8 +166,7 @@ void write_state(const std::string& status, const std::string& reason, const std
 
 // rt::setStartMark: Kiln's crash guard around one mod's init.lua.
 std::shared_ptr<void> mark_start(const std::string& name, const std::filesystem::path& folder, bool* skip) {
-    auto mark = std::make_shared<kcompat::StartGuard>(kcompat::Host{g_api, g_owner, "set"}, "set", name, name,
-                                                      kcompat::script_files(folder));
+    auto mark = std::make_shared<kcompat::StartGuard>(g_api, "set", name, name, kcompat::script_files(folder));
     *skip = mark->skip();
     return mark;
 }

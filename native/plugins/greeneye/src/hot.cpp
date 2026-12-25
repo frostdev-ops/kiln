@@ -6,7 +6,7 @@
 // tag per mod), mod folders from Kiln profiles as well as greeneye/, an extra safe point on Kiln's client-world tick,
 // and status queries for kiln/state/greeneye.json. Kiln additionally hardens loading, staging, leases and reads.
 //
-// The loader owns every hook of every mod (API 2 of common/greeneye.h), so a mod can be replaced
+// The loader owns every hook of every mod (API 2 and 3 of common/greeneye.h), so a mod can be replaced
 // while the game or the dedicated server runs. Ported from Find's development loader
 // (FindMod/loader/main.cpp, HOTLOADING.md), extended to several mods.
 //

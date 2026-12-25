@@ -29,6 +29,7 @@
 #include "../../compat/compat.h"
 #include "../../compat/game_functions_compat.h"
 #include "../../compat/gate_owner.h"
+#include "../../compat/start_guard.h"
 #include "kiln_hook.hpp"
 #include "package.h"
 #include "session.h"

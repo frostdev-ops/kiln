@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hosted (kiln-greeneye: Greeneye mods as Gate sub-owners greeneye:<id>; their hook-site jumps as raw entries; their own code best effort, D13)
 // kiln-greeneye.dll: a Kiln plugin (<game>/kiln/plugins/) that loads unmodified Greeneye Loader mods (GreeneyeHost
-// API 2, Greeneye Loader 1.2.2) without Greeneye's own dbgcore.dll. In on_ready, after every service is up and before
+// API 3, Greeneye Loader 1.2.4) without Greeneye's own dbgcore.dll. In on_ready, after every service is up and before
 // the game's entry point (the moment Greeneye Loader starts its mods):
 //   1. step aside when Greeneye's own loader runs in this process (it holds its per-process claim), otherwise take
 //      that claim, so a copy of the loader that arrives later stays idle, as two copies of Greeneye Loader do;
