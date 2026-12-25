@@ -374,6 +374,11 @@ void resends() {
     CHECK(r.start(5, 7, 1.0f, 4000));
     r.clear();
     CHECK(!r.any() && std::isnan(r.step(5, 1.0f, 4000)));
+    // the game's send distances as read: nothing, and what is no distance, is "not known"
+    const float good = 100.0f, zero = 0.0f, odd = NAN, huge = 1e9f;
+    CHECK(kw_area::send_metres(&good) == 100.0f);
+    CHECK(kw_area::send_metres(nullptr) == 0 && kw_area::send_metres(&zero) == 0);
+    CHECK(kw_area::send_metres(&odd) == 0 && kw_area::send_metres(&huge) == 0);
 }
 
 int main() {

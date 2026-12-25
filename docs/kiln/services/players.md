@@ -115,7 +115,8 @@ if (Capabilities.Is("kiln.players") && Capabilities.Is("world.resend"))
 - One runs per player at a time; a call while one runs adds nothing. The old range comes back after it, also when the
   mod unloads meanwhile, unless something else set another in between.
 - `Players.SendRangeOf(player)` reads how far the game sends them things now: `Factor` (1 is the full range),
-  `NearMetres`, `FarMetres`, `Cut` and `Resending`. The game cuts the range of a player whose game is not keeping up.
+  `NearMetres`, `FarMetres` (0 when the game's distances are not known on this build), `Cut` and `Resending`. The game
+  cuts the range of a player whose game is not keeping up.
 - It is the server's work: a player without Kiln gets it too. `world.resend` says whether this build can.
 - Town Portals (GreeneyeDS / Greeneye0, MIT) showed the way.
 

@@ -1712,7 +1712,9 @@ server counted them as delivered, so what they created never arrives.
 The server keeps a send factor per player (`world/storage.send_states`, one state each: in use at +0, the player at
 `world/send_state.player`, the factor at `world/send_state.factor`), from 0.1 to 1, which scales the distances things
 are sent within. The game lowers it for a player whose game reports it is not keeping up, and raises it again later.
-The observer list (`world/ObserverList`) reads it once a step.
+The observer list (`world/ObserverList`) reads it once a step, and multiplies it into two distances it loads before its
+loop over the players: `world/send.radius_near` and `world/send.radius_far` (constants of the image, 100 and 200 m).
+`Players.SendRangeOf` reads them from there; a build that loses them reports 0 metres.
 
 Kiln writes 0 there before the observer list runs, every step for 300 ms (the game raises a 0 back to 0.1 each step),
 then puts the factor it found back, unless something above 0.15 is there by then. With nothing sent from further than

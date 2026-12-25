@@ -344,10 +344,10 @@ internal static unsafe class AreaNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct SendRangeRecord  // 16 bytes
+    public struct SendRangeRecord  // 24 bytes
     {
         public uint Size, Flags;
-        public float Factor;
+        public float Factor, NearMetres, FarMetres;
         public uint Reserved;
     }
 

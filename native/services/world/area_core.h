@@ -360,6 +360,13 @@ inline bool player_present(const uint8_t* data, uint64_t count, uint32_t slot, c
 // that player less: its game cannot keep up). A factor that is not one (none, NaN) does not hold the point back.
 inline bool send_shrunk(float factor) { return factor >= 0.05f && factor < 0.999f; }
 
+// One of the game's send distances, read from the constant the observer list loads; 0 when it is not a distance.
+inline float send_metres(const float* at) {
+    float v = 0;
+    if (at) std::memcpy(&v, at, sizeof(v));
+    return v > 0 && v < 1e6f ? v : 0;  // kiln-game-value: not a game value: a plausibility bound on what was read
+}
+
 // ---- everything near, sent again (since 1.0) ----------------------------------------------------------------------
 // Town Portals 2.0.14 (GreeneyeDS / Greeneye0, MIT; src/portal_travel.cpp RunResync): a player's send factor held at 0
 // for a moment takes away everything that is not always sent; when the factor goes back, the game sends it all anew.

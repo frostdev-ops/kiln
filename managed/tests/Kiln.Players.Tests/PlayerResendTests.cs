@@ -38,9 +38,11 @@ public sealed unsafe class PlayerResendTests : IDisposable
     {
         _reads++;
         _slot = slot;
-        if (o->Size != 16) return AreaNative.InvalidArgument;
+        if (o->Size != 24) return AreaNative.InvalidArgument;
         o->Flags = _flags;
         o->Factor = _factor;
+        o->NearMetres = _factor * 100;
+        o->FarMetres = _factor * 200;
         return _answer;
     }
 

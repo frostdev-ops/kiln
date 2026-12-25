@@ -12,16 +12,13 @@ namespace Kiln;
 /// is the full range.</param>
 /// <param name="Resending">A <see cref="Players.ResendWorld"/> runs for the player; <see cref="Factor"/> is the one from
 /// before it.</param>
-public readonly record struct SendRange(float Factor, bool Resending)
+/// <param name="NearMetres">Metres from the player within which near things are sent now; 0 when the game's distance is not
+/// known on this build.</param>
+/// <param name="FarMetres">The same for the things the game sends from further off.</param>
+public readonly record struct SendRange(float Factor, bool Resending, float NearMetres, float FarMetres)
 {
     /// <summary>The game has cut the range: their game was not keeping up, and things further off are missing for them.</summary>
-    public bool Cut => Factor < 0.999f;
-
-    /// <summary>Metres from the player within which near things are sent now.</summary>
-    public float NearMetres => Factor * 100f;  // the game's own base range on every build read; only reported
-
-    /// <summary>Metres for the things the game sends from further off.</summary>
-    public float FarMetres => Factor * 200f;  // as NearMetres
+    public bool Cut => Factor < 0.999f;  // kiln-game-value: not a game value: under the full factor 1, with rounding
 }
 
 public static unsafe partial class Players
@@ -71,6 +68,6 @@ public static unsafe partial class Players
         if (!AreaNative.HasSend(t) || SendSlot(player) is not { } slot) return null;
         var r = new AreaNative.SendRangeRecord { Size = (uint)sizeof(AreaNative.SendRangeRecord) };
         if (t->GetSendRange((uint)slot, &r) != AreaNative.Ok) return null;
-        return new SendRange(r.Factor, (r.Flags & AreaNative.SendResending) != 0);
+        return new SendRange(r.Factor, (r.Flags & AreaNative.SendResending) != 0, r.NearMetres, r.FarMetres);
     }
 }

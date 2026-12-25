@@ -65,6 +65,7 @@ std::atomic<uint64_t> c_hot{0}, c_hot_skipped{0}, c_creatures{0}, c_creatures_sk
 kw_area::Resends g_resends;  // since 1.0: Players.ResendWorld
 std::atomic<bool> g_resend_off{false};
 bool g_resend_here = false;  // world.resend resolved and its layout usable (set once at resolve)
+float g_send_near = 0, g_send_far = 0;  // the game's two send distances in metres; 0: not known (set once at resolve)
 bool g_observing = false;    // tick thread: the observer list's hook is in
 
 int part_index(uint32_t part) { return part == kCells ? 0 : part == kCreatures ? 1 : 2; }
@@ -495,6 +496,8 @@ KilnResult KILN_CALL a_send_range(uint32_t slot, KilnWorldSendRange* out) {
     }
     if (factor < 0.999f) out->flags |= KILN_WORLD_SEND_CUT;  // kiln-game-value: not a game value: "under 1", with rounding
     out->factor = factor;
+    out->near_metres = factor * g_send_near;
+    out->far_metres = factor * g_send_far;
     out->reserved = 0;
     return KILN_OK;
 }
@@ -529,6 +532,8 @@ void area_resolve() {
     g_lay.state_stride = cst("world/send_state.stride");
     g_lay.state_factor = cst("world/send_state.factor");
     g_resend_here = feature("world.resend") && gf::world::observerList::is_resolved() && kw_area::send_layout_ok(g_lay);
+    g_send_near = kw_area::send_metres(reinterpret_cast<const float*>(sym("world/send.radius_near")));
+    g_send_far = kw_area::send_metres(reinterpret_cast<const float*>(sym("world/send.radius_far")));
     if (!rel || !gf::world::observerList::is_resolved()) g_why[2] = "world.keep_area.relevance did not resolve on this game build";
     else if (!kw_area::relevance_layout_ok(g_lay)) g_why[2] = "the hot point or send state layout this build captured is not one Kiln can use";
     else g_have |= kRelevant;

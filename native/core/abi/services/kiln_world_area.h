@@ -128,9 +128,11 @@ enum {
 typedef struct KilnWorldSendRange {
     uint32_t size;  /* set by the caller: sizeof(KilnWorldSendRange) */
     uint32_t flags; /* KILN_WORLD_SEND_* */
-    float factor;   /* the game's send factor for this player, 0.1 to 1: it scales the game's 100 m and 200 m ranges */
+    float factor;      /* the game's send factor for this player, 0.1 to 1: it scales the two distances below */
+    float near_metres; /* from the player, within which near things are sent now; 0: not known on this build */
+    float far_metres;  /* the same for the things the game sends from further off */
     uint32_t reserved;
-} KilnWorldSendRange; /* 16 bytes */
+} KilnWorldSendRange; /* 24 bytes */
 
 typedef struct KilnWorldAreaApi {
     KilnServiceHeader header; /* { sizeof(KilnWorldAreaApi), KILN_WORLD_AREA_VERSION } */
@@ -165,7 +167,7 @@ typedef struct KilnWorldAreaApi {
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnWorldAreaRequest) == 48 && sizeof(KilnWorldAreaReply) == 40 && sizeof(KilnWorldAreaInfo) == 56 &&
-                  sizeof(KilnWorldAreaStatus) == 64 && sizeof(KilnWorldSendRange) == 16,
+                  sizeof(KilnWorldAreaStatus) == 64 && sizeof(KilnWorldSendRange) == 24,
               "kiln.world.area records");
 #endif
 #endif /* KILN_WORLD_AREA_H */
