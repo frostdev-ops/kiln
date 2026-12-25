@@ -71,7 +71,6 @@ def checks(p, asked, graph, machine, tree):
     needs = [r for r in p.rows if r.step.name not in rows]
     if needs:
         lines.append(cut("  and what they read: " + ", ".join(f"{r.step.name} ({'stored' if r.action == 'take' else span(r.est_s)})" for r in needs)))
-    later = {graph.steps[s].entry: why_ for s, why_ in reversed(asked.later.items())}
     rest = {}
     for name, e in all_.items():
         if name not in by_entry:
@@ -80,9 +79,10 @@ def checks(p, asked, graph, machine, tree):
                             else "no tier: only by name" if tier is None else "of the full check, not run now", []).append(name)
     for title, names in rest.items():
         lines.append(title)
-        lines += [line(n, len(graph.entries[n]) if n in graph.entries else "", "", ("TOUCHED by " + later[n] + ": " if n in later else "") + why(n)) for n in names]
+        lines += [line(n, len(graph.entries[n]) if n in graph.entries else "", "", ("TOUCHED by " + asked.aside[n] + ": " if n in asked.aside else "") + why(n)) for n in names]
     if any(not r.measured for r in rows.values()):
         lines.append("? = never measured, from est_s")
+    lines += asked.notes
     lines += [f"MISSING  {text}" for _, text in p.missing]
     return "\n".join(lines)
 

@@ -319,7 +319,7 @@ def cmd_run(a):
 
 def cmd_check(a):
     with Loaded(a.input) as l:
-        asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base)
+        asked = catalogue.asked(l.graph, l.tree, a.id, a.tier, a.base, l.folders)
         l.graph.targets[asked.target] = (asked.why, asked.names)
         a.target = asked.target
         machine = runs_.Machine(a.cores, a.ram_gb, a.has)
@@ -330,15 +330,14 @@ def cmd_check(a):
             p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
             print(report.checks(p, asked, l.graph, machine, l.tree))
             damage(store)
-            return max((code for code, _ in p.missing), default=0)
-        nightly = sorted({l.graph.steps[s].entry for s in asked.later})
-        if not asked.names:
-            say(f"no check of the full check is touched by {asked.why.removeprefix('what ').removesuffix(' touch')}")
-        publish.by_hand(l.graph, plans.choose(l.graph, a.target) if asked.names else [])
-        more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
-        code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more)[0] if asked.names else 0
-        if nightly:
-            print(f"touched too, but only in the nightly tier: {', '.join(nightly)} (pipe check NAME runs one)")
+            return max((code for code, _ in p.missing), default=0 if asked.names else EXIT["UNSURE"])
+        code = EXIT["UNSURE"]   # a run of nothing is no pass
+        if asked.names:
+            publish.by_hand(l.graph, plans.choose(l.graph, a.target))
+            more = sorted(asked.names) if a.target == "check:changed" else None   # the same files against another commit are another question
+            code = start(l, machine, a.target, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, post=a.post, more=more)[0]
+        for line in asked.notes:
+            print(line)
         return code
 
 

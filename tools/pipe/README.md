@@ -36,9 +36,14 @@ made before the release's commit exists. `run --cold --post DIR` is the proof fr
 machines. `get` answers "not built yet" (exit 4). Releases have their own part below: "A release".
 
 `pipe check` compares the working tree, new files included, with the commit where the branch left `origin/main` (else `main`, or
-`--base`). A check is touched when a file of its `src` differs or went, when its entry differs, or when something it depends on
-is touched. The tiers hold each other: `edit` < `merge` < `full` < `nightly`; `release` stands alone and needs `--input release=DIR`.
-Touched checks of the nightly tier are named, not run. `--plan` lists every check there is, by what happens to it.
+`--base`). It works out the steps of both and compares them one by one. A check is touched when a file it reads differs, is new or went,
+when its entry differs, when the build image changed under something that is built for it, or when something it depends on is touched. If this
+pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `nightly`;
+`release` stands alone and needs `--input release=DIR`. `--plan` lists every check there is, by what happens to it.
+
+What was not checked is always said, after the verdict: touched checks of the nightly tier and of a finished release, those whose input folder
+was not given, checks that are gone, changed files that no check reads, and with `--tier` the tiers above it. **A run of nothing is no pass:**
+if a change touches no check of the full check, the command says NOTHING CHECKED and ends with 2, with `--plan` too.
 
 `pipe fix ID` runs the check's `fix` command as a build step, so it sees what the check sees and never the working tree, and then copies
 the files it made to their places; files that match `fixes` and are no longer made are removed. `--patch FILE` writes a patch

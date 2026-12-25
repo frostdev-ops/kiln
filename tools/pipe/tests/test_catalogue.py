@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """pipe check, pipe fix and the check that finds forgotten checks, on a made-up repository."""
 import os
+import pathlib
 import subprocess
 import sys
 
@@ -87,9 +88,13 @@ class Checks(SmallBuild):
         return sorted(os.listdir(f"{self.runs}/{self.newest_run()}/steps"))
 
     def test_only_what_the_change_touches(self):
-        self.assertIn("0 files", self.pipe("check", want=0).stdout)
+        for words in (["check"], ["check", "--plan"]):   # nothing to check is no pass
+            self.assertRegex(self.pipe(*words, want=2).stdout, r"(?m)^NOTHING CHECKED: no file differs from [0-9a-f]{9} \(main\)")
         self.write("docs/notes.md", "nobody reads this either\n")
-        self.assertIn("no check of the full check is touched", self.pipe("check", want=0).stdout)
+        r = self.pipe("check", want=2).stdout
+        self.assertIn("NOTHING CHECKED: no check of the full check is touched by the 1 files changed since", r)
+        self.assertIn("no check reads 1 of the changed files: docs/notes.md", r)
+        self.assertFalse(os.path.exists(self.runs))
         self.write("tests/test_b.py", "import unittest\n\n\nclass B(unittest.TestCase):\n    def test_b(self):\n        self.assertEqual(1, 2)\n")
         r = self.pipe("check", want=1)  # nobody added the new file, and it is seen
         self.assertEqual(["unit~test_b"], self.ran())
@@ -124,7 +129,7 @@ class Checks(SmallBuild):
         self.write("src/value.txt", "42 \n")
         self.commit("one")
         self.assertIn("table", self.pipe("check", "--plan", want=0).stdout.split("of the full check, not run now")[0])
-        r = self.pipe("check", "--plan", "--base", "HEAD", want=0).stdout
+        r = self.pipe("check", "--plan", "--base", "HEAD", want=2).stdout
         self.assertIn("0 of 5 checks", r)
         self.assertIn("there is no commit 'nonsense'", self.pipe("check", "--base", "nonsense", want=4).stdout)
         self.git("branch", "-m", "main", "old")
@@ -136,7 +141,8 @@ class Checks(SmallBuild):
         self.pipe("check", "un*", want=0)
         self.assertEqual(["unit~test_a"], self.ran())
         self.assertIn("Did you mean table", self.pipe("check", "tabel", want=4).stdout)
-        self.pipe("check", "--full", want=0)
+        r = self.pipe("check", "--full", want=0).stdout
+        self.assertIn("not part of this: 1 checks of the tier nightly: slow", r)   # as today's check says that it does not run the native suites
         self.assertEqual(["header", "prog", "says", "table", "unit~test_a"], self.ran())
         self.pipe("check", "--tier", "edit", want=0)
         self.assertEqual(["table"], self.ran())
@@ -162,6 +168,201 @@ class Checks(SmallBuild):
         self.assertIn("does not offer no-such-program", r.stdout)
 
 
+MORE = '''
+schema = 1
+
+[check.beside]
+discover = "data/*/suite.sh"
+name = "path"
+reads = "checks.toml"
+run = "run/slow.sh {path}"
+why = "reads what a list beside it names"
+tier = "full"
+
+[check.listed]
+discover = "tests/test_*.py"
+reads = ["tables/*.txt"]
+run = "run/unit.sh {name}"
+why = "reads what its table names"
+tier = "full"
+
+[check.pin]
+run = "run/slow.sh"
+src = ["sub.commit"]
+why = "the submodule's commit"
+tier = "full"
+
+[check.linked]
+run = "run/slow.sh"
+deps = ["part"]
+why = "every part that was found"
+tier = "full"
+
+[check.outside]
+run = "run/slow.sh"
+src = ["other:*", "tables/*.txt"]
+why = "a folder that nobody gave"
+tier = "full"
+
+[check.finished]
+run = "run/slow.sh"
+src = ["release:*", "docs/release.md"]
+why = "the finished folder"
+tier = "release"
+
+[check.night]
+run = "run/slow.sh"
+src = ["docs/night.md"]
+why = "a long one"
+tier = "nightly"
+'''
+
+
+class Touched(SmallBuild):
+    """Every way a change can hide from the check that should see it. Only planned, not run: the plan says what would run and what not."""
+
+    def setUp(self):
+        super().setUp()
+        self.steps(STEPS + '\n[input.other]\nwhy = "another folder"\n[step.part]\ndiscover = "parts/*.txt"\nrun = "run/slow.sh"\nwhy = "a part"\n'
+                           'kind = "build"\nout = ["*"]\n')
+        self.write("pipeline/checks/a.toml", MORE)
+        self.write("run/unit.sh", '#!/bin/sh -e\nexec python3 -m unittest "tests.$1"\n')
+        self.write("run/slow.sh", "#!/bin/sh\necho slow\n")
+        self.write("data/one/suite.sh", "#!/bin/sh\n")
+        self.write("data/one/checks.toml", 'schema = 1\nreads = ["data/shared/*.csv"]\n')
+        for p in ("data/shared/a.csv", "data/shared/b.csv", "tables/a.txt", "tables/b.txt", "parts/a.txt", "parts/b.txt", "docs/release.md",
+                  "docs/night.md", "tests/test_b.py", "crlf.txt"):
+            self.write(p, "x\n")
+        self.other = f"{self.home}/other"
+        subprocess.run(["git", "init", "-q", self.other], check=True, env={**os.environ, **GIT})
+        for text in ("one", "two"):
+            subprocess.run(["git", "-C", self.other, "commit", "-q", "--allow-empty", "-m", text], check=True, env={**os.environ, **GIT})
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", self.other, "sub")
+        self.commit("the main line")
+        self.git("checkout", "-q", "-b", "work")
+
+    def plan(self, *words, want=0, **env):
+        """({entry: why it runs}, the other lines)"""
+        out = self.pipe("check", "--plan", *words, want=want, **env).stdout.splitlines()
+        runs = {}
+        for line in out[2:] if out[1] == "runs" else []:
+            if not line.startswith("  "):
+                break
+            if " because of " in line:
+                runs[line.split()[0]] = line.partition(" because of ")[2]
+        return runs, "\n".join(out)
+
+    def gone(self, path):
+        os.unlink(f"{self.repo}/{path}")
+
+    def test_a_file_that_went_from_a_list_beside_the_check(self):
+        self.gone("data/shared/a.csv")
+        self.assertEqual({"beside": "data/shared/a.csv is gone"}, self.plan()[0])
+
+    def test_a_file_that_went_from_the_reads_of_a_table(self):
+        self.gone("tables/b.txt")
+        runs, text = self.plan()
+        self.assertEqual({"listed": "tables/b.txt is gone"}, runs)
+        self.assertIn("touched too, but not run, without --input other=DIR: outside", text)
+
+    def test_a_renamed_file(self):
+        self.git("mv", "data/shared/a.csv", "data/shared/z.csv")
+        self.assertEqual({"beside": "data/shared/a.csv is gone"}, self.plan()[0])
+        self.git("mv", "data/shared/z.csv", "data/a.csv")   # now out of every pattern
+        runs, text = self.plan()
+        self.assertEqual({"beside": "data/shared/a.csv is gone"}, runs)
+        self.assertIn("no check reads 1 of the changed files: data/a.csv", text)
+
+    def test_the_commit_of_a_submodule(self):
+        subprocess.run(["git", "-C", f"{self.repo}/sub", "checkout", "-q", "HEAD~1"], check=True, env={**os.environ, **GIT})
+        runs, text = self.plan()
+        self.assertEqual({"pin": "sub.commit"}, runs)
+
+    def test_a_part_of_what_a_check_depends_on_went(self):
+        self.gone("parts/a.txt")
+        self.assertEqual({"linked": "part/a is gone"}, self.plan()[0])
+        self.write("parts/a.txt", "x\n")
+        self.write("parts/c.txt", "x\n")
+        self.assertEqual({"linked": "part/c is new"}, self.plan()[0])
+
+    def test_a_check_that_went(self):
+        self.gone("tests/test_b.py")
+        self.assertIn("checks that are gone since", self.plan(want=2)[1])
+        self.assertIn(": listed/test_b", self.plan(want=2)[1])
+        self.write("tests/test_b.py", "x\n")
+        self.write("pipeline/checks/a.toml", MORE.replace("[check.night]", "[check.evening]"))
+        text = self.plan(want=2)[1]
+        self.assertRegex(text, r"checks that are gone since [^:]*: night(?m:$)")
+        self.assertIn("only in the nightly tier: evening", text)
+
+    def test_what_runs_only_elsewhere_is_named_and_is_no_pass(self):
+        self.write("docs/night.md", "y\n")
+        self.write("docs/release.md", "y\n")
+        text = self.plan(want=2)[1]
+        for line in ("NOTHING CHECKED: no check of the full check is touched by the 2 files", "touched too, but not run, only in the nightly tier: night",
+                     "touched too, but not run, only on a finished release: finished"):
+            self.assertIn(line, text)
+        self.assertNotIn("no check reads", text)
+
+    def test_files_that_nobody_reads(self):
+        self.write("Makefile", "all:\n")   # the root
+        self.write("new/folder/tool.py", "x\n")   # never added to git
+        self.write("tables/a.txt", "y\n")
+        runs, text = self.plan()
+        self.assertEqual({"listed": "tables/a.txt"}, runs)
+        self.assertIn("no check reads 2 of the changed files: Makefile, new/folder/tool.py", text)
+
+    def test_the_script_of_a_check_and_a_mode(self):
+        self.write("run/unit.sh", "#!/bin/sh\n")
+        self.assertEqual({"listed": "run/unit.sh"}, self.plan()[0])
+        self.git("checkout", "-q", "run/unit.sh")
+        self.write("data/shared/a.csv", "x\n", mode=0o755)
+        self.assertEqual({"beside": "data/shared/a.csv"}, self.plan()[0])
+
+    def test_what_gitattributes_makes_of_a_file(self):
+        self.write(".gitattributes", "tables/a.txt text eol=crlf\n")   # the blob is the same, the bytes a step sees are not
+        self.assertEqual({"listed": "tables/a.txt"}, self.plan()[0])
+
+    def test_the_build_image(self):
+        self.write("pipeline/image/built.toml", 'contents = "x"\n')
+        self.assertEqual({"linked": "part/a: the build image changed"}, self.plan(PIPE_SEAL="auto")[0])
+
+    def test_main_was_merged_and_a_file_of_it_undone(self):
+        """Both lines merged each other: there are two commits where they left each other, and against one of them nothing differs."""
+        self.write("tables/a.txt", "of the branch\n")
+        self.commit("branch")
+        branch = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        self.write("data/shared/a.csv", "of main\n")
+        self.commit("main")
+        main = self.git("rev-parse", "HEAD")
+        self.git("merge", "-q", "--no-edit", branch)
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-edit", main)
+        self.git("checkout", "-q", branch, "--", "data/shared/a.csv")
+        self.commit("what main did to this file is undone")
+        self.assertEqual({"beside", "listed"}, set(self.plan()[0]))
+
+    def test_a_merge_of_main_is_no_change_of_the_branch(self):
+        self.write("tables/a.txt", "y\n")
+        self.commit("branch")
+        self.git("checkout", "-q", "main")
+        self.write("data/shared/a.csv", "of main\n")
+        self.commit("main")
+        self.git("checkout", "-q", "work")
+        self.assertEqual({"listed"}, set(self.plan("--base", "main")[0]))   # main went on, so it is not an ancestor: what counts is where they parted
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertEqual({"listed"}, set(self.plan()[0]))
+
+    def test_a_base_whose_step_files_this_pipe_cannot_read(self):
+        self.write("pipeline/steps.toml", "schema = 99\n")
+        self.commit("of another time")
+        self.git("checkout", "-q", "HEAD~1", "--", "pipeline/steps.toml")
+        runs, text = self.plan("--base", "HEAD")
+        self.assertEqual({"beside", "listed", "pin", "linked"}, set(runs))   # all of it counts as new
+        self.assertEqual({"a new entry"}, set(runs.values()))
+
+
 class Fix(Checks):
     def setUp(self):
         super().setUp()
@@ -174,7 +375,7 @@ class Fix(Checks):
     test_a_machine_that_cannot_is_no_red_check = None
 
     def folder(self):
-        return {n: open(f"{self.repo}/gen/{n}", encoding="ascii").read() for n in sorted(os.listdir(f"{self.repo}/gen"))}
+        return {p.name: p.read_text("ascii") for p in sorted(pathlib.Path(self.repo, "gen").iterdir())}
 
     def test_fix_writes_the_files_and_the_check_is_green(self):
         self.assertIn("fix: pipe fix table", self.pipe("check", "table", want=1).stdout)
