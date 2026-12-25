@@ -23,6 +23,10 @@ SIGNER = '''
 import hashlib, json, os, shutil, struct, sys
 kept, word = os.environ["KILN_RELEASE_CACHE"] + "/signed/account", sys.argv[1]
 state = os.environ["SIGNER"]
+print("signing as account-of-somebody")
+if os.listdir(os.environ["XDG_RUNTIME_DIR"]):
+    sys.exit("somebody else's pass lies there")
+open(os.environ["XDG_RUNTIME_DIR"] + "/pass", "w").close()
 if word == "verify":
     sys.exit(any(b"made-up signature" not in open(f, "rb").read() for f in sys.argv[2:]))
 if os.path.exists(state + "/down"):
@@ -286,7 +290,35 @@ class Sign(unittest.TestCase):
     def test_the_signer_does_not_answer(self):
         self.dep({"cook-helper/cook-helpers/kiln-soundcook.exe": pe(b"cook")})
         self.put("state/down", "")
-        self.refused("cook-helper", r"does not answer\n?.*the signer did not sign these 1 file")
+        self.refused("cook-helper", r"^sign: the signer did not sign these 1 file\(s\)\. What it said is on the machine with the keys, in .*/releases/signer/[\d-]+-sign-\d+\.log\.")
+
+    def test_what_the_signer_says_is_not_in_the_steps_log(self):
+        """The log goes to the machine that builds; the signer may name its account, its folders, an address."""
+        self.dep({"cook-helper/cook-helpers/kiln-soundcook.exe": pe(b"cook")})
+        self.put("state/down", "")
+        said = self.run_("cook-helper")[1]
+        self.assertNotRegex(said, "account-of-somebody|does not answer")
+        words = f"{self.t}/releases/signer"
+        self.assertEqual(b"signing as account-of-somebody\nthe signing service does not answer\n", self.read(f"releases/signer/{os.listdir(words)[0]}"))
+        self.assertEqual(0o700, os.stat(words).st_mode & 0o777)
+        os.remove(f"{self.t}/state/down")
+        for n in range(120):
+            self.put(f"releases/signer/20200101-000000-sign-{n:03}.log", "old")
+        self.good("cook-helper")
+        self.assertLessEqual(len(os.listdir(words)), 102)
+        self.assertNotIn("account-of-somebody", self.run_("cook-helper", "--verify")[1])
+
+    def test_which_signature_does_not_verify(self):
+        self.dep({f"rust-stamped-windows-signed/cli/{n}.exe": pe(n.encode()) for n in ("kilnctl", "kiln")})
+        self.good("programs")
+        path = "out/release/sdk/kiln.exe"
+        rows = self.read("out/signed.jsonl").decode()
+        other = self.read(path).replace(b"made-up signature", b"another signature")
+        self.put("out/signed.jsonl", rows.replace(hashlib.sha256(self.read(path)).hexdigest(), hashlib.sha256(other).hexdigest()))
+        self.put(path, other)
+        said = self.run_("programs", "--verify")[1]
+        self.assertRegex(said, "release/sdk/kiln.exe: its signature does not verify")
+        self.assertNotIn("kilnctl.exe", said)
 
     def test_without_the_private_file(self):
         self.dep({"cook-helper/cook-helpers/kiln-soundcook.exe": pe(b"cook")})
@@ -355,6 +387,14 @@ class Sign(unittest.TestCase):
         with open(f"{self.t}/out/updater.pub", "wb") as f:
             f.write(self.read("home/updater.pub"))
         self.assertRegex(self.run_("updater", "--verify")[1], "a launcher would refuse this update")
+
+    def test_updater_without_a_password(self):
+        self.for_updater()
+        os.remove(f"{self.t}/home/updater.key.password")
+        code, text = self.run_("updater")
+        self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
+        self.assertRegex(text, "^sign: the password of the updater's key cannot be read")
+        self.assertNotIn(f"{self.t}/home", text)
 
     def test_updater_with_a_wrong_password(self):
         self.for_updater()

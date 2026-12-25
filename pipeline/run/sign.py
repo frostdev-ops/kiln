@@ -14,6 +14,7 @@ bytes are the same. So a step that is started again gives the same bytes, and no
 
 The private file (KILN_RELEASE_PRIVATE) says where the keys are, never what they are: sign.updater, sign.kept, home. Each step leaves
 signed.jsonl, the lines that `sign_relay.py audit` holds against the finished folder."""
+import contextlib
 import glob
 import json
 import os
@@ -22,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 
@@ -36,6 +38,7 @@ PLUGINS = f"{CARGO}/nsis/x64/Plugins/x86-unicode"
 PYTHON = f"{WORK}/src/.cache/python-win-x64/root"
 NAMES = "pipeline/run/signed-names.txt"
 KEPT_DAYS = 30           # what no release asked for in this time is not kept any longer
+WORDS = 100              # logs of the signer that are kept
 
 # KIND: [(a file or a folder in $PIPE_DEP, what the list calls it, the same in $PIPE_OUT)]. {V} is the release.
 FILES = {
@@ -132,14 +135,25 @@ def asked(kind, version):
 
 
 def signer(p, what, *files):
-    """Runs the private file's command, or authenticode.sh with this word. What the signer says stays in this step's log."""
+    """Runs the private file's command, or authenticode.sh with this word. Returns "", or where its words are if it failed. They stay on this
+    machine: the log of this step goes to the one that builds, and an account's name or an address of the signing service is not for it."""
     env = dict(os.environ)
     if p.get("home"):
         env["HOME"] = p["home"]
     env["KILN_RELEASE_CACHE"] = kept(p)
     key, word = {"sign": ("sign.command", "sign-once"), "verify": ("sign.check", "verify")}[what]
-    done = subprocess.run([*(p.get(key) or ["tools/release/authenticode.sh", word]), *files], env=env, stdin=subprocess.DEVNULL)
-    return done.returncode == 0
+    words = f"{p['state']}/signer"
+    os.makedirs(words, mode=0o700, exist_ok=True)
+    for old in sorted(glob.glob(f"{glob.escape(words)}/*.log"), key=os.path.basename)[:-WORDS]:
+        with contextlib.suppress(FileNotFoundError):   # another signing step tidies too
+            os.remove(old)
+    said = f"{words}/{time.strftime('%Y%m%d-%H%M%S')}-{what}-{os.getpid()}.log"
+    # authenticode.sh keeps its pass for the signing service there: of this call alone, two steps that sign side by side must not write one file
+    room = f"/run/user/{os.getuid()}"
+    with open(said, "ab") as log, tempfile.TemporaryDirectory(prefix="kiln-sign-", dir=room if os.access(room, os.W_OK) else os.environ["TMPDIR"]) as alone:
+        done = subprocess.run([*(p.get(key) or ["tools/release/authenticode.sh", word]), *files], env={**env, "XDG_RUNTIME_DIR": alone},
+                              stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    return f"on the machine with the keys, in {said}" if done.returncode else ""
 
 
 def kept(p):
@@ -171,8 +185,9 @@ def sign(kind, version):
     for i, (_, to, data) in enumerate(todo):   # the signer wants names that end as a program's; each in a folder of its own
         copies.append(f"{os.environ['TMPDIR']}/sign/{i}/{os.path.basename(to)}")
         write(copies[-1], data)
-    if not signer(p, "sign", *copies):
-        stop(f"the signer did not sign these {len(todo)} file(s) (its words are above). Nothing was given out; start the run again when it can")
+    words = signer(p, "sign", *copies)
+    if words:
+        stop(f"the signer did not sign these {len(todo)} file(s). What it said is {words}. Nothing was given out; start the run again when it can")
     rows, used = [], set()
     for (listed, to, data), copy in zip(todo, copies):
         after = read(copy)
@@ -200,8 +215,10 @@ def verify(kind, version):
             bad.append(f"signed.jsonl has another SHA-256 for {to}")
     have = {os.path.relpath(os.path.join(d, n), out) for d, _, names in os.walk(out) for n in names}
     bad += [f"{x} is here, and nobody asked for it" for x in sorted(have - {to for _, to, _ in todo} - {"signed.jsonl"})]
-    if not bad and not signer(release.private(), "verify", *(f"{out}/{to}" for _, to, _ in todo)):
-        bad.append("a signature does not verify (the lines above say which)")
+    p = release.private()
+    if not bad and signer(p, "verify", *(f"{out}/{to}" for _, to, _ in todo)):   # which? one by one now
+        bad = [f"{to}: its signature does not verify. What was said about it is {words}" for _, to, _ in todo if (words := signer(p, "verify", f"{out}/{to}"))] or \
+              ["the signatures did not verify, and one by one they do: start the run again"]
     if bad:
         stop("\n  ".join(["the signed files are not what they must be:", *bad]))
 
@@ -211,6 +228,10 @@ def verify(kind, version):
 def updater(version):
     p, dep, rows = release.private(), os.environ["PIPE_DEP"], []
     key, pol = p["sign.updater"], policy("updater", version)
+    try:
+        password = read(key + ".password").decode().rstrip("\n")
+    except OSError as e:
+        raise PipeError(f"sign: the password of the updater's key cannot be read, it is in the file sign.updater names, with .password behind it: {e.strerror}", "INFRA") from None
     for x in map(json.loads, read(f"{dep}/sign-setup-direct/signed.jsonl").splitlines()):   # only a setup that this run signed
         pol.made[x["out"]] = x["path"]
     tauri = f"{os.environ['TMPDIR']}/launcher"
@@ -227,7 +248,7 @@ def updater(version):
             stop(f"REFUSED: {why}")
         local = f"{os.environ['TMPDIR']}/{os.path.basename(name)}"
         write(local, data)
-        env = dict(os.environ, TAURI_SIGNING_PRIVATE_KEY_PASSWORD=read(key + ".password").decode().rstrip("\n"))
+        env = dict(os.environ, TAURI_SIGNING_PRIVATE_KEY_PASSWORD=password)
         r = subprocess.run([f"{tauri}/node_modules/.bin/tauri", "signer", "sign", "-f", key, "--app-version", release.build_id(version), local],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         if r.returncode or not os.path.exists(local + ".sig"):
