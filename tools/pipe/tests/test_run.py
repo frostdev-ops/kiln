@@ -124,6 +124,18 @@ class ASmallBuild(SmallBuild):
         self.assertEqual(["./run/x.sh", "./src/value.txt"], got["files"])
         self.assertEqual((["header"], ["cc"]), (got["deps"], got["caches"]))
 
+    def test_only_a_lab_step_gets_the_parts(self):
+        self.write("run/parts.sh", '#!/bin/sh\necho "${PIPE_PARTS-none}" >"$PIPE_OUT/said"\n')
+        self.steps("".join(f'[step.{k}]\nrun = "run/parts.sh"\nwhy = "says where the parts are"\nkind = "{k}"\nout = ["said"]\n' for k in ("lab", "check"))
+                   + '[target.both]\nwhy = "both"\nsteps = ["lab", "check"]\n')
+        self.pipe("run", "both", want=0)
+        said = {}
+        for k in ("lab", "check"):
+            sha = self.result(k)["outputs"][0]["sha256"]
+            with open(f"{self.store}/blob/{sha[:2]}/{sha}", encoding="utf-8") as f:
+                said[k] = f.read().strip()
+        self.assertEqual({"lab": f"{self.store}/part", "check": "none"}, said)
+
 
 class WhatThePersonSees(SmallBuild):
     def test_status_fits_one_screen_and_begins_with_the_answer(self):

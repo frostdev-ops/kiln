@@ -103,6 +103,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
 | `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
+| `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` (`/k/part`), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it |
@@ -147,6 +148,7 @@ out (else `INFRA`) and without changes (else `BROKEN`).
 `exit` is null when the step never started or did not end by itself. `seal` is `docker` or `none`. `tests` may be null. A finding always has `message`.
 `tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log}`.
 `digest` is the SHA-256 of the outputs' `[path, mode, sha256]` lines as canonical JSON. Labs add `facts controls parts health evidence`.
+A lab step talks to its server over 127.0.0.1 and needs no network: a container without one (`--network none`) has a loopback of its own.
 
 | Verdict | Exit | Meaning | |
 |---|---|---|---|

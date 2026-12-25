@@ -59,6 +59,7 @@ class Limits:
     stop: threading.Event   # set: end the step at once
     net: bool = False
     alive: str = ""         # a file to hold locked (flock, shared) while anything of the step may live: who takes over the run waits for it
+    parts: str = ""         # the store's folder of parts, writable: only for a step of kind lab
 
 
 @dataclasses.dataclass
@@ -89,6 +90,8 @@ def run_step(step, view, out, limits):
         os.symlink(folder, f"{caches}/{name}")
     env = {**limits.env, "HOME": limits.home, "TMPDIR": limits.tmp, "PIPE_SRC": view.src, "PIPE_DEP": view.dep, "PIPE_IN": view.inputs,
            "PIPE_OUT": out, "PIPE_CACHE": caches, "PIPE_REPORT": limits.report}
+    if limits.parts:
+        env["PIPE_PARTS"] = limits.parts
     ram_mb = max(16, int(limits.ram_gb * 1024))
     # The watcher ends a step that is over its limit. The kernel's own limit lies a little higher, for what grows faster than
     # it looks: a kill by the kernel shows up in counters of the whole machine, which other people's jobs may read.
@@ -580,7 +583,8 @@ class Engine:
             v, must = self._lay_view(t, view, f"{work}/view")
             limits = Limits(cores=cores, ram_gb=ram, limit_s=s.limit_s, env=self._env(s, cores, ram), log=self.run.new_log(s.name),
                             caches={c: self.store.cache(c, keys.this_machine(self.machine.name)) for c in s.cache}, tmp=f"{work}/tmp",
-                            home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net, alive=self.run.alive_path)
+                            home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net, alive=self.run.alive_path,
+                            parts=f"{self.store.root}/part" if s.kind == "lab" else "")
             began = formats.now()
             e = run_step(s, v, f"{work}/out", limits)
             if s.verify and e.why == "exit" and e.exit == 0:
