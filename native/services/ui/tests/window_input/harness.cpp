@@ -56,6 +56,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_client_game_input.h"
 #include "services/kiln_playerstate.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_input.h"
@@ -4069,10 +4070,14 @@ KilnResult KILN_CALL fake_scan(const KilnEntity*, uint32_t, uint32_t, KilnPlayer
     return KILN_OK;
 }
 KilnPlayerStateApi g_fake_players{};
+KilnClientGameInputApi g_fake_game_input{};
+bool g_has_game_input = false;
+KilnResult KILN_CALL fake_movement(KilnGameInputMovement*) { return KILN_OK; }
 const void* KILN_CALL share_service(KilnStr name, uint32_t) {
     const std::string n(name.ptr, name.len);
     if (n == KILN_CLIENT_SERVICE) return &g_fake_client;
     if (n == KILN_PLAYERSTATE_SERVICE) return &g_fake_players;
+    if (n == KILN_CLIENT_GAME_INPUT_SERVICE && g_has_game_input) return &g_fake_game_input;
     return nullptr;
 }
 void screen(uint8_t ui_state, uint8_t hud) {
@@ -4240,6 +4245,36 @@ void input_shares() {
     check(got[0] == "00ff mouse 0 0 0 0", "share: ... and the older one decides again:%s", join(got).c_str());
     kui::input_table()->share_end(first);
     check(!live_shares() && motion_and_click() == as_it_is, "share: all given back");
+    share_teardown(before);
+}
+
+// The movement input's share: kiln.client.game_input writes it, kiln.ui.input says whose it is.
+void movement_shares() {
+    const KilnApi before = share_setup();
+    const KilnUiInputApi* t = kui::input_table();
+    KilnUiShare s{};
+    s.size = sizeof s;
+    s.what = KILN_UI_SHARE_MOVEMENT;
+    s.move_x = 0.5f;
+    s.move_y = -1.0f;
+    KilnHandle h = 0;
+    float xy[2] = {};
+    g_has_game_input = false;
+    check(t->share_take(61, &s, &share_ended, nullptr, &h) == KILN_ERR_UNAVAILABLE && !h,
+          "share: movement without kiln.client.game_input is refused");
+    g_fake_game_input.header = {sizeof g_fake_game_input, KILN_CLIENT_GAME_INPUT_VERSION};
+    g_fake_game_input.movement = &fake_movement;
+    g_has_game_input = true;
+    check(t->share_movement(xy) == KILN_ERR_NOT_FOUND && t->share_take(61, &s, &share_ended, nullptr, &h) == KILN_OK && h,
+          "share: movement taken");
+    check(t->share_movement(xy) == KILN_OK && xy[0] == 0.5f && xy[1] == -1.0f, "share: the movement kiln.client.game_input writes");
+    screen(KILN_UI_STATE_PLAY, 5);
+    check(t->share_movement(xy) == KILN_ERR_NOT_FOUND, "share: none while a game screen is open");
+    playing();
+    check(t->share_movement(xy) == KILN_OK, "share: back in play");
+    t->share_end(h);
+    check(t->share_movement(xy) == KILN_ERR_NOT_FOUND && !live_shares(), "share: given back");
+    g_has_game_input = false;
     share_teardown(before);
 }
 
@@ -4433,6 +4468,7 @@ int main(int argc, char** argv) {
     pad_back_in_menu();
     owned_key_game_saw();
     input_shares();
+    movement_shares();
     pad_shares();
     mouse_captured();
     kui::keys_unsubscribe(kiln_ui_h);
