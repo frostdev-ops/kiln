@@ -120,6 +120,8 @@ public sealed partial class CopiesLabMod
 
     // ---- reading a body ----
 
+    // A pose as the distance between every two of the body's animation slots, so it does not matter where the body stands
+    // or which way it faces (slot places are read relative to its origin and turn with it)
     private static float[]? Bones(EntityId e)
     {
         var b = World.ReadBytes(e, "ServerAnimationGraphSlotComponent");
@@ -128,7 +130,12 @@ public sealed partial class CopiesLabMod
         var p = new float[n * 3];
         for (var s = 0; s < n; s++)
             for (var r = 0; r < 3; r++) p[s * 3 + r] = BitConverter.ToSingle(b, 0x20 + s * 48 + (9 + r) * 4);
-        return p;
+        var apart = new float[n * (n - 1) / 2];
+        var k = 0;
+        for (var i = 0; i < n; i++)
+            for (var j = i + 1; j < n; j++)
+                apart[k++] = MathF.Sqrt((p[i * 3] - p[j * 3]) * (p[i * 3] - p[j * 3]) + (p[i * 3 + 1] - p[j * 3 + 1]) * (p[i * 3 + 1] - p[j * 3 + 1]) + (p[i * 3 + 2] - p[j * 3 + 2]) * (p[i * 3 + 2] - p[j * 3 + 2]));
+        return apart;
     }
 
     private static uint StateNow(EntityId e)
@@ -139,15 +146,15 @@ public sealed partial class CopiesLabMod
 
     private static float[] Read(EntityId e) => Bones(e) ?? throw new InvalidOperationException($"{e} has no animation slots on the server");
 
-    /// <summary>The slot farthest from every place it had in any of <paramref name="seen"/>: how far, metres.</summary>
+    /// <summary>The distance between two slots that is farthest from every value it had in any of
+    /// <paramref name="seen"/>: how far, metres.</summary>
     private static double Away(List<float[]> seen, float[] now)
     {
         var far = 0.0;
-        for (var i = 0; i + 2 < now.Length; i += 3)
+        for (var i = 0; i < now.Length; i++)
         {
             var near = double.MaxValue;
-            foreach (var p in seen)
-                near = Math.Min(near, Math.Sqrt(Math.Pow(now[i] - p[i], 2) + Math.Pow(now[i + 1] - p[i + 1], 2) + Math.Pow(now[i + 2] - p[i + 2], 2)));
+            foreach (var p in seen) near = Math.Min(near, Math.Abs(now[i] - p[i]));
             far = Math.Max(far, near);
         }
         return far;
@@ -219,7 +226,7 @@ public sealed partial class CopiesLabMod
         var floor = Floor(p.Noise);
         if (!p.Ok) { Check(false, $"{name} ({a.What}): refused: {p.Refused}"); return; }
         Check(p.Asked > 0, $"{name} ({a.What}): the graph was asked for its id on {p.Asked} steps; the lease ended {p.Ends}");
-        Check(p.Moved > floor, $"{name}: a slot got {F(p.Moved)} m from everywhere the idle had it (the idle itself gets {F(p.Noise)} m, so more than {F(floor)} m counts)");
+        Check(p.Moved > floor, $"{name}: a distance between two slots got {F(p.Moved)} m from everywhere the idle had it (the idle itself gets {F(p.Noise)} m, so more than {F(floor)} m counts)");
         Check(!p.StillAsked && p.After < floor, $"{name}: after it the body is back to {F(p.After)} m of the idle and the graph {(p.StillAsked ? "STILL asks for it" : "asks for it no more")}");
     }
 
@@ -239,12 +246,11 @@ public sealed partial class CopiesLabMod
 
     // ---- two bodies side by side: something the idle can't give ----
 
-    /// <summary>The farthest any slot of one body is from the same slot of the other (slots are in the body's own space).</summary>
+    /// <summary>How much the distance between two slots differs from one body to the other, at most, metres.</summary>
     private static double Apart(float[] a, float[] b)
     {
         var far = 0.0;
-        for (var i = 0; i + 2 < a.Length && i + 2 < b.Length; i += 3)
-            far = Math.Max(far, Math.Sqrt(Math.Pow(a[i] - b[i], 2) + Math.Pow(a[i + 1] - b[i + 1], 2) + Math.Pow(a[i + 2] - b[i + 2], 2)));
+        for (var i = 0; i < a.Length && i < b.Length; i++) far = Math.Max(far, Math.Abs(a[i] - b[i]));
         return far;
     }
 
@@ -282,7 +288,7 @@ public sealed partial class CopiesLabMod
         var both = await Pair(v, w, a, Plant("wrongclip") && wrong is not null ? wrong : a);
         var one = await Pair(v, w, a, null);
         var none = await Pair(v, w, null, null);
-        Info($"{name}: metres between the same slots of two villagers (median, worst of 16 steps): both asked {F(both.Median)} {F(both.Worst)}, one asked {F(one.Median)} {F(one.Worst)}, neither {F(none.Median)} {F(none.Worst)}");
+        Info($"{name}: two villagers differ by (metres between two slots; median, worst of 16 steps): both asked {F(both.Median)} {F(both.Worst)}, one asked {F(one.Median)} {F(one.Worst)}, neither {F(none.Median)} {F(none.Worst)}");
         Check(both.Ok && both.Median <= 0.05, $"{name}: two villagers asked for it hold the same pose: {F(both.Median)} m apart ({both.Refused})");
         Check(one.Ok && one.Median > 0.1 && one.Median > both.Median * 3, $"{name}: one asked for it and one left idle do not: {F(one.Median)} m apart ({one.Refused})");
     }
@@ -292,7 +298,7 @@ public sealed partial class CopiesLabMod
         var floor = Floor(p.Noise);
         if (!p.Ok) { Check(false, $"{name} ({a.What}): refused: {p.Refused}"); return; }
         Check(p.Asked > 0, $"{name} ({a.What}): the graph was asked for its id on {p.Asked} steps; the lease ended {p.Ends}");
-        Info($"{name}: a slot got {F(p.Moved)} m from everywhere its own idle had it (the idle itself gets {F(p.Noise)} m)");
+        Info($"{name}: a distance between two slots got {F(p.Moved)} m from everywhere its own idle had it (the idle itself gets {F(p.Noise)} m)");
         Check(!p.StillAsked && p.After < floor, $"{name}: after it the body is back to {F(p.After)} m of the idle and the graph {(p.StillAsked ? "STILL asks for it" : "asks for it no more")}");
     }
 
@@ -324,17 +330,11 @@ public sealed partial class CopiesLabMod
         else Check(false, "the replacing mod's state is not declared (see the boot lines)");
 
         var home = Pos(_bot);
-        var v = await Put(Townfolk, home with { X = home.X + 14 });
-        await Steps(120);
-        Villagers.Of(v)?.Stay();
-        Hold(v);
+        var v = await Stand(Townfolk, home, 14, 0);
         await Steps(120);
         var (first, noise) = await Rest(v);
-        Info($"a townfolk {v}: {first[0].Length / 3} slots, the idle gets {F(noise)} m from itself, plays {Villagers.Of(v)?.AnimationGraph}");
-        var w = await Put(Townfolk, home with { X = home.X + 14, Z = home.Z + 3 });
-        await Steps(120);
-        Villagers.Of(w)?.Stay();
-        Hold(w);
+        Info($"a townfolk {v}: {first[0].Length} pairs of slots, the idle gets {F(noise)} m from itself, plays {Villagers.Of(v)?.AnimationGraph}");
+        var w = await Stand(Townfolk, home, 14, 3);
         await Steps(120);
         var names = new[] { "warshout", "highguard", "kneel", "clocked", "stride", "packwave" };
         for (var i = 0; i < names.Length; i++)
@@ -376,15 +376,12 @@ public sealed partial class CopiesLabMod
             var again = (await At(0)).Max(f => Away(zero, f));
             var apart = (await At(Plant("leave") ? 0 : 1)).Max(f => Away(zero, f));
             Check(apart > Math.Max(0.05, again * 2),
-                $"the blend's two ends put a slot {F(apart)} m apart (held at 0 a second time: {F(again)} m, so more than {F(Math.Max(0.05, again * 2))} m counts)");
+                $"the blend's two ends change a distance between slots by {F(apart)} m (held at 0 a second time: {F(again)} m, so more than {F(Math.Max(0.05, again * 2))} m counts)");
         }
 
         // templates pointed elsewhere
-        var copy = await Put("CL_Townfolk_Copy", home with { X = home.X + 18 });
+        var copy = await Stand("CL_Townfolk_Copy", home, 14, -3);
         await Steps(150);
-        Villagers.Of(copy)?.Stay();
-        Hold(copy);
-        await Steps(90);
         var copyGraph = Villagers.Of(copy)?.AnimationGraph;
         Info($"CL_Townfolk_Copy plays {copyGraph}");
         if (_anims.TryGetValue("warshout", out var shout))
@@ -433,19 +430,18 @@ public sealed partial class CopiesLabMod
         }
 
         var home = Pos(_bot);
-        var copy = await Put(Plant("nograph") ? Vukah : "CL_Vukah_Thrower", home with { X = home.X + 30 });
-        await Steps(60);
-        Hold(copy);
-        await Steps(120);
+        var copy = await Stand(Plant("nograph") ? Vukah : "CL_Vukah_Thrower", home, 12, -12);
+        await Steps(90);
+        var at = Pos(copy);
+        await Rest(copy);
+        Info($"the copy before its throw: {Where(copy, at, home.Y)}");
         _anims.TryGetValue("still", out var still);
         // planted "stillclip": the idle-only state stands in for rock-throw, so the movement check is seen to fail
         var thrown = Plant("stillclip") && still is not null ? still : a;
         Judge("rock-throw on the copy", thrown, await Play(copy, thrown, 130));
         // spawned after the throws, well away: a rock thrown at its neighbour would end it
-        var plain = await Put(Vukah, home with { X = home.X + 30, Z = home.Z + 24 });
-        await Steps(60);
-        Hold(plain);
-        await Steps(120);
+        var plain = await Stand(Vukah, home, 16, 14);
+        await Steps(90);
         NotMoved("the same asked of a Vukah on the game's graph", await Play(plain, a, 130));
         if (still is not null)
         {
@@ -459,11 +455,8 @@ public sealed partial class CopiesLabMod
         // a villager on the copy of the villagers' graph
         if (_anims.TryGetValue("cheer", out var c))
         {
-            var v = await Put("CL_Townfolk_Copy", home with { X = home.X + 14 });
+            var v = await Stand("CL_Townfolk_Copy", home, 14, 0);
             await Steps(150);
-            Villagers.Of(v)?.Stay();
-            Hold(v);
-            await Steps(90);
             Judge("cheer on a villager of the copy", c, await Play(v, c));
         }
         Info($"the lid's copy (a state entered from one state only): {(_graphs.TryGetValue("lid", out var lid) ? $"{lid} served: {PlayerAnimStates.AnimationGraph(lid) is not null}" : "not cooked")}");

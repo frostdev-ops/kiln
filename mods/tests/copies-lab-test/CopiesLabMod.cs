@@ -142,6 +142,31 @@ public sealed partial class CopiesLabMod : Mod
         return e;
     }
 
+    // The ground round the bot has drops a body can fall into and die: a body is put where it still stands 90 steps later
+    private async Task<EntityId> Stand(string template, WorldPosition home, double dx, double dz)
+    {
+        foreach (var (x, z) in new[] { (dx, dz), (-dx, dz), (dz, dx), (dz, -dx), (-dx, -dz), (-dz, dx), (-dz, -dx), (dx / 2, dz / 2 - 4), (-dx / 2, 4 - dz / 2) })
+        {
+            var at = home with { X = home.X + x, Z = home.Z + z };
+            var e = await Put(template, at);
+            Hold(e);
+            Villagers.Of(e)?.Stay();
+            await Steps(90);
+            if (Standing(e, at, home.Y)) return e;
+            Info($"{template} does not stay {F(x)},{F(z)} from the bot: {Where(e, at, home.Y)}");
+            if (World.Exists(e)) Spawn.Destroy(e);
+        }
+        throw new InvalidOperationException($"no place round the bot holds {template}");
+    }
+
+    private static bool Standing(EntityId e, WorldPosition at, double level) =>
+        World.Exists(e) && World.Transform(e) is { } t && Math.Abs(t.Position.Y - level) < 0.8 && at.DistanceTo(t.Position) < 1.2
+        && !(Combat.TryGetHealth(e, out var h) && h.Dead);
+
+    private static string Where(EntityId e, WorldPosition at, double level) =>
+        !World.Exists(e) || World.Transform(e) is not { } t ? "gone"
+        : $"{F(at.DistanceTo(t.Position))} m from where it was put, {F(t.Position.Y - level)} m above the bot's ground{(Combat.TryGetHealth(e, out var h) && h.Dead ? ", dead" : "")}";
+
     private void Clear()
     {
         foreach (var e in _spawned)

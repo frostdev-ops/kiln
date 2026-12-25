@@ -166,9 +166,7 @@ public sealed partial class CopiesLabMod
     private async Task Aggro()
     {
         var home = Pos(_bot);
-        var e = await Put(Vukah, home with { X = home.X + 30 });
-        Creatures.Of(e).AiEnabled = false;
-        await Steps(90);
+        var e = await Stand(Vukah, home, 10, -6);
         static string Hex(byte[]? b) => b is null ? "none" : Convert.ToHexString(b);
         var before = TemplateBytes(e, "Aggro");
         var own = World.ReadBytes(e, "DynamicAggro");
@@ -208,28 +206,36 @@ public sealed partial class CopiesLabMod
     private async Task Prompts()
     {
         var home = Pos(_bot);
-        var e = await Put(Vukah, home with { X = home.X + 3 });
-        Creatures.Of(e).AiEnabled = false;  // held where it is put
-        await Steps(90);
+        var (sx, sz) = (1, 0);
+        EntityId e = default;
+        WorldPosition At(double away) => home with { X = home.X + sx * away, Z = home.Z + sz * away };
+        async Task<bool> Move(double want)
+        {
+            var moved = await Teleport.To(e, At(want));
+            await Steps(45);
+            var d = World.Exists(e) ? Pos(_bot).DistanceTo(Pos(e)) : -1;
+            var ok = moved.Ok && Standing(e, At(want), home.Y) && Math.Abs(d - want) < 0.3;
+            if (!ok) Info($"at {want} m that way: {Where(e, At(want), home.Y)}{(moved.Ok ? "" : $" ({moved.Reason})")}");
+            return ok;
+        }
+        // a straight line from the bot with ground the creature stands on at all three distances
+        var found = false;
+        foreach (var (x, z) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+        {
+            (sx, sz) = (x, z);
+            e = await Put(Vukah, At(3));
+            Creatures.Of(e).AiEnabled = false;  // held where it is put
+            await Steps(90);
+            if (Standing(e, At(3), home.Y) && await Move(5.5) && await Move(6.5) && await Move(3)) { found = true; break; }
+            if (World.Exists(e)) Spawn.Destroy(e);
+        }
+        if (!found) { Check(false, "no flat line from the bot holds a creature at 3, 5.5 and 6.5 m"); return; }
+
         var handled = 0;
         var options = new OfferOptions { RangeMeters = (byte)(Plant("range") ? 5 : 4) };
         Check(Offers.TryAdd(e, null, OfferVerbs.Inspect, _ => handled++, out var why, options), $"a prompt on {e}: {why}");
         bool Lit() => Reflected.Component(e, "InteractionOfferRuntime") is { } o && o.Get<bool>("isOffered");
         Info($"lit at first: {await Until(Lit, 300)}");
-
-        async Task Move(double want)
-        {
-            var offset = want;
-            for (var i = 0; i < 4; i++)
-            {
-                var moved = await Teleport.To(e, home with { X = home.X + offset });
-                await Steps(45);
-                var at = Pos(_bot).DistanceTo(Pos(e));
-                Info($"moved for {want} m: now {F(at)} m ({(moved.Ok ? "ok" : moved.Reason)})");
-                if (Math.Abs(at - want) < 0.2) break;
-                offset *= want / at;  // uneven ground
-            }
-        }
 
         async Task Press(string what)
         {
@@ -243,9 +249,9 @@ public sealed partial class CopiesLabMod
         }
 
         await Press("plain");
-        await Move(5.5);
+        Check(await Move(5.5), "the creature stands at 5.5 m");
         await Press("near");
-        await Move(6.5);
+        Check(await Move(6.5), "the creature stands at 6.5 m");
         await Press("far");
         await Press("far-again");
         Offers.Remove(e);
