@@ -35,6 +35,11 @@ def counts(record, start):
     return out
 
 
+def errors_of_others(record):
+    """Kiln's error lines without the one about the mod that fails on purpose."""
+    return [x for n in record.starts() for x in seen.errors(record.log(n)) if "[gate-shroudforge-fault] on_update failed: " not in x]
+
+
 def _enshwicks_log(record, start):
     try:
         return record.file(start, "enshwick.log").read_text(encoding="utf-8", errors="replace").splitlines()

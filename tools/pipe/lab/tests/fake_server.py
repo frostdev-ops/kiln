@@ -213,7 +213,8 @@ class Server:
                 continue
             if data and data[:2] == nt.MAGIC:
                 self.frame(data, addr)
-        self.save(stop=True)
+        if self.how.get("loaders") != "unsaved":
+            self.save(stop=True)
         self.play("[app] Trigger gameflow shutdown, exit: Ctrl_C")
         sys.exit(self.how.get("exit", 0))
 

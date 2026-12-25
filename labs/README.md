@@ -267,7 +267,7 @@ Before a release goes out, its finished files have to pass the labs `labs/gate-*
 | `gate-update` | files of the last release that stay behind and break the new one; settings that go |
 | `gate-storage` | the extra storage that lost items on the way between two servers (0.2.0-dev.33.32) |
 | `gate-weapon-hits` | hits that were lost beside mods that listen to them (0.2.0-dev.33.31) |
-| `gate-loaders` | EML, ShroudForge and Enshwick mods that do not load any more |
+| `gate-loaders` | EML, ShroudForge and Enshwick mods that do not load any more, a ShroudForge mod with a mistake that takes the others or the server down, and a server with such mods that does not stop well |
 | `gate-own-mods` | our published mods that do not load beside each other, and a villager that a mod asked for something and that stood still without a reason (0.2.0-dev.33.33) |
 
 `gate-self-update` and its kind are no labs with a game in them but steps of the same target: the last released launcher and the last `kilnctl` update themselves and a server to the new
