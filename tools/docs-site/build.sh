@@ -5,6 +5,7 @@
 # the release puts the folder into <release>/sdk/api/, putting it online
 # is the owner's decision. filterConfig.yml leaves out what DocFX cannot take (it says why).
 #   KILN_OUT=<build dir> tools/docs-site/build.sh [<site folder>]   -> <site folder>/index.html
+# KILN_DOCS_STAGE=<folder> takes another stage, with Kiln.TestKit's and Kiln.Host's files in it (release.sh's preflight).
 # The site folder defaults to $KILN_OUT/docs-site; an existing one is replaced only when it holds a site from here.
 # The tool goes into $KILN_OUT/tools (dotnet tool install, from NuGet). Generated files stay out of the repository: the
 # config is copied to $KILN_OUT/docs-work, where docfx writes api/ and docfx.log.

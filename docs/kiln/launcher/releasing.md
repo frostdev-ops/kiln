@@ -451,9 +451,12 @@ FILE` must exist and not be empty; a first line other than `# Kiln <name>` and a
 `docs/kiln/release-notes/<version>.md` exists are warnings), ShroudForge's source with the submodules inside it
 (`lib/sf-source.sh --check`; a new worktree has none), `VERSION` in the commit, the API gate and
 `KILN_API_BASELINE`, the agent API index, and the doc gate: the managed projects with a `PublicAPI.Shipped.txt` (the
-SDK's assemblies) are built for their XML docs as `pack.sh` builds them, in `<work>/preflight` from an export of their
-own, then `tools/docs-site/build.sh --gate-only` with `KILN_DOCS_STRICT=1` judges them (about two minutes). The
-assemble step still builds the site strictly; the preflight finds the same names an hour earlier.
+SDK's assemblies) are built for their XML docs as `pack.sh` builds them, from an export of their own in
+`<work>/preflight`. That one build serves the index and the doc gate. The gate is the modding site's own strict build
+(`tools/docs-site/build.sh`, `KILN_DOCS_STRICT=1`) into `<work>/preflight/site`, and the assemble step copies that site
+into the folder when its stamp (`docs-site`: this commit, every byte) holds, else builds it there. With `--preflight-only`
+only the gate runs (`--gate-only`). `KILN_DOCS_ONCE=0`: the index and the gate each have a build of their own and the site
+is built in the assemble step, as before.
 `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` runs the preflight alone: it needs
 no updater key, takes no `KILN_GLIBC_DIR` lock, leaves `--out` alone and does not touch a build in `--work` that
 `--resume` could go on with (its log: `<work>/preflight.log`).
@@ -885,13 +888,13 @@ parameter, and `undocumented-baseline.txt` is empty.
 - `release.sh` builds the modding site with `KILN_DOCS_STRICT=1`: `tools/docs-site/build.sh` fails before `docfx build` on a
   name that has no summary and is not in `tools/docs-site/undocumented-baseline.txt`. The baseline names nothing (it had
   4,777 names at dev.24): write the doc comment, do not add the name. `KILN_DOCS_STRICT=0` makes the gate a warning, only
-  for looking at a tree that has gaps. The preflight runs the same gate before anything is compiled (the SDK's
-  assemblies built for their XML docs in `<work>/preflight`, then `--gate-only`): a gap stops the release in its first
-  minutes, not after an hour (`--preflight-only` runs it alone).
+  for looking at a tree that has gaps. That build runs in the preflight ("The preflight" above): a gap stops the release in
+  its first minutes, not after an hour (`--preflight-only` runs the gate alone).
 - Not gaps (left out by `undocumented.py`, as the compiler leaves them out): a record's `Equals`, `GetHashCode`,
   `ToString`, `==`, `Deconstruct` and copy constructor, a delegate's constructor and `Invoke`/`BeginInvoke`/`EndInvoke`, the
   generated `Kiln.Ecs` types. Experimental (`[KILNX...]`) members are checked like any other.
-- Tests: `python3 -I tools/docs-site/test_undocumented.py`, `test_record_params.py` and `test_build.py`.
+- Tests: `python3 -I tools/docs-site/test_undocumented.py`, `test_record_params.py` and `test_build.py`; the release's side
+  (one build, a gap stops it, whose site the folder gets): `python3 -I tools/release/test_release_gates.py`.
 
 **The drift checks** (`tools/docs-site/drift.py`, `tools/check.sh` stage `drift`, a second or two, no build) hold the docs and
 the skill to the code:
