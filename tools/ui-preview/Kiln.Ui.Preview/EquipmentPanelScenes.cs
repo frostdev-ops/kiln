@@ -12,8 +12,10 @@ internal static unsafe class EquipmentPanelScenes
         var screen = new GameScreen(GameUiState.Play, HudScreen.Character, ScreenKind.Character, 0, null, 0, 1);
         EquipmentPanel.CharacterTab = static () => (1, 1);  // the game's menu, on its Character tab in this very frame
         EquipmentPanel.CurrentScreen = () => screen;
+        Plates.MenuStatus(false);  // over the game's menu, not Kiln's
         r.Owned.Add(new Undo(() =>
         {
+            Plates.MenuStatus(true);
             EquipmentPanel.Tick(screen, false);
             PlayerStorageMirror.ResetForTests();
             (EquipmentPanel.CharacterTab, EquipmentPanel.CurrentScreen) = (tab, current);
