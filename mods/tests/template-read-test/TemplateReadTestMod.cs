@@ -69,6 +69,7 @@ public sealed class TemplateReadTestMod : Mod
     // ---- the game's memory ----
 
     private static unsafe byte* World_ => (byte*)((delegate* unmanaged[Cdecl]<nint>)(*(nint*)(_table + 160)))();
+    private static unsafe bool HasWorld => World_ != null;
     private static unsafe byte* Registry => *(byte**)(World_ + Storage);
     private static unsafe ulong Types => *(ulong*)(Registry + 0x10);
     private static unsafe byte* TypeInfo(int t) => *(byte**)(Registry + 8) + t * 0x100;
@@ -118,6 +119,7 @@ public sealed class TemplateReadTestMod : Mod
     private async Task Run()
     {
         Table();
+        if (!HasWorld) { Check(false, "kiln.world has no server world here (kiln.log says why)"); return; }
         var transform = TypeOf("CurrentTransform");
         if (Types is < 400 or > 2000 || transform < 0) { Check(false, $"this build's component registry isn't where the lab looks ({Types} types)"); return; }
 
