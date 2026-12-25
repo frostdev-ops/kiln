@@ -81,16 +81,15 @@ public static class Appearance
     /// <param name="character">A player's or a villager's entity, e.g. <c>Client.LocalPlayer</c>.</param>
     /// <returns>The look; null when this game cannot tell: no such character here, not set up yet, a dedicated server, or a
     /// game build on which its entities cannot be read. Not seen in a running game yet.</returns>
-    /// <exception cref="InvalidOperationException">As <see cref="WorldConcurrent.ReadBytes"/>: not in a mod's code.</exception>
+    /// <exception cref="InvalidOperationException">Not in a mod's code on the game's main thread (<see cref="Client.Tick"/>,
+    /// <see cref="Client.Post"/>) or on the tick, and not in a Kiln task.</exception>
     [ClientOnly]
     public static CharacterLook? ClientOf(EntityId character)
     {
         if (character.IsNone || !Client.IsClient) return null;
-        var opened = WorldConcurrent.Open(character, WorldKind.Client);
-        if (!opened.IsOk) return null;
         Span<byte> setup = stackalloc byte[CharacterLook.ComponentSize];
-        var read = WorldConcurrent.ReadBytes(opened.Value, "CharacterSetup", setup);
-        return Seen(read.Status == ReadStatus.Ok && read.Written == setup.Length, setup);
+        var read = WorldConcurrent.TryReadClient("Appearance.ClientOf", character, "CharacterSetup", setup);
+        return Seen(read, setup);
     }
 
     // all zero is a setup the game has not filled yet, not a look

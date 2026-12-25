@@ -121,7 +121,8 @@ public static unsafe class ClientPlaces
     /// empty, false while it still holds its loot, null when this client cannot tell (the chest is not loaded here, it is
     /// not a loot chest of the world, or the game's entities cannot be read on this build). A chest outside the loaded area
     /// is unknown, never "not looted". The game's main thread. Since 1.0.</summary>
-    /// <exception cref="InvalidOperationException">Not in a mod's code on the game's main thread, or a Kiln task.</exception>
+    /// <exception cref="InvalidOperationException">Not in a mod's code on the game's main thread (<see cref="Client.Tick"/>,
+    /// <see cref="Client.Post"/>) or on the tick, and not in a Kiln task.</exception>
     /// <example><code>
     /// if (ClientPlaces.IsChestLooted(chest) == false)
     ///     compass.Add("Not looted yet", at);
@@ -130,14 +131,11 @@ public static unsafe class ClientPlaces
     public static bool? IsChestLooted(EntityId chest)
     {
         if (chest.IsNone || Client.LocalPlayer.IsNone) return null;
-        var opened = WorldConcurrent.Open(chest, WorldKind.Client);
-        if (!opened.IsOk) return null;
         Span<byte> node = stackalloc byte[4], state = stackalloc byte[2];
         // a loot chest of the world has a loot node (0 on a pearl clam) beside the game's "is empty" state
-        var loot = WorldConcurrent.ReadBytes(opened.Value, "SceneLootNodeId", node);
-        var empty = WorldConcurrent.ReadBytes(opened.Value, "InventoryEmptyState", state);
-        return Looted(loot.Status == ReadStatus.Ok && loot.Written == node.Length,
-            empty.Status == ReadStatus.Ok && empty.Written == state.Length, state);
+        var loot = WorldConcurrent.TryReadClient("ClientPlaces.IsChestLooted", chest, "SceneLootNodeId", node);
+        var empty = loot && WorldConcurrent.TryReadClient("ClientPlaces.IsChestLooted", chest, "InventoryEmptyState", state);
+        return Looted(loot, empty, state);
     }
 
     // InventoryEmptyState {toggleVFX, isEmpty}; GreeneyeDS's Worst Map trusts isEmpty only beside a set toggleVFX.

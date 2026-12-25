@@ -376,6 +376,24 @@ public static unsafe partial class WorldConcurrent
         return info.Status <= EcsReadConstants.Unsupported ? (ReadStatus)info.Status : StatusOf(rc, "WorldConcurrent.Validate");
     }
 
+    // For the reads of a joined client (Appearance.ClientOf, ClientPlaces.IsChestLooted): a Client.Tick handler and
+    // Client.Post run on the client world's own thread, which is not the tick the public members ask for, so a mod there
+    // reads the client world as well. True with into filled: the entity is here and its component has exactly that size.
+    internal static bool TryReadClient(string api, EntityId id, string component, Span<byte> into)
+    {
+        var owner = Caller(api, clientThread: true);
+        var opened = OpenForService(owner, id, WorldKind.Client);
+        if (!opened.IsOk) return false;
+        var r = RefOf(opened.Value);
+        var t = Members();
+        if (t == null) return false;
+        fixed (byte* p = into)
+        {
+            var (status, required) = Copy(t, owner, &r, Hash(component), p, (uint)into.Length, false);
+            return status == ReadStatus.Ok && required == into.Length;
+        }
+    }
+
     /// <summary>The first <c>sizeof(T)</c> bytes of the entity's <paramref name="component"/> (the whole component is
     /// copied and verified). <see cref="ReadStatus.SizeMismatch"/> when the component is smaller than <c>T</c>.</summary>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <c>default</c>, or no component name.</exception>
@@ -692,10 +710,10 @@ public static unsafe partial class WorldConcurrent
     private static ReadStatus QuietOnTick(uint worldKind) => worldKind == (uint)WorldKind.Server ? ReadStatus.Busy : ReadStatus.Unsupported;
 
     // The owner the read is for: the task's, or the mod's on the tick. Everything else is refused.
-    private static ulong Caller(string api)
+    private static ulong Caller(string api, bool clientThread = false)
     {
         if (TaskExecutionScope.Current is { } run) return run.OwnerId;
-        if (Backend.Current.IsTickThread)
+        if (Backend.Current.IsTickThread || (clientThread && TaskBackend.Current is { OnClientMainThread: true }))
         {
             if (ModContext.CurrentMod is { } mod) return mod.Owner;
             throw new InvalidOperationException($"{api} needs a mod: call it from a mod's code on the tick, or inside a Kiln task");
