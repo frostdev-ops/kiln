@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The commits a release makes, written with git's own objects: no working tree is touched, and the same receipt always gives
+the same commit, so a step that was killed makes it again instead of a second one.
+
+  publish_git.py closing REPO TOP MAIN VERSION DAY MADE AUTHOR OUT      the roadmap says "released"
+  publish_git.py public PRIVATE COMMIT REPO BASE VERSION MADE AUTHOR OUT PATTERN…   the public site gets the listed files
+  publish_git.py check-public PRIVATE COMMIT REPO BASE NEW -- PATTERN… -- UNLISTED…
+  publish_git.py words LISTS.json NAME=REPO:FROM..TO… -- FILE…           no such word in commit messages and texts
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, f"{HERE}/../../pipe")
+import release  # noqa: E402
+
+ROADMAP = "tools/release/roadmap/roadmap.json"
+
+
+class Fail(Exception):
+    pass
+
+
+class Git:
+    def __init__(self, repo, author="", made=""):
+        self.repo = repo
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        if author:
+            m = re.fullmatch(r"(.+?) <([^<>]+)>", author)
+            if not m:
+                raise Fail("author in the private file must be \"Name <address>\"")
+            for who in ("AUTHOR", "COMMITTER"):
+                self.env.update({f"GIT_{who}_NAME": m[1], f"GIT_{who}_EMAIL": m[2], f"GIT_{who}_DATE": made})
+
+    def __call__(self, *args, data=None, ok=(0,), raw=False, **env):
+        r = subprocess.run(["git", "-C", self.repo, *args], input=data, capture_output=True, env={**self.env, **env})
+        if r.returncode not in ok:
+            raise Fail(f"git {' '.join(args)[:120]} failed: {r.stderr.decode(errors='replace').strip()[-400:]}")
+        return r.stdout if raw else r.stdout.decode("utf-8", "surrogateescape").strip()
+
+    def has(self, commit):
+        return subprocess.run(["git", "-C", self.repo, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, env=self.env).returncode == 0
+
+    def holds(self, old, new):
+        """Is `old` in the history of `new`?"""
+        return subprocess.run(["git", "-C", self.repo, "merge-base", "--is-ancestor", old, new], capture_output=True, env=self.env).returncode == 0
+
+    def files(self, commit):
+        out = {}
+        for line in self("ls-tree", "-r", "-z", "--full-tree", commit).split("\0"):
+            if line:
+                meta, path = line.split("\t", 1)
+                mode, _, blob = meta.split()
+                out[path] = (mode, blob)
+        return out
+
+    def commit(self, base, changes, message, *more_parents):
+        """`base` with {path: (mode, blob) or None} changed, as a commit. `base` itself if that changes nothing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            index = {"GIT_INDEX_FILE": f"{tmp}/index"}
+            self("read-tree", base, **index)
+            lines = "".join(f"{mode} {blob}\t{path}\0" if new else f"0 {'0' * 40}\t{path}\0"
+                            for path, new in sorted(changes.items()) for mode, blob in [new or ("", "")])
+            self("update-index", "-z", "--index-info", data=lines.encode("utf-8", "surrogateescape"), **index)
+            tree = self("write-tree", **index)
+        if tree == self("rev-parse", f"{base}^{{tree}}") and not more_parents:
+            return base
+        parents = [x for p in (base, *more_parents) for x in ("-p", p)]
+        return self("commit-tree", tree, *parents, "-F", "-", data=message.encode())
+
+
+def keep(out, value):
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(value, f)
+    print(json.dumps(value))
+
+
+def closing(repo, top, main, version, day, made, author, out):
+    git = Git(repo, author, made)
+    for c in (top, main):
+        if not git.has(c):
+            raise Fail(f"{c[:12]} is not in the local clone of Kiln: git fetch there")
+    base = top
+    if not git.holds(main, top):  # others' work landed after the build: it stays, the release is merged into it
+        r = subprocess.run(["git", "-C", repo, "merge-tree", "--write-tree", "--name-only", main, top], capture_output=True, text=True, env=git.env)
+        if r.returncode:
+            raise Fail(f"main moved after the build and does not merge with it by itself ({', '.join(r.stdout.splitlines()[1:6])}): merge main into the "
+                       "release branch by hand, then prepare again")
+        base = git("commit-tree", r.stdout.split()[0], "-p", main, "-p", top, "-F", "-", data=f"Merge the release of Kiln {version}\n".encode())
+    with tempfile.TemporaryDirectory() as tmp:
+        path = f"{tmp}/roadmap.json"
+        with open(path, "wb") as f:
+            f.write(git("cat-file", "blob", f"{base}:{ROADMAP}", raw=True))
+        r = subprocess.run([sys.executable, "-I", f"{HERE}/../roadmap.py", "--source", path, "ship", version, "--date", day], capture_output=True, text=True)
+        if r.returncode:
+            raise Fail(f"roadmap.py ship: {(r.stderr or r.stdout).strip()}")
+        blob = git("hash-object", "-w", path)
+    commit = git.commit(base, {ROADMAP: ("100644", blob)}, f"Kiln roadmap: {version} released\n")
+    git("update-ref", f"refs/pipe/release/{version}", commit)
+    keep(out, {"commit": commit, "base": base, "main": main, "day": day})
+
+
+def listed(git, commit, patterns):
+    return {p: v for p, v in git.files(commit).items() if any(re.search(x, p) for x in patterns)}
+
+
+def public(private, commit, repo, base, version, made, author, out, *patterns):
+    """File by file, never commit by commit: nothing of the private history gets near the public clone."""
+    src, git = Git(private), Git(repo, author, made)
+    if not git.has(base):
+        raise Fail(f"{base[:12]} is not in the local clone of the public site: git fetch there")
+    want, have = listed(src, commit, patterns), listed(git, base, patterns)
+    changes = {p: None for p in have if p not in want}
+    for p, (mode, blob) in want.items():
+        if have.get(p) != (mode, blob):
+            if git("hash-object", "-w", "--stdin", data=src("cat-file", "blob", blob, raw=True)) != blob:
+                raise Fail(f"{p} did not arrive as it is")
+            changes[p] = (mode, blob)
+    new = git.commit(base, changes, f"Kiln {version}: release data, roadmap, release notes, the agent skill\n")
+    git("update-ref", f"refs/pipe/release/{version}", new)
+    keep(out, {"private": commit, "public": new, "files": len(changes)})
+
+
+def check_public(private, commit, repo, base, new, patterns, unlisted):
+    """check-site-public: what would be pushed to the public site is made of the listed files only, byte for byte."""
+    src, git = Git(private), Git(repo)
+    bad = []
+    if git.has(commit):
+        bad.append(("", "the private site's commits are in the public clone: a push could take them along. Make a fresh clone of the public site"))
+    if new != base and git("rev-list", "--parents", "-n", "1", new).split()[1:] != [base]:
+        bad.append(("", f"{new[:12]} is not one commit on the public main {base[:12]}"))
+    want, have, old = listed(src, commit, patterns), git.files(new), git.files(base)
+    for p in sorted(set(have) | set(old)):
+        if have.get(p) != old.get(p) and not any(re.search(x, p) for x in patterns):
+            bad.append((p, "it changes, but it is not on the list of public files"))
+    for p, v in sorted(want.items()):
+        if have.get(p) != v:
+            bad.append((p, "it is not byte for byte the private site's"))
+    for p in sorted(have):
+        if have[p] != old.get(p) or p in want:
+            text = git("cat-file", "blob", have[p][1], raw=True).decode("utf-8", "replace")
+            bad += [(p, f"it names an unlisted page (entry {i} of public.unlisted)") for i, x in enumerate(unlisted, 1) if re.search(x, text, re.I)]
+    return bad
+
+
+def words(lists, ranges, files):
+    """check-commit-words. A finding never repeats the word: the lists are private, and what a check prints gets copied around."""
+    with open(lists, encoding="utf-8") as f:
+        lists = json.load(f)
+    texts = []
+    for r in ranges:
+        name, rest = r.split("=", 1)
+        repo, span = rest.rsplit(":", 1)
+        git = Git(repo)
+        texts += [(f"commit {c[:12]} of {name}", git("show", "-s", "--format=%B", c), True) for c in git("rev-list", span).split()]
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            texts.append((os.path.basename(path), f.read(), False))
+    bad = []
+    for where, text, message in texts:
+        for kind in ("attribution", "banned", "unpublished"):
+            if kind == "attribution" and not message:
+                continue
+            for i, x in enumerate(lists[kind], 1):
+                bad += [(where, f"line {n} matches entry {i} of words.{kind}") for n, line in enumerate(text.splitlines(), 1) if re.search(x, line, re.I)]
+    print(f"{len(texts)} texts looked at: {sum(m for *_, m in texts)} commit messages, {len(files)} files")
+    return bad
+
+
+def findings(bad, what):
+    for where, text in bad:
+        print(f"{where or what}: {text}")
+    if bad:
+        release.report("FAIL", f"{bad[0][0] or what}: {bad[0][1]}" + (f" (and {len(bad) - 1} more)" if bad[1:] else ""),
+                       [{"file": w, "message": t} if w else {"message": t} for w, t in bad])
+        return 1
+    return 0
+
+
+def split(args):
+    parts = [[]]
+    for a in args:
+        if a == "--":
+            parts.append([])
+        else:
+            parts[-1].append(a)
+    return parts
+
+
+def main(argv):
+    what, *a = argv
+    if what == "closing":
+        closing(*a)
+    elif what == "public":
+        public(*a)
+    elif what == "check-public":
+        first, patterns, unlisted = split(a)
+        return findings(check_public(*first, patterns, unlisted), "the public site's commit")
+    elif what == "words":
+        first, files = split(a)
+        return findings(words(first[0], first[1:], files), "")
+    else:
+        raise Fail(f"publish_git.py {what}: unknown")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Fail as e:
+        release.report("FAIL", str(e))
+        print(f"REFUSE: {e}")
+        sys.exit(1)
