@@ -58,8 +58,8 @@ class MadeUp(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PIPE_", "GIT_")) or k == "PIPE_SCOPES"}
         return {**env, **GIT, "PIPE_STORE": self.store, "PIPE_RUNS": self.runs, "PIPE_MACHINE": "box", "PIPE_CLASS": "test", **more}
 
-    def pipe(self, *args, want=None, timeout=60, cwd=None, **env):
-        """Runs the command. want: the exit code it must have."""
+    def pipe(self, *args, want=None, timeout=200, cwd=None, **env):
+        """Runs the command. want: the exit code it must have. timeout: only for one that hangs, a full machine is slow."""
         r = subprocess.run([sys.executable, f"{PIPE}/pipe", *args], cwd=cwd or self.repo, env=self.env(**env), text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         if want is not None and r.returncode != want:
@@ -70,7 +70,7 @@ class MadeUp(unittest.TestCase):
         """The same command with a line of Python run first: for what no step can bring about."""
         code = f"import sys, runpy; sys.path.insert(0, {PIPE!r}); import execute; {change}; sys.argv[0] = {PIPE + '/pipe'!r}; runpy.run_path(sys.argv[0], run_name='__main__')"
         return subprocess.run([sys.executable, "-c", code, *args], cwd=self.repo, env=self.env(**env), text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=60)
+                              stderr=subprocess.STDOUT, timeout=200)
 
     def result(self, step, run=None):
         """The result of a step in the newest run (or the one named)."""
