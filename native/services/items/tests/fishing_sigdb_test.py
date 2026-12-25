@@ -8,7 +8,7 @@ and every layout constant uniquely on each supplied server and client executable
 damaging any required symbol turns fishing.catch_count off cleanly (fail-closed). The fields that tell a fish from a boot
 (fishing_fields.h, read by name from the game's reflection) must be there too, with the sizes the code asks for.
 
---measured takes every game build Kiln has measured (static copies in the build machines' cache).
+--measured DIR takes every game build in DIR (server-*/enshrouded_server.exe and client-*/enshrouded.exe).
 
 Static input files only; never launches or modifies an executable.
 """
@@ -27,7 +27,6 @@ from sigdb_check import Resolver  # noqa: E402
 import sides  # noqa: E402
 from kfc.refl import TypeDb, extract  # noqa: E402
 
-BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 FEATURE = "fishing.catch_count"
 REQUIRED_SYMBOLS = (
     "fishing/WaitForLootFish",
@@ -149,11 +148,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--server", type=Path, action="append", default=[])
     ap.add_argument("--client", type=Path, action="append", default=[])
-    ap.add_argument("--measured", action="store_true")
+    ap.add_argument("--measured", type=Path, metavar="DIR")
     args = ap.parse_args()
     if args.measured:
-        args.server += sorted(BIN.glob("server-*/enshrouded_server.exe"))
-        args.client += sorted(BIN.glob("client-*/enshrouded.exe"))
+        args.server += sorted(args.measured.glob("server-*/enshrouded_server.exe"))
+        args.client += sorted(args.measured.glob("client-*/enshrouded.exe"))
+        if not args.server or not args.client:
+            ap.error(f"--measured: no server and client builds in {args.measured}")
     if not args.server and not args.client:
         print("SKIP fishing.catch_count sigdb check: supply --server and/or --client static exe copies")
         return 0
