@@ -44,6 +44,7 @@ public sealed partial class PlayerStorageStoreTests
             InGame.Clear();
             PlayersTable[1] = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&Status;
             PlayersTable[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, uint, uint*, int>)&List;
+            PlayersTable[3] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&Get;
             CharactersTable[1] = (nint)(delegate* unmanaged[Cdecl]<uint*, int>)&CharacterStatus;
             CharactersTable[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&ByHandle;
             Table(typeof(Players), (nint)PlayersTable);
@@ -159,12 +160,22 @@ public sealed partial class PlayerStorageStoreTests
         {
             *count = (uint)InGame.Count;
             var i = 0;
-            foreach (var id in InGame.Keys)
-            {
-                var row = (uint*)(rows + 224 * i++);
-                (row[1], row[2], row[3], row[7]) = (id, id - 1, 2, 64 + id);  // Entity, Slot, State: in game, Handle
-                ((ulong*)row)[5] = 1;                                         // AccountId
-            }
+            foreach (var id in InGame.Keys) Fill(rows + 224 * i++, id);
+            return 0;
+        }
+
+        private static void Fill(byte* player, uint id)
+        {
+            var row = (uint*)player;
+            (row[1], row[2], row[3], row[7]) = (id, id - 1, 2, 64 + id);  // Entity, Slot, State: in game, Handle
+            ((ulong*)row)[5] = 1;                                         // AccountId
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Get(uint entity, byte* player)
+        {
+            if (!InGame.ContainsKey(entity)) return 2;  // not found
+            Fill(player, entity);
             return 0;
         }
 

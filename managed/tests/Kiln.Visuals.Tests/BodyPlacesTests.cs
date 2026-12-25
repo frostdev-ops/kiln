@@ -527,6 +527,7 @@ public sealed class BodyPlacesTests : IDisposable
     [InlineData(true)]
     public void What_a_mod_set_before_the_key_is_joined_with_the_saved_look(bool pumped)
     {
+        AppearanceRuntime.Pump(1);   // the world runs already
         Spawn(P, Preset().Look);
         _host.Keys.Remove(P.Value);
         if (pumped) AppearanceRuntime.Pump(1);

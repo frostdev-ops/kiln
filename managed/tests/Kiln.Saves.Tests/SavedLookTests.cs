@@ -49,6 +49,19 @@ public sealed class SavedLookTests : IDisposable
     }
 
     [Fact]
+    public void Reading_one_writes_nothing()
+    {
+        const string more = """{"Hair": 7, "Parts": {"Tail": 3}, "OfANewerKiln": {"a": 1}}""";
+        Put(more);
+        Assert.Equal(7u, _looks.LoadOverlay(Hero)!.Hair);
+        Assert.Equal(more, Raw());
+        _h.Save(1);
+        _h.Restart(1, new FakeInstanceWorld(), tick: false);
+        Assert.Contains("OfANewerKiln", Raw());
+        Assert.Contains("Tail", Raw());
+    }
+
+    [Fact]
     public void Emptying_the_look_keeps_it_too()
     {
         Put(Newer);
