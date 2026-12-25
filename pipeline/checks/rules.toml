@@ -44,7 +44,7 @@ fixes    = ["docs/kiln/modding/registries/*.md", "docs/re/game-functions.md", "m
 src      = ["schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
             "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
             "docs/kiln/modding/**",
-            "docs/re/game-functions.md", "tools/registrygen/**"]
+            "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json"]
 tier     = "edit"
 class    = "pure"
 est_s    = 2
@@ -87,7 +87,7 @@ why      = "the gear bonus table's outputs are current"
 
 [check.bundle-components]
 run      = "pipeline/run/python-test.py tools/release/test_stage_bundle.py"
-src      = ["tools/release/**", "tools/package/**", "regmap/**", "sigdb/**", "schema/**", "crates/kiln-manage/src/**", "native/CMakeLists.txt",
+src      = ["tools/release/**", "tools/package/**", "tools/sigport/sides.py", "regmap/**", "sigdb/**", "schema/**", "crates/kiln-manage/src/**", "native/CMakeLists.txt",
             "native/plugins/*/CMakeLists.txt", "native/services/*/CMakeLists.txt", "native/core/abi/*.h", "native/core/src/profile.h",
             "managed/Kiln.Api/Mods.cs", "mods/Kiln.Admin/kiln.mod.json", "agent/skills/kiln-modding/references/versions.md",
             "tools/deploy-server.sh", "VERSION"]
@@ -145,11 +145,13 @@ why      = "no game value is compiled in: each comes from the build's data, or i
 
 [check.capdeps]
 run      = "pipeline/run/rule.py --find '^capdeps: ERROR' --warn '^capdeps: WARN' tools/capdeps/capdeps.py"
+fix      = "pipeline/run/generate.py tools/capdeps/capdeps.py --fix"
+fixes    = ["sigdb/capabilities/*.json", "sigdb/capabilities/anchors/*.json"]
 src      = ["sigdb/**", "tools/capdeps/*", "native/**", "managed/**", "regmap/**", "schema/**", "crates/**", "docs/**", "mods/**", "gpl/**", "tools/**",
             "launcher/src/**", "launcher/src-tauri/**", "templates/**", "runner/**"]
 tier     = "full"
 class    = "pure"
-est_s    = 2
+est_s    = 9
 owner    = "game data"
 protects = "that a capability says what it rests on in the game"
 why      = "the capability manifest names code that is there (sigdb/capabilities)"
