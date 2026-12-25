@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import shutil
 import signal
@@ -27,6 +28,8 @@ CORES_A_LAB = 3              # 1.4 to 2.2 measured
 ROOM_S = 900.0               # how long a scenario waits for its turn on this machine
 PORTS = range(23000, 23400, 2)   # below what the system gives out by itself (32768 and up)
 PORTS_HELD = Path(f"/tmp/kiln-lab-ports-{os.getuid()}")  # one for the whole machine: ports are, whatever folders a runner uses
+RIGHTS = ("canKickBan", "canAccessInventories", "canEditWorld", "canEditBase", "canExtendBase")
+GROUPS = {"Admin": True, "Visitor": False}  # a bot of the group admin gets the first, one of least the second. Without groups the game lets everybody in as a guest
 KEEPER = Path(__file__).with_name("keeper.py")
 CRASH_MB = 64                # so much of a start's crash reports is kept, the newest first
 CONTROL = "a control channel for bots"
@@ -275,7 +278,8 @@ class Bench:
         (self.folder / "logs").mkdir(exist_ok=True)
         q, lab = self.ports
         self.put("enshrouded_server.json", dict(name=f"lab {self.scenario.id}", saveDirectory="./savegame", logDirectory="./logs", ip="127.0.0.1", queryPort=q,
-                                                slotCount=max(4, len(self.scenario.players)), voiceChatMode="Proximity", enableVoiceChat=False, enableTextChat=True))
+                                                slotCount=max(4, len(self.scenario.players)), voiceChatMode="Proximity", enableVoiceChat=False, enableTextChat=True,
+                                                userGroups=[dict(name=name, password=secrets.token_hex(8), **{r: may for r in RIGHTS}, reservedSlots=0) for name, may in GROUPS.items()]))
         self.put("kiln/config/network.json", dict(labPort=lab))
         had = seen_json(self.folder / "kiln/kiln.json")
         self.put("kiln/kiln.json", {**had, "server": {**had.get("server", {}), "policy": "any"}})

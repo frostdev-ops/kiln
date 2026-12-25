@@ -209,7 +209,8 @@ class Server:
 
     def op_join(self, q):
         i = len(self.bots) + 1
-        self.bots[i] = dict(id=i, name=q["name"], group=q["group"], phase="Connecting", entity=0, reason="", at=[10.0, 20.0, 30.0], items=[])
+        rights = [g["canKickBan"] for g in load("enshrouded_server.json", {}).get("userGroups", [])]  # as the game: without groups nobody is an admin
+        self.bots[i] = dict(id=i, name=q["name"], admin=q["group"] == "admin" and any(rights), phase="Connecting", entity=0, reason="", at=[10.0, 20.0, 30.0], items=[])
         return dict(id=i)
 
     def bot(self, q):
@@ -258,7 +259,7 @@ class Server:
             return dict(found=True, done=True, output=[word[1]])
         if word[0] not in ("lab", "admin"):
             return dict(found=False)
-        if word[0] == "admin" and b["group"] != "admin":
+        if word[0] == "admin" and not b["admin"]:
             return dict(found=True, denied=True)
         if word[1:2] == ["note"]:
             self.world["note"] = word[2]

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import time
@@ -167,6 +168,23 @@ id = "it has two bandages"
 expect = "item_count(bag, \\"Consumable_Bandage_T1\\") == 2 and said(\\"lab hello\\") == 1 and count(\\"bot.left\\", \\"who == 'A'\\") == 1"
 ''')
         self.assertEqual(r["verdict"], "PASS", said)
+
+    def test_who_may_run_an_admin_command(self):
+        """The rights come from the user groups in the server's settings. Without any the game lets everybody in as a guest."""
+        text = HITS.split("[[step]]")[0].replace("lab-agent", "labbot-test") + '''
+[[step]]
+who = "A"
+do = "command"
+line = "admin hello"
+until = { line = "SAID", within_s = 5 }
+[[fact]]
+id = "it ran"
+expect = 'said("admin hello") == 1'
+'''
+        r, said = self.lab(text)
+        self.assertEqual(r["verdict"], "PASS", said)
+        _, said = self.lab(re.sub(r'(kind\s*= "bot")', r'\1\ngroup = "least"', text))
+        self.assertRegex(said, r"BROKEN .*A may not run /admin hello: its group is 'least'")
 
 
 if __name__ == "__main__":
