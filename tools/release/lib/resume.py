@@ -134,6 +134,8 @@ RELEASE_ONLY = (
     "pipeline/run/third-party-compiler.py", "pipeline/run/updater-key.sh",
     "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py", "tools/release/linux-build/start-*",
     "tools/release/linux-build/ends-with-caller.sh",
+    # the labs on real servers (the word gate)
+    "labs/**", "pipeline/run/gate-*", "pipeline/run/last-release.py",
 )
 UNKNOWN = -1
 

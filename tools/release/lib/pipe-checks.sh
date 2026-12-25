@@ -2,9 +2,10 @@
 # The release's checks side by side: release.sh sources this in its stage "checks" when KILN_PIPE_STAGES has the word checks
 # (docs/kiln/launcher/releasing.md, "The checks side by side"). pipe_checks fills results=() with the same lines as run_checks of
 # checks.sh, from `pipe run release-checks`: every line but a PASS comes back as a FAIL. The steps are in pipeline/checks/.
+# With the word gate the labs on real servers (`pipe run release-gate`, pipeline/checks/gate.toml) are more such lines.
 
-# Files in which this checkout may be newer than the released commit: the release tools and the pipeline itself.
-pipe_checks_tools=(':(exclude)tools/release' ':(exclude)tools/pipe' ':(exclude)pipeline' ':(exclude)tools/test-nexus-disabled.sh'
+# Files in which this checkout may be newer than the released commit: the release tools, the pipeline itself and the labs.
+pipe_checks_tools=(':(exclude)labs' ':(exclude)tools/release' ':(exclude)tools/pipe' ':(exclude)pipeline' ':(exclude)tools/test-nexus-disabled.sh'
   ':(exclude)docs/kiln/launcher/releasing.md')
 
 # Prints why this build needs the checks of checks.sh; nothing if the steps fit it.
@@ -23,14 +24,19 @@ pipe_checks_refused() {
   fi
 }
 
-# in this release's own work folder: a run holds a copy of the release's files (about 2 GB) until it ends
-pipe_env() {
+pipe_gate() { [[ " ${KILN_PIPE_STAGES:-} " == *" gate "* ]]; }
+# in this release's own work folder: a run holds a copy of the release's files (about 2 GB) until it ends.
+# The gate has journals of its own, since it runs beside the checks. A server that gets its time late misses blows, so the labs go first.
+pipe_env() {   # [TARGET]
   export PIPE_STORE=$work/pipe/store PIPE_RUNS=$work/pipe/runs KILN_BUILD_HOME=$HOME
+  if [[ ${1:-} == release-gate ]]; then export PIPE_RUNS=$work/pipe/gate-runs PIPE_FIRST=gate-lab; fi
   export KILN_SECRET_FILES=$key.password:$key:${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}:$HOME/.config/kiln-release/nexus.env
 }
 pipe_run() (   # TARGET ARG...
-  pipe_env
-  cd "$repo" && exec tools/pipe/pipe run "$1" --here "${@:2}"
+  pipe_env "$1"
+  more=()
+  [[ $1 != release-gate ]] || more=(--keep-going)   # it is over in minutes: all that is red, not only the first
+  cd "$repo" && exec tools/pipe/pipe run "$1" --here "${more[@]}" "${@:2}"
 )
 # once per machine; a release on a rented machine gets the images from the one that starts it. Without them two checks say so.
 pipe_images() {
@@ -54,41 +60,55 @@ pipe_checks_early() {
   ) >"$early_dir/checks.txt" 2>&1 &
   early_pid=$!
   note "checks: they begin when their files are finished, beside the build (log: $early_dir/checks.txt)"
+  if pipe_gate; then
+    (
+      pipe_env release-gate
+      cd "$repo"
+      exec setpriv --pdeathsig TERM tools/pipe/pipe run release-gate --here --keep-going --input "release=$early_dir/release" --stages "$early_dir/lists"
+    ) >"$early_dir/gate.txt" 2>&1 &
+    early_gate_pid=$!
+    note "gate: the labs begin when the runtime is finished, beside the build (log: $early_dir/gate.txt)"
+  fi
 }
-# The end of that run: its lines in $work/checks/release-checks.results. Fails when it gave no answer about the files of the finished folder.
-pipe_checks_wait() {
+# pipe_wait TARGET PID LOG: the end of such a run, its lines in $work/checks/TARGET.results. Fails when it gave no answer about the files of the
+# finished folder.
+pipe_wait() {
   local rc=0 why
-  if early_failed; then end_tree "$early_pid"; fi
-  wait "$early_pid" || rc=$?
-  early_pid=""
+  if early_failed; then end_tree "$2"; fi
+  wait "$2" || rc=$?
   early_failed && return 1   # early_give_up has said why
-  cp "$early_dir/checks.txt" "$work/checks/release-checks.txt"
-  why=$(pipe_lines release-checks "$rc" "$early_since" "$out" "$early_dir/lists/folder.json" 2>&1) && return
-  note "the checks beside the build gave no answer: $(tail -1 <<<"$why") (see $early_dir/checks.txt). They run again, on the finished folder"
+  cp "$3" "$work/checks/$1.txt"
+  why=$(pipe_lines "$1" "$rc" "$early_since" "$out" "$early_dir/lists/folder.json" 2>&1) && return
+  note "the checks beside the build gave no answer: $(tail -1 <<<"$why") (see $3). They run again, on the finished folder"
   return 1
 }
 # pipe_lines TARGET EXIT_CODE SINCE [FOLDER LIST]: a run's lines into $work/checks/TARGET.results, what it printed into the log
 pipe_lines() {
   sed 's/^/  | /' "$work/checks/$1.txt" >>"$log" || true # it is there for people; the lines come from the run's own files
-  (pipe_env; python3 -I "$lib/pipe_checks.py" "$repo/tools/pipe" "$1" "$2" "$3" "$work/checks" "$log" "${@:4}") >>"$log"
+  (pipe_env "$1"; python3 -I "$lib/pipe_checks.py" "$repo/tools/pipe" "$1" "$2" "$3" "$work/checks" "$log" "${@:4}") >>"$log"
 }
 
 pipe_checks() {
-  local why rc since target early=0
+  local why rc since target answered=" "
   why=$(pipe_checks_refused)
   if [[ -n $why ]]; then
     note "the checks run one after another, not in tools/pipe: $why"
-    [[ -z ${early_pid:-} ]] || { end_tree "$early_pid"; early_pid=""; }
+    # shellcheck disable=SC2086
+    end_tree ${early_pid:-} ${early_gate_pid:-}
+    early_pid="" early_gate_pid=""
     # shellcheck source=../checks.sh
     source "$here/checks.sh"
     run_checks
+    ! pipe_gate || results+=("FAIL  the labs of the release gate did not run: they are for a release, and this is $why")
     return
   fi
   rm -rf "$work/checks" && mkdir -p "$work/checks"
-  if [[ -n ${early_pid:-} ]] && pipe_checks_wait; then early=1; else pipe_images; fi
-  for target in release-checks ${rpm:+check-rpm}; do
+  if [[ -n ${early_pid:-} ]] && pipe_wait release-checks "$early_pid" "$early_dir/checks.txt"; then answered+="release-checks "; else pipe_images; fi
+  if [[ -n ${early_gate_pid:-} ]] && pipe_wait release-gate "$early_gate_pid" "$early_dir/gate.txt"; then answered+="release-gate "; fi
+  early_pid="" early_gate_pid=""
+  for target in release-checks ${rpm:+check-rpm} $(! pipe_gate || echo release-gate); do
     rc=0 since=$(date +%s.%N)
-    if ((!early)) || [[ $target != release-checks ]]; then
+    if [[ $answered != *" $target "* ]]; then
       pipe_run "$target" --input "release=$out" >"$work/checks/$target.txt" 2>&1 || rc=$?
       pipe_lines "$target" "$rc" "$since" 2>>"$log" || { results+=("FAIL  $target gave no results: tools/pipe ended with $rc (see $log)"); continue; }
     fi

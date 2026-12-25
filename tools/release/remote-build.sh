@@ -50,9 +50,10 @@ done
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9.]+)?$ ]] || die "a release version, not '$version' (a test build for the beta channel: release.sh here)"
 for v in KILN_GLIBC_DIR KILN_API_BASELINE KILN_SITE_DIR KILN_NEXUS_ENABLED; do [[ -n ${!v:-} ]] || die "$v is not set"; done
 for w in ${KILN_PIPE_STAGES:-}; do   # (as release.sh asks there, before the machine is made ready for it)
-  [[ $w == files || ($w == checks && -x $repo/tools/pipe/pipe) ]] \
-    || die "KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks, when the checkout has tools/pipe)"
+  [[ $w == files || (($w == checks || $w == gate) && -x $repo/tools/pipe/pipe) ]] \
+    || die "KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks and gate, when the checkout has tools/pipe)"
 done
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || die "KILN_PIPE_STAGES: the word gate goes with checks"
 runner=${KILN_REMOTE:-hz2} tools=${KILN_REMOTE_TOOLS:-/mnt/Dongus/kiln-wave/tools} test=${KILN_REMOTE_TEST:-}
 [[ $runner =~ ^hz[1-5]$ && -x $tools/$runner ]] || die "no runner $runner"
 for d in "$out" "$work" "$KILN_GLIBC_DIR"; do [[ $d == /mnt/?*/?* ]] || die "$d: --out, --work and KILN_GLIBC_DIR have to be under /mnt/"; done
@@ -191,10 +192,10 @@ build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
   [[ -z $overlay ]] || echo "KILN_RELEASE_OVERLAY=$overlay"
   echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
-  # (the second and third line: the build's switches back to the way before, =0)
+  # (the second and third line: the build's switches back to the way before, =0; KILN_LAB_GAME: a folder with the game's server on that machine)
   for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL \
       KILN_ONE_SOLUTION KILN_LAUNCHER_COMPILE_ONCE KILN_SIGN_ONCE \
-      KILN_SETUP_STORE_RUNTIME KILN_DOCS_ONCE KILN_GATES_BACKGROUND; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
+      KILN_SETUP_STORE_RUNTIME KILN_DOCS_ONCE KILN_GATES_BACKGROUND KILN_LAB_GAME; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
 } | on "cat >'$rin/env'"
 
 # ---------------------------------------------------------------- 3: the build there, the signatures here
@@ -252,9 +253,10 @@ if ! fetch_folder "$base/$name/out" "$vm_work" "$full" "$got" "$r"; then
 fi
 mkdir -p "$work/symbols" "$work/api-index-xml"
 pull --delete "$host:$vm_work/symbols/" "$work/symbols/" || die "the native symbols did not come over (--resume fetches them again)"
-rm -rf -- "$r/start-ubuntu22"
+rm -rf -- "$r/start-ubuntu22" "$r/gate"
 ((early)) || { rm -rf -- "$work/api-index-xml" && mkdir -p "$work/api-index-xml"; }
 pull "$host:$vm_work/checks/start-ubuntu22" "$r/" 2>/dev/null || true
+pull "$host:$vm_work/checks/gate" "$r/" 2>/dev/null || true   # what the labs that were not green left behind
 pull --prune-empty-dirs --include='*/' --include='*.xml' --exclude='*' "$host:$vm_work/api-index/artifacts/bin/" "$work/api-index-xml/" 2>/dev/null || true
 
 # ---------------------------------------------------------------- 5: checks and closing steps here

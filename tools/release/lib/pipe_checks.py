@@ -6,7 +6,8 @@ usage: pipe_checks.py TOOLS_PIPE TARGET EXIT_CODE SINCE CHECKS_DIR LOG [FOLDER L
 
 Prints what every step printed, for release.log: indented, so that no line of a step looks like a check's result. Writes
 CHECKS_DIR/TARGET.results: one PASS or FAIL line per check, in the target's order; an answer that is neither (INFRA, UNSURE, BROKEN,
-NOT RUN) is a FAIL that names it. Puts the logs and pictures of the start tests into CHECKS_DIR/start-ubuntu22[-nexus].
+NOT RUN) is a FAIL that names it. Puts the logs and pictures of the start tests into CHECKS_DIR/start-ubuntu22[-nexus], and what a lab of the
+gate that is not green left into CHECKS_DIR/gate/.
 It ends well only if that file is there, whole, and from a run that was at work after SINCE (seconds since 1970): the last run in
 PIPE_RUNS may be the one of an earlier try, when tools/pipe could not start this time. LOG is only named in the lines.
 FOLDER LIST: the run was one beside the build (KILN_PIPE_STAGES, word files). It counts only if it is an answer about the files of the finished
@@ -20,6 +21,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import early_files
 
 START = {"check-ubuntu-direct": "start-ubuntu22", "check-ubuntu-nexus": "start-ubuntu22-nexus"}
+
+
+def kept_in(step, verdict):
+    """The folder in CHECKS_DIR for what this step left, or None: gate-lab/labs/gate-start/scenario.toml -> gate/gate-start."""
+    if step["step"].startswith("gate-") and step["kind"] in ("check", "lab") and verdict != "PASS":
+        return "gate/" + (step["step"].split("/")[-2] if step["step"].endswith("/scenario.toml") else step["step"])
+    return START.get(step["step"])
 
 
 def results(lines, code, log="release.log"):
@@ -79,7 +87,7 @@ def main(tools, target, code, since, checks, log, folder=None, listed=None):
         print(f"-- {s['step']}: {r['verdict']}, {r['wall_s']:.1f} s")
         for line in report.log(run, s["step"], store).splitlines():
             print("  | " + line)
-        if s["step"] in START and not store.lay_out(r, os.path.join(checks, START[s["step"]])):
+        if (to := kept_in(s, r["verdict"])) and not store.lay_out(r, os.path.join(checks, to)):
             print(f"  | (its pictures and logs are no longer in {os.environ['PIPE_STORE']})")
     sys.stdout.flush()
     write_atomic(os.path.join(checks, target + ".results"), "".join(x + "\n" for x in results(lines, int(code), log)).encode())

@@ -167,9 +167,11 @@ done
 [[ -n $version ]] || { echo "usage: $0 VERSION [options] (tools/release/version.sh dev|stable prints one)" >&2; exit 2; }
 # KILN_PIPE_STAGES: a word that nobody reads, or checks without the engine that does them, is said here and not after the build
 for w in ${KILN_PIPE_STAGES:-}; do
-  [[ $w == files || ($w == checks && -x $repo/tools/pipe/pipe) ]] || {
-    echo "release: KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks, when the checkout has tools/pipe)" >&2; exit 2; }
+  [[ $w == files || (($w == checks || $w == gate) && -x $repo/tools/pipe/pipe) ]] || {
+    echo "release: KILN_PIPE_STAGES: '$w' is not understood here (the words: files; checks and gate, when the checkout has tools/pipe)" >&2; exit 2; }
 done
+[[ " ${KILN_PIPE_STAGES:-} " != *" gate "* || " $KILN_PIPE_STAGES " == *" checks "* ]] || {
+  echo "release: KILN_PIPE_STAGES: the word gate goes with checks" >&2; exit 2; }
 # a stamp names the commit a stage was built from; a working tree has none to compare with
 if ((resume && worktree)); then
   echo "release: --resume needs a commit: a --worktree test build is not resumable (run it again without --resume)" >&2
@@ -326,7 +328,7 @@ end_tree() {
 cleanup_release() {
   # the jobs that work beside the run (kiln-win1's builds, the Windows launchers, the SDK, the gates, the early checks), when it stops before
   # they are collected
-  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-} ${early_pid:-}
+  end_tree ${remote_pid:-} ${native_pid:-} ${win_pid:-} ${sdk_pid:-} ${gates_pid:-} ${early_pid:-} ${early_gate_pid:-}
   rm -rf -- "$work/appimage-root"
 }
 trap cleanup_release EXIT
@@ -939,7 +941,7 @@ stage_done() {
   early_stage "$st"
 }
 # KILN_PIPE_STAGES with the word files: a stage's files are given out when it is done, to the PC and to the checks
-early_pid=""
+early_pid="" early_gate_pid=""
 early_stage() { :; }
 if [[ " ${KILN_PIPE_STAGES:-} " == *" files "* ]]; then
   # shellcheck source=lib/early-files.sh

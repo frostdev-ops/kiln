@@ -15,11 +15,12 @@ early_begin() {
 # early_give_up WHY: also on a full disk, on which not even the reason can be written down before the copies are gone
 early_give_up() {
   early_why=${1:-it did not work}
-  if [[ -n ${early_pid:-} ]]; then   # the checks on those copies
-    end_tree "$early_pid"
-    wait "$early_pid" 2>/dev/null || true
-    early_pid=""
-  fi
+  local pid
+  for pid in ${early_pid:-} ${early_gate_pid:-}; do   # the checks on those copies
+    end_tree "$pid"
+    wait "$pid" 2>/dev/null || true
+  done
+  early_pid="" early_gate_pid=""
   rm -rf -- "$early_dir/release" "$early_dir/tmp" 2>/dev/null || true
   { printf '%s\n' "$early_why" >"$early_dir/failed"; } 2>/dev/null || true
   note "early files: $early_why. Files and checks wait for the finished folder now" || true

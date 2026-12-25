@@ -40,12 +40,19 @@ class WorktreeGuard(unittest.TestCase):
 
     def test_a_word_of_the_switch_that_nobody_reads_stops_the_run_at_once(self):
         engine = (HERE.parents[1] / "tools/pipe/pipe").exists()   # without it the checks would fail after the whole build
-        for words, good in (("", True), ("files", True), ("checks", engine), ("checks files", engine), ("cheks", False), ("files,checks", False)):
+        for words, good in (("", True), ("files", True), ("checks", engine), ("checks files", engine), ("cheks", False), ("files,checks", False),
+                            ("checks gate files", engine), ("gates checks", False)):
             with self.subTest(words=words):
                 r = self.release(KILN_PIPE_STAGES=words)
                 self.assertEqual(r.returncode, 1 if good else 2, r.stderr)
                 self.assertIn(NO_KEY if good else "is not understood here", r.stderr)
                 self.assertNothingMade()
+
+    def test_the_labs_go_with_the_checks(self):
+        r = self.release(KILN_PIPE_STAGES="gate files")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("the word gate goes with checks" if (HERE.parents[1] / "tools/pipe/pipe").exists() else "is not understood here", r.stderr)
+        self.assertNothingMade()
 
     def assertNothingMade(self):
         self.assertFalse(self.work.exists())

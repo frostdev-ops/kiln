@@ -296,6 +296,7 @@ class NewCommit(Scratch):
     def test_each_path_rebuilds_from_its_earliest_stage(self):
         for path, first in (("docs/kiln/guide.md", "folder"), ("tools/release/checks.sh", "folder"),
                             ("pipeline/run/check-scan.sh", "folder"), ("tools/pipe/report.py", "folder"),
+                            ("labs/gate-start/scenario.toml", "folder"), ("pipeline/run/gate-lab.sh", "folder"),
                             ("tools/release/lib/pipe_checks.py", "folder"), ("tools/release/linux-build/start-test.sh", "folder"),
                             ("tools/vscode/package.json", "sdk"), ("launcher/src/App.tsx", "launcher-linux"),
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),

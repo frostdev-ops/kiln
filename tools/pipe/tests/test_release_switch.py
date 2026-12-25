@@ -562,6 +562,66 @@ class TheSwitch(MadeUp):
                 open(f"{self.home}/mended", "w").close()
                 self.assertEqual([self.BOTH[0], f"{self.BOTH[1]} (red before: FAIL)"], self.short(self.go_on(*second)[0]))
 
+    # ------------------------------------------------------------ the word gate: the labs on real servers, a run of their own
+
+    def gate(self, script="true", more=""):
+        """The same release with two labs behind the stage of the samples."""
+        labs = "".join(f"""[check.gate-lab-{n}]\nrun = "pipeline/run/lab-{n}.sh"\nsrc = ["release:samples/*"]\ndeps = ["stage:samples"]\nkind = "lab"\n"""
+                       f"""out = ["lab/**"]\ntier = "release"\nclass = "release"\nowner = "x"\nprotects = "x"\nwhy = "lab {n}"\n""" for n in "ab")
+        when = f"[[ -e {self.home}/work/early/lists/folder.json ]] && echo late >>{self.home}/gate-count || echo early >>{self.home}/gate-count\n"
+        self.write("pipeline/run/lab-a.sh", "#!/usr/bin/env bash\nmkdir $PIPE_OUT/lab; echo a server >$PIPE_OUT/lab/kiln.log\n" + when + script + "\n")
+        self.write("pipeline/run/lab-b.sh", "#!/usr/bin/env bash\nmkdir $PIPE_OUT/lab; echo a server >$PIPE_OUT/lab/kiln.log; echo ${PIPE_FIRST:-} \n")
+        self.write("pipeline/checks/gate.toml", 'schema = 1\n[target.release-gate]\nwhy = "x"\nsteps = ["gate-lab-a", "gate-lab-b"]\n' + labs + more)
+        return self.two()
+
+    LABS = ["PASS  lab a", "PASS  lab b"]
+    LABS_ENDED = """for ((i = 0; i < 300; i++)); do [[ $(grep -shE '"ev": "(end|again)".*gate-lab-' $work/pipe/gate-runs/*/journal.jsonl | wc -l) -ge 2 ]] && break; sleep 0.1; done"""
+
+    def gate_count(self):
+        with open(f"{self.home}/gate-count", encoding="ascii") as f:
+            return f.read().split()
+
+    def test_the_labs_run_beside_the_build_and_their_lines_follow_the_checks(self):
+        lines, log = self.go(self.gate(), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual((self.BOTH + self.LABS, ["early"], ["early"]), (lines, self.count(), self.gate_count()), log)
+        self.assertIn("gate: the labs begin when the runtime is finished", log)
+        self.assertFalse(os.path.exists(f"{self.home}/work/checks/gate"), "only what is not green leaves its evidence")
+
+    def test_the_labs_without_the_word_files_and_none_without_their_own(self):
+        lines, _ = self.go(self.gate(), 'mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks gate")
+        self.assertEqual(self.BOTH + self.LABS, lines)
+        self.afresh()
+        self.assertEqual(self.BOTH, self.go_on('mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks")[0])
+
+    def test_a_red_lab_stops_the_release_and_the_others_are_played_all_the_same(self):
+        lines, _ = self.go(self.gate("echo the dog did not come; exit 1"), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual(self.BOTH + [f"FAIL  lab a (see pipe log gate-lab-a) (see {self.home}/log)", "PASS  lab b"], lines)
+        with open(f"{self.home}/work/checks/gate/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
+            self.assertEqual("a server\n", f.read())
+
+    def test_a_lab_that_cannot_say_needs_somebodys_word(self):
+        said = """echo '{"verdict": "UNSURE", "message": "the server was slow"}' >$PIPE_REPORT; exit 1"""
+        before = 'mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip'
+        lines, _ = self.go(self.gate(said), before, "checks gate")
+        self.assertEqual(self.BOTH + [f"FAIL  lab a (see pipe log gate-lab-a) [UNSURE] (see {self.home}/log)", "PASS  lab b"], lines)
+        self.pipe("accept", "gate-lab-a", "--reason", "looked at by hand", "--by", "somebody", want=0, PIPE_RUNS=f"{self.home}/work/pipe/gate-runs",
+                  PIPE_STORE=f"{self.home}/work/pipe/store")
+        self.assertEqual("PASS  lab a (accepted: gate-lab-a: looked at by hand, somebody)", self.go_on(before, "checks gate")[0][2])
+
+    def test_no_answer_of_the_labs_beside_the_build_is_asked_for_again(self):
+        """The build may have been what made the server slow: the labs alone are played again, not the checks."""
+        slow = f"""[[ -e {self.home}/work/early/lists/folder.json ]] || echo '{{"verdict": "UNSURE", "message": "slow"}}' >$PIPE_REPORT; true"""
+        lines, log = self.go(self.gate(slow), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "late"]),
+                         (self.short(lines), self.count(), self.gate_count()), log)
+
+    def test_a_build_that_is_no_release_does_not_pass_for_one_with_labs(self):
+        os.makedirs(f"{self.home}/here")
+        with open(f"{self.home}/here/checks.sh", "w", encoding="ascii") as f:
+            f.write('run_checks() { results+=("PASS  by run_checks"); }\n')
+        lines, _ = self.go(self.gate(), "launcher_only=1", "checks gate")
+        self.assertEqual(["PASS  by run_checks", "FAIL  the labs of the release gate did not run: they are for a release, and this is a build of the launcher alone"], lines)
+
     def test_a_build_that_the_steps_do_not_fit_gets_its_files_early_and_no_check(self):
         self.go(self.two(), "", "checks")
         r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib out={self.home}/out

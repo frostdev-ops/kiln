@@ -440,10 +440,27 @@ tools/pipe/pipe status                                           # or: pipe log 
 tools/pipe/pipe accept STEP --reason "what you saw"              # then release.sh ... --resume
 ```
 
+**The labs on real servers.** With the word `gate` too (`KILN_PIPE_STAGES="checks files gate"`) the release's own files have to pass the labs
+`labs/gate-*` (`labs/README.md`, "The gate of a release"; the steps are in `pipeline/checks/gate.toml`): servers with this Kiln, one per lab,
+side by side. With `files` they begin when the runtime is finished, beside the rest of the build, and get their processor time before it. Their
+lines follow the checks' lines and stop the release in the same way. A red lab is played on the last released Kiln as well: `FAIL` means that one does it right.
+`[INFRA]` means that both are red, so it is the machine or the lab: `pipe run release-gate --input release=DIR` on another machine tells. `[UNSURE]` needs
+somebody's word, as above, with the gate's own journals:
+
+```
+export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/gate-runs
+tools/pipe/pipe accept 'gate-lab/labs/gate-start/scenario.toml' --reason "what you saw"
+```
+
+What a lab that was not green left behind is in `<work>/checks/gate/` (after a build on a rented machine in `<work>/remote/gate/`). The machine gets the game's
+server by itself, from Steam or from the folder that `KILN_LAB_GAME` names there. **After a release** `pipeline/run/last-release.py --set <release folder>` makes it the one that the
+next is held against; until that is committed, the line "the last release that a new one is held against is the newest one" is red.
+
 The same on any finished release folder, without a build:
 
 ```
 tools/pipe/pipe run release-checks --input release=DIR           # KILN_NEXUS_ENABLED as in the build; --only check-scan: one of them
+tools/pipe/pipe run release-gate --input release=DIR             # the labs on real servers
 tools/pipe/pipe log check-scan-rest                              # what it printed
 ```
 
