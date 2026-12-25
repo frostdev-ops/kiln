@@ -1640,7 +1640,7 @@ typedef struct KilnLootKnowledge {
 #define KILN_SALVAGE_PENDING 0u
 #define KILN_SALVAGE_DONE 1u    /* salvaged; got[] is what came into the player's bags */
 #define KILN_SALVAGE_REFUSED 2u /* the game kept the piece: no room for what comes out, or it can't be salvaged */
-#define KILN_SALVAGE_GONE 3u    /* the piece is no longer in that slot */
+#define KILN_SALVAGE_GONE 3u    /* the piece is no longer in that slot, or the player left */
 #define KILN_SALVAGE_NOT_RUN 4u /* the player's own item actions kept it from running in time */
 #define KILN_SALVAGE_GOT 16u
 

@@ -2082,8 +2082,8 @@ if (result.Outcome == SalvageOutcome.Salvaged)
 |---|---|
 | `Salvaged` | the piece is gone; `Got` is what came into the player's bags |
 | `Refused` | the game kept the piece: no room for what would come out, or it cannot be salvaged |
-| `Gone` | the piece was no longer in that slot |
-| `NotRun` | the player's own item actions were in the way for two seconds, the player left, or the world closed |
+| `Gone` | the piece was no longer in that slot, or the player had left |
+| `NotRun` | the player's own item actions were in the way for two seconds, or the world closed |
 
 How: around one run of the game's `inventory_actions` system Kiln puts the game's Trash request into the player's input
 and takes it out again. It does that only while the player has no item action of their own waiting, and puts their last

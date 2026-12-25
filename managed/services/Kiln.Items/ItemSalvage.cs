@@ -15,10 +15,9 @@ public enum SalvageOutcome
     Salvaged = 1,
     /// <summary>The game kept the piece: there is no room for what would come out, or it cannot be salvaged.</summary>
     Refused = 2,
-    /// <summary>The piece was no longer in that slot.</summary>
+    /// <summary>The piece was no longer in that slot, or the player had left.</summary>
     Gone = 3,
-    /// <summary>It did not run: the player's own item actions were in the way for two seconds, the player left, or the
-    /// world closed.</summary>
+    /// <summary>It did not run: the player's own item actions were in the way for two seconds, or the world closed.</summary>
     NotRun = 4,
 }
 

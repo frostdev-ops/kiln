@@ -321,6 +321,28 @@ int main() {
     sv::world_reset();
     take(ticket, KILN_ERR_NOT_FOUND);
     CHECK(g_hooked == 1);
+    step();  // their last own action, run and consumed
+
+    // ---- a save in the middle of the run: the saved inventory still holds the piece, once, and nothing else changed ----
+    put(50, 0, kSword, 1, 1007);
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
+    static std::vector<uint8_t> at_call;
+    static bool same = false;
+    at_call = comp(sv::kHashInventory, 50);
+    g_between = [] { same = comp(sv::kHashInventory, 50) == at_call; };
+    step();
+    CHECK(same && take(ticket).state == KILN_SALVAGE_DONE && total(50, kSword) == 0);
+
+    // ---- the player leaves while it waits: nothing is asked of the game and the saved piece stays ----
+    put(60, 0, kSword, 1, 1008);
+    CHECK(sv::t_salvage(kMod, 6, slot(60, 0), &ticket) == KILN_OK);
+    const auto pages = g_pages[6];
+    g_pages.erase(6);
+    g_components.erase({sv::kHashInput, 6});
+    g_ran.clear();
+    step();
+    CHECK(take(ticket).state == KILN_SALVAGE_GONE && g_ran.empty() && total(60, kSword) == 1);
+    g_pages[6] = pages;
 
     std::printf("salvage_runtime_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
