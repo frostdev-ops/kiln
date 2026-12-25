@@ -33,35 +33,50 @@ def _pace(events):
     return round((b["step"] - a["step"]) / max(seconds, 0.001), 1)
 
 
-def blows(lab, who, at, weapons, times, needs=()):
-    """The player strikes `times` times with each weapon, in both halves."""
-    for item in needs:
-        lab.do("arm", who.name, item=item)
-    target, out = lab.entity(at), {}
-    number = getattr(target, "entity", target)
-    for name, item in weapons.items():
-        lab.do("arm", who.name, item=item)
-        out[name] = {}
+def _strike(lab, half, hands, targets, again):
+    """Each of `hands` (player -> (weapon's name, how many blows)) strikes at its own target, all at once: weapon -> BLOWS."""
+    since = lab.mark_here()
+    lab.mark(f"{', '.join(name for name, _ in hands.values())} {half}")
+    for player, (_, times) in hands.items():
+        lab.do("swing", player, at=targets[player], times=times)
+    out = {}
+    for player, (name, times) in hands.items():
+        bot, target = lab.players[player].bot, lab.entity(targets[player])
+        lab.came("swing.done", where=f"bot == {bot.id}", count=times, within_s=14 * times + 12, since=since)  # the longest that the agent tries
+        these = f"by == {bot.entity} and target == {getattr(target, 'entity', target)}"
+        hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
+        heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
+        done = [e for e in lab.record.events[since[0]:] if e["event"] == "swing.done" and e["bot"] == bot.id]
+        out[name] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again,
+                         why=next((e["error"] for e in done if e.get("error")), ""))
+    lab.mark(f"{half} done")
+    lab.came("mark", count=2, within_s=5, since=since)
+    return out, _pace(lab.record.events[since[0]:])
+
+
+def blows(lab, weapons, targets, times, once=(), needs=None):
+    """Each player strikes with each of their weapons, all players at the same time, in both halves. weapons: player -> { name: item }."""
+    for player, items in (needs or {}).items():
+        for item in items:
+            lab.do("arm", player, item=item)
+    out = {name: {} for mine in weapons.values() for name in mine}
+    for n in range(max(map(len, weapons.values()))):
+        now = {player: list(mine.items())[n] for player, mine in weapons.items() if n < len(mine)}
+        for player, (_, item) in now.items():
+            lab.do("arm", player, item=item)
         for half in HALVES:
-            _listen(lab, who, half)
+            _listen(lab, lab.players[next(iter(weapons))], half)
+            hands = {player: (name, 1 if name in once else times) for player, (name, _) in now.items()}
             for again in range(TRIES):
-                since = lab.mark_here()
-                lab.mark(f"{name} {half}")
-                lab.do("swing", who.name, at=at, times=times)
-                lab.came("swing.done", where=f"bot == {who.bot.id}", count=times, within_s=14 * times + 12, since=since)  # the longest that the agent tries
-                these = f"by == {who.bot.entity} and target == {number}"
-                hits = lab.came("hit.done", where=these, count=times, within_s=2, since=since)  # a shot still flies
-                heard = lab.came("hit-listener.heard", where=these, count=times, within_s=1, since=since) if half == "beside" else 0
-                lab.mark(f"{name} {half} done")
-                lab.came("mark", count=2, within_s=5, since=since)
-                new = lab.record.events[since[0]:]
-                done = [e for e in new if e["event"] == "swing.done" and e["bot"] == who.bot.id]
-                out[name][half] = dict(asked=times, begun=sum(e["started"] for e in done), hits=hits, heard=heard, again=again,
-                                       why=next((e["error"] for e in done if e.get("error")), ""))
-                pace = _pace(new)
-                if hits >= times or again == TRIES - 1 or half == "beside" and pace >= SLOW and not out[name]["alone"]["again"]:
+                got, pace = _strike(lab, half, hands, targets, again)
+                for name, b in got.items():
+                    out[name][half] = b
+                hands = {player: (name, k) for player, (name, k) in hands.items()
+                         if got[name]["hits"] < k and (half == "alone" or pace < SLOW or out[name]["alone"]["again"])}
+                if not hands or again == TRIES - 1:
                     break
-                lab.record.health.setdefault("struck_again", []).append(f"{name} {half}: {hits} of {times} hit at {pace:g} steps a second")
+                for name, k in hands.values():
+                    lab.record.health.setdefault("struck_again", []).append(f"{name} {half}: {got[name]['hits']} of {k} hit at {pace:g} steps a second")
     return out
 
 

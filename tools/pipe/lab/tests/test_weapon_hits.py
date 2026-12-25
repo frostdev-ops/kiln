@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""combat.weapon-hits, the scenario that guards the releases, on the stand-in server: red for each way in which a listener costs hits, and
+"""gate-weapon-hits, the scenario that guards the releases, on the stand-in server: red for each way in which a listener costs hits, and
 never red when the bot or the lab's own mod did not do its part."""
 import json
 import re
@@ -7,7 +7,7 @@ import unittest
 
 import world
 
-HOME = "labs/combat.weapon-hits"
+HOME = "labs/gate-weapon-hits"
 
 
 CASES = {  # what goes wrong on the server: (the verdict, words of its message, whether the controls hold)
@@ -36,7 +36,7 @@ class WeaponHits(world.Running):
         # the stand-in strikes in 30 ms, so the waits in vain may be a tenth of what a real server needs
         script = re.sub(r"within_s=(\d+)", lambda m: f"within_s={int(m[1]) / 10:g}", (world.REPO / HOME / "steps.py").read_text(encoding="utf-8"))
         for case, (fake, *_) in CASES.items():
-            self.scenario(text.replace('"combat.weapon-hits"', f'"combat.{case}"', 1), script, **fake)
+            self.scenario(text.replace('"gate-weapon-hits"', f'"combat.{case}"', 1), script, **fake)
         _, said = self.run_lab("--once")
         got = {r["step"].removeprefix("lab/combat."): r for r in self.found}
         self.assertEqual(set(got), set(CASES))
