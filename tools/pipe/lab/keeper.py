@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: MIT
+"""Holds one server: starts it, ends it when told, and leaves nothing behind, whatever happens to the runner.
+
+    python3 -I keeper.py '{"cmd": [...], "cwd": "...", "out": "...", "after": [...] | null}'
+
+It reads one word a line on stdin (stop, kill) and writes one JSON object a line on stdout: {"pid"} when the server's process is there,
+{"ended", "how", "cpu_s", "peak_mb", "left"} when nothing of it is left. When stdin ends, the runner is gone: then the server ends too.
+It is a process of its own because a runner that is killed cannot end anything any more. Wine's processes detach themselves from
+their parents; this one is made the parent of all of them (a "subreaper"), so none gets away.
+"""
+import ctypes
+import json
+import os
+import resource
+import select
+import signal
+import subprocess
+import sys
+import time
+
+GRACE_S = 60.0                  # a stop saves the world first
+SERVER = "enshrouded_serv"      # the kernel cuts a process name after 15 letters
+PR_SET_PDEATHSIG, PR_SET_CHILD_SUBREAPER = 1, 36
+
+
+def say(**fields):
+    try:
+        sys.stdout.write(json.dumps(fields) + "\n")
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        pass  # nobody listens any more
+
+
+def below(root):
+    """{pid: name} of every process below root."""
+    parent, name = {}, {}
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open(f"/proc/{d}/stat", "rb") as f:
+                    head, _, rest = f.read().rpartition(b")")
+                parent[int(d)], name[int(d)] = int(rest.split()[1]), head.split(b"(", 1)[1].decode(errors="replace")
+                if rest.split()[0] == b"Z":
+                    del name[int(d)]
+            except (OSError, ValueError, IndexError):
+                pass
+    out = {}
+    for p in name:
+        q, n = p, 0
+        while q in parent and q != root and n < 100:
+            q, n = parent[q], n + 1
+        if q == root and p != root:
+            out[p] = name[p]
+    return out
+
+
+def send(pid, sig):
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def main(spec):
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+    for s in (signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, signal.SIG_IGN)  # a Ctrl-C at the runner's terminal: the runner decides, not we
+    asked = []
+    signal.signal(signal.SIGTERM, lambda *_: asked.append("kill"))
+    me, code, how, stop_at = os.getpid(), None, "itself", None
+
+    def child():
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
+        if os.getppid() != me:
+            os._exit(127)
+
+    try:
+        with open(spec["out"], "ab") as out:
+            server = subprocess.Popen(spec["cmd"], cwd=spec["cwd"], stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, preexec_fn=child)
+    except OSError as exc:
+        say(ended=None, how="not started", why=str(exc), cpu_s=0, peak_mb=0, left=0)
+        return
+    say(pid=server.pid)
+
+    def names(want=SERVER):
+        return [p for p, n in below(me).items() if n == want] or ([server.pid] if server.poll() is None else [])
+
+    rest, closed = b"", False
+    while server.poll() is None:
+        if select.select([] if closed else [0], [], [], 0.1)[0]:
+            data = os.read(0, 4096)
+            closed = not data
+            *words, rest = (rest + data).split(b"\n")
+            asked += [w.decode(errors="replace").strip() for w in words] + (["kill"] if closed else [])
+        elif closed:
+            time.sleep(0.1)
+        while asked:
+            word = asked.pop(0)
+            if word == "stop" and stop_at is None:
+                stop_at, how = time.monotonic(), "stop"
+                for p in names():
+                    send(p, signal.SIGINT)
+            elif word == "kill":
+                how = "kill"
+                for p in names():
+                    send(p, signal.SIGKILL)
+        if how == "stop" and time.monotonic() - stop_at > spec.get("grace_s", GRACE_S):
+            how = "forced"
+            for p in names():
+                send(p, signal.SIGKILL)
+            stop_at = time.monotonic() + 1e9
+    code = server.returncode
+    if spec.get("after"):  # wineserver -k: Wine's own way to end what the server left running
+        try:
+            subprocess.run(spec["after"], cwd=spec["cwd"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    end, left = time.monotonic() + 3, set()
+    while now := below(me):
+        if time.monotonic() > end:  # what does not go by itself
+            left |= set(now)
+            for p in now:
+                send(p, signal.SIGKILL)
+        time.sleep(0.05)
+        reap()
+    reap()
+    use = resource.getrusage(resource.RUSAGE_CHILDREN)
+    say(ended=code, how=how, cpu_s=round(use.ru_utime + use.ru_stime, 2), peak_mb=use.ru_maxrss // 1024, left=len(left))
+
+
+def reap():
+    try:
+        while os.waitpid(-1, os.WNOHANG)[0]:
+            pass
+    except ChildProcessError:
+        pass
+
+
+if __name__ == "__main__":
+    main(json.loads(sys.argv[1]))

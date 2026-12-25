@@ -1,0 +1,361 @@
+# SPDX-License-Identifier: MIT
+"""Runs scenarios: each on a server of its own, several side by side, and writes one result for each.
+
+    <runs>/<run>/<scenario>/try-N/evidence/   kept: record.json, scenario/, boot-N/{kiln.log, game.log, events.jsonl, ...}, result.json
+    <runs>/<run>/<scenario>/try-N/lab/        the server's folder; removed after the run (--keep-lab)
+"""
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
+import fcntl
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import threading
+import time
+import traceback
+
+import formats
+
+from . import judge, scenario as scenarios, server as servers
+from .expect import Wrong
+from .mods import BuildFailed, Mods
+from .parts import Parts, canonical
+from .play import Broken, CHANNEL_MODS, Lab, Machine, NotDone, ServerGone, Stopped
+
+LAB_TOOLS = "kiln/services/kiln-labbot.dll"  # no release has it; without it no bot can join
+
+
+def class_of():
+    return os.environ.get("PIPE_CLASS") or f"{len(os.sched_getaffinity(0))}c{round(servers.memory()[0])}g"
+
+
+class Setup:
+    """What a run is made with: the parts on this machine, the repository, where to write."""
+
+    def __init__(self, repo, tree, store, runs, say, room=None, reference=None, grace_s=60.0, keep_lab=False):
+        """tree: the repository's keys.Tree. reference(scenario, record): what the reference start says about a server that is gone."""
+        self.repo, self.tree, self.runs, self.say, self.reference = Path(repo), tree, Path(runs).expanduser(), say, reference
+        self.grace_s, self.keep_lab = grace_s, keep_lab
+        self.parts = Parts(store, say)
+        self.room = room or servers.Room(self.runs / ".room")
+        self.chosen = {}
+        self.stop = threading.Event()
+
+    def choose(self, kind, key=None, how=""):
+        """The part of this kind that the run uses: the one named, or the only one there is."""
+        have = [p for p in self.parts.all() if p.kind == kind]
+        if key:
+            got = [p for p in have if p.key == key or p.digest.startswith(key)]
+            if len(got) != 1:
+                raise Machine(f"this machine has no part {kind}/{key}; it has {', '.join(p.key for p in have) or 'none of that kind'}. {how}")
+        else:
+            got = have
+            if not got:
+                raise Machine(f"this machine has no part of the kind {kind}. {how}")
+            if len(got) > 1:
+                raise Broken(f"this machine has several parts of the kind {kind}: name one with --{kind}: {', '.join(p.key for p in got)}")
+        self.chosen[kind] = got[0]
+        return got[0]
+
+    def snapshot(self):
+        """The game's boot data for this game build, when a lab made it before. Without it a start takes minutes longer, and nothing else changes."""
+        exe = self.chosen["game"].facts.get("exe_sha256", "")
+        return next((p for p in self.parts.all() if p.kind == "snapshot" and p.facts.get("exe_sha256") == exe and exe), None)
+
+    def parted(self, s, mods):
+        c = self.chosen
+        world = self.parts.need("world", f"{s.world}@{c['game'].key}", "Worlds are made on a machine with that game build.") if s.world else None
+        tools = [c["tools"]] if c.get("tools") else []
+        if set(s.mods) & set(CHANNEL_MODS) and not any(LAB_TOOLS in p.manifest["files"] for p in [c["runtime"], *tools]):
+            raise Machine(f"the scenario has bots, and neither part {c['runtime'].name} nor a tools part has {LAB_TOOLS}. No release has it: "
+                          "bring it as a part (pipe lab part add tools NAME FOLDER) and name it with --tools")
+        return servers.Parted(c["game"], c["wine"], c["prefix"], c["runtime"], {m: mods[m] for m in s.mods}, self.snapshot(), world, tools)
+
+
+def script_of(s):
+    """The functions of steps.py: (verbs, functions of expect)."""
+    if not s.script:
+        return {}, dict(judge.FUNCTIONS)
+    name = "lab_steps_" + hashlib.sha256(str(s.script).encode()).hexdigest()[:12]
+    spec = importlib.util.spec_from_file_location(name, s.script)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as exc:
+        raise Broken(f"steps.py cannot be loaded: {type(exc).__name__}: {exc}") from None
+    own = {n: f for n, f in vars(module).items() if callable(f) and not n.startswith("_") and getattr(f, "__module__", "") == name}
+    first = {n: next(iter(f.__code__.co_varnames[:f.__code__.co_argcount]), "") for n, f in own.items() if hasattr(f, "__code__")}
+    return {n: own[n] for n in own if first.get(n) == "lab"}, {**judge.FUNCTIONS, **{n: own[n] for n in own if first.get(n) == "record"}}
+
+
+def bot_client(repo):
+    """The commit's own client of the control channel (tools/labbot)."""
+    folder = str(Path(repo) / "tools/labbot")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    import labbot
+    return labbot
+
+
+def play(s, setup, parted, folder, evidence):
+    """One run on one server. Returns (how it ended, why, the record, whether the last stop was clean, what it used)."""
+    evidence.mkdir(parents=True)
+    shutil.copytree(s.folder, evidence / "scenario", ignore=shutil.ignore_patterns("mods", "__pycache__"))
+    record = judge.Record(evidence, agent=judge.AGENT in s.mods)
+    use = dict(cpu_s=0.0, peak_mb=0)
+    end, why, clean = "done", "", True
+
+    def one(f):
+        """Runs a part of the course; says how it ended."""
+        try:
+            f()
+            return "done", ""
+        except Stopped as exc:
+            return "stopped", str(exc)
+        except Broken as exc:
+            return "broken", str(exc)
+        except Machine as exc:
+            return "machine", str(exc)
+        except ServerGone as exc:
+            return "gone", str(exc)
+        except NotDone as exc:
+            return "early", f"{lab.doing}: {exc}"
+        except OSError as exc:
+            return "machine", f"{type(exc).__name__}: {exc}"
+        except Exception as exc:  # what steps.py or the runner did not expect: a mistake in a script, with its place
+            at = next((f"{Path(x.filename).name}:{x.lineno}" for x in reversed(traceback.extract_tb(exc.__traceback__))), "?")
+            (evidence / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            return "broken", f"{lab.doing}: {type(exc).__name__}: {exc} ({at})"
+
+    with setup.room.slot(setup.say, setup.stop.is_set), setup.room.ports() as ports:
+        lab = Lab(s, record, None, None)
+        lab.stop_asked = setup.stop.is_set
+        bench = lab.bench = servers.Bench(s, record, parted, setup.parts, setup.room, folder, evidence, ports, lambda text: setup.say(f"{s.id}: {text}"), setup.grace_s)
+
+        def course():
+            verbs, _ = script_of(s)
+            lab.lib = bot_client(setup.repo)
+            bench.lay_out()
+            bench.start(lab)
+            lab.everybody(first=True)
+            lab.run(verbs)
+        try:
+            end, why = one(course)
+            if bench.keeper:
+                after, words = one(lambda: bench.stop(lab, "stop" if end in ("done", "early") else "kill"))
+                clean = bench.clean or end not in ("done", "early")
+                if after != "done" and end in ("done", "early"):
+                    end, why = after, words
+        finally:
+            with contextlib.suppress(Exception):
+                bench.close(lab)
+        # what a server wrote through a link would be in every later lab
+        after, words = one(lambda: bench.look("after the stop"))
+        if after == "machine" and end not in ("stopped", "machine"):
+            end, why = after, words
+        use.update(cpu_s=bench.cpu_s, peak_mb=bench.peak_mb)
+    return end, why, record, clean, use
+
+
+def steps_a_second(record):
+    """The slowest start's rate, or None: counted by the agent, else from Kiln's own minute lines."""
+    rates = [x["steps_per_s"] for x in record.health.get("starts", []) if "steps_per_s" in x]
+    if not rates:
+        for n in record.starts():
+            with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
+                rates.append(float(json.loads(record.file(n, "tick-stats.jsonl").read_text().splitlines()[-1])["rate"]))
+    return min(rates) if rates else None
+
+
+def judged(s, record, end, why, clean=True, reference=None):
+    """(verdict, message, facts, controls) of what a run left behind."""
+    facts, controls = [], []
+    try:
+        _, functions = script_of(s)
+        facts, controls = judge.answers(s, record, functions)
+    except Exception as exc:  # only a run that was played can show a mistake in a fact; any other has its reason already
+        if end in ("done", "early"):
+            at = next((f" ({Path(x.filename).name}:{x.lineno})" for x in reversed(traceback.extract_tb(exc.__traceback__))), "")
+            return "BROKEN", str(exc) if isinstance(exc, (Wrong, Broken)) else f"a function for expect ended with {type(exc).__name__}: {exc}{at}", [], []
+    said = reference(s, record) if end == "gone" and reference else None
+    verdict, message = judge.decide(end, why, facts, controls, clean, steps_a_second(record), s.steady, said)
+    return verdict, message, facts, controls
+
+
+def one_run(s, setup, mods, home, n):
+    """One try of one scenario, as a result in the pipeline's format with a `message` beside it."""
+    began, clock = formats.now(), time.monotonic()
+    folder, evidence = home / f"try-{n}/lab", home / f"try-{n}/evidence"
+    folder.mkdir(parents=True)
+    parted, record, clean, use = None, judge.Record(evidence), True, dict(cpu_s=0.0, peak_mb=0)
+    try:
+        parted = setup.parted(s, mods)
+        end, why, record, clean, use = play(s, setup, parted, folder, evidence)
+    except Machine as exc:
+        end, why = "machine", str(exc)
+    except Stopped as exc:
+        end, why = "stopped", str(exc)
+    finally:
+        if not setup.keep_lab:
+            _remove(folder)
+    evidence.mkdir(parents=True, exist_ok=True)
+    verdict, message, facts, controls = judged(s, record, end, why, clean, setup.reference)
+    record.health["steps_per_s"] = steps_a_second(record)
+    record.end = dict(end=end, why=why, clean=clean)
+    record.save(evidence / "record.json")
+    parts = parted.told() if parted else {}
+    result = result_of(s, setup, verdict, message, facts, controls, parts, record, began=began, wall_s=round(time.monotonic() - clock, 1), cpu_s=use["cpu_s"],
+                       peak_mb=use["peak_mb"], evidence=str(evidence))
+    (evidence / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return result
+
+
+def result_of(s, setup, verdict, message, facts, controls, parts, record, **more):
+    tree = setup.tree
+    wrong = [f for f in facts if f["ok"] is not True] + [c for c in controls if c["ok"] is not True]
+    lines = {x["id"]: x["line"] for x in s.facts + s.controls}
+    file = scenarios._short(s.folder / "scenario.toml", setup.repo)
+    findings = [dict(test=x["id"], file=file, line=lines.get(x["id"], 1), message=f"{x['expect']}: {'not seen: ' if x['ok'] is None else ''}{x['found']}") for x in wrong]
+    if verdict != "PASS" and not findings:
+        findings = [dict(test=s.id, file=file, line=1, message=message)]
+    key = hashlib.sha256(canonical([s.id, scenario_hash(s), parts])).hexdigest()
+    out = formats.new_result(step=f"lab/{s.id}", key=key, verdict=verdict, exit=formats.EXIT[verdict], commit=tree.commit, tree=tree.tree, dirty=tree.dirty,
+                             machine=os.environ.get("PIPE_MACHINE") or os.uname().nodename, image=os.environ.get("PIPE_IMAGE", "unsealed"),
+                             tests=dict(run=len([f for f in facts + controls if f["ok"] is not None]), skipped=len([f for f in facts + controls if f["ok"] is None]), why={}),
+                             findings=findings, again=f"pipe lab run {s.id}", facts=facts, controls=controls, parts=parts, health=record.health,
+                             **{"class": class_of()}, **more)
+    return dict(out, message=message)
+
+
+def scenario_hash(s):
+    return hashlib.sha256(canonical([[p.relative_to(s.folder).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()] for p in sorted(s.folder.rglob("*"))
+                                     if p.is_file() and "__pycache__" not in p.parts])).hexdigest()
+
+
+def tries(s, setup, mods, home, once, alone):
+    """The run, and the second one that a red gets: alone on this machine. What is INFRA goes to another machine, which is not ours to give."""
+    with alone.shared():
+        got = [one_run(s, setup, mods, home, 1)]
+    setup.say(line_of(got[0]))
+    if judge.again(got[0]["verdict"]) == "alone" and not once and not setup.stop.is_set():
+        with alone.whole():
+            setup.say(f"{s.id}: red, once more, alone")
+            got.append(one_run(s, setup, mods, home, 2))
+        setup.say(line_of(got[1]))
+    out = judge.combine(got)
+    out["exit"] = formats.EXIT[out["verdict"]]
+    write_result(home / "result.json", out)
+    return out
+
+
+def write_result(path, result):
+    formats.check_result({k: v for k, v in result.items() if k != "message"}, str(path))
+    formats.write_atomic(str(path), (json.dumps(result, ensure_ascii=False, indent=1) + "\n").encode())
+
+
+class Alone:
+    """Runs share the machine; a second try has it for itself (as far as this runner's own labs go)."""
+
+    def __init__(self):
+        self.c, self.running, self.wants = threading.Condition(), 0, 0
+
+    @contextlib.contextmanager
+    def shared(self):
+        with self.c:
+            self.c.wait_for(lambda: self.running >= 0 and not self.wants)
+            self.running += 1
+        try:
+            yield
+        finally:
+            with self.c:
+                self.running -= 1
+                self.c.notify_all()
+
+    @contextlib.contextmanager
+    def whole(self):
+        with self.c:
+            self.wants += 1
+            self.c.wait_for(lambda: self.running == 0)
+            self.wants -= 1
+            self.running = -1
+        try:
+            yield
+        finally:
+            with self.c:
+                self.running = 0
+                self.c.notify_all()
+
+
+def line_of(r):
+    took = f"{r['wall_s']:.0f} s"
+    return f"{r['verdict']:7} {r['step'].removeprefix('lab/')} ({took}): {r['message']}"
+
+
+def run_all(found, setup, known, once=False):
+    """Every scenario; returns their results in the order given. A lab mod that does not compile makes all that need it BROKEN."""
+    home = setup.runs / f"lab-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.urandom(3).hex()}"
+    home.mkdir(parents=True)
+    sweep(setup.runs, home)
+    setup.say(f"run {home}")
+    wanted = {}
+    for s in found:
+        for m in s.mods:
+            folder = known.mod(m, s)
+            if wanted.setdefault(m, folder) != folder:
+                raise Broken(f"two scenarios of this run have different mods called {m}: {wanted[m]} and {folder}; run them one after the other")
+    mods, broken = {}, None
+    try:
+        mods = Mods(setup.repo, setup.parts, setup.tree.files, setup.say).get(wanted)
+    except BuildFailed as exc:
+        broken = exc
+        (home / "mods-build.txt").write_text(exc.output, encoding="utf-8")
+    alone = Alone()
+
+    def one(s):
+        if broken:
+            r = result_of(s, setup, "BROKEN", str(broken), [], [], {}, judge.Record())
+            r["findings"] = [dict(test=s.id, file=f, line=n, message=m) for f, n, m in broken.found] or r["findings"]
+            (home / s.id).mkdir()
+            write_result(home / s.id / "result.json", r)
+            setup.say(line_of(r))
+            return r
+        return tries(s, setup, mods, home / s.id, once, alone)
+    with ThreadPoolExecutor(max(1, setup.room.slots)) as pool:
+        return home, list(pool.map(one, found))
+
+
+_held = []
+
+
+def sweep(runs, home):
+    """Holds this run's folder, and removes the server folders of runs whose runner was killed. Their evidence stays."""
+    f = open(home / ".held", "w")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    _held.append(f)  # as long as this process lives
+    for old in Path(runs).glob("lab-*"):
+        if old == home or not (left := list(old.glob("*/try-*/lab"))):
+            continue
+        with contextlib.suppress(OSError), open(old / ".held", "a") as g:
+            fcntl.flock(g, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for x in left:
+                _remove(x)
+
+
+def again_from(folder, repo, use=None):
+    """Judges kept evidence again, with the scenario that lies in it or another version of it. (verdict, message, facts, controls)"""
+    folder = Path(folder)
+    record = judge.Record.load(folder)
+    s = scenarios.Reader(use or folder / "scenario", repo).read()
+    if s is None:
+        raise Broken(f"{use or folder / 'scenario'} has no scenario that can be read")
+    return judged(s, record, record.end["end"], record.end["why"], record.end["clean"])
+
+
+def _remove(folder):
+    from .parts import _remove as remove
+    if Path(folder).exists():
+        remove(folder)
