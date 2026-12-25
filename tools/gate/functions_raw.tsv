@@ -89,6 +89,7 @@ native/services/ui/game.cpp	symbol_lookup 5
 native/services/ui/gpu_frames.cpp	symbol_lookup 2
 native/services/ui/graphics.cpp	fn_cast 1, raw_hook 4
 native/services/ui/input.cpp	fn_cast 4, raw_hook 7
+native/services/ui/input_share.cpp	fn_cast 1
 native/services/ui/load_hook.h	raw_hook 4
 native/services/ui/menu_footer.cpp	fn_cast 3, symbol_lookup 4
 native/services/ui/menu_page.cpp	symbol_lookup 3
