@@ -9,6 +9,9 @@
 //   rl blows             blockable hits of a damage kind on the guarding bot and on a creature
 //   rl attacks           creatures attack the bot: how often one blow lands, and EntityHurtEvent.IsRepeat
 //   rl ball once|twice   the game's Ball Lightning on a creature: how often each tick lands, without and with a hit handler
+//   rl kills <n> <rounds> once|each|spread   n creatures and the world's within 80 m killed: in one step, one after
+//                        another, or a few steps apart (the server ended on 12-24; this is one half of what it did)
+//   rl bushes full|noitems|itemsfirst   the other half: the bushes alone (as rl bush, nothing killed first)
 //   rl seat <size> <way> a ride on a creature of that size; way: end, die, own (the rider was small before) or stay
 //   rl scale             the bot's size now
 //   rl strike            whether a rider strikes, with and without RideSeat.GroundBlows
@@ -139,12 +142,14 @@ public sealed class RidersLabTestMod : Mod
                 await Steps(100);
             }
             Combat.Heal(_bot, 100000);
-            await Clearing(Pos(_bot));
+            if (args[0] != "bushes") await Clearing(Pos(_bot));
             switch (args[0])
             {
                 case "ground": await Ground(); break;
                 case "trees": await Trees(); break;
                 case "bush": await Bush(); break;
+                case "bushes": await Bushes(args.Length > 1 ? args[1] : "full"); break;
+                case "kills": await Kills(int.Parse(args[1], CultureInfo.InvariantCulture), int.Parse(args[2], CultureInfo.InvariantCulture), args[3]); break;
                 case "flight": await Flight(); break;
                 case "arm": await Arm(); break;
                 case "blows": await Blows(); break;
@@ -259,12 +264,14 @@ public sealed class RidersLabTestMod : Mod
     // ---- the ground ----
 
     // a wild animal killed the bot in the middle of a run, and every ride after it was refused; another took a mount
+    private List<EntityId> Wild(WorldPosition at) => World.Find("Actor")
+        .Where(e => !Players.IsPlayer(e) && !_spawned.Contains(e) && World.Transform(e) is { } t && Flat(t.Position, at) < 80 &&
+                    Combat.TryGetHealth(e, out var h) && h.Current > 0)
+        .ToList();
+
     private async Task Clearing(WorldPosition at)
     {
-        var wild = World.Find("Actor")
-            .Where(e => !Players.IsPlayer(e) && !_spawned.Contains(e) && World.Transform(e) is { } t && Flat(t.Position, at) < 80 &&
-                        Combat.TryGetHealth(e, out var h) && h.Current > 0)
-            .ToList();
+        var wild = Wild(at);
         foreach (var e in wild) await Combat.Kill(e);
         if (wild.Count > 0) Say("INFO", $"{wild.Count} creature(s) of the world within 80 m killed, so that none takes the bot or a mount down");
     }
@@ -342,11 +349,13 @@ public sealed class RidersLabTestMod : Mod
         return bytes is null ? "none" : $"{bytes.Length}B {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 24)))}";
     }
 
-    private static string Reading(EntityId e)
+    private bool _noItems;  // the readings leave the inventory API alone
+
+    private string Reading(EntityId e)
     {
         if (!World.Exists(e)) return "GONE";
         var template = TemplateRead is null ? "can't be asked" : TemplateRead.Invoke(null, [e, "DefaultInventory"]) is byte[] t ? $"{t.Length} bytes" : "null";
-        var items = Items.Read(e);
+        var items = _noItems ? null : Items.Read(e);
         var setup = World.ReadBytes(e, "InventorySetup");
         var field = GameTypes.Find("InventorySetup")?.Field("isInitialized");
         var initialized = setup is null ? "no component" : field is null ? Convert.ToHexString(setup) : $"{setup[field.Value.Offset]}";
@@ -432,6 +441,59 @@ public sealed class RidersLabTestMod : Mod
         if (wild.Count == 0) Say("INFO", "no wild ripe hazelnut or coffee bush is in the server's world here");
         else Say("INFO", $"{wild.Count} wild ripe bush(es); the nearest, {Spawn.Inspect(wild[0])?.TemplateName} {F(Dist(Pos(wild[0]), home))} m off: {Reading(wild[0])}");
         Clear();
+    }
+
+    // ---- the server's end of 12-24, cut in two ----
+
+    private async Task Bushes(string how)
+    {
+        _noItems = how == "noitems";
+        if (how == "itemsfirst")
+        {
+            // the game's inventory commit gets its hook here, with nothing else going on
+            Say("INFO", $"items read on the bot first: {Items.Read(_bot)?.Slots.Count} slot(s)");
+            await Steps(200);
+        }
+        await Bush();
+        _noItems = false;
+        Check(true, $"the bushes alone ({how}): the server still runs 12 s after nine of them were spawned and read");
+    }
+
+    private async Task Kills(int count, int rounds, string how)
+    {
+        for (var round = 1; round <= rounds; round++)
+        {
+            var home = Pos(_bot);
+            List<EntityId> mine = [];
+            for (var i = 0; mine.Count < count && i < count * 3; i++)
+            {
+                WorldPosition at;
+                try { at = await On(home, 5 + 2 * (i % 6), -10 + 2 * (i / 6), 0.3); }
+                catch (InvalidOperationException) { continue; }  // rock up to the top
+                var e = await Put(Fighter, at);
+                Creatures.Of(e).AiEnabled = false;
+                mine.Add(e);
+            }
+            await Steps(100);
+            var wild = Wild(Pos(_bot));
+            var all = wild.Concat(mine.Where(e => World.Exists(e) && Combat.TryGetHealth(e, out var h) && h.Current > 0)).ToList();
+            Say("INFO", $"round {round}: {all.Count} kills, {wild.Count} of them the world's, {how}");
+            var clock = Stopwatch.StartNew();
+            if (how == "once") await Task.WhenAll(all.Select(e => Combat.Kill(e)).ToList());
+            else
+                foreach (var e in all)
+                {
+                    await Combat.Kill(e);
+                    if (how == "spread") await Steps(5);
+                }
+            var took = clock.Elapsed.TotalMilliseconds;
+            await Steps(300);
+            var down = all.Count(Felled);
+            Check(down == all.Count, $"round {round}: {down} of {all.Count} down {how}, {F(took)} ms; the server runs on");
+            Clear();
+            if (PlayerStates.Is(_bot, PlayerStateId.Dead)) await Players.Revive(_bot, 1);
+            Combat.Heal(_bot, 100000);
+        }
     }
 
     private (int, uint, uint) Xp() => Progression.Get(_bot) is { } p ? (p.Level, p.Experience, p.ExperiencePending) : (-1, 0u, 0u);

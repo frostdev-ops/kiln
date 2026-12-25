@@ -15,6 +15,10 @@
   seats    the rider's size after getting off, the mount's death, unloading the mod, and a server stop and rejoin
   strike   RideSeat.GroundBlows, as far as a lab bot can strike
   models   a creature's chosen model: accepted by the server and sent to a player's game
+Only when asked with --only (they cut what ended a lab server on 12-24 in two): kills (n creatures and the world's, killed
+in one step), killspread (the same, a few steps apart), bushes (the nine bushes alone; --bushes noitems|itemsfirst).
+Whenever the server process is gone, what it left (exit code, Wine's output, crash reports, dumps, the machine's memory)
+is copied to <out>/dead-start<n>/ before anything starts again; <out>/memory.log has its memory once a second.
 Prints PASS/FAIL/SKIP/INFO/ERROR lines, a table, and "RESULT passed" (exit 0), "RESULT failed" (1) or "RESULT incomplete"
 (3: a question couldn't be asked because the lab broke). One point never stops the others.
 --only trees,flight runs some points; --plant "word ..." makes the lab mod do the wrong thing on purpose (the words are in
@@ -28,6 +32,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -37,9 +42,12 @@ sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
 POINTS = ["trees", "bush", "flight", "blows", "attacks", "ball", "seats", "strike", "models"]
+EXTRA = ["kills", "killspread", "bushes"]  # only when asked
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
 ap.add_argument("--only", default=",".join(POINTS), help="points to run")
+ap.add_argument("--bushes", choices=["full", "noitems", "itemsfirst"], default="full", help="what the bushes point reads")
+ap.add_argument("--kills", default="24 5", help="creatures spawned, and rounds, for kills and killspread")
 ap.add_argument("--ball", choices=["once", "twice"], default="once", help="how often a Ball Lightning tick must land with a handler")
 a = ap.parse_args()
 
@@ -48,7 +56,7 @@ out = Path(os.environ.get("KILN_LAB_OUT", "."))
 port = int(os.environ["KILN_LAB_PORT"])
 klog, slog = lab / "kiln/logs/kiln.log", lab / "logs/enshrouded_server.log"
 data = lab / "kiln/data/riders-lab-test"
-tally = {p: {"PASS": 0, "FAIL": 0, "SKIP": 0, "ERROR": 0} for p in ["setup", *POINTS]}
+tally = {p: {"PASS": 0, "FAIL": 0, "SKIP": 0, "ERROR": 0} for p in ["setup", *POINTS, *EXTRA]}
 point, bot = "setup", None
 serial = itertools.count(1)
 
@@ -82,6 +90,68 @@ def pid():
     return int(m[0]) if m else None
 
 
+def server_process():
+    """The game server's process id, found the way the lab finds it (its Wine prefix)."""
+    want = f"WINEPREFIX={lab.parent / (name + '.pfx')}".encode()
+    for entry in Path("/proc").iterdir():
+        try:
+            if entry.name.isdigit() and (entry / "comm").read_text().strip() == "enshrouded_serv" \
+                    and want in (entry / "environ").read_bytes().split(b"\0"):
+                return entry
+        except OSError:
+            pass
+    return None
+
+
+def memory():
+    """One line a second: the machine's free memory and the server's own."""
+    process = None
+    with open(out / "memory.log", "a") as f:
+        while True:
+            try:
+                if process is None or not process.exists():
+                    process = server_process()
+                free = re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]
+                used = re.search(r"VmRSS:\s+(\d+)", (process / "status").read_text())[1] if process else "-"
+                f.write(f"{time.strftime('%H:%M:%S')} start {starts} available {free} kB, server {used} kB\n")
+                f.flush()
+            except (OSError, TypeError):
+                process = None
+            time.sleep(1)
+
+
+def autopsy():
+    """The server process is gone without being asked: keep what it left before anything is started over it."""
+    d = out / f"dead-start{starts}"
+    if d.exists():
+        return
+    d.mkdir(parents=True)
+    code = lab / "kiln/state/exit-code.txt"
+    for _ in range(30):  # Wine's wrapper writes it after the process has gone
+        if code.exists():
+            break
+        time.sleep(0.5)
+    say("DEAD", f"exit code {code.read_text().strip() if code.exists() else 'not written'} (start {starts})")
+    for f in (code, lab.parent / f"{name}.wine.log", klog, slog, lab / "kiln/logs/proxy.log"):
+        if f.exists():
+            shutil.copy(f, d / f.name)
+    if (lab / "kiln/crash-reports").is_dir():
+        shutil.copytree(lab / "kiln/crash-reports", d / "crash-reports")
+        say("DEAD", "crash reports:", " ".join(p.name for p in (d / "crash-reports").iterdir()))
+    for root in (lab, lab.parent / f"{name}.pfx", Path("/tmp/dumps")):
+        for f in root.rglob("*") if root.is_dir() else []:
+            try:
+                if f.suffix.lower() in (".dmp", ".mdmp") and f.is_file() and f.stat().st_size < 60_000_000:
+                    shutil.copy(f, d / f.name)
+                    say("DEAD", f"dump: {f} ({f.stat().st_size} B)")
+            except OSError:
+                pass
+    (d / "meminfo.txt").write_text(Path("/proc/meminfo").read_text())
+    for cmd, file in ((["dmesg"], "dmesg.txt"), (["journalctl", "-k", "--since", "-30min", "--no-pager"], "journal.txt")):
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+        (d / file).write_text("\n".join((r.stdout + r.stderr).splitlines()[-300:]) + "\n")
+
+
 def lines(path=klog):
     return path.read_bytes().decode("utf-8", "replace").replace("\r", "").splitlines() if path.exists() else []
 
@@ -104,6 +174,7 @@ def rl(line, seconds=120):
             return [m[3] for m in got]
         time.sleep(0.5)
         if pid() is None:
+            autopsy()
             raise Broken("the server ended")
     raise Broken(f"rl {line} did not finish in {seconds} s")
 
@@ -190,6 +261,18 @@ def trees():
 
 def bush():
     rl("bush", 200)
+
+
+def bushes():
+    rl(f"bushes {a.bushes}", 200)
+
+
+def kills():
+    rl(f"kills {a.kills} once", 400)
+
+
+def killspread():
+    rl(f"kills {a.kills} spread", 500)
 
 
 def flight():
@@ -314,7 +397,8 @@ def main():
     (marker / "rider-mortal-admission-lab").touch()
     global point
     start()
-    for p in [p for p in a.only.split(",") if p in POINTS]:  # in the order asked for
+    threading.Thread(target=memory, daemon=True).start()
+    for p in [p for p in a.only.split(",") if p in POINTS + EXTRA]:  # in the order asked for
         point = p
         say("==", p)
         try:
@@ -324,6 +408,8 @@ def main():
             globals()[p]()
         except Exception as e:  # one point never stops the others
             mark("ERROR", f"{type(e).__name__}: {e}")
+            if pid() is None:
+                autopsy()
             try:
                 stop()
                 start()
@@ -346,7 +432,7 @@ for p, t in tally.items():
     if any(t.values()) or p in a.only.split(","):
         say(f"{p:<9} {t['PASS']:>4} {t['FAIL']:>4} {t['SKIP']:>4} {t['ERROR']:>5}")
 total = {k: sum(t[k] for t in tally.values()) for k in ("PASS", "FAIL", "SKIP", "ERROR")}
-asked = all(tally[p]["PASS"] + tally[p]["FAIL"] + tally[p]["SKIP"] for p in POINTS if p in a.only.split(",") and p != "bush")
+asked = all(tally[p]["PASS"] + tally[p]["FAIL"] + tally[p]["SKIP"] for p in POINTS + EXTRA if p in a.only.split(",") and p != "bush")
 answer, code = ("failed", 1) if total["FAIL"] else ("incomplete", 3) if total["ERROR"] or not asked else ("passed", 0)
 say("RESULT", answer, f"{total['PASS']} PASS, {total['FAIL']} FAIL, {total['SKIP']} not asked, {total['ERROR']} broken")
 sys.exit(code)
