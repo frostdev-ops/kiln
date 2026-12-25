@@ -41,7 +41,7 @@ pub struct Files {
     pub which: &'static str,
 }
 
-/// snapshot.py `archive_files`: the backup another loader kept before its first patch, when it is of the installed
+/// snapshot.py `archive_files`: the backup a loader (kiln-eml too) kept before its first patch, when it is of the installed
 /// build (its version string is the live one's) and not built over the installed files (then it holds that loader's
 /// changes and they do not: kiln-eml's own backup rule, load.rs `stale_backup`), else the installed pair.
 pub fn files(game: &Path, stem: &str) -> Files {
@@ -64,9 +64,9 @@ pub fn files(game: &Path, stem: &str) -> Files {
         if same {
             let kept = game.join(format!("{stem}.kfc_resources.bak"));
             return if kept.is_file() {
-                Files { index: backup, resources: kept, which: "the originals another loader kept (.kfc.bak)" }
+                Files { index: backup, resources: kept, which: "the originals kept from before a loader patched them (.kfc.bak)" }
             } else {
-                Files { index: backup, resources, which: "the original index another loader kept (.kfc.bak)" }
+                Files { index: backup, resources, which: "the original index kept from before a loader patched it (.kfc.bak)" }
             };
         }
         return Files {
