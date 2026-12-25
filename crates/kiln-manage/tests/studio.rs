@@ -4,8 +4,10 @@
 #![cfg(feature = "zip")]
 
 use kiln_manage::library::{self, LibraryRef};
+use kiln_manage::manifest::ModKind;
 use kiln_manage::modpack::pack::{self, Credit, Dep, Env, Need, PartSide};
 use kiln_manage::modpack::studio::{self, CaptureChoice, NewPack, Visibility};
+use kiln_manage::modpack::ModpackSource;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::profile::{self, ProfileMod};
 use kiln_manage::task::NoProgress;
@@ -679,4 +681,51 @@ fn a_pack_file_with_your_packs_id_and_mods_you_lack_is_not_yours() {
     let after = profile::get(&dirs, &own).unwrap();
     assert_eq!((after.generation, after.mods), (before.generation, before.mods), "the profile is as it was");
     assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "delta"), "nothing of the file came in");
+}
+
+/// A mod and its Kiln settings part ("settingsFor") in a pack: both go in, and the installed copy still pairs them, so
+/// the other player's lists show one mod too.
+#[test]
+fn a_mod_and_its_settings_part_stay_a_pair_in_a_pack_made_and_installed_again() {
+    let t = tmp("pair");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let settings = t.0.join("src/alpha-controls");
+    put(&settings, "kiln.mod.json", br#"{ "id": "alpha-controls", "name": "Mod alpha", "version": "1.0.0", "apiVersion": "0.2",
+        "side": "client", "settingsFor": { "engine": "kiln", "id": "alpha" } }"#);
+    let refs = import(&dirs, &[kiln_mod(&t.0, "alpha", "1.0.0"), settings]);
+    let mut p = profile::create(&dirs, "Pair run", None).unwrap();
+    p.mods.kiln = vec![pm(&refs, "alpha", true), pm(&refs, "alpha-controls", true)];
+    profile::save(&dirs, &p).unwrap();
+    let st = studio::create(&dirs, &NewPack { name: "Pair run".into(), from: Some(p.id.clone()), id: None }).unwrap();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let mut packed: Vec<&str> = built.index.mods.iter().map(|m| m.id.as_str()).collect();
+    packed.sort_unstable();
+    assert_eq!(packed, ["alpha", "alpha-controls"]);
+
+    let friend = DataDirs::at(t.0.join("friend"));
+    let req = pack::InstallRequest { source: ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
+        consent: true, allow_http: false, name: None, optional: Default::default(), activate: None };
+    let parts = |p: &profile::Profile| {
+        let mut v: Vec<(String, bool)> = p.mods.kiln.iter().filter(|m| m.id.starts_with("alpha")).map(|m| (m.id.clone(), m.enabled)).collect();
+        v.sort();
+        v
+    };
+    let paired = || {
+        let all = library::list(&friend, Some(ModKind::Kiln)).unwrap();
+        let of = |id: &str| {
+            let entry: Vec<_> = all.iter().filter(|e| e.id == id).collect();
+            assert_eq!(entry.len(), 1, "{id}");
+            entry[0].versions[0].companion.as_ref().map(|c| c.id.clone())
+        };
+        (of("alpha"), of("alpha-controls"))
+    };
+    let both = vec![("alpha".to_string(), true), ("alpha-controls".to_string(), true)];
+    let done = pack::install(&friend, None, &req, &mut NoProgress).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(parts(&done.profile), both);
+    assert_eq!(paired(), (Some("alpha-controls".to_string()), Some("alpha".to_string())));
+    // installed again: another instance with both parts, and the Library still holds each once, still paired
+    let again = pack::install(&friend, None, &req, &mut NoProgress).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_ne!(again.profile.id, done.profile.id);
+    assert_eq!(parts(&again.profile), both);
+    assert_eq!(paired(), (Some("alpha-controls".to_string()), Some("alpha".to_string())));
 }
