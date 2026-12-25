@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 import zipfile
 
@@ -20,6 +21,21 @@ baseline = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(baseline)
 
 
+# fetch.py file on a network that gives this answer (0: none at all)
+FETCH = """
+import importlib.util, sys, urllib.error, urllib.request
+spec = importlib.util.spec_from_file_location("fetch", sys.argv[1])
+fetch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fetch)
+code = int(sys.argv[2])
+def answer(request, timeout):
+    raise urllib.error.HTTPError(request.full_url, code, "no", {}, None) if code else urllib.error.URLError("no route")
+urllib.request.urlopen, fetch.time.sleep = answer, lambda s: None
+import os
+fetch.file(os.environ["PIPE_OUT"], "https://example.invalid/x")
+"""
+
+
 def text(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -28,7 +44,7 @@ def text(path):
 class Scripts(MadeUp):
     def setUp(self):
         super().setUp()
-        for p in ("api-baseline.py", "api-docs.sh", "api-compat.sh", "dotnet-env.sh", "fetch.sh", "rule.py", "tool-package.sh"):
+        for p in ("api-baseline.py", "api-docs.sh", "api-compat.sh", "dotnet-env.sh", "fetch.py", "rule.py", "tool-package.sh"):
             self.write(f"pipeline/run/{p}", text(f"{KILN}/pipeline/run/{p}"), mode=0o755)
         self.write("pipeline/checks/api.toml", text(f"{KILN}/{CHECKS}"))
 
@@ -64,8 +80,8 @@ class TheLastRelease(Scripts):
             sha = hashlib.sha256(f.read()).hexdigest()
         before, after = text(f"{KILN}/{CHECKS}").splitlines(), text(f"{self.repo}/{CHECKS}").splitlines()
         changed = [b for a, b in zip(before, after, strict=True) if a != b]
-        self.assertEqual(['run    = "pipeline/run/fetch.sh https://github.com/frostdev-ops/kiln/releases/download/v9.9.9-dev.1/Kiln.Api.9.9.9-dev.1.nupkg '
-                          'Kiln.Api.9.9.9-dev.1.nupkg"', f'sha256 = "{sha}"'], changed, "only the address and the hash")
+        self.assertEqual(['run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/kiln/releases/download/v9.9.9-dev.1/Kiln.Api.9.9.9-dev.1.nupkg"',
+                          f'sha256 = "{sha}"'], changed, "only the address and the hash")
 
     def test_another_package_is_refused(self):
         other = self.package("other.nupkg", {"Kiln.Sdk.nuspec": "<id>Kiln.Sdk</id><version>1</version>"})
@@ -91,18 +107,18 @@ class WithoutANetwork(Scripts):
         self.assertEqual(f"{store}/tools/net8.0/any/Some.Tool.dll a b c\n", r.stdout)
 
     def test_a_server_that_does_not_answer_is_no_red_check(self):
-        os.makedirs(f"{self.home}/bin")
-        with open(f"{self.home}/bin/curl", "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\nexit 6\n")
-        os.chmod(f"{self.home}/bin/curl", 0o755)
-        report = f"{self.home}/report.json"
-        r = self.call("fetch.sh", "https://example.invalid/x", "x", PATH=f"{self.home}/bin:{os.environ['PATH']}", PIPE_OUT=self.home, PIPE_REPORT=report)
-        self.assertEqual(1, r.returncode)
-        self.assertEqual({"verdict": "INFRA", "message": "https://example.invalid/x did not come"}, json.loads(text(report)))
+        for code, want in ((0, "INFRA"), (503, "INFRA"), (404, None)):   # no connection, a server in trouble, a wrong address
+            with self.subTest(code=code):
+                report = f"{self.home}/{code}.json"
+                r = subprocess.run([sys.executable, "-c", FETCH, f"{self.repo}/pipeline/run/fetch.py", str(code)], env={**os.environ, "PIPE_OUT": self.home, "PIPE_REPORT": report},
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                self.assertEqual(1, r.returncode, r.stdout)
+                self.assertIn("fetch: https://example.invalid/x", r.stdout)
+                self.assertEqual(want, json.loads(text(report))["verdict"] if os.path.exists(report) else None)
 
     def test_a_tool_of_another_version_than_the_script_wants(self):
-        for script, dep, name, path, line in (("api-docs.sh", "docfx", "docfx-1.0.nupkg", "tools/docs-site/build.sh", "version=2.0\n"),
-                                              ("api-compat.sh", "apicompat-tool", "apicompat-1.0.nupkg", "tools/release/apicompat.sh", "APICOMPAT_VERSION=2.0  # why\n")):
+        for script, dep, name, path, line in (("api-docs.sh", "docfx", "docfx.1.0.nupkg", "tools/docs-site/build.sh", "version=2.0\n"),
+                                              ("api-compat.sh", "apicompat-tool", "microsoft.dotnet.apicompat.tool.1.0.nupkg", "tools/release/apicompat.sh", "APICOMPAT_VERSION=2.0  # why\n")):
             with self.subTest(script):
                 self.write(path, line)
                 os.makedirs(f"{self.home}/dep/{dep}")
@@ -110,7 +126,7 @@ class WithoutANetwork(Scripts):
                 report = f"{self.home}/report.json"
                 r = self.call("rule.py", f"pipeline/run/{script}", PIPE_DEP=f"{self.home}/dep", PIPE_MARK="m", PIPE_CORES="1", TMPDIR=self.home, PIPE_REPORT=report)
                 self.assertEqual(2, r.returncode, r.stdout)
-                self.assertRegex(r.stdout, rf"the step {dep} brings {re.escape(name[:-6])}, {path} names \w+-2\.0")
+                self.assertRegex(r.stdout, rf"the step {dep} brings {re.escape(name[:-6])}, {path} names [\w.]+\.2\.0")
                 self.assertEqual("BROKEN", json.loads(text(report))["verdict"])
 
     def test_what_a_rule_says(self):

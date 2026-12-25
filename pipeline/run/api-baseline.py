@@ -18,7 +18,7 @@ import zipfile
 
 CHECKS, ROADMAP = "pipeline/checks/api.toml", "tools/release/roadmap/roadmap.json"
 URL = "https://github.com/frostdev-ops/kiln/releases/download/v{0}/Kiln.Api.{0}.nupkg"
-STEP = re.compile(r'(?m)(?P<head>^\[step\.api-baseline\]\n(?:.*\n)*?run += "pipeline/run/fetch\.sh )(?P<url>\S+) (?P<name>\S+?)(?P<mid>"\n(?:.*\n)*?sha256 += ")(?P<sha>[0-9a-f]{64})')
+STEP = re.compile(r'(?m)(?P<head>^\[step\.api-baseline\]\n(?:.*\n)*?run += "pipeline/run/fetch\.py file )(?P<url>\S+?)(?P<mid>"\n(?:.*\n)*?sha256 += ")(?P<sha>[0-9a-f]{64})')
 
 
 def url_of(version):
@@ -28,7 +28,7 @@ def url_of(version):
 def step(text):
     m = STEP.search(text)
     if not m:
-        raise SystemExit(f"api-baseline: {CHECKS} has no [step.api-baseline] with run = \"pipeline/run/fetch.sh URL NAME\" and sha256")
+        raise SystemExit(f"api-baseline: {CHECKS} has no [step.api-baseline] with run = \"pipeline/run/fetch.py file URL\" and sha256")
     return m
 
 
@@ -40,7 +40,7 @@ def pinned(text):
 
 
 def pin(text, version, sha):
-    return STEP.sub(lambda m: f"{m['head']}{url_of(version)} Kiln.Api.{version}.nupkg{m['mid']}{sha}", text, count=1)
+    return STEP.sub(lambda m: f"{m['head']}{url_of(version)}{m['mid']}{sha}", text, count=1)
 
 
 def package(path):

@@ -5,9 +5,10 @@ set -euo pipefail
 . pipeline/run/dotnet-env.sh
 export KILN_OUT=$TMPDIR/out
 built=$PIPE_DEP/managed-check stage=$TMPDIR/stage
-tool=$(basename "$PIPE_DEP"/apicompat-tool/*.nupkg .nupkg) wants=apicompat-$(sed -nE 's/^APICOMPAT_VERSION=([0-9.]+).*/\1/p' tools/release/apicompat.sh)
+version=$(sed -nE 's/^APICOMPAT_VERSION=([0-9.]+).*/\1/p' tools/release/apicompat.sh)
+tool=$(basename "$PIPE_DEP"/apicompat-tool/*.nupkg .nupkg) wants=microsoft.dotnet.apicompat.tool.$version
 [[ $tool == "$wants" ]] || { echo "api-compat: the step apicompat-tool brings $tool, tools/release/apicompat.sh names $wants" >&2; exit 2; }
-pipeline/run/tool-package.sh "$PIPE_DEP"/apicompat-tool/*.nupkg "$KILN_OUT/tools/$tool"
+pipeline/run/tool-package.sh "$PIPE_DEP"/apicompat-tool/*.nupkg "$KILN_OUT/tools/apicompat-$version"
 cp -r "$built/bin/ApiCompatReport/release" "$KILN_OUT/tools/apicompat-report"
 mkdir "$stage"
 cp "$built"/api/Kiln.*.dll "$stage"

@@ -4,7 +4,7 @@ schema = 1
 [check.pipe-tests]
 discover = "tools/pipe/tests/test_*.py"
 run      = "pipeline/run/pipe-tests.sh {name}"
-src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/run/dotnet*", "pipeline/run/fetch.py", "pipeline/run/fetch.sh", "pipeline/run/unpack.py", "pipeline/run/managed-check.sh",
+src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/run/dotnet*", "pipeline/run/fetch.py", "pipeline/run/unpack.py", "pipeline/run/managed-check.sh",
             "pipeline/run/api-*", "pipeline/run/python-test.py", "pipeline/run/rule.py", "pipeline/run/tool-package.sh", "pipeline/checks/api.toml",
             "pipeline/run/check-*.sh", "pipeline/run/release-version.sh", "tools/release/lib/release.py"]
 needs    = ["git", "g++", "objdump"]

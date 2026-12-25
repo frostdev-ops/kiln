@@ -4,7 +4,7 @@
 set -euo pipefail
 . pipeline/run/dotnet-env.sh
 export KILN_OUT=$TMPDIR/out KILN_DOCS_STAGE=$TMPDIR/stage KILN_DOCS_STRICT=1
-tool=$(basename "$PIPE_DEP"/docfx/*.nupkg .nupkg) wants=$(sed -n 's/^version=/docfx-/p' tools/docs-site/build.sh)
+tool=$(basename "$PIPE_DEP"/docfx/*.nupkg .nupkg) wants=$(sed -n 's/^version=/docfx./p' tools/docs-site/build.sh)
 [[ $tool == "$wants" ]] || { echo "api-docs: the step docfx brings $tool, tools/docs-site/build.sh names $wants" >&2; exit 2; }
 pipeline/run/tool-package.sh "$PIPE_DEP"/docfx/*.nupkg "$KILN_OUT/tools/docfx"
 # A project that writes no XML (Kiln.Example) cannot be judged; Kiln.Host.dll is there for docfx to resolve.

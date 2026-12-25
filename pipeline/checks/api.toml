@@ -5,29 +5,26 @@ schema = 1
 # After a release: pipeline/run/api-baseline.py --set VERSION writes the address and the SHA-256.
 [step.api-baseline]
 kind   = "fetch"
-run    = "pipeline/run/fetch.sh https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.33.32/Kiln.Api.0.2.0-dev.33.32.nupkg Kiln.Api.0.2.0-dev.33.32.nupkg"
+run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.33.32/Kiln.Api.0.2.0-dev.33.32.nupkg"
 net    = true
 sha256 = "0cf3b78f192ef025d1708e628882beed5ab1c49ad891c701a617cb49635d5a0e"
 out    = ["*.nupkg"]
-needs  = ["curl"]
 why    = "Kiln.Api of the last release"
 
 [step.apicompat-tool]
 kind   = "fetch"
-run    = "pipeline/run/fetch.sh https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.apicompat.tool/10.0.113/microsoft.dotnet.apicompat.tool.10.0.113.nupkg apicompat-10.0.113.nupkg"
+run    = "pipeline/run/fetch.py file https://api.nuget.org/v3-flatcontainer/microsoft.dotnet.apicompat.tool/10.0.113/microsoft.dotnet.apicompat.tool.10.0.113.nupkg"
 net    = true
 sha256 = "2ac3042591309328f8cfc6f845638a6408b2bb8132a6d572abfe7eca109aeb93"
 out    = ["*.nupkg"]
-needs  = ["curl"]
 why    = "Microsoft's tool that compares two assemblies' API (APICOMPAT_VERSION in tools/release/apicompat.sh)"
 
 [step.docfx]
 kind   = "fetch"
-run    = "pipeline/run/fetch.sh https://api.nuget.org/v3-flatcontainer/docfx/2.78.3/docfx.2.78.3.nupkg docfx-2.78.3.nupkg"
+run    = "pipeline/run/fetch.py file https://api.nuget.org/v3-flatcontainer/docfx/2.78.3/docfx.2.78.3.nupkg"
 net    = true
 sha256 = "84b6fa3a6c6a5ce3b115aabf37e699d2c0331188d4d20897ddcd52590b4a0dbb"
 out    = ["*.nupkg"]
-needs  = ["curl"]
 why    = "docfx, which reads assemblies and their XML docs (version in tools/docs-site/build.sh)"
 
 [check.api-baseline-current]
