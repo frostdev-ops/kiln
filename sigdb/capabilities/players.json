@@ -468,7 +468,7 @@
         "Player.ShowGear"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_playerstate.h:395-400",
+        "native/core/abi/services/kiln_playerstate.h:398-403",
         "native/services/players/gear_visibility.cpp:162-238",
         "native/services/players/gear_visibility.cpp:409-432",
         "native/services/players/gear_visibility.cpp:487-522",
@@ -559,7 +559,7 @@
         {
           "symbol": "players/InputApplied",
           "mode": "observe",
-          "at": "native/services/players/player_input.cpp:280-282"
+          "at": "native/services/players/player_input.cpp:303-305"
         }
       ],
       "api": [
@@ -585,7 +585,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:316-317"
+        "native/services/players/player_input.cpp:339-340"
       ],
       "confidence": "checked",
       "note": "Typed server input reader in a dedicated or hosted server world."
@@ -603,7 +603,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:312-315"
+        "native/services/players/player_input.cpp:335-338"
       ],
       "confidence": "checked",
       "note": "Typed game-accepted packet reader in a dedicated or hosted server world."
@@ -621,7 +621,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:322"
+        "native/services/players/player_input.cpp:345"
       ],
       "confidence": "checked",
       "note": "Typed local movement axes in a dedicated or hosted server world."
@@ -639,7 +639,7 @@
         "PlayerStates.InputFields"
       ],
       "evidence": [
-        "native/services/players/player_input.cpp:323"
+        "native/services/players/player_input.cpp:346"
       ],
       "confidence": "checked",
       "note": "Typed camera orientation in a dedicated or hosted server world."
@@ -697,6 +697,24 @@
       ],
       "confidence": "checked",
       "note": "Typed held Sneak in a dedicated or hosted server world."
+    },
+    "players.input.secondary_button": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp:33"
+      ],
+      "confidence": "checked",
+      "note": "The right mouse button (with keyboard and mouse) or the aim trigger (controller) of a player, held, in a dedicated or hosted server world (since 1.0)."
     },
     "players.jump_selection": {
       "kind": "managed-row",

@@ -906,6 +906,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 | `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
 | `world.teleportLanding` | World: Teleport Landing | both | jobWorker | internal | taps only | `world.teleport_wait` | `world/TeleportApply` | hold |
+| `client.cursor` | Cursor System | client | jobWorker | internal | taps only | `-` | `client/CursorSystem` | - |
+| `items.actionbarSetup` | Action Bar Setup System | both | jobWorker | internal | taps only | `-` | `items/ActionbarSetupSystem` | - |
+| `visuals.collectionModels` | Collection Models System | client | jobWorker | internal | taps only | `-` | `visuals/CollectionModelsSystem` | - |
+| `items.inventorySetup` | Inventory Setup System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupSystem` | - |
+| `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
+| `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
 
 ## Signatures and taps
 
@@ -6454,6 +6460,10 @@ Render-graph local producer gating whether the character preview pass executes.
 |---|---|---|---|---|---|---|
 | `predicateResult` | `preview/PredicateResult` | modify | no | `ui.character_preview_backend` | active:u8 (al) | active:u8 (al) |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `preview.localProducer#rowsBegin` | Character Preview Local Producer: Rows Begin | `world.iterBegin` | client | `preview/LocalProducer.RowsBeginCall` | Starts the walk over the rows of the game's program local_player_ui_render_setup. |
+
 ### `preview.clientTeardown`
 
 Client shutdown teardown; tapped before GPU/UI resource destruction so character preview releases its render targets cleanly.
@@ -10807,4 +10817,88 @@ Scope anchor for the place in the game's teleport apply system where a traveller
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
+
+### `client.cursor`
+
+The game's program client_cursor. Listed for the named calls inside it.
+
+- Stable id: `0x00360474`
+- Symbol: `client/CursorSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.cursor#rowsBegin` | Cursor System: Rows Begin | `world.iterBegin` | client | `client/CursorSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.actionbarSetup`
+
+The game's program setup_actionbar. Listed for the named calls inside it.
+
+- Stable id: `0x00360475`
+- Symbol: `items/ActionbarSetupSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.actionbarSetup#rowsBegin` | Action Bar Setup System: Rows Begin | `world.iterBegin` | both | `items/ActionbarSetupSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `visuals.collectionModels`
+
+The game's program render_collection_models. Listed for the named calls inside it.
+
+- Stable id: `0x00360476`
+- Symbol: `visuals/CollectionModelsSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.collectionModels#rowsBegin` | Collection Models System: Rows Begin | `world.iterBegin` | client | `visuals/CollectionModelsSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.inventorySetup`
+
+The game's program inventory_setup. Listed for the named calls inside it.
+
+- Stable id: `0x00360477`
+- Symbol: `items/InventorySetupSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.inventorySetup#rowsBegin` | Inventory Setup System: Rows Begin | `world.iterBegin` | both | `items/InventorySetupSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.inventorySetupInit`
+
+The game's program inventory_setup_init. Listed for the named calls inside it.
+
+- Stable id: `0x00360478`
+- Symbol: `items/InventorySetupInitSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.inventorySetupInit#rowsBegin` | Inventory Setup Init System: Rows Begin | `world.iterBegin` | both | `items/InventorySetupInitSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `ui.unlockedRecipes`
+
+The game's program unlocked_recipes_ui. Listed for the named calls inside it.
+
+- Stable id: `0x00360479`
+- Symbol: `ui/UnlockedRecipesSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | `ui/UnlockedRecipesSystem.RowsBeginCall` | Starts the walk over the program's rows. |
 

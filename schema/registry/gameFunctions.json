@@ -19619,6 +19619,15 @@
           ],
           "notes": "At LocalProducer+0x97: forces AL = 1 when Kiln has active offscreen character preview renders so the render-graph pass runs even when vanilla inventory preview is closed."
         }
+      ],
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Character Preview Local Producer: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "preview/LocalProducer.RowsBeginCall",
+          "notes": "Starts the walk over the rows of the game's program local_player_ui_render_setup."
+        }
       ]
     },
     {
@@ -32956,6 +32965,138 @@
       ],
       "params": [],
       "returns": "void"
+    },
+    {
+      "id": "client.cursor",
+      "displayName": "Cursor System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "client/CursorSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program client_cursor. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Cursor System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "client/CursorSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.actionbarSetup",
+      "displayName": "Action Bar Setup System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/ActionbarSetupSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program setup_actionbar. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Action Bar Setup System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/ActionbarSetupSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "visuals.collectionModels",
+      "displayName": "Collection Models System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/CollectionModelsSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program render_collection_models. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Collection Models System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "visuals/CollectionModelsSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.inventorySetup",
+      "displayName": "Inventory Setup System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventorySetupSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program inventory_setup. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Inventory Setup System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/InventorySetupSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.inventorySetupInit",
+      "displayName": "Inventory Setup Init System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventorySetupInitSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program inventory_setup_init. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Inventory Setup Init System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/InventorySetupInitSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "ui.unlockedRecipes",
+      "displayName": "Unlocked Recipes UI System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/UnlockedRecipesSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program unlocked_recipes_ui. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Unlocked Recipes UI System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
     }
   ]
 }

@@ -89,6 +89,10 @@ bool wandInHand = GameInput.HeldItem == myWand;  // ItemId? of the item in hand,
 `SecondaryAttack` is the aim: with a bow, a staff or a wand in hand it reads the right mouse button (since
 0.2.0-dev.33.22; before, only the game's other aim key, Q by default).
 
+`SecondaryButton` (since 1.0) is the button itself: the right mouse button, or the aim trigger on a controller, whatever
+is in the hand. Use it to aim something of your own, a mount's breath or a lantern; `SecondaryAttack` and `Block` change
+with the item. On a server, `PlayerStates.InputOf(session)` reports it as `PlayerInputButtons.SecondaryButton`.
+
 Reads work from any thread and never throw: false (or a null `HeldItem`) where game input is unavailable, and when the
 last sample is older than 250 ms (a loading screen, the main menu). `HeldItem` (since 0.2.0-dev.32.17) is the game's own
 held item on your PC, any item, without asking the server; `Items.Get(id)` gives its name.

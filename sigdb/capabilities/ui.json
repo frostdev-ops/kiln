@@ -2685,7 +2685,7 @@
       "writes": [
         {
           "what": "the keys, mouse buttons and wheel notches a mod's tool input session names are held from the game through kiln.ui.input (see kiln.ui.input); its Hotbar and HoldActions are client.actionbar_hold's and client.game_input's holds (see those rows)",
-          "at": "managed/services/Kiln.Ui/ToolInput.cs:307-310"
+          "at": "managed/services/Kiln.Ui/ToolInput.cs:309-312"
         }
       ],
       "api": [
@@ -2694,7 +2694,7 @@
         "Kiln.ToolInput.HotbarAvailable"
       ],
       "evidence": [
-        "managed/services/Kiln.Ui/ToolInput.cs:473-482",
+        "managed/services/Kiln.Ui/ToolInput.cs:475-484",
         "managed/services/Kiln.Ui/UiCapabilities.cs:175-179"
       ],
       "confidence": "checked",
