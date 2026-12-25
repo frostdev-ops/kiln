@@ -357,6 +357,11 @@ class TheSwitch(MadeUp):
         self.assertEqual(results, [x for x in log.splitlines() if re.match("(PASS|FAIL)  ", x)])  # remote-verify.sh counts the lines that begin so
         return results, log
 
+    def short(self, lines):
+        """Without what differs from run to run: which run a result is from, and when a check that is green now was red."""
+        lines = [re.sub(r" \(as it was in \S+: pipe log \S+\)$", "", x) for x in lines]
+        return [re.sub(r" \(red before with the same inputs: ([A-Z]+), \S+ on \S+: pipe log \S+\)$", r" (red before: \1)", x) for x in lines]
+
     def one(self, name, script, more=""):
         self.write(f"pipeline/run/{name}.sh", "#!/usr/bin/env bash\n" + script + "\n")
         return (f'[step.{name}]\nrun = "pipeline/run/{name}.sh"\nsrc = ["release:a.txt"]\nkind = "check"\ntier = "release"\nclass = "release"\n'
@@ -525,7 +530,8 @@ class TheSwitch(MadeUp):
             with self.subTest(what):
                 self.afresh()
                 lines, log = self.go(self.two(script), self.early(**hooks), "checks files")
-                self.assertEqual((self.BOTH, count), (lines, self.count()), log)
+                want = [f"{x} (red before: UNSURE)" if words.startswith("UNSURE") and x.endswith("check-samples") else x for x in self.BOTH]
+                self.assertEqual((want, count), (self.short(lines), self.count()), log)
                 self.assertRegex(log, r"the checks beside the build gave no answer: .*" + re.escape(words))
                 self.assertIn("They run again, on the finished folder", log)
 
@@ -554,7 +560,7 @@ class TheSwitch(MadeUp):
                 self.assertEqual([self.BOTH[0], f"FAIL  the text of check-samples (see pipe log check-samples) (see {self.home}/log)"], lines)
                 self.assertIn("  | it is broken", log)
                 open(f"{self.home}/mended", "w").close()
-                self.assertEqual(self.BOTH, self.go_on(*second)[0])
+                self.assertEqual([self.BOTH[0], f"{self.BOTH[1]} (red before: FAIL)"], self.short(self.go_on(*second)[0]))
 
     def test_a_build_that_the_steps_do_not_fit_gets_its_files_early_and_no_check(self):
         self.go(self.two(), "", "checks")
