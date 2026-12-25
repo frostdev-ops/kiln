@@ -174,6 +174,8 @@ struct BootField {
     FieldRef target;  // a family's actual knowledge entry, also reported for resolved readback
     std::optional<uint32_t> reward_id;  // verify a knowledge entry still occupies its planned slot
     std::shared_ptr<const map::Row> own_row;  // a raw path's: the row the stage made for it (row points at it)
+    // a list whose elements name items (a spawn table's fish): every item's 32-bit number by its id, for the writer
+    std::shared_ptr<const std::map<std::string, uint32_t>> item_nums;
 };
 struct BootResource {
     KilnAssetKey key{};

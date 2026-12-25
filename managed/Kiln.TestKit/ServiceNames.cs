@@ -53,6 +53,7 @@ internal static class ServiceNames
         "kiln.eml",
         "kiln.engine",
         "kiln.example",
+        "kiln.fishing",
         "kiln.flame",
         "kiln.gamedata",
         "kiln.gameplay",

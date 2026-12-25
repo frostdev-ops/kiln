@@ -99,6 +99,11 @@ public static partial class RegistrySchema
         new(0x0001004a, "items.placedMaterial", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "materials", null, null, true, true, 0, null, 0, "0.1.8") { JoinedClient = "serverOnly" },
         new(0x0001004b, "items.placedTerrain", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "terrainMaterials", null, null, true, true, 0, null, 0, "0.1.8") { JoinedClient = "serverOnly" },
         new(0x0001004c, "items.ammunition", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "none", "arrow", "spell", "fishingBait" }, null, null, null, true, false, 0, null, 0, "0.1.9") { JoinedClient = "serverOnly" },
+        new(0x0001005a, "items.fishingRod.shoeWeightFactor", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x0001005b, "items.fishingRod.trashWeightFactor", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x0001005c, "items.fishingBait.boosts", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Restart, RegistryOps.List, null, null, 512, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x0001005d, "items.fishingBait.boosts[].item", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, "items", null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x0001005e, "items.fishingBait.boosts[].weightFactor", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
         new(0x00020001, "recipes.inputs", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Now, RegistryOps.List, null, null, 32, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020002, "recipes.inputs[].item", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "items", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020003, "recipes.inputs[].category", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "inputCategories", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
@@ -565,6 +570,33 @@ public static partial class RegistrySchema
         new(0x00330001, "mapMarkerLooks.fastTravelAction", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "localOnly", Side = "client" },
         new(0x00350001, "knowledge.skillPoints", RegistryFieldType.Int, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
         new(0x00350002, "knowledge.kind", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, new[] { "shroudRoot", "elixirWell" }, null, null, null, true, false, 0, null, 0, "0.1.1") { JoinedClient = "serverOnly" },
+        new(0x02a70001, "fishing.kind", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "catch", "spot", "table" }, null, null, null, true, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70002, "fishing.isFish", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, null, null, null, true, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70003, "fishing.wait.min", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70004, "fishing.wait.max", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70005, "fishing.biteAttempts.min", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70006, "fishing.biteAttempts.max", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70007, "fishing.fights", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 255.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70008, "fishing.endurance", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70009, "fishing.power", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7000a, "fishing.speed", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 10000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7000b, "fishing.outbreak.min", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7000c, "fishing.outbreak.max", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7000d, "fishing.qteWindow", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7000e, "fishing.advancedMinigame", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7000f, "fishing.catchCountFactor", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3.4028234663852886e+38, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70010, "fishing.spotRadius", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, "m", null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70011, "fishing.spawnTable", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "fishing", null, null, false, true, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70012, "fishing.fish", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Restart, RegistryOps.List, null, null, 512, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70013, "fishing.fish[].item", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, "items", null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70014, "fishing.fish[].weight", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70015, "fishing.fish[].timeOfDay", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "allDay", "day", "night" }, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70016, "fishing.shoes", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Restart, RegistryOps.List, null, null, 512, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70017, "fishing.shoes[].item", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, "items", null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70018, "fishing.shoes[].chance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 100.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a70019, "fishing.shoes[].timeOfDay", RegistryFieldType.Enum, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, new[] { "allDay", "day", "night" }, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7001a, "fishing.canSpawnTrash", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
+        new(0x02a7001b, "fishing.trashChance", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 100.0, 0, null, null, null, null, false, false, 0, null, 0, "1.0.0") { JoinedClient = "serverOnly" },
     };
 
     /// <summary>The registries of one entry (game:balance, ...): their entry is named after the registry.</summary>
@@ -603,6 +635,7 @@ public static partial class RegistrySchema
         ["mapMarkerLooks"] = "1.0.0",
         ["knowledge"] = "1.0.0",
         ["lore"] = "1.0.0",
+        ["fishing"] = "1.0.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -638,6 +671,7 @@ public static partial class RegistrySchema
         ["mapMarkerLooks"] = 4096,
         ["knowledge"] = 4096,
         ["lore"] = 4096,
+        ["fishing"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

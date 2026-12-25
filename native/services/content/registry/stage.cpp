@@ -518,7 +518,16 @@ std::string regmap_digest(const map::RegMap& rm) {
         }
         j["registries"][n] = {{"entries", {static_cast<int>(e.kind), e.resource_type, e.array, e.resource_guid, e.name, e.guid, e.id, e.unnamed, e.name_from, e.key, e.side}},
                               {"rows", rows}};
-        if (!sources.empty()) j["registries"][n]["sources"] = sources;  // kind arrays only: other registries' digests stay as they were
+        // kind resources: what else says which resources are entries and what names them, and each row's source type
+        if (e.kind == map::EntryKind::Resources) {
+            json more = json::array();
+            for (const map::EntrySource& s : e.sources) more.push_back({s.name, s.named_by, s.name_prefix, s.with_component});
+            json types = json::object();
+            for (const auto& [f, row] : r.rows)
+                if (!row.resource_type.empty() || !row.sort_by.empty()) types[f] = {row.resource_type, row.sort_by};
+            j["registries"][n]["resources"] = {more, types};
+        }
+        if (!sources.empty()) j["registries"][n]["sources"] = sources;  // kind arrays and resources: other registries' digests stay as they were
         // review-p3x: the other members the model lists entries by (creatures: the template components that make one; stations:
         // the member naming its item), each only where it is set, as sources
         if (!e.with_component.empty()) j["registries"][n]["withComponent"] = e.with_component;
@@ -1601,7 +1610,7 @@ struct Runner::Impl {
         std::set<std::string> element_types;  // resource types some registry's entries are elements of
         for (const auto& [name, rmap] : rm.registries) {
             if (rmap.entries.kind == map::EntryKind::Array) element_types.insert(rmap.entries.resource_type);
-            if (rmap.entries.kind != map::EntryKind::LoreNotes)
+            if (rmap.entries.kind != map::EntryKind::LoreNotes && rmap.entries.kind != map::EntryKind::Resources)
                 for (const map::EntrySource& src : rmap.entries.sources) element_types.insert(src.resource_type);
         }
         for (const auto& [name, rmap] : rm.registries) {
@@ -1617,7 +1626,8 @@ struct Runner::Impl {
                     fields.array[name] = rmap.entries.kind == map::EntryKind::Arrays && !rmap.entries.sources.empty() ? rmap.entries.sources[0].array
                                                                                                                     : rmap.entries.array;
             for (const auto& [field, row] : rmap.rows)  // a template's: any write in its component list (archive_paths_of)
-                if (field.find("[]") == std::string::npos) fields.rows[name][field] = archive_paths_of(rmap.entries.resource_type, row.paths);
+                if (field.find("[]") == std::string::npos)
+                    fields.rows[name][field] = archive_paths_of(rmap.entries.kind == map::EntryKind::Resources ? row.resource_type : rmap.entries.resource_type, row.paths);
         }
         // an array registry's entries by their resource and element, listed only when a journal path names an element
         std::map<std::string, std::map<std::string, std::map<int32_t, std::string>>> elements;
@@ -2784,7 +2794,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // since G4 every list boot field (a front-end's element, leaf and list writes: More Flame Altars, the base rules, EMBER)
     for (const auto& [id, type] : d.front_candidates)
         for (const auto& [name, rmap] : d.rm.registries) {
-            if (rmap.entries.resource_type != type) continue;
+            if (!map::holds_type(rmap.entries, type)) continue;
             const RegistrySpec* rs = d.schema.registry(name);
             for (const auto& [fname, row] : rmap.rows)
                 if (rs && rs->field(fname) && row.backend == map::Backend::Boot && fname.find("[]") == std::string::npos &&
@@ -3469,6 +3479,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         }
         const auto it = resource_of(*place_of(ref));
         BootField entry{ref, &reg->second, &row->second, *f, std::move(rows), element_of(ref)};
+        if (row->second.conv == "list" && f->element == FieldType::Struct &&
+            std::any_of(f->element_fields.begin(), f->element_fields.end(), [](const FieldSpec& leaf) { return leaf.ref == "items"; })) {
+            auto nums = std::make_shared<std::map<std::string, uint32_t>>();
+            for (auto at = d.nums.lower_bound("items|"); at != d.nums.end() && at->first.starts_with("items|"); ++at)
+                nums->emplace(at->first.substr(6), at->second);
+            entry.item_nums = std::move(nums);
+        }
         if (ref.registry == "knowledge" && ref.field == "skillPoints")
             if (const auto id = d.nums.find(ref.registry + "|" + ref.id); id != d.nums.end()) entry.reward_id = id->second;
         it->fields.push_back(std::move(entry));

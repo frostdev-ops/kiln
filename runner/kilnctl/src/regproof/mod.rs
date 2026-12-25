@@ -768,12 +768,11 @@ fn python(tree: &Path, script: &str, args: &[&std::ffi::OsStr], out: &Path, log:
 /// fields): the closure kilnctl dumps.
 pub fn roots(map: &regmap::RegMap) -> Vec<String> {
     let mut v: BTreeSet<String> = BTreeSet::new();
-    for f in map.values() {
+    // kind arrays and resources have no root type of their own: each source is walked as a registry of its own
+    for f in &map.values().flat_map(regmap::RegFile::per_source).collect::<Vec<_>>() {
         if !f.entries.resource_type.is_empty() {
             v.insert(f.entries.resource_type.clone());
         }
-        // kind arrays: every source's resource type (the kind has no root type of its own)
-        v.extend(f.entries.sources.iter().filter(|s| !s.resource_type.is_empty()).map(|s| s.resource_type.clone()));
         if let Some((ty, _)) = f.entries.name_from.rsplit_once('.') {
             v.insert(ty.to_string());
         }

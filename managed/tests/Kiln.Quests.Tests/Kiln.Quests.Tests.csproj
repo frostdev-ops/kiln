@@ -21,5 +21,7 @@
   <ItemGroup>
     <!-- the shared fake of what Kiln's one reader asks kiln.content (FlameLimitsTests) -->
     <Compile Include="../../Kiln.TestKit/Shared/RegistryReadsFake.cs" Link="Shared/RegistryReadsFake.cs" />
+    <!-- the shared late-call check (Kiln 1.0): internal to Kiln.TestKit, so linked here -->
+    <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
   </ItemGroup>
 </Project>

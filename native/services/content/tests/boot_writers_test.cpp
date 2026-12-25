@@ -4,7 +4,9 @@
 //     element 1 is written in element 1 only, through its element in the copy; an array entry whose element the stage did not
 //     hand over is refused, never written at the list's root; a single entry's field is written as before, byte for byte;
 //     the lab proof samples an array entry's boot field (registry/proof.cpp boot_sample) on its element; a kept plan keeps
-//     each array entry's element (plan_cache.h Plan::elements).
+//     each array entry's element (plan_cache.h Plan::elements);
+//   - a fishing spawn table's lists (kiln#331): items by their numbers, the fish always in the order the game's roll needs; and
+//     the fishing page's own JSON examples: they load, and on a build where the fields are not proven each edit says so once.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +21,7 @@
 #include "../registry/proof.h"
 #include "../registry/schema_ir.h"
 #include "../registry/stage.h"
+#include "../registry/unmapped.h"
 #include <fstream>
 #include <sstream>
 
@@ -505,6 +508,179 @@ void map_marker_looks_writes() {
     boothook::write(rb.key, type, &copy, rb, &out, &notes);
     check(out.size() == 1 && !out[0].ok && copy == base, "mapMarkerLooks without its element: refused, nothing written");
 }
+// ---- kiln#331: keen::fishing::FishSpawnTableResource in the game's layout (docs/re/fishing.md 1): fishEntries +0, shoeEntries +8
+// (12-byte elements: weight or percentage +0, timeFrame +4, item +8), canSpawnTrash +0x10, trashEntry.percentage +0x14 ----
+const char* kTable = "keen::fishing::FishSpawnTableResource";
+void fishing_types() {
+    using namespace kc::gd;
+    static TType u8, u32, f32, b8, item, frame, fish, shoe, fishes, shoes, trash, table;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    f32.name = f32.brief = "float32", f32.kind = K_F32, f32.size = 4;
+    b8.name = b8.brief = "bool", b8.kind = K_BOOL, b8.size = 1;
+    item.name = "keen::ItemId", item.brief = "ItemId", item.kind = K_STRUCT, item.size = 4, item.fields = {{"value", rec(u32), 0}};
+    frame.name = "keen::fishing::FishSpawnTimeFrame", frame.brief = "FishSpawnTimeFrame", frame.kind = K_ENUM, frame.size = 1, frame.inner_rec = rec(u8);
+    frame.en = std::make_shared<kc::EnumInfo>();
+    frame.en->values = {{"AllDay", 0}, {"Day", 1}, {"Night", 2}};
+    fish.name = "keen::fishing::FishSpawnEntryResource", fish.brief = "FishSpawnEntryResource", fish.kind = K_STRUCT, fish.size = 12;
+    fish.fields = {{"weight", rec(f32), 0}, {"timeFrame", rec(frame), 4}, {"item", rec(item), 8}};
+    shoe.name = "keen::fishing::ShoeSpawnEntryResource", shoe.brief = "ShoeSpawnEntryResource", shoe.kind = K_STRUCT, shoe.size = 12;
+    shoe.fields = {{"percentage", rec(f32), 0}, {"timeFrame", rec(frame), 4}, {"item", rec(item), 8}};
+    fishes.name = fishes.brief = "keen::BlobArray<keen::fishing::FishSpawnEntryResource>", fishes.kind = K_BLOBARRAY, fishes.size = 8, fishes.inner_rec = rec(fish);
+    shoes.name = shoes.brief = "keen::BlobArray<keen::fishing::ShoeSpawnEntryResource>", shoes.kind = K_BLOBARRAY, shoes.size = 8, shoes.inner_rec = rec(shoe);
+    trash.name = "keen::fishing::TrashSpawnEntryResource", trash.brief = "TrashSpawnEntryResource", trash.kind = K_STRUCT, trash.size = 4;
+    trash.fields = {{"percentage", rec(f32), 0}};
+    table.name = kTable, table.brief = "FishSpawnTableResource", table.kind = K_STRUCT, table.size = 24;
+    table.fields = {{"fishEntries", rec(fishes), 0}, {"shoeEntries", rec(shoes), 8}, {"canSpawnTrash", rec(b8), 16}, {"trashEntry", rec(trash), 20}};
+    named()[table.name] = &table;
+}
+struct Roll {
+    float weight = 0;
+    uint8_t frame = 0;
+    uint32_t item = 0;
+    bool operator==(const Roll&) const = default;
+};
+// a table's list as the game reads it: the header at `header`, its elements in their order
+std::vector<Roll> rolls(const std::vector<uint8_t>& b, size_t header) {
+    int32_t rel = 0;
+    std::memcpy(&rel, b.data() + header, 4);
+    std::vector<Roll> out(u32_at(b, header + 4));
+    for (size_t i = 0; i < out.size(); ++i) {
+        const size_t at = header + static_cast<size_t>(rel) + 12 * i;
+        if (at + 12 > b.size()) throw std::runtime_error("a fishing list lies outside its resource");
+        out[i] = {f32_at(b, at), b[at + 4], u32_at(b, at + 8)};
+    }
+    return out;
+}
+std::vector<uint8_t> table_bytes(const std::vector<Roll>& fish, const std::vector<Roll>& shoes) {
+    std::vector<uint8_t> b(32 + 12 * (fish.size() + shoes.size()), 0);
+    auto put = [&](size_t header, size_t at, const std::vector<Roll>& list) {
+        const int32_t rel = static_cast<int32_t>(at - header);
+        const uint32_t n = static_cast<uint32_t>(list.size());
+        std::memcpy(b.data() + header, &rel, 4), std::memcpy(b.data() + header + 4, &n, 4);
+        for (const Roll& r : list) {
+            std::memcpy(b.data() + at, &r.weight, 4), b[at + 4] = r.frame, std::memcpy(b.data() + at + 8, &r.item, 4);
+            at += 12;
+        }
+    };
+    put(0, 32, fish), put(8, 32 + 12 * fish.size(), shoes);
+    b[16] = 1;
+    const float trash = 5;
+    std::memcpy(b.data() + 20, &trash, 4);
+    return b;
+}
+Value entry(const char* item, const char* amount_name, float amount, const char* time) {
+    Value v;
+    v.kind = Value::Struct;
+    const Value id = Value::text(item), when = Value::text(time), n = Value::number(amount);
+    if (std::string(amount_name) < "item") v.keys = {amount_name, "item", "timeOfDay"}, v.list = {n, id, when};
+    else v.keys = {"item", "timeOfDay", amount_name}, v.list = {id, when, n};
+    return v;
+}
+
+void fishing_table_lists() {
+    fishing_types();
+    const map::RegistryMap reg = shipped("fishing");
+    const Schema schema = generated_schema();
+    const RegistrySpec& rs = schema.registries.at("fishing");
+    const auto nums = std::make_shared<const std::map<std::string, uint32_t>>(
+        std::map<std::string, uint32_t>{{"game:carp", 10}, {"game:trout", 20}, {"game:pike", 30}, {"game:boot", 5}, {"game:clog", 40}});
+    const std::vector<Roll> fish = {{25, 0, 20}, {10, 2, 30}}, shoes = {{3, 0, 40}};
+    const std::vector<uint8_t> base = table_bytes(fish, shoes);
+    auto write = [&](const char* field, const Value& v, std::vector<uint8_t>* copy) {
+        stage::BootResource rb;
+        rb.type = kTable, rb.side = "server";
+        rb.fields.push_back({FieldRef{"fishing", "game:table_x", field}, &reg, &reg.rows.at(field), rs.fields.at(field), {set_row(v)}});
+        rb.fields.back().item_nums = nums;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(rb.key, rb.type, copy, rb, &out, &notes);
+        return out;
+    };
+    auto why = [](const std::vector<stage::BootOutcome>& out) { return out.empty() ? std::string("no outcome") : out[0].why; };
+    // a fish more, given last though its number is the lowest: the game walks the list in step with the bait's, in the numbers' order
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("fish", Value::of_list({entry("game:trout", "weight", 25, "allDay"), entry("game:pike", "weight", 10, "night"),
+                                                       entry("game:carp", "weight", 7, "day")}), &copy);
+        check(out.size() == 1 && out[0].ok, "fishing.fish: a list with one more fish is written (" + why(out) + ")");
+        check(rolls(copy, 0) == std::vector<Roll>{{7, 1, 10}, {25, 0, 20}, {10, 2, 30}}, "fishing.fish: every entry whole, in the order of the items' numbers");
+        check(rolls(copy, 8) == shoes && copy[16] == 1 && f32_at(copy, 20) == 5, "fishing.fish: the shoes and the trash roll as they were");
+    }
+    // as many as before, one of them another fish: written in place, in order again
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("fish", Value::of_list({entry("game:trout", "weight", 25, "allDay"), entry("game:carp", "weight", 10, "night")}), &copy);
+        check(out.size() == 1 && out[0].ok && copy.size() == base.size() && rolls(copy, 0) == std::vector<Roll>{{10, 2, 10}, {25, 0, 20}},
+              "fishing.fish: another fish in the place of one is sorted in too (" + why(out) + ")");
+    }
+    // the shoes have no such order: they stay as given
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("shoes", Value::of_list({entry("game:clog", "chance", 3, "allDay"), entry("game:boot", "chance", 50, "night")}), &copy);
+        check(out.size() == 1 && out[0].ok && rolls(copy, 8) == std::vector<Roll>{{3, 0, 40}, {50, 2, 5}} && rolls(copy, 0) == fish,
+              "fishing.shoes: one more, in the order given, the fish as they were (" + why(out) + ")");
+    }
+    // an item this build does not have: the field is refused with its name, nothing written
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("fish", Value::of_list({entry("game:trout", "weight", 25, "allDay"), entry("game:kraken", "weight", 1, "allDay")}), &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why.find("game:kraken names no item on this game build") != std::string::npos && copy == base,
+              "fishing.fish: an unknown item refuses the field (" + why(out) + ")");
+    }
+    {
+        std::vector<uint8_t> copy = base;
+        const auto out = write("trashChance", Value::number(12), &copy);
+        check(out.size() == 1 && out[0].ok && f32_at(copy, 20) == 12 && rolls(copy, 0) == fish && rolls(copy, 8) == shoes,
+              "fishing.trashChance: only its own number (" + why(out) + ")");
+    }
+}
+
+// the JSON of the fishing page (docs/kiln/modding/registries/fishing.md), as a data pack carries it: it loads without a complaint;
+// on a build whose fishing rows are proven every edit goes on, and on one where they are not, each edit is refused in one line that
+// names the field and says nothing was changed. Never silently, never half.
+void fishing_page_examples() {
+    const std::string here = __FILE__;
+    std::ifstream in(here.substr(0, here.rfind('/')) + "/../../../../docs/kiln/modding/registries/fishing.md");
+    std::stringstream page;
+    page << in.rdbuf();
+    const std::string text = page.str(), open = "```json\n";
+    const Schema schema = generated_schema();
+    map::RegMap rm;
+    rm.registries["fishing"] = shipped("fishing");
+    rm.has_build = rm.build.verified = true;
+    rm.side = rm.build.side = "server";
+    rm.build.game_build = "1";
+    size_t examples = 0, edits = 0;
+    for (size_t at = text.find(open); at != std::string::npos; at = text.find(open, at)) {
+        at += open.size();
+        const map::json pack = map::json::parse(text.substr(at, text.find("```", at) - at), nullptr, false);
+        const std::string name = "fishing page, example " + std::to_string(++examples);
+        std::vector<Batch> batches;
+        std::vector<Refusal> refused;
+        std::string err;
+        const bool loads = pack.is_object() && pack.value("format", 0) == 1 && pack.contains("registry") &&
+                           lower_section(pack["registry"], "pack", "1.0.0", "content/fishing.json", schema, &batches, &refused, &err) && refused.empty() && !batches.empty();
+        check(loads, name + ": loads (" + err + (refused.empty() ? "" : refused.front().reason) + ")");
+        for (const Batch& b : batches) {
+            edits += b.edits.size();
+            for (const auto& [field, row] : rm.registries["fishing"].rows) rm.build.rows["fishing." + field] = map::BuildRow::Ok;
+            Batch proven = b, unproven = b;
+            std::vector<Refusal> none, lines;
+            refuse_unmapped_edits(rm, schema, &proven, &none);
+            check(proven.edits.size() == b.edits.size() && none.empty(), name + ": every edit goes on where the fields are proven" + (none.empty() ? "" : ": " + none.front().reason));
+            for (auto& [q, row] : rm.build.rows) row = map::BuildRow::Unproven, rm.build.reasons[q] = "no lab round trip on this build yet";
+            refuse_unmapped_edits(rm, schema, &unproven, &lines);
+            check(unproven.edits.empty() && lines.size() == b.edits.size(), name + ": one line for each edit where they are not");
+            for (const Refusal& r : lines)
+                check(r.registry == "fishing" && !r.field.empty() && r.reason.find("fishing." + r.field) != std::string::npos &&
+                          r.reason.find("not proven") != std::string::npos && r.reason.find("this edit was not applied") != std::string::npos,
+                      name + ": the line names its field and that nothing was applied: " + r.reason);
+        }
+    }
+    check(examples >= 2 && edits >= 5, "the fishing page's examples were found (" + std::to_string(examples) + " with " + std::to_string(edits) + " edits)");
+}
 }  // namespace
 
 int main() {
@@ -516,6 +692,8 @@ int main() {
         map_zoom_writes();
         intro_writes();
         map_marker_looks_writes();
+        fishing_table_lists();
+        fishing_page_examples();
     } catch (const std::exception& e) {
         std::printf("FAIL exception: %s\n", e.what());
         ++failures;

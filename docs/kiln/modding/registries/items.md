@@ -30,6 +30,8 @@ Groups of fields:
 - `bonus`: What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).
 - `restore`: What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.
 - `glider`: How a glider flies (the glider items; other items hold zeros the game never reads). Read at every step of a glide from the glider being flown, on the server and in a player's own prediction: the next step takes an edit. The game's own: the first glider 0.8 acceleration, drag 0.39 forward, 1.8 sideways, 0.7125 vertical; the last 1.0 and 0.155, 1.5, 3.0. Kiln's glide rules (Rules GlideBoost, GlideSteer) act on top of these.
+- `fishingRod`: How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.
+- `fishingBait`: Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -122,6 +124,11 @@ Groups of fields:
 | `placedMaterial` | ref materials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The building material a block item places (a wall, floor or roof block); absent for an item that places no building material. |
 | `placedTerrain` | ref terrainMaterials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material. |
 | `ammunition` | enum (none, arrow, spell, fishingBait) | now | read-only | 0.1.9 | mapped | serverOnly | The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}. |
+| `fishingRod.shoeWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal). |
+| `fishingRod.trashWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal). |
+| `fishingBait.boosts` | list of entries, at most 512 | restart | list | 1.0.0 | mapped | serverOnly | Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart). |
+| `fishingBait.boosts[].item` | ref items | restart | set | 1.0.0 | mapped | serverOnly | The fish item boosted by this bait. |
+| `fishingBait.boosts[].weightFactor` | float 0..1000 | restart | number | 1.0.0 | mapped | serverOnly | Weight multiplier applied to that fish while using this bait. |
 
 ## Traits
 
@@ -139,7 +146,7 @@ Selectors ask for these with `has` / `hasNot`.
 - Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.
 - Shown texts (since 0.2.0-dev.32.37): an add takes `name` and `description`, a text in every language or per language (`{"en": ..., "de": ...}`); without them the entry shows its like entry's. An alter or final edit with `select` and no field changes them on entries a mod added. [Names and descriptions](README.md#names-and-descriptions-of-added-entries).
 - Remove (hidden): GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

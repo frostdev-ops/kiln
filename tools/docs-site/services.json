@@ -1045,6 +1045,10 @@
       ],
       "capabilities": [
         {
+          "name": "fishing.catch_count",
+          "members": 1
+        },
+        {
           "name": "items.client_equip",
           "members": 1
         },

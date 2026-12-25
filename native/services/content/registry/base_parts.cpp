@@ -475,7 +475,9 @@ IdMaps id_maps_of_cached(const CachedRegistry& cr, const std::map<std::string, s
 }
 
 // Kinds whose entries come from several resource types (EntrySource::sources), every resource of each a dependency.
-bool many_sources(const map::EntrySource& es) { return es.kind == map::EntryKind::Arrays || es.kind == map::EntryKind::LoreNotes; }
+bool many_sources(const map::EntrySource& es) {
+    return es.kind == map::EntryKind::Arrays || es.kind == map::EntryKind::LoreNotes || es.kind == map::EntryKind::Resources;
+}
 
 std::vector<KilnAssetKey> keys_of_non_resource(const std::string& reg, const map::EntrySource& es, const std::string& side,
                                                const std::map<std::string, std::vector<KilnAssetKey>>& cur_lists, bool* ok) {

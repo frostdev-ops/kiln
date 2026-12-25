@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.fishing (fishing.catchCountFactor, Fishing catch rules and FishCaughtEvent, since 1.0): hooks state 37 (WaitForLootFish) at its InventoryTransaction::AddItem call on the authoritative server world (dedicated server or hosted client server world; client inherits this file from server.d). WaitForLootFish sets [rsp+count_sp]=1, [rsp+item_sp]=edi (selectedFishable), calls AddItem, checks [rsp+err_sp]==0 and [rsp+rem_sp]==0, commits with *transition=1 on success or rolls back with *transition=2 on failure, then runs ~InventoryTransaction at WaitForLootFishCleanup. Every pattern matches once on recorded server and client builds. docs/re/fishing.md section 4.",
+  "symbols": {
+    "fishing/WaitForLootFish": {
+      "comment": "Fishing state 37 (WaitForLootFish): void (StateCtx* rcx, uint8_t phase dl). Captures FishingIter.server_fishing offset.",
+      "find": [
+        { "pattern": "84 D2 0F 85 ?? ?? ?? ?? 55 56 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8B F1 48 89 9C 24 ?? ?? ?? ?? 48 8B 59 08 48 8B 49 10 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 83 {fishing/iter.server:d32} 80 38 25" }
+      ]
+    },
+    "@fishing/WaitForLootFish.reads": {
+      "comment": "NetworkFishing, selectedFishable ItemId, StateCtx transition pointer, and ItemRegistry pointer loads inside WaitForLootFish.",
+      "find": [
+        { "scope": { "symbol": "fishing/WaitForLootFish", "size": 600 }, "pattern": "48 8B BB {fishing/iter.network:d32} 8B 7F {fishing/network.item:d8} 85 FF 75 0C 48 8B 46 {fishing/ctx.transition:d8} C6 00 02 E9 ?? ?? ?? ?? 48 8B 83 {fishing/iter.items:d32}" }
+      ]
+    },
+    "fishing/WaitForLootFishAddItemCall": {
+      "comment": "Exact `call InventoryTransaction::AddItem` instruction inside WaitForLootFish (server 0x15834d, client 0x39c2bd). Captures stack offsets for err, count, item, and remainder; next instruction (+5) is post-AddItem check.",
+      "find": [
+        { "scope": { "symbol": "fishing/WaitForLootFish", "size": 600 }, "offset": 17, "pattern": "48 8D 4C 24 {fishing/additem.err_sp:d8} C7 44 24 {fishing/additem.count_sp:d8} 01 00 00 00 89 7C 24 {fishing/additem.item_sp:d8} E8 ?? ?? ?? ?? 80 7C 24 {fishing/additem.err_sp:d8} 00 75 19 83 7C 24 {fishing/additem.rem_sp:d8} 00 75 12" }
+      ]
+    },
+    "fishing/WaitForLootFishCommit": {
+      "comment": "Empty-tx commit + *transition=1 branch inside WaitForLootFish (server 0x158360, client 0x39c2d0; 19 bytes after AddItemCall, clear of any 14-byte trampoline). Jumping here cancels the handout cleanly.",
+      "find": [
+        { "scope": { "symbol": "fishing/WaitForLootFish", "size": 600 }, "pattern": "48 8D 4D 60 E8 ?? ?? ?? ?? 48 8B 46 {fishing/ctx.transition:d8} C6 00 01 EB 10" }
+      ]
+    },
+    "fishing/WaitForLootFishCleanup": {
+      "comment": "Transaction cleanup epilogue inside WaitForLootFish (`lea rcx, [rbp+0x60]; call InventoryFreeArrays`, server 0x158382, client 0x39c2f2). Jumping here leaves *transition==0 so WaitForLootFish retries next tick while FishCaughtEvent runs on the tick thread.",
+      "find": [
+        { "scope": { "symbol": "fishing/WaitForLootFish", "size": 600 }, "offset": 16, "pattern": "48 8D 4D 60 E8 ?? ?? ?? ?? 48 8B 46 {fishing/ctx.transition:d8} C6 00 02 48 8D 4D 60 E8 ?? ?? ?? ??" }
+      ]
+    }
+  },
+  "constants": {
+    "fishing/iter.server": { "min_votes": 1 },
+    "fishing/iter.network": { "min_votes": 1 },
+    "fishing/iter.items": { "min_votes": 1 },
+    "fishing/network.item": { "min_votes": 1 },
+    "fishing/ctx.transition": { "min_votes": 3 },
+    "fishing/additem.count_sp": { "min_votes": 1 },
+    "fishing/additem.item_sp": { "min_votes": 1 },
+    "fishing/additem.err_sp": { "min_votes": 2 },
+    "fishing/additem.rem_sp": { "min_votes": 1 }
+  },
+  "features": {
+    "fishing.catch_count": {
+      "symbols": [
+        "fishing/WaitForLootFish",
+        "fishing/WaitForLootFishAddItemCall",
+        "fishing/WaitForLootFishCommit",
+        "fishing/WaitForLootFishCleanup"
+      ],
+      "constants": [
+        "fishing/iter.server",
+        "fishing/iter.network",
+        "fishing/iter.items",
+        "fishing/network.item",
+        "fishing/ctx.transition",
+        "fishing/additem.count_sp",
+        "fishing/additem.item_sp",
+        "fishing/additem.err_sp",
+        "fishing/additem.rem_sp"
+      ]
+    }
+  }
+}

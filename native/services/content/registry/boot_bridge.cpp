@@ -254,7 +254,7 @@ bool gate_edits(const OldDoc& d, model::Model& m, std::vector<OldWrite>* out, st
     };
     std::vector<Reg> regs;
     for (const auto& [name, rmap] : rm.registries) {
-        if (rmap.entries.kind == map::EntryKind::Arrays || rmap.entries.resource_type != d.type) continue;
+        if (rmap.entries.kind == map::EntryKind::Arrays || !map::holds_type(rmap.entries, d.type)) continue;
         std::string w;
         const std::vector<model::Entry>* es = m.entries(name, &w);
         const RegistrySpec* rs = schema.registry(name);
@@ -417,7 +417,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
         bool matched_registry = false;
         for (const auto& [regname, rmap] : rm.registries) {
             // a kind arrays registry (randomLoot) has no restart field: the old documents are below its live rows, nothing to read back
-            if (rmap.entries.kind == map::EntryKind::Arrays || rmap.entries.resource_type != d.type) continue;
+            if (rmap.entries.kind == map::EntryKind::Arrays || !map::holds_type(rmap.entries, d.type)) continue;
             std::string why;
             const std::vector<model::Entry>* es = m.entries(regname, &why);
             if (!es) continue;
@@ -761,6 +761,34 @@ std::string reward_copy_refusal(const std::string& type, const void* before, siz
 
 namespace {
 
+// A list whose elements name items: the writer sees each item by its number. An element's reference that is not given stays
+// none; one that names no item on this build refuses the field.
+bool number_items(Value* list, const FieldSpec& f, const std::map<std::string, uint32_t>& nums, std::string* why) {
+    for (Value& element : list->list)
+        for (size_t k = 0; k < element.keys.size(); ++k) {
+            const FieldSpec* leaf = f.element_field(element.keys[k]);
+            Value& x = element.list[k];
+            if (!leaf || leaf->ref != "items" || x.kind != Value::Text) continue;
+            const auto it = nums.find(folded(x.t));
+            if (it == nums.end()) return *why = f.name + ": " + x.t + " names no item on this game build", false;
+            x = Value::integer(it->second);
+        }
+    return true;
+}
+
+// "sortBy": the game walks the list in step with another one in the order of the items' numbers. Elements of one item keep
+// their order among themselves; a list with an element that names no item keeps the order it has.
+void sort_by_item(Value* list, const std::string& member, const std::map<std::string, uint32_t>& nums) {
+    const auto number = [&](const Value& element) -> std::optional<uint32_t> {
+        const Value* x = element.leaf(member);
+        if (!x || x->kind != Value::Text) return std::nullopt;
+        const auto it = nums.find(folded(x->t));
+        return it == nums.end() ? std::nullopt : std::optional<uint32_t>(it->second);
+    };
+    if (std::any_of(list->list.begin(), list->list.end(), [&](const Value& e) { return !number(e); })) return;
+    std::stable_sort(list->list.begin(), list->list.end(), [&](const Value& a, const Value& b) { return *number(a) < *number(b); });
+}
+
 size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
                     std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
     std::vector<const stage::BootField*> fields;
@@ -813,7 +841,16 @@ size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::
                 continue;
             }
         }
-        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
+        model::RefFn refs;  // a list naming items reads its references back as ids, so what stays is told apart from what changes
+        std::map<uint32_t, std::string> by_num;
+        if (f.item_nums) {
+            for (const auto& [id, num] : *f.item_nums) by_num.emplace(num, id);
+            refs = [&](const std::string& registry, const std::string&, uint32_t num) -> std::optional<std::string> {
+                const auto it = registry == "items" ? by_num.find(num) : by_num.end();
+                return it == by_num.end() ? std::nullopt : std::optional<std::string>(it->second);
+            };
+        }
+        const auto below = model::decode(*f.reg, *f.row, f.spec, get, refs, {}, &why, rb.side);
         if (!below) {
             o.why = "the value in the resource cannot be read (" + why + ")";
             outcomes->push_back(std::move(o));
@@ -865,9 +902,18 @@ size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::
             outcomes->push_back(std::move(o));
             continue;
         }
+        // what the writer compares and writes: the value and what is below it, items by their numbers, in the row's order
+        Value wanted = v, read = *below;
+        if (f.item_nums && v.kind == Value::List && below->kind == Value::List) {
+            if (!f.row->sort_by.empty()) sort_by_item(&v, f.row->sort_by, *f.item_nums), wanted = v;
+            if (!number_items(&wanted, f.spec, *f.item_nums, &o.why) || !number_items(&read, f.spec, *f.item_nums, &o.why)) {
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        }
         if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
             size_t n = 0;
-            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at, rb.side)) {
+            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, read, wanted, copy, &n, &why, at, rb.side)) {
                 o.why = why;
                 outcomes->push_back(std::move(o));
                 continue;
@@ -881,7 +927,7 @@ size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::
             continue;
         }
         std::vector<std::pair<std::string, json>> writes;
-        if (!model::encode(*f.reg, *f.row, f.spec, v, *below, &writes, &why, rb.side)) {
+        if (!model::encode(*f.reg, *f.row, f.spec, wanted, read, &writes, &why, rb.side)) {
             o.why = why;
             outcomes->push_back(std::move(o));
             continue;

@@ -1,52 +1,5 @@
 # Quests (Kiln.Quests): part 2 of 3
 
-## KnowledgeNpc — An NPC of the game's roster (NpcCollection) with the NPC registry's unlock state.
-- `KnowledgeNpc(int Index, string DebugName, uint NpcId, uint NameTag, uint Workshop, uint SummonItem, KnowledgeQuery Unlock, bool? Unlocked, bool CraftingAssistant)`
-- `CraftingAssistant { get; init; } -> bool` — Whether the NPC is a crafting assistant.
-- `DebugName { get; init; } -> string` — The NPC's debug name, such as `NPC_Workshop_Bard01`.
-- `DisplayName { get; } -> string` `0.2.32` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `KnowledgeNpc.NameTag` (in the...
-- `DisplayNameIn(string? language) -> string` `0.2.32` — The name in `language` ("de-de"; null or "" for the game's text language), as `KnowledgeNpc.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `KnowledgeNpc.DisplayName` comes from.
-- `Index { get; init; } -> int` — The NPC's index in the roster.
-- `Name { get; } -> string` — "npc:\<debugName>".
-- `NameTag { get; init; } -> uint` — The loca tag of the NPC's name.
-- `NpcId { get; init; } -> uint` — The game's NPC id (FNV-1a of the NPC template's GUID).
-- `SummonItem { get; init; } -> uint` — The item id of the NPC's summon tool.
-- `Unlock { get; init; } -> KnowledgeQuery` — The requirement that unlocks the NPC.
-- `Unlocked { get; init; } -> bool?` — Whether the game's NPC registry says the NPC is unlocked; null when it is not known.
-- `Workshop { get; init; } -> uint` — The NPC's workshop id; 0 for none.
-- `WorkshopLabel { get; } -> string?` `1.0.0` — The NPC's profession / workshop label players see (such as `"Blacksmith"` or `"Baker"`), never empty when...
-- `WorkshopLabelIn(string? language) -> string?` `1.0.0` — The profession / workshop label in `language` (`"de-de"`; null or `""` for the game's text language), as...
-- `WorkshopLabelSource { get; } -> DisplayNameSource` `1.0.0` — Where `KnowledgeNpc.WorkshopLabel` comes from; `DisplayNameSource.Derived` when `KnowledgeNpc.WorkshopLabelTag` is 0...
-- `WorkshopLabelTag { get; init; } -> uint` `1.0.0` — The loca tag of the NPC's profession / workshop label (`NpcResource.workshopLabel`); 0 for none (or on an older...
-
-## KnowledgeObjectFlags — What GameKnowledgeResource says about an id.
-enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
-
-## KnowledgeObjectInfo `0.2.41` — One static knowledge object of a list (`Knowledge.Objects`).
-- `KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, KnowledgeType Type, KnowledgeObjectFlags Flags, uint ExpectedFlags, uint ExperienceId, int SkillPoints, string? CatalogName)`
-- `CatalogName { get; init; } -> string?` — Kiln's catalog name when it has one: `quest:0x..` (a journal quest's "rewarded" knowledge)...
-- `Category { get; init; } -> KnowledgeCategory` — What the game's data uses the id for (flags, `Knowledge.Categories`): the categories of every source that names it.
-- `CategoryReason { get; init; } -> string` — Where `KnowledgeObjectInfo.Category` comes from (the first source that names the id...
-- `CategoryViaQuery { get; init; } -> KnowledgeCategory` — The part of `KnowledgeObjectInfo.Category` the id has only because a named query reads it (a quest step whose...
-- `DisplayName { get; } -> string` — A name to show: the journal quest's, step's or NPC's own text when the id is one of theirs, else made from the...
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `KnowledgeObjectInfo.DisplayName` came from.
-- `ExpectedFlags { get; init; } -> uint` — For a Flags object: the bits that exist.
-- `ExperienceId { get; init; } -> uint` — For a player object that pays XP: the game's experience value id; 0 for none.
-- `Flags { get; init; } -> KnowledgeObjectFlags` — What GameKnowledgeResource says about the id (world, player, twin, experience, skill points).
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Is(KnowledgeCategory category) -> bool` — True when the id is in any of these categories; for `KnowledgeCategory.Unknown`: when it is in none.
-- `Kind { get; init; } -> KnowledgeObjectKind` — The list it is in.
-- `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
-- `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
-- `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.
-
-## KnowledgeObjectKind `0.2.41` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
-enum: World, Player
-
-## KnowledgeOp — A change to the game's knowledge.
-enum: Grant, Revoke, Set
-
 ## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
 - `KnowledgeOperation()`
 - `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
@@ -551,3 +504,83 @@ enum: Knowledge, Level, Quest, Step, Item, All, Any, Not, Predicate
 - `NpcTemplate { get; init; } -> Guid` `0.2.30` — The template of the NPC being talked to (a clone's own GUID), so one condition can serve every NPC that shares a...
 - `Player { get; } -> Player?` — The holder's player in game; null when the holder has no entity or kiln.players is unavailable.
 - `Quest { get; init; } -> QuestDefinition?` — The quest being checked; null outside a quest (for example a dialogue option).
+
+## QuestDefinition — A quest chain: steps that run in order, each with one or more objectives.
+- `Abandonable { get; set; } -> bool` — Players may give it up (never a world quest; default true).
+- `Auto { get; set; } -> bool` — Starts by itself as soon as it is available (a world quest when the world runs, a player quest while the player is...
+- `Description { get; set; } -> UiText?` — A longer description of the quest.
+- `FullId { get; } -> string` — `<modId>:<id>`.
+- `Giver { get; set; } -> string?` — The NPC who offers it (an id of the same mod's `npcs`, or `mod:npc`).
+- `Hidden { get; set; } -> bool` — Not listed until it is active.
+- `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
+- `Journal { get; set; } -> QuestJournalMode` — Where the quest is shown: the game's own journal (the default) or chat lines.
+- `Main { get; set; } -> bool` — Marks it as a main quest (JSON `main`): the game's journal entry gets its main-quest flag.
+- `ModId { get; } -> string` — The mod that defined it.
+- `Name { get; set; } -> UiText` — The quest's name in the journal.
+- `OnFail { get; set; } -> List<QuestAction>` — Actions that run when the quest fails.
+- `OnStart { get; set; } -> List<QuestAction>` — Actions that run when the quest starts.
+- `PartyRadius { get; set; } -> double` — For a `QuestScope.Party` quest: the radius in metres within which players share credit (default 60).
+- `Priority { get; set; } -> int?` — The game's journal: its place in the list (the game uses 40..100; default 50).
+- `Repeatable { get; set; } -> bool` — Can be started again after it is done.
+- `Requires { get; set; } -> List<QuestCondition>` — Conditions that must all hold before the quest can start.
+- `Retryable { get; set; } -> bool` — Can be started again after it failed or was abandoned (default true).
+- `Rewards { get; set; } -> List<QuestAction>` — Actions that run when the quest is completed (items, experience, knowledge...).
+- `Scope { get; set; } -> QuestScope` — Who owns the quest's progress (default `QuestScope.Player`).
+- `Source { get; set; } -> string?` — The game's journal: the portrait (keen::QuestSourceType: None, Flame, Blacksmith, Alchemist, ...).
+- `Step(string id) -> QuestStep?` — The step with this id (case-sensitive); null when there is none.
+- `Steps { get; set; } -> List<QuestStep>` — The steps, in order.
+
+## QuestEngineStatus — What the engine holds and has done.
+- `QuestEngineStatus(bool Started, bool ServerSide, int Quests, int Dialogues, int Npcs, int Conversations, int Errors, ulong Transitions, ulong Actions, ulong ActionFailures, bool Waypoints, IReadOnlyList<string> LoadErrors)`
+- `ActionFailures { get; init; } -> ulong` — The number of those actions that failed.
+- `Actions { get; init; } -> ulong` — The number of actions run since the engine started.
+- `Channel { get; } -> bool` — Always false: the channel kiln.quests is gone with Kiln's journal and windows.
+- `Conversations { get; init; } -> int` — The number of chat conversations open now.
+- `Dialogues { get; init; } -> int` — The number of dialogue definitions held.
+- `Errors { get; init; } -> int` — The number of load errors (see `LoadErrors`).
+- `LoadErrors { get; init; } -> IReadOnlyList<string>` — The load errors as text lines.
+- `Npcs { get; init; } -> int` — The number of NPC definitions held.
+- `Quests { get; init; } -> int` — The number of quest definitions held.
+- `ServerSide { get; init; } -> bool` — This process runs the quests: a dedicated server, or a client hosting a world while it runs.
+- `Started { get; init; } -> bool` — The engine has started (`Quests.EnsureStarted` ran).
+- `Transitions { get; init; } -> ulong` — The number of quest state changes since the engine started.
+- `Waypoints { get; init; } -> bool` — The player-waypoint writer (kiln.questmark) is loaded and its program runs in this world, so waypoints can be set.
+
+## QuestEntry — One quest as a character stands in it.
+- `QuestEntry(string Id, string? Name, QuestKind Kind, QuestStatus Status, int Step, int Steps, string? StepId, uint NameTag, JournalQuest? Journal, QuestDefinition? Definition)`
+- `Active { get; } -> bool` — True when the quest is `QuestStatus.Active`.
+- `Definition { get; init; } -> QuestDefinition?` — The definition of a Kiln quest; null for a vanilla quest.
+- `DisplayName { get; } -> string` `0.2.32` — The quest's name for players, never null or empty (since 0.2.0-dev.31.35).
+- `DisplayNameIn(string? language) -> string` `0.2.32` — The quest's name in `language` ("de-de"; null or "" for the game's text language), as `QuestEntry.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `QuestEntry.DisplayName` comes from (`DisplayNameSource.Mod` for a Kiln quest).
+- `Done { get; } -> bool` — True when the quest is `QuestStatus.Done`.
+- `Id { get; init; } -> string` — Vanilla: `quest:0x<entryId>`; Kiln: the quest's full id `<mod>:<id>`.
+- `Journal { get; init; } -> JournalQuest?` — The game's journal data for a vanilla quest; null for a Kiln quest.
+- `Kind { get; init; } -> QuestKind` — Whether this is a quest of the game's journal or one a mod defined.
+- `Name { get; init; } -> string?` — A readable name: vanilla quests the game's named query behind them (`NPC_Alchemist_Hint01_HAS_Shelter_Journal`; null...
+- `NameTag { get; init; } -> uint` — Vanilla: the loca tag of the quest's title (the catalog's text).
+- `Status { get; init; } -> QuestStatus` — Vanilla quests are Locked (not started), Active or Done; the game has no failed state.
+- `Step { get; init; } -> int` — The current step (0-based; the last step when done); -1 when not started.
+- `StepId { get; init; } -> string?` — The current step's id: a Kiln quest's step id, or `step<n>` (1-based) for a vanilla quest; null when it has none.
+- `Steps { get; init; } -> int` — The number of steps the quest has.
+
+## QuestFailedEvent — A quest is about to fail.
+- `Reason { get; } -> string` — Why it fails (may be empty).
+
+## QuestHolder — Who owns a quest's state: a character on this world (the game's own key: account + CharacterId), or the world.
+- `QuestHolder()`
+- `QuestHolder(string Key, ulong Account, EntityId Entity)`
+- `Account { get; init; } -> ulong` — The Steam or account id (where the data was filed before characters); 0 for the world and for a session holder.
+- `Character { get; init; } -> CharacterKey` — The character whose book this is; none for the world, synthetic holders and builds without character ids.
+- `Entity { get; init; } -> EntityId` — The player's entity while in game; none when offline, for the world, and for synthetic holders.
+- `static explicit operator PlayerRef(QuestHolder holder) -> PlayerRef` — This holder as a `PlayerRef`.
+- `IsNone { get; } -> bool` — True for the default value (no key): no holder at all.
+- `IsWorld { get; } -> bool` — True for `QuestHolder.World`.
+- `Key { get; init; } -> string` — "world", "character:\<account>.\<id>", "player:\<account>" (a synthetic holder, an offline account, or a build...
+- `static Of(EntityId player) -> QuestHolder` — The holder of a player in game.
+- `static Of(Player p) -> QuestHolder` — The holder of a player in game: keyed by their character when the game gives one, else by their account, else by...
+- `static OfAccount(ulong account) -> QuestHolder` — A player known only by their account (offline): the character they last played in this world, or the account's book...
+- `static OfCharacter(CharacterKey character, ulong legacyAccount = 0) -> QuestHolder` — A character, online or not.
+- `static Parse(string who) -> QuestHolder` — "world", "synthetic:\<name>", or the name or entity number of a player in game.
+- `static Synthetic(string name) -> QuestHolder` — A holder without an entity for tests and tools: its state is saved like a player's, it has no position or inventory...
+- `static World { get; } -> QuestHolder` — The holder of the world's own state: what world-scope quests use.

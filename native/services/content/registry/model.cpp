@@ -905,6 +905,8 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     if (c == "actionSpeed") return Value::number(1);
     // 1.0: creatures.visibilityRange (Kiln's value, kiln.world.relevance): 0 means the game's own rule
     if (c == "visibilityRange") return Value::number(0);
+    // 1.0: fishing.catchCountFactor (Kiln's value, kiln.fishing): the game's own count is 1
+    if (c == "fishingCatchCount") return Value::number(1);
     // attr-gear: a tooltip row alone (items.attackSpeedShown): the item's row with the row's loca id, its number as the value it
     // shows (Duration: ms in the row, seconds in Kiln); an item without that row has no value of it (null)
     if (c == "tooltipRow") {
@@ -980,6 +982,7 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     }
     if (c == "ref") {
         if (!at(0, &a)) return std::nullopt;
+        if (row.paths.size() == 1 && a.is_number()) return ref_of(f.ref, a, json());  // one path, a 32-bit id (a spawn table's fish)
         if (row.paths.size() == 1) return ref_of(f.ref, json(), a);  // one path: the reference alone (a creature's arsenal)
         if (!get(row.paths[1], &b, why)) b = nullptr;
         return ref_of(f.ref, a, b);
@@ -1185,6 +1188,7 @@ bool encode_leaf(const FieldSpec& spec, const map::Row& r, const Value& x, json*
         if (!(fixed >= -0x1p63 && fixed < 0x1p63)) return *why = x.text_of() + " m does not fit the game's storage of this field", false;
         return *out = static_cast<int64_t>(fixed), true;
     }
+    if (r.conv == "ref" && x.kind == Value::Int) return *out = x.i, true;  // an item by its number (a spawn table's fish)
     if (r.conv != "int" && r.conv != "float" && r.conv != "bool" && r.conv != "time")
         return *why = "the boot back-end does not write " + r.conv + " values", false;
     if (x.kind == Value::Bool) return *out = x.b, true;
@@ -1410,6 +1414,65 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
             R.entries[i].id = id;
             R.by_id->emplace(id, i);
             if (!R.by_num.emplace(R.entries[i].num, i).second) d_->note(registry + ": " + id + " has the 32-bit number of an earlier entry; live edits reach the first");
+        }
+        return &R.entries;
+    }
+    if (s.kind == map::EntryKind::Resources) {
+        // whole resources of several types, source by source. An entry is named by the entry of an earlier source that refers
+        // to it (namedBy: a spawn table by its fishing spot), else by its own name member, else by its source's pattern
+        std::vector<map::GameEntry> game;
+        for (const map::EntrySource& one : s.sources) {
+            std::map<std::string, std::string> referred;  // a resource's GUID -> the smallest name of the entries naming it
+            if (!one.named_by.empty())
+                for (size_t i = 0; i < R.entries.size(); ++i) {
+                    json ref;
+                    std::string e1;
+                    if (!src_.member(R.entries[i].place, one.named_by, &ref, &e1) || is_none_ref(ref) || game[i].name.empty()) continue;
+                    const auto [it, added] = referred.emplace(lc(ref.get<std::string>()), game[i].name);
+                    if (!added && game[i].name < it->second) it->second = game[i].name;
+                }
+            keys.clear();
+            if (!src_.list(one.resource_type, &keys, &w)) return fail(w);
+            for (const KilnAssetKey& k : keys) {
+                const Place p{k, one.resource_type, "", -1};
+                bool holds = one.with_component.empty();
+                for (size_t c = 0; !holds && c < one.with_component.size(); ++c) {
+                    std::string e1;
+                    holds = src_.has_member(p, one.with_component[c], &e1);
+                }
+                if (!holds) continue;
+                Entry e;
+                e.place = p;
+                e.guid = lc(guid_text(k.guid));
+                e.num = fnv1a(k.guid, 16);
+                std::string name;
+                json j;
+                std::string e1;
+                if (const auto it = referred.find(e.guid); it != referred.end()) name = it->second;
+                else if (!one.name.empty() && src_.member(p, one.name, &j, &e1) && j.is_string()) name = j.get<std::string>();
+                if (!name.empty()) name = one.name_prefix + name;
+                else {
+                    std::string hex;
+                    for (char c : e.guid)
+                        if (c != '-') hex += c;
+                    char buf[64] = {};
+                    std::snprintf(buf, sizeof buf, one.unnamed.c_str(), hex.c_str());
+                    name = buf;
+                }
+                e.name = name;
+                game.push_back({e.guid, e.name, e.num, {}, 0});
+                R.entries.push_back(std::move(e));
+            }
+        }
+        std::vector<std::string> notes;
+        const std::vector<std::string> ids = map::assign_ids(registry, s, d_->rm.build.aliases, game, nullptr, &notes);
+        for (const std::string& n : notes) d_->note(n);
+        for (size_t i = 0; i < R.entries.size() && i < ids.size(); ++i) {
+            const std::string id = lc(ids[i]);
+            R.entries[i].id = id;
+            R.by_id->emplace(id, i);
+            R.by_guid.emplace(R.entries[i].guid, i);
+            R.by_num.emplace(R.entries[i].num, i);
         }
         return &R.entries;
     }
@@ -1695,10 +1758,20 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         std::string w;
         if (!src_.has_member(place, row->second.paths[0] + "." + config_path(row->second.config), &w)) return done(Value{}, "");
     }
+    // kind resources: a row of one source type has no value on an entry of another, and a Kiln value that needs a component
+    // none on a template without it (a spot's catch count): null
+    if (R.src && R.src->kind == map::EntryKind::Resources) {
+        if (!row->second.resource_type.empty() && row->second.resource_type != place.type) return done(Value{}, "");
+        std::string w;
+        if (map::is_kiln_valued(row->second.conv) &&
+            std::any_of(row->second.needs.begin(), row->second.needs.end(), [&](const std::string& c) { return !src_.has_member(place, c, &w); }))
+            return done(Value{}, "");
+    }
     // A creature without the component a field lives in has no value of it: null, never an error or a note (most creatures
     // have no size of their own, only enemies have an arsenal); a live edit of it is refused for that entry.
-    if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && row->second.conv != "hasComponent" &&
-        !row->second.paths.empty()) {
+    if (R.src && (R.src->resource_type == "keen::ecs::TemplateResource" ||
+                  (R.src->kind == map::EntryKind::Resources && place.type == "keen::ecs::TemplateResource")) &&
+        row->second.conv != "component" && row->second.conv != "hasComponent" && !row->second.paths.empty()) {
         const std::string& p0 = row->second.paths[0];
         std::string w;
         if (!src_.has_member(place, p0.substr(0, p0.find_first_of(".[")), &w)) return done(Value{}, "");
@@ -2056,6 +2129,9 @@ void Model::fill_selected(const std::string& reg, const Need& requested, const s
                 if (auto v = value(reg, i, "amount", &w); v && v->numeric()) e.traits.insert("gives");
             } else if (reg == "stations") {
                 if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
+            } else if (reg == "fishing") {
+                if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text) e.traits.insert(v->t);
+                if (auto v = value(reg, i, "isFish", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("fish");
             }
             if (const auto ck = need.components.find(reg); ck != need.components.end() && !ck->second.empty() &&
                 (*es)[i].place.type == "keen::ecs::TemplateResource" && (*es)[i].place.element < 0) {

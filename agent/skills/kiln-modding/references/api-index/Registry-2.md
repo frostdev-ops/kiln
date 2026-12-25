@@ -1,15 +1,54 @@
 # Registry (Kiln.Registry): part 2 of 3
 
-## Registry.DropEntryCount `1.0.0` — How many of the item the entry gives: a number from min to max.
-- `Max { get; set; } -> int` — The most the entry gives.
-- `Min { get; set; } -> int` — The fewest the entry gives.
-
-## Registry.DropTableEntry `1.0.0` — An entry of the drops registry.
-- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the name of the template the table is...
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `DropTableEntry.DisplayName` comes from.
-- `Entries { get; } -> Registry.RegistryEntryList<Registry.DropEntry>` — The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they...
+## Registry.FishingEntry `1.0.0` — An entry of the fishing registry.
+- `AdvancedMinigame { get; set; } -> bool` — Whether this catch template uses the advanced fishing minigame (read on every cast).
+- `BiteAttempts { get; } -> Registry.FishingBiteAttempts` — How many nibbles occur before the fish commits to biting.
+- `CanSpawnTrash { get; set; } -> bool` — Whether this spawn table can roll trash/treasure catches (restart; null on catch and spot templates).
+- `CatchCountFactor { get; set; } -> double` — Multiplier on how many items the server hands out when a player catches this catch template (1 = game default, 3 =...
+- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): a readable display name derived from...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `FishingEntry.DisplayName` comes from.
+- `Endurance { get; set; } -> double` — Fish endurance in the minigame for this catch template (read on every cast).
+- `Fights { get; set; } -> int` — Number of fight rounds in the fishing minigame for this catch template (read on every cast).
+- `Fish { get; } -> Registry.RegistryEntryList<Registry.FishingSpawnEntry>` — Fish entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `IsFish { get; } -> bool` — True for fish catch templates, false for boot and treasure catch templates, and null on spots and spawn tables.
+- `Kind { get; } -> Registry.FishingEntryKind` — What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table).
+- `Outbreak { get; } -> Registry.FishingOutbreak` — Duration range of each fish struggle outbreak during the minigame, in seconds.
+- `Power { get; set; } -> double` — Fish pulling power in the minigame for this catch template (read on every cast).
+- `QteWindow { get; set; } -> TimeSpan` — Reaction window for the minigame quick-time prompt, in seconds (read on every cast).
 - `Registry { get; } -> string` — The registry's name.
+- `Shoes { get; } -> Registry.RegistryEntryList<Registry.FishingShoeEntry>` — Boot/shoe entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `SpawnTable { get; set; } -> Registry.RegistryId?` — The fishing spawn table entry used by a fishing spot (read when the float lands; null on catch templates and spawn...
+- `Speed { get; set; } -> double` — Fish movement speed in the minigame for this catch template (read on every cast).
+- `SpotRadius { get; set; } -> double` — Horizontal radius of a fishing spot in metres (read when the float lands; null on catch templates and spawn tables).
+- `TrashChance { get; set; } -> double` — Base percentage for rolling a trash/treasure catch on this spawn table (restart; null on catch and spot templates).
+- `Wait { get; } -> Registry.FishingWait` — How long a catch waits before appearing and biting on each cast, in seconds.
+
+## Registry.FishingEntryKind `1.0.0` — What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table).
+enum: Catch, Spot, Table
+
+## Registry.FishingOutbreak `1.0.0` — Duration range of each fish struggle outbreak during the minigame, in seconds.
+- `Max { get; set; } -> TimeSpan` — Maximum struggle outbreak duration, in seconds.
+- `Min { get; set; } -> TimeSpan` — Minimum struggle outbreak duration, in seconds.
+
+## Registry.FishingShoeEntry `1.0.0` — Boot/shoe entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `Chance { get; set; } -> double` — Base roll percentage for this shoe entry.
+- `Index { get; } -> int` — The element's index in its list.
+- `Item { get; set; } -> Registry.RegistryId` — The boot/shoe item rolled by this entry.
+- `TimeOfDay { get; set; } -> Registry.FishingTimeOfDay` — Time of day when this entry can roll (allDay, day or night).
+
+## Registry.FishingSpawnEntry `1.0.0` — Fish entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
+- `Index { get; } -> int` — The element's index in its list.
+- `Item { get; set; } -> Registry.RegistryId` — The fish item rolled by this entry.
+- `TimeOfDay { get; set; } -> Registry.FishingTimeOfDay` — Time of day when this entry can roll (allDay, day or night).
+- `Weight { get; set; } -> double` — Relative roll weight for this fish entry.
+
+## Registry.FishingTimeOfDay `1.0.0` — Time of day when this entry can roll (allDay, day or night).
+enum: AllDay, Day, Night
+
+## Registry.FishingWait `1.0.0` — How long a catch waits before appearing and biting on each cast, in seconds.
+- `Max { get; set; } -> TimeSpan` — Maximum wait until the fish becomes visible on a cast, in seconds.
+- `Min { get; set; } -> TimeSpan` — Minimum wait until the fish becomes visible on a cast, in seconds.
 
 ## Registry.FogBarrier `1.0.0` — The walls of fog at the Shroud's borders: how thick each kind looks (its extinction).
 - `Dangerous { get; set; } -> double` — The extinction of the wall of dangerous Shroud fog (0.35 on this build).
@@ -187,6 +226,8 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `DrawTime { get; set; } -> double` — How long a bow takes to draw an arrow fully, in seconds (the game's bows: 0.6 to 1.0), before the player's own draw...
 - `EquipSlot { get; } -> Registry.RegistryEquipSlot` — The equipment slot the item goes in (none: an item no slot takes): a weapon, a tool, an armour piece, a ring, a body...
 - `FireTime { get; set; } -> double` — How long the release of a shot or a cast takes after the draw or the charge, in seconds (bows 0.5, wands 0.416...
+- `FishingBait { get; } -> Registry.ItemFishingBait` — Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so...
+- `FishingRod { get; } -> Registry.ItemFishingRod` — How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores).
 - `Fuel { get; } -> Registry.ItemFuel` — What the item gives as fuel.
 - `Gem { get; } -> Registry.ItemGem` — A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's...
 - `Glider { get; } -> Registry.ItemGlider` — How a glider flies (the glider items; other items hold zeros the game never reads).
@@ -213,6 +254,18 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `StaminaCost { get; set; } -> double` — The stamina a use costs, at the next payment.
 - `ToolWear { get; set; } -> int` — What one of the game's durability debits costs a tool, in durability points: the game's own is 1, 0 keeps the tool...
 - `VisualTemplate { get; } -> Registry.RegistryId?` — The template the item is drawn with while equipped: the one a holster shows on the back or the belt; absent for an...
+
+## Registry.ItemFishingBait `1.0.0` — Per-fish weight boosts carried by a fishing bait item (restart; Kiln keeps the written list sorted by item id so every boost matches during a fishing roll).
+- `Boosts { get; } -> Registry.RegistryEntryList<Registry.ItemFishingBaitBoost>` — Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at...
+
+## Registry.ItemFishingBaitBoost `1.0.0` — Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart).
+- `Index { get; } -> int` — The element's index in its list.
+- `Item { get; set; } -> Registry.RegistryId` — The fish item boosted by this bait.
+- `WeightFactor { get; set; } -> double` — Weight multiplier applied to that fish while using this bait.
+
+## Registry.ItemFishingRod `1.0.0` — How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores).
+- `ShoeWeightFactor { get; set; } -> double` — Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal).
+- `TrashWeightFactor { get; set; } -> double` — Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal).
 
 ## Registry.ItemFuel `1.0.0` — What the item gives as fuel.
 - `BurnTime { get; set; } -> TimeSpan` — How long one item burns.
@@ -549,26 +602,3 @@ enum: None, Stamina, Mana, Fuel, FuelCharges, SpecialAbility
 - `Oriented { get; } -> Registry.RegistryAbilityPushOriented` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it...
 - `Time { get; set; } -> TimeSpan` — When this impulse starts, in seconds from the ability's start.
 - `Upright { get; } -> Registry.RegistryAbilityPushUpright` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character...
-
-## Registry.RegistryAbilityNoise `1.0.0` — The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first.
-- `Index { get; } -> int` — The element's index in its list.
-- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityPushOriented `1.0.0` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it moves the character, in metres.
-- `X { get; set; } -> double` — Its x part, in metres (sideways).
-- `Y { get; set; } -> double` — Its y part, in metres (up).
-- `Z { get; set; } -> double` — Its z part, in metres (forward).
-
-## Registry.RegistryAbilityPushUpright `1.0.0` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character, in metres.
-- `X { get; set; } -> double` — Its x part, in metres (sideways).
-- `Y { get; set; } -> double` — Its y part, in metres (up).
-- `Z { get; set; } -> double` — Its z part, in metres (forward).
-
-## Registry.RegistryAbilityRelease `1.0.0` — The ability's releases (what it spawns: a projectile, a thrown item, a summon) in the game's order: index i in a field path (releases[1].time) is the i-th release...
-- `Chance { get; set; } -> double` — The chance this release spawns at all, from 0 to 1, rolled once each time its moment comes (0.2: one time in five)...
-- `Consume { get; set; } -> bool` — Whether each thing this release spawns uses up one of the item the ability spends (the arrow a bow shot fires, the...
-- `Count { get; } -> Registry.RegistryAbilityReleaseCount` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max...
-- `ForbiddenSkill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) that stops this release: a character who has it unlocked never spawns it; null: no...
-- `Index { get; } -> int` — The element's index in its list.
-- `Skill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) the character must have unlocked for this release to spawn; null: no such condition.
-- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.

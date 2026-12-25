@@ -193,6 +193,63 @@ public sealed class WorldViewsTests : IDisposable
         Assert.Equal(0x77u, far.LootId);
     }
 
+    // The asker's case (since 1.0): the pearl clams, fishing spots, lore notes and secret doors near a place. A server reads the
+    // shipped world through the registry views (component names), a player's game through the byte reader (component hashes):
+    // both give the same things, nearest first, and nothing that only looks like one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clams_fishing_spots_lore_notes_and_secret_doors_near_a_place(bool server)
+    {
+        string[] loot = ["RandomLootContainer", "InventoryEmptyState"];
+        var clam = new T("LootChest_Random_shell", Guid.NewGuid(), Extra: loot);
+        var spot = new T("_FishingLocation_Generic_MoreFish", Guid.NewGuid(), Extra: ["FishingSpot"]);
+        var note = new T("LoreText_Springlands_01", Guid.NewGuid(), Extra: ["LoreReading"]);
+        var door = new T("Door_Secret_Stone01", Guid.NewGuid(), Extra: ["InteractionToggle", "ServerToggleState"]);
+        var chest = new T("LootChest_Test", Guid.NewGuid(), Extra: loot);
+        var shelf = new T("Base_Shelf_Secret_01_Fake", Guid.NewGuid(), Extra: ["ModelComponent"]);
+        var lever = new T("Lever_Stone01", Guid.NewGuid(), Extra: ["InteractionToggle", "ServerToggleState"]);
+        T[] all = [clam, spot, note, door, chest, shelf, lever];
+        foreach (var t in all) _ids[t.Guid] = t.Id;
+        foreach (var t in all) AddTemplate(t);
+        AddQueries((0x9001, "Query_Test", [(0, "knowledge_test", 0x5001, 1, false)]));
+        Guid[] guids = [.. all.Select(t => t.Guid)];
+        AddChunk(0, guids,
+            new(0, 130, 5, 100), new(0, 105, 5, 100),                          // two clams, the nearer one second
+            new(1, 100, 2, 120), new(2, 90, 12, 100), new(3, 100, 15, 90),
+            new(4, 101, 5, 100, Loot: 0x77), new(5, 100, 15, 91), new(6, 100, 15, 92),   // a chest, a shelf that only looks secret, a lever
+            new(1, 240, 2, 240));                                              // a spot too far away, though in the same chunk
+        AddChunk(1, guids, new(0, 400, 5, 100), new(1, 400, 2, 100), new(2, 400, 12, 100), new(3, 400, 15, 100));
+        for (var p = 2; p <= 4; p++) AddChunk(p, [lever.Guid], new WorldProgressTests.E(0, p, p, p));
+        _views.Entries(ViewWorldData.ChunkView, Scene, $"{Scene}.p1", $"{Scene}.p2", $"{Scene}.p3", $"{Scene}.p4");
+
+        WorldIndex.Reset();
+        try
+        {
+            WorldIndex.Source = _bytes;
+            WorldIndex.Data = server ? new ViewWorldData(_bytes) : new RawWorldData(_bytes);
+            Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(30)));
+            Assert.True(WorldFinds.WhenReady(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
+            var here = new WorldPosition(100, 10, 100);
+            string Found(WorldFindKind kind, double radius) =>
+                string.Join(", ", WorldFinds.Near(here, radius, kind).Select(f => $"{f.Template} {f.Position.X:0}/{f.Position.Z:0}"));
+
+            Assert.Equal("LootChest_Random_shell 105/100, LootChest_Random_shell 130/100", Found(WorldFindKind.PearlClams, 60));
+            Assert.Equal("_FishingLocation_Generic_MoreFish 100/120", Found(WorldFindKind.FishingSpots, 60));
+            Assert.Equal("LoreText_Springlands_01 90/100", Found(WorldFindKind.LoreNotes, 60));
+            Assert.Equal("Door_Secret_Stone01 100/90", Found(WorldFindKind.SecretDoors, 60));
+            Assert.Equal("LootChest_Test 101/100", Found(WorldFindKind.Chests, 60));
+            // further out: the next chunk's too
+            Assert.Equal("LootChest_Random_shell 105/100, LootChest_Random_shell 130/100, LootChest_Random_shell 400/100", Found(WorldFindKind.PearlClams, 300));
+            Assert.Equal("Door_Secret_Stone01 100/90, Door_Secret_Stone01 400/100", Found(WorldFindKind.SecretDoors, 300));
+            Assert.Equal(3, WorldFinds.InBox(new WorldBox(0, 0, 512, 512), WorldFindKind.FishingSpots).Count);
+        }
+        finally
+        {
+            WorldIndex.Reset();
+        }
+    }
+
     [Fact]
     public void A_template_no_view_entry_has_and_a_component_the_template_lacks_read_as_the_byte_reader_reads_them()
     {
