@@ -3,7 +3,7 @@
 // stages, and the pose's own matrices, all client drawing only)
 // gate: raw-function hooks anim/PoseMatrices via kiln.hooks raw_detour (no gameFunctions id) and calls the game's graph handle
 // lookup anim/GraphInstance
-// kiln.visuals bone layer (native/core/abi/services/kiln_bone_layer.h; docs/re/character-editor-body.md):
+// kiln.visuals bone layer (native/core/abi/services/kiln_bone_layer.h; docs/re/bone-layer.md):
 //  - A stage after client_update_animation_graph_2 turns each character's rows (clips, turns by code, sizes) into one
 //    layer for this step and publishes it under the character's graph instance.
 //  - The tap poseReady (inside the graph evaluator, before the attachment slots are built from the pose) lays the layer

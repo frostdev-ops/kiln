@@ -54,6 +54,7 @@ WANT = {
     27410447: (0x935C61, 0x93E370, 0x941920, 0x173DD0, 0x114920),
 }
 SERVER_TAP = {26430253: 0x7677E1, 27054986: 0x76E081, 27094742: 0x76E431, 27235125: 0x76E2C1, 27410843: 0x76E321}
+BLOCK = 0x41  # the tap's block: from the first test that guards it to the call
 # Offsets that are the same on every measured client. render_scene.poses moved after 26430625.
 CONSTANTS = {
     "anim/instance.two_pass": 0x508, "anim/instance.force": 0xF52, "anim/stack.depth": 0x30, "anim/stack.joints": 0x38,
@@ -186,8 +187,10 @@ def server_case(build, path, client_path):
             self.assertNotIn(LAYER, features, "the layer itself is the client's")
             if client_path is not None:
                 client = Image(client_path)
-                self.assertEqual(code(image, symbols[TAP]["rva"], 0, 5),
-                                 code(client, WANT[27410447][0], 0, 5), f"server-{build}: not the client's call")
+                # from the two tests that lead into the block to the call: the same registers, offsets and constants
+                server = code(image, symbols[TAP]["rva"], BLOCK, 5)
+                self.assertEqual(server, code(client, WANT[27410447][0], BLOCK, 5), f"server-{build}: not the client's code")
+                self.assertEqual([m for _, m, _ in server[:2]], ["test", "je"], f"server-{build}: the block moved")
 
     BoneLayerServer.__name__ = f"BoneLayerSigdb_server_{build}"
     return BoneLayerServer
