@@ -334,8 +334,10 @@ public sealed partial class CopiesLabMod
         await Steps(120);
         var (first, noise) = await Rest(v);
         Info($"a townfolk {v}: {first[0].Length} pairs of slots, the idle gets {F(noise)} m from itself, plays {Villagers.Of(v)?.AnimationGraph}");
-        var w = await Stand(Townfolk, home, 14, 3);
+        // a second townfolk of the same template is taken away at once, so: a clone of it, on the same graph
+        var w = await Stand("CL_Townfolk_Twin", home, 14, 3);
         await Steps(120);
+        Check(Villagers.Of(w)?.AnimationGraph is { } twin && twin.Graph == new Guid(VillagerGraph), $"the second townfolk is on the same graph: {Villagers.Of(w)?.AnimationGraph?.Graph}");
         var names = new[] { "warshout", "highguard", "kneel", "clocked", "stride", "packwave" };
         for (var i = 0; i < names.Length; i++)
         {

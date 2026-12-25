@@ -192,5 +192,10 @@ public sealed partial class CopiesLabMod : Mod
             return still >= 40;
         }, 600);
         Say(still >= 40 ? "INFO" : "ERROR", $"the bot stands at {F(last.X)} {F(last.Y)} {F(last.Z)} ({move.Ok})");
+        // the ground here drops away on every side and a body put there falls and dies: levelled at the bot's feet
+        var level = await Build.Flatten(BuildShape.Cylinder(last, 24, 8), last.Y);
+        Say(level.Changed ? "INFO" : "ERROR", $"ground levelled round the bot: {level.CellsChanged} cells {(level.Refusal == BuildRefusal.None ? "" : level.Refusal.ToString())}");
+        await Steps(150);
+        Info($"the bot stands at {F(Pos(_bot).X)} {F(Pos(_bot).Y)} {F(Pos(_bot).Z)} on the levelled ground");
     }
 }
