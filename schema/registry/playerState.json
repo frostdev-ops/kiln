@@ -494,7 +494,7 @@
           "inStep": true,
           "save": "session",
           "replicates": "kiln",
-          "doc": "The character's velocity up (negative: falling), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. New in 1.0, not yet seen in a running game.",
+          "doc": "The character's velocity up (negative: falling), in metres a second. The game makes it anew every step, so it takes holds only: a hold applies inside the game's step, before and after the game moves the character. Gravity is added after that, so a falling character moves a little faster than a held value. New in 1.0, not yet seen in a running game.",
           "state": "proven",
           "joinedClient": "serverOnly"
         },

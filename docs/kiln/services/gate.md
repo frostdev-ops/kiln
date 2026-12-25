@@ -191,9 +191,12 @@ refuses an inline hold, and so does one this game build has no place for.
 | `playerState` field | where in the step | on a player's own game without Kiln 1.0 |
 |---|---|---|
 | `attributes.stamina`, `attributes.mana` | between the player's actions, and also written at the turn | the server holds them; that game's bar may flicker |
-| `velocity.x`, `velocity.y`, `velocity.z` | before and after the game moves the character | the server holds them; that player's body may be pulled back |
+| `velocity.x`, `velocity.y`, `velocity.z` | before and after the game's movement step, walking, falling and gliding alike | the server holds them; that player's body may be pulled back |
 | `outsideCountdown` | just before the game counts it down, only while the character is already outside | the server decides; the seconds that game shows may differ |
 | `pendingFallDamage` | where the game checks a fall that is about to hurt | the server decides the damage |
+
+Gravity comes after the movement step, so a falling character moves a little faster than a held `velocity.y`, and while an
+animation moves the body itself the game's own velocity counts.
 
 The last three rows are the game's own values of one step, so they take **holds only**: a write is refused
 (`gate:read_only`), and so is a hold at cadence step. Reading them gives the value the character has now.
@@ -207,7 +210,7 @@ mod gives the game's own value back; a character that is away keeps its holds fo
 nothing is held until it lives again. While nobody holds one of these fields, nothing is added to the game's step.
 
 ```csharp
-// while the mod's effect is on: stamina never under 20, and no fall faster than 4 m/s, inside the game's own step
+// while the mod's effect is on: stamina never under 20, and falls no faster than about 4 m/s, inside the game's own step
 var key = PlayerKeys.Of(player);
 GateHold? stamina = null, falling = null;
 if (Gate.CanHoldInStep(CharacterState.Attributes.Stamina, key))
