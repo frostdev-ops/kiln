@@ -89,9 +89,20 @@ class Made(MadeUp):
                                   'cp run/rest.sh "$PIPE_OUT/release/deep/run.sh"\n')
         self.write("run/look.sh", '#!/bin/bash -e\ncd "$PIPE_IN/release"\nfind . -type f | sort | xargs cat\n')
         self.write("src/setup.txt", "the setup\n")
-        self.write("docs/kiln/release-notes/1.0.0-dev.2.toml", "schema = 1\n")
+        self.data()
+        self.write("docs/kiln/release-notes/1.0.0-dev.2.md", "# Kiln 1.0.0-dev.2\n")
+        for path, text in (("agent/skills/kiln-modding/references/versions.md", "**Current:** Kiln 1.0.0-dev.2, mod API 1.0.0, MDK packs 1.0.0-dev.2.\n| dev.2 | 1.0.0 |\n"),
+                           ("agent/skills/kiln-modding/references/setup.md", 'full MDK pack version: `1.0.0-dev.2` for this release\n<Project Sdk="Kiln.Sdk/1.0.0-dev.2">\n(`1.0.0`)\n'),
+                           ("managed/Kiln.Api/Mods.cs", 'const string ApiVersion = "1.0.0";\n'), ("managed/Kiln.Api/PublicAPI.Shipped.txt", 'const Kiln.Mods.ApiVersion = "1.0.0" -> string\n'),
+                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
+                           ("tools/release/roadmap/roadmap.json", '{"upcoming": [{"version": "1.0.0-dev.2"}], "released": []}\n')):
+            self.write(path, text)
         self.steps(STEPS)
         self.commit()
+
+    def data(self, hold="", more=""):
+        self.write("docs/kiln/release-notes/1.0.0-dev.2.toml", 'schema = 1\nversion = "1.0.0-dev.2"\napi = "1.0.0"\nchannels = ["dev"]\nheadline = "One line"\n'
+                   f'hold = "{hold}"\nsign_off = []\n[nexus]\nbanner = ""\nfiles = []\n[build]\nnexus = "off"\n{more}')
 
     def folder(self):
         """What the steps made, put into a folder by hand."""
@@ -182,6 +193,57 @@ class Made(MadeUp):
         self.write("run/rest.sh", '#!/bin/bash -e\nmkdir "$PIPE_OUT/release"\necho >"$PIPE_OUT/release/a-1.0.0-dev.2.zip"\n')
         self.commit()
         self.assertIn("release/a-1.0.0-dev.2.zip is made by make-rest and by another step", self.pipe("run", "release", want=4).stdout)
+
+    def test_a_hold_stops_it_before_the_next_step(self):
+        self.data(hold="wait for the labs")
+        self.commit()
+        self.assertIn("on hold: wait for the labs: nothing was built", self.pipe("run", "release", want=5).stdout)
+        self.data()
+        self.commit()
+        with open(self.gate, "w"):
+            pass
+        p = self.begin()
+        self.until("zip")
+        self.data(hold="stop now")   # in the checkout of the run, not committed
+        os.unlink(self.gate)
+        out = p.communicate(timeout=60)[0]
+        self.assertEqual(5, p.returncode, out)
+        self.assertIn("no new step is started: on hold: stop now", out)
+        self.assertNotIn("make-rest", {e["step"] for e in events(self) if e["ev"] == "start"})
+        self.data()
+        self.pipe("run", "release", "--cores", "4", want=0)
+
+    def test_a_place_with_another_version_stops_it_at_once(self):
+        self.write("agent/skills/kiln-modding/references/setup.md", "nothing\n")
+        self.commit()
+        out = self.pipe("run", "release", want=1).stdout
+        self.assertIn("setup.md: the MDK pack version does not say 1.0.0-dev.2 (and 2 more, above): nothing was built", out)
+        self.assertFalse(os.path.exists(self.runs))
+
+    def test_an_accepted_finding_and_the_values_of_the_data_file(self):
+        self.write("run/look.sh", """
+            #!/bin/bash -e
+            [ "$1" = zip ] || exit 0
+            echo "$KILN_RELEASE_NAME|$KILN_NEXUS_ENABLED|${KILN_SECRET_FILES-none}"
+            echo '{"verdict": "FAIL", "message": "bad", "findings": [{"file": "a.zip", "message": "old  words"}]}' >"$PIPE_REPORT"
+            exit 1
+            """)
+        self.steps(STEPS.replace('deps = ["stage:zip"]', 'deps = ["stage:zip"]\nenv = ["KILN_RELEASE_NAME", "KILN_NEXUS_ENABLED", "KILN_SECRET_FILES"]'))
+        self.commit()
+        self.pipe("run", "release", want=1, KILN_NEXUS_ENABLED="1", KILN_SECRET_FILES="/x")
+        self.assertIn("1.0.0-dev.2|0|none", self.pipe("log", "zip", want=0).stdout)
+        self.data(more='[[accept]]\ncheck = "zip"\nfile = "a.zip"\nfinding = "old words"\nreason = "it is known"\n')
+        self.commit()
+        self.assertIn("accepted zip: it is known", self.pipe("run", "release", want=0).stdout)
+
+    def test_the_plan_says_when_the_machine_is_not_fresh(self):
+        self.assertIn("a fresh machine, as far as", self.pipe("plan", "release", want=0).stdout)
+        self.git("checkout", "-q", "-b", "other")
+        self.write("run/look.sh", "#!/bin/sh\nexit 0\n")
+        self.commit()
+        self.pipe("run", "make-zip", want=0)
+        self.git("checkout", "-q", "main")
+        self.assertIn("NOT A FRESH MACHINE: code that is not in this release ran here: make-zip @", self.pipe("plan", "release", want=0).stdout)
 
     def test_what_is_asked_wrongly(self):
         self.assertIn("release makes that folder itself", self.pipe("run", "release", "--input", f"release={self.home}", want=4).stdout)

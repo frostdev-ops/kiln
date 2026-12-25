@@ -66,6 +66,34 @@ class DataFile(unittest.TestCase):
             release.parse_data("schema = 1\n", V)
         self.assertGreater(str(e.exception).count("is missing"), 4)
 
+    def test_what_is_built(self):
+        nexus, off = '[build]\nnexus_client = "c"\nnexus_redirect = "r"\n', '[build]\nnexus = "off"\n'
+        v = release.build_values(release.parse_data(GOOD + nexus, V))
+        self.assertEqual((V, V, V, "stable,beta" if "stable" in GOOD else ",".join(release.parse_data(GOOD, V)["channels"]), "", "", "", "1", "c", "r", None),
+                         tuple(v[k] for k in ("KILN_RELEASE_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_RELEASE_CHANNELS", "KILN_LAUNCHER_CHANNEL",
+                                              "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID",
+                                              "KILN_NEXUS_OAUTH_REDIRECT_URI", "KILN_SECRET_FILES")))
+        v = release.build_values(release.parse_data(GOOD + off, V))
+        self.assertEqual(("0", None, None), (v["KILN_NEXUS_ENABLED"], v["KILN_NEXUS_OAUTH_CLIENT_ID"], v["KILN_NEXUS_OAUTH_REDIRECT_URI"]))
+        with self.assertRaisesRegex(formats.PipeError, "has no .build. table"):
+            release.build_values(release.parse_data(GOOD, V))
+        for text, needle in ((off + 'nexus_client = "c"\n', "needs nexus_client and nexus_redirect"), ('[build]\nnexus_client = "c"\n', "needs nexus_client and nexus_redirect"),
+                             ('[build]\nnexus = "on"\n', "needs nexus_client and nexus_redirect"), (off + 'after = "0.2.0-dev.1"\n', "only for a test build")):
+            with self.subTest(text):
+                self.wrong(GOOD + text, needle)
+
+    def test_what_a_test_build_says(self):
+        """Names and links carry -beta.3, the updater's signatures +beta.3, and the programs the plain version."""
+        def data(build):
+            return ('schema = 1\nversion = "1.0.0-beta.3"\napi = "1.0.0"\nchannels = ["beta"]\nheadline = "x"\nhold = ""\nsign_off = []\n[nexus]\nbanner = ""\nfiles = []\n'
+                    f'[build]\nnexus = "off"\n{build}')
+        v = release.build_values(release.parse_data(data('after = "0.2.0-dev.33.33"\n'), "1.0.0-beta.3"))
+        self.assertEqual(("1.0.0", "1.0.0-beta.3", "1.0.0+beta.3", "beta", "3", "0.2.0-dev.33.33"),
+                         tuple(v[k] for k in ("KILN_RELEASE_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE")))
+        for build, needle in (("", "names the release that it follows"), ('after = "1.0.0"\n', "must be a release before"), ('after = "1.0.0-beta.2"\n', "and no test build")):
+            with self.subTest(build), self.assertRaisesRegex(formats.PipeError, needle):
+                release.parse_data(data(build), "1.0.0-beta.3")
+
     def test_the_notes(self):
         def faults(notes, data=GOOD):
             files = {release.data_path(V): data, release.notes_path(V): notes}

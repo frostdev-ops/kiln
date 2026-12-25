@@ -77,7 +77,9 @@ class Worker:
             t.key = do["key"]
             self.say(f"runs    {name}  ({do['cores']} cores)")
             with self.once[name]:
-                tried = self.happened.get((name, t.key)) or e.tried(t, "declared", do["cores"], do["ram_gb"])
+                held = e.asks(step)   # `pipe hold` is written where the private file is, and that may be here alone
+                tried = self.happened.get((name, t.key)) or (e._no_try(t, "declared", do["ram_gb"], held, "STOPPED") if held else
+                                                             e.tried(t, "declared", do["cores"], do["ram_gb"]))
                 if step.kind == "effect" and tried["verdict"] == "PASS":
                     self.happened[name, t.key] = tried
             self.say(f"{tried['verdict']:<7} {name}  {tried['wall_s']:.1f} s" + (f"  {tried['message']}" if tried["message"] and tried["verdict"] != "PASS" else ""))

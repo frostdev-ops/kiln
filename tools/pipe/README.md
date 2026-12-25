@@ -290,6 +290,12 @@ of the table above; their keys are those of a run on the finished folder. `files
 names: which steps there are must be known when the run begins, since the door holds the run against its plan. A discover that finds another file
 ends the run (`BROKEN`). `pipe run release-checks --input release=DIR` looks at a finished folder as before.
 
+What such a run builds is the release of the newest data file. Its `[build]` table and its version are all that the steps learn about it
+(`release.build_values`: `KILN_RELEASE_NAME`, `KILN_NEXUS_ENABLED`, …; a step names what it reads in `env`). The engine sets these and nothing of the machine's
+own, so every machine of the run has the same keys, and anyone with the commit can work them out again. Before the first step it wants the data file, the notes
+and every place that names the version in order; it asks for the hold before every step, and `[[accept]]` counts as when publishing. `pipe plan release` shows
+all that with the open sign-offs, and says `NOT A FRESH MACHINE` when a commit that is not in this release, or an uncommitted change, has run there before.
+
 ## Several machines
 
 One machine is always enough. With `--post DIR` a run has a **door**: a program on a machine of ours that keeps the bucket's key, picks

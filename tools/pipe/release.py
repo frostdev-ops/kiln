@@ -105,6 +105,7 @@ DATA = {  # field: (what it must be, must it be there)
     "hold": ((lambda v: isinstance(v, str), "a text; \"\" when nothing holds it"), True),
     "sign_off": ((lambda v: isinstance(v, list), "[[sign_off]] tables, or [] when the release waits for nobody"), True),
     "accept": ((lambda v: isinstance(v, list), "[[accept]] tables"), False),
+    "build": ((lambda v: isinstance(v, dict), "a table that says what `pipe run release` builds into the programs"), False),
 }
 
 
@@ -151,9 +152,37 @@ def parse_data(text, version):
             bad.append(f"the file of a [[sign_off]] is a plain name, it lies in the release's private folder: {s['file']!r}")
     if len({str(s.get("file")) for s in signs if isinstance(s, dict)}) < len(signs):
         bad.append("two [[sign_off]] name the same file")
+    if isinstance(d.get("build"), dict):
+        bad += _build_faults(d["build"], version)
     if bad:
         raise PipeError(f"{where}:\n  " + "\n  ".join(bad))
-    return {"summary": "", "must_say": [], "accept": [], **d}
+    return {"summary": "", "must_say": [], "accept": [], "build": {}, **d}
+
+
+def _build_faults(b, version):
+    bad, rest = [], {k: v for k, v in b.items() if k != "after"}
+    if rest != {"nexus": "off"} and (set(rest) != {"nexus_client", "nexus_redirect"} or not all(LINE[0](v) for v in rest.values())):
+        bad.append("[build] needs nexus_client and nexus_redirect, the launcher's public registration with Nexus Mods, or nexus = \"off\"")
+    if ("-beta." in version) != ("after" in b):
+        bad.append("[build] after: a test build names the release that it follows" if "-beta." in version else "[build] after is only for a test build (…-beta.N)")
+    elif "after" in b and not (is_version(b["after"]) and "-beta." not in b["after"] and order(b["after"]) < order(version)):
+        bad.append(f"[build] after is {b['after']!r}: it must be a release before {version}, and no test build")
+    return bad
+
+
+def build_values(d):
+    """{name: value, or None for one that must not be set}: what the steps of a run that builds a release may see in their environment, from its data
+    file alone. So every machine of the run has the same, and whoever has the commit can work out every key again (publish.known)."""
+    if not d["build"]:
+        raise PipeError(f"{data_path(d['version'])} has no [build] table, and this run compiles the programs: tools/release/release.example.toml shows it")
+    plain, _, beta = d["version"].partition("-beta.")
+    b = d["build"]
+    return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
+            "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
+            "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
+            "KILN_BUILD_HOME": "/k/home",   # the home folder in the build image (tools/pipe/seal.py): the one that no file may name
+            # of the machine's own: a search for secrets with the real ones is the publishing machine's (pipeline/checks/pc.toml)
+            "KILN_SECRET_FILES": None, "KILN_GLIBC_DIR": None, "KILN_LINUX_IMAGE": None}
 
 
 def data_faults(read, version):

@@ -307,6 +307,54 @@ def run(pipe, a):
     return 0
 
 
+# ---------------------------------------------------------------- a run that builds a release (the target `release`)
+
+def before_build(l, runs):
+    """What a person should know before a release is built: its data, who has to sign, what is accepted, what holds it, and what else was on this machine."""
+    d, tree = l.release, l.tree
+    out = [f"FAULT    {path}: {text}" for path, text in faults_of(tree, d["version"])] or [f"{release.data_path(d['version'])}, the notes and every place that names the version are in order"]
+    out.append(f"Kiln {d['version']} for {', '.join(d['channels'])}, API {d['api']}: \"{d['headline']}\"")
+    out += [f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}" for x in d["accept"]]
+    out += [f"sign-off {s['name']}: {s['file']}, asked for before go" for s in d["sign_off"]]
+    out.append(holds(l)(None) or "nothing holds it")
+    others = {}
+    for r in runs.all():   # what nobody read may have left something: a release gets a machine to itself
+        p = r.plan()
+        ours = not p["dirty"] and subprocess.run(["git", "-C", tree.repo, "merge-base", "--is-ancestor", p["commit"], tree.commit], capture_output=True, env=tree.env).returncode == 0
+        if not ours:
+            others.setdefault(p["commit"][:12] + (" with changes" if p["dirty"] else ""), p["target"])
+    out.append(f"NOT A FRESH MACHINE: code that is not in this release ran here: {', '.join(f'{t} @{c}' for c, t in list(others.items())[:5])}{' …' if others.keys() - list(others)[:5] else ''}. "
+               "Build a release on a machine that never had it" if others else "a fresh machine, as far as the runs of pipe tell: only commits of this release ran here")
+    return out
+
+
+def holds(l):
+    """The engine's question before every step: does somebody hold the release? The data file as it is on the disk says so everywhere, the ledger where the
+    private file is; on several machines that is the one that signs, and it asks before every step that it takes."""
+    version = l.release["version"]
+    state = state_of(version) if os.environ.get(release.PRIVATE_ENV) else None
+
+    def ask(step):
+        if state:
+            return state.hold(l.tree.repo)
+        reason = release.held_in_data(l.tree.repo, version)
+        return f"on hold: {reason}" if reason else ""
+    return ask
+
+
+def asks(pipe, l, target):
+    """What the engine asks while it builds a release. Stops before the first step when a place names another version: that costs the whole build later."""
+    runs = runs_.Runs(pipe.places()[1])
+    print("\n".join(before_build(l, runs)))
+    faults = faults_of(l.tree, l.release["version"])
+    if faults:
+        raise PipeError(f"{faults[0][0]}: {faults[0][1]}{f' (and {len(faults) - 1} more, above)' if faults[1:] else ''}: nothing was built", "FAIL")
+    held = holds(l)(None)
+    if held:
+        raise PipeError(f"{held}: nothing was built", "STOPPED")
+    return {"excuse": excuse(l.release["accept"], earlier(pipe, target)), "before": holds(l)}
+
+
 def earlier(pipe, target):
     """What `pipe accept` said in the newest run of this target."""
     last = next((r for r in runs_.Runs(pipe.places()[1]).all() if r.plan()["target"] == target), None)

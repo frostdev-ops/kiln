@@ -164,7 +164,7 @@ class Loaded:
     def __init__(self, given, stages=None, commit="", target=""):
         """stages: the folder with the lists of a build that still makes the given folders, or None. commit: its files, not the working tree's.
         target: what is asked for; it may make the folders itself, and then none is given."""
-        self.scratch = tempfile.mkdtemp(prefix="pipe-tree-")
+        self.scratch, self.release = tempfile.mkdtemp(prefix="pipe-tree-"), None   # release: the data of the one that the target builds
         try:
             given = runs_.folders_of(given)
             self.tree = keys.Tree.at(".", commit, self.scratch) if commit else keys.Tree.of(".", self.scratch)
@@ -188,7 +188,16 @@ class Loaded:
         twice = [k for k in made if k in given]
         if twice:
             raise PipeError(f"--input {twice[0]}: {target} makes that folder itself. To look at a finished one: pipe run release-checks --input release=DIR")
-        self.stages = stages_.Made(makes, release.newest(self.tree.files) or "", made)
+        version = release.newest(self.tree.files)
+        if not version:
+            raise PipeError(f"{target} builds a release, and none has a data file in {release.NOTES}: tools/release/release.example.toml shows one")
+        self.release = release.parse_data(self.tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
+        for name, value in release.build_values(self.release).items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        self.stages = stages_.Made(makes, version, made)
         self.folders.update(self.stages.folders)
 
     def load(self):
@@ -298,6 +307,8 @@ def cmd_plan(a):
                               "steps": [{"step": r.step.name, "kind": r.step.kind, "action": r.action, "key": r.key, "est_s": round(r.est_s, 1),
                                          "measured": r.measured, "because": r.because} for r in p.rows]}, ensure_ascii=False, indent=1))
         else:
+            if l.release:
+                print("\n".join(publish.before_build(l, runs_.Runs(places()[1]))))
             print(report.plan(p, machine, l.tree))
             if a.machines > 1:
                 print("machines: " + ", ".join(f"{n}: {report.span(s)}" for n, s in seconds.items()))
@@ -311,8 +322,9 @@ def cmd_run(a):
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     with Loaded(a.input, a.stages, target=a.target) as l:
         publish.by_hand(l.graph, pick(l, a.target, a.only, a.anew, a.ahead))
+        asks = publish.asks(sys.modules[__name__], l, a.target) if l.release and not a.cold else {}
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post,
-                     early_cores=a.early_cores)[0]
+                     early_cores=a.early_cores, **asks)[0]
 
 
 def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=(), ahead=False, proof=False, post=None, early_cores=None, more=None, began=None, **asks):
@@ -509,6 +521,8 @@ def cmd_work(a):
         shared = shared_.Shared(store, line, say)
         engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, say=say)
         engine.packs, engine.saved = packs.Packs(shared, store, l.graph.shared_caches, say), saved.Saved(shared, store, say)
+        if l.release:
+            engine.asks = publish.holds(l)
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: engine.halt_now())
         say(f"{machine.name} helps with {a.target} @{l.tree.commit[:7]}: {machine.cores} cores, {machine.ram_gb:g} GB")
