@@ -242,16 +242,24 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     forward_offset = forward.address + forward.size - 4
     check(int.from_bytes(image.img[forward_offset:forward_offset + 4], "little") == 0x2C4,
           side + " local forward input comes from movementStick.y at +0x2c4")
+    # The Movement hold (kiln.players) hooks right after these two loads and pins them too, so that it never zeroes
+    # registers that hold something else: a moved field takes the hold with the stick, and nothing further.
+    check(symbols["playerHolds/Movement"]["rva"] == forward.address + forward.size,
+          side + " the Movement hold hooks right after the forward-axis load")
+    shared = {"rules.glide_stick", "players.action_hold_movement"}
+
+    def stick_and_hold_off(features):
+        return not any(features[n] for n in shared) and all(features[n] == ok for n, ok in baseline.items() if n not in shared)
+
     _, _, features = Resolver(changed(image, [(forward_offset, (0x2C8).to_bytes(4, "little"))]), doc).run()
-    check(not features["rules.glide_stick"] and all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
-          side + " a changed forward-axis load disables only rules.glide_stick")
+    check(stick_and_hold_off(features),
+          side + " a changed forward-axis load disables only rules.glide_stick and the Movement hold")
     edits = []
     for site_at, captures in [(at, holes), (loco_at, loco_holes)]:
         offset = next(offset for name, kind, offset in captures if name == "rules/input.stick")
         edits.append((site_at + offset, (0x2C8).to_bytes(4, "little")))
     _, consts, features = Resolver(changed(image, edits), doc).run()
-    check(consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and
-          all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
+    check(consts["rules/input.stick"]["ok"] and stick_and_hold_off(features),
           side + " agreeing base captures cannot drift away from the pinned forward-axis field")
     syms, consts, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
     check(not features["rules.glide_stick"] and features["rules.glide"] and features["rules.glide_view"],
@@ -383,14 +391,20 @@ def check_falls(side, image, doc, symbols, constants, baseline):
     check(any(i.op_str == f"rcx, qword ptr [rbp - {disp(0x100 - actor)}]" for i in between if i.address < limit),
           side + " the top speed is read for the Actor at the grav.actor slot")
 
-    def only_off(feature, edits, why):
+    def only_off(feature, edits, why, shared=()):
         _, _, features = Resolver(changed(image, edits), doc).run()
-        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
-              side + " " + why + " turns only " + feature + " off")
+        gone = {feature, *shared}
+        check(not any(features[n] for n in gone) and all(features[n] == ok for n, ok in baseline.items() if n not in gone),
+              side + " " + why + " turns only " + " and ".join([feature, *shared]) + " off")
 
-    for name, feature in (("rules/GliderAllowed", "rules.no_glider"), ("rules/FallLimit", "rules.fall_speed")):
+    # The glider hold (kiln.players) hooks NoGlider's instruction: its longer pattern holds the same bytes. Each
+    # handler only ever turns cl into "no" (falls_hook_test.cpp, input_callbacks_test.cpp).
+    check(symbols["playerHolds/GliderHint"]["rva"] == symbols["rules/GliderAllowed"]["rva"],
+          side + " the glider hold and NoGlider hook one instruction")
+    for name, feature, shared in (("rules/GliderAllowed", "rules.no_glider", ("players.action_hold_glider",)),
+                                  ("rules/FallLimit", "rules.fall_speed", ())):
         strategy(image, doc, symbols, name)
-        only_off(feature, missing(image, doc, symbols, name), "a missing " + name)
+        only_off(feature, missing(image, doc, symbols, name), "a missing " + name, shared)
         only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
 
 
@@ -1141,6 +1155,26 @@ def recorded(record, name, rva):
     return record is None or record["symbols"].get(name) == hex(rva)
 
 
+# The float each view hook reads and view_ranges.cpp checks (literal_value) before it places the hook. The targets are
+# captured, not fixed (they move with every build), so a changed target resolves and is refused by this value.
+VIEW_LITERALS = {
+    "rules.player_compass": [("rules/client.CompassLiteral", 40000.0)],
+    "rules.player_nameplate": [("rules/client.NameplateBaseLiteral", 50.0), ("rules/client.NameplateExtraLiteral", 20.0)],
+    "rules.player_near": [("rules/client.NearLiteral", 2500.0)],
+    "rules.player_near_extra": [("rules/client.NearExtraLiteral", 2500.0)],
+}
+
+
+def view_refused(image, doc, edits):
+    """The view hooks that stay out on the edited image: off at resolve, or their literal is not the number expected."""
+    import struct
+    patched = changed(image, edits)
+    syms, _, features = Resolver(patched, doc).run()
+    return {f for f, ok in features.items()
+            if not ok or any(struct.unpack_from("<f", patched.img, syms[name]["rva"])[0] != value
+                             for name, value in VIEW_LITERALS[f])}
+
+
 def view_document(doc):
     features = {f: doc["features"][f] for _, f, *_ in VIEW_SITES}
     selected = {s for f in features.values() for s in f.get("symbols", [])}
@@ -1209,16 +1243,16 @@ def check_view_ranges(side, path, image, record, off):
         # The RIP literal or direct-call target must still be the pinned one, not merely any matching wildcard.
         field = at + (4 if "Compass" in name else 1)
         old = int.from_bytes(image.img[field:field + 4], "little", signed=True)
-        _, _, features = Resolver(changed(image, [(field, (old + 16).to_bytes(4, "little", signed=True))]), subset).run()
-        check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
+        check(view_refused(image, subset, [(field, (old + 16).to_bytes(4, "little", signed=True))]) == {feature},
               name + ": changed helper/literal target refuses only this hook")
         patched, _ = kiln_patch(patched, site)
     if side != "client" or any(f in off for _, f, *_ in VIEW_SITES):
         return
-    for name, value in [("CompassLiteral", 40000.0), ("NameplateBaseLiteral", 50.0), ("NameplateExtraLiteral", 20.0),
-                        ("NearLiteral", 2500.0), ("NearExtraLiteral", 2500.0)]:
-        at = syms["rules/client." + name]["rva"]
-        check(recorded(record, "rules/client." + name, at) and struct.unpack_from("<f", image.img, at)[0] == value,
+    check(not view_refused(image, subset, []), "every view hook's literals hold the numbers checked at install")
+    for symbol, value in [pair for pairs in VIEW_LITERALS.values() for pair in pairs]:
+        name = symbol.removeprefix("rules/client.")
+        at = syms[symbol]["rva"]
+        check(recorded(record, symbol, at) and struct.unpack_from("<f", image.img, at)[0] == value,
               f"{name}: target {at:#x} (the build record's) contains {value} (also checked at hook install)")
         check(patched.img[at:at + 4] == image.img[at:at + 4], name + ": four mid-hook patches leave the literal untouched")
     near = syms["rules/client.NearSquared"]["rva"]
@@ -1228,8 +1262,7 @@ def check_view_ranges(side, path, image, record, off):
         check(patched.img[helper:helper + 9] == image.img[helper:helper + 9],
               f"shared getter {helper:#x} untouched (inventory transfer and fade preserved)")
         for edits in [[(helper, b"\x90")], [(helper + 4, b"\x00\x00\x00\x00")]]:
-            _, _, features = Resolver(changed(image, edits), subset).run()
-            check(all(ok == (f not in affected) for f, ok in features.items()),
+            check(view_refused(image, subset, edits) == affected,
                   f"getter {helper:#x}: changed fingerprint / literal target refuses exactly its consumers")
     # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too
     # (mulss xmm6, xmm6 -> mulss xmm6, xmm5: its ModRM byte, the instruction's last).
