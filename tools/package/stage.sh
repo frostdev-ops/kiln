@@ -206,6 +206,8 @@ if ((build)); then
   fi
   # one Kiln.Game per verified game build: host/game/<side>-<sha12>/ (Kiln.Host picks the running exe's)
   built build-game "$repo/tools/typegen/build-game.sh" "$out/host" || miss "Kiln.Game per game build failed (tools/typegen/build-game.sh; log: $logs/build-game.log)"
+  # its one build of all variants failed and each was built alone: not an error, but slow, so say it here too
+  grep '^build-game: the one build ' "$logs/build-game.log" >&2 || true
   collect kiln-eml "$bg_eml" || miss "plugin kiln-eml failed to build (log: $logs/kiln-eml.log)"
   bg_eml=""
   if [[ -x $repo/tools/prepass/native/build.sh ]]; then

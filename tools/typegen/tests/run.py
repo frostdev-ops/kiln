@@ -897,7 +897,7 @@ def build_game_case(name, corrupt=None, verified=True, **env):
     with open(os.path.join(previous, "Kiln.Game.dll"), "wb") as f:
         f.write(b"previous variant")
     # No managed build: the stub records whether inventory errors reached the build/publish stage at all. It takes the one
-    # call for all variants (a variants.proj, "together"; STUB_TOGETHER_FAILS=1: exit 1) and the call for one variant.
+    # call for all variants (a variants.proj, "together"; STUB_TOGETHER_FAILS: prints it and exits 1) and the call for one variant.
     bin_dir = os.path.join(repo, "bin")
     os.makedirs(bin_dir)
     dotnet = os.path.join(bin_dir, "dotnet")
@@ -912,7 +912,9 @@ for a in "$@"; do
   esac
 done
 printf '%s\\n' "$call" >> "$KILN_OUT/invocations"
-if [[ $call == together && ${STUB_TOGETHER_FAILS:-} == 1 ]]; then exit 1; fi
+if [[ $call == together && -n ${STUB_TOGETHER_FAILS:-} ]]; then
+  mkdir -p "$KILN_OUT/dotnet/obj/Kiln.Game/half" && echo "x.targets(1,1): error $STUB_TOGETHER_FAILS"; exit 1
+fi
 if [[ $call == "${STUB_BROKEN:-}" ]]; then echo "x.cs(1,1): error CS1002: broken"; exit 1; fi
 for variant in $variants; do
   dir=$KILN_OUT/dotnet/bin/Kiln.Game/release_$variant
@@ -953,6 +955,7 @@ def build_game_publishes(name, invocations, **env):
     for digit in "01":
         assert read(os.path.join(host, "game", "server-" + digit * 12, "Kiln.Game.dll")) == b"test assembly"
     assert read(os.path.join(out, "invocations")).decode() == invocations
+    return p, out
 
 
 def test_build_game_publishes_the_complete_verified_inventory():
@@ -960,13 +963,17 @@ def test_build_game_publishes_the_complete_verified_inventory():
 
 
 def test_build_game_builds_each_variant_alone_when_the_one_build_fails_or_is_switched_off():
-    build_game_publishes("fallback", "together\n" + EACH_ALONE, STUB_TOGETHER_FAILS="1")
+    for name, error, half in (("fallback", "CS1002: broken", True), ("killed", 'MSB6006: "csc" exited with code 137.', False)):
+        p, out = build_game_publishes(name, "together\n" + EACH_ALONE, STUB_TOGETHER_FAILS=error)
+        assert "error " + error in p.stderr and "building each alone" in p.stderr, p.stderr
+        # after a killed process no half-written file is taken over
+        assert os.path.isdir(os.path.join(out, "dotnet", "obj", "Kiln.Game", "half")) == half
     build_game_publishes("switched-off", EACH_ALONE, KILN_ONE_SOLUTION="0")
 
 
 def test_build_game_names_the_variant_that_fails_and_keeps_the_previous_ones():
     bad = "server-" + "1" * 12
-    p, host, out = build_game_case("broken", STUB_TOGETHER_FAILS="1", STUB_BROKEN=bad)
+    p, host, out = build_game_case("broken", STUB_TOGETHER_FAILS="CS1002: broken", STUB_BROKEN=bad)
     assert p.returncode != 0, p.stdout
     assert f"build-game: Kiln.Game for {bad} " in p.stderr and "error CS1002: broken" in p.stderr, p.stderr
     assert read(os.path.join(host, "game", "previous", "Kiln.Game.dll")) == b"previous variant"

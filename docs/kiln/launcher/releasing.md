@@ -490,9 +490,9 @@ baseline at the same path reruns the compatibility gate. The folder's key adds `
 address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
 resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. Neither is
 `KILN_ONE_SOLUTION` (`0`: the runtime's and the SDK's managed projects, and `Kiln.Game`'s variants, build one after
-another instead of in one call; `tools/package/one_solution.py`): both ways give the same files. While a
-stage runs it has `<stage>.started`; a failure through `die` turns it into
-`<stage>.failed`.
+another instead of in one call; `tools/package/one_solution.py`): both ways give the same files. So `--resume` keeps a
+finished runtime or SDK as it was built: to build one the other way, start without `--resume`. While a stage runs it
+has `<stage>.started`; a failure through `die` turns it into `<stage>.failed`.
 
 A stamp does not hold, and the stage and every later one are built again, when:
 - there is none: the stage never finished (`interrupted`, `failed in the run before`, `not built yet`);

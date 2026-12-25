@@ -6,6 +6,7 @@ Most cases run with a stand-in for dotnet that writes text files, in a scratch t
 the real SDK, once with a `dotnet build -o` each and once as one solution, and compares the folders (skipped without dotnet):
     python3 -I tools/release/test_one_solution.py
 """
+import fcntl
 import json
 import os
 import re
@@ -20,7 +21,8 @@ REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools/package/one_solution.py"
 
 # dotnet build <project|.slnx> [-o DIR] ...: fails for the projects named in STUB_BROKEN, else writes <name>.dll into the
-# project's artifacts folder, or into -o; STUB_NO_DLL names one that "succeeds" without its DLL. Logs each call.
+# project's artifacts folder, or into -o; STUB_NO_DLL names one that "succeeds" without its DLL, STUB_KILLED=1 ends the
+# solution build as a killed compiler does. Logs each call.
 DOTNET = r'''#!/usr/bin/env python3
 import json, os, re, sys
 from pathlib import Path
@@ -31,6 +33,9 @@ target = Path(args[1])
 out = Path(args[args.index("-o") + 1]) if "-o" in args else None
 artifacts = Path(args[args.index("--artifacts-path") + 1])
 projects = [Path(p) for p in re.findall(r'Path="([^"]*)"', target.read_text())] if target.suffix == ".slnx" else [target]
+if target.suffix == ".slnx" and os.environ.get("STUB_KILLED"):
+    print('/sdk/Csc.targets(1,1): error MSB6006: "csc" exited with code 137. [/src/A/A.csproj]')
+    sys.exit(1)
 bad = [p.stem for p in projects if p.stem in os.environ.get("STUB_BROKEN", "").split()]
 for n in bad:
     print(f"/src/{n}/Code.cs(1,1): error CS1002: ; expected in {n} [/src/{n}/{n}.csproj]")
@@ -114,10 +119,49 @@ class Tool(Case):
         self.assertFalse((self.out / "host").exists())
 
     def test_a_project_without_its_dll_is_a_failure_and_copies_nothing(self):
+        put(self.out / "dotnet/bin/Hello/release/Hello.dll", "of an earlier build")
         r = self.two_groups(STUB_NO_DLL="Hello")
         self.assertEqual(r.returncode, 1)
         self.assertIn("Hello.dll after the build", r.stderr)
         self.assertFalse((self.out / "host").exists())
+
+    def test_nothing_of_an_earlier_build_is_left_in_the_folders(self):
+        put(self.out / "host/Kiln.Gone.dll", "a service that is no longer there")
+        put(self.out / "dotnet/bin/Kiln.One/release/Kiln.One.xml", "no longer written")
+        r = self.two_groups()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(tree(self.out / "host"), ["Kiln.Api.dll", "Kiln.Host.dll", "Kiln.One.dll"])
+
+    def test_a_killed_compiler_leaves_no_build_files_a_failed_compile_does(self):
+        made = self.out / "dotnet/obj/Kiln.One/release/Kiln.One.dll"
+        put(made, "half a fi")
+        r = self.two_groups(STUB_BROKEN="Kiln.One")
+        self.assertEqual((r.returncode, made.exists()), (1, True), r.stderr)
+        r = self.two_groups(STUB_KILLED="1")
+        self.assertEqual((r.returncode, made.exists()), (1, False), r.stderr)
+        self.assertIn("a build process was killed", r.stderr)
+
+    def test_a_second_run_in_the_same_folder_waits(self):
+        (self.out / "one-solution").mkdir(parents=True)
+        with open(self.out / "one-solution/lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            p = subprocess.Popen([sys.executable, "-I", str(TOOL), "t", "--to", str(self.out / "host"),
+                                  str(self.repo / "managed/Kiln.Game/Kiln.Game.csproj")], env=self.env(),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            self.assertIn("waiting for another build", p.stderr.readline())
+            self.assertEqual(self.calls(), [])
+        p.communicate(timeout=60)
+        self.assertEqual((p.returncode, tree(self.out / "host")), (0, ["Kiln.Game.dll"]))
+
+    def test_a_path_through_a_symlink_stays_as_it_is_given(self):
+        self.out.mkdir()
+        (self.root / "link").symlink_to(self.out)
+        (self.root / "src").symlink_to(self.repo)
+        r = self.run_tool("t", "--to", self.root / "link/host", self.root / "src/managed/Kiln.Game/Kiln.Game.csproj",
+                          KILN_OUT=str(self.root / "link"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(str(self.root / "link/dotnet"), self.calls()[0])
+        self.assertIn(f'"{self.root}/src/managed/', (self.out / "one-solution/t.slnx").read_text())
 
     def test_switched_off_it_does_nothing_and_says_nothing(self):
         r = self.two_groups(KILN_ONE_SOLUTION="0")
@@ -130,6 +174,15 @@ class Tool(Case):
             r = self.run_tool(*args)
             self.assertEqual(r.returncode, 2, args)
             self.assertIn(says, r.stderr)
+        # a --to folder is emptied, so it has to be one inside the build folder
+        for folder in (self.repo, self.out, self.out / "dotnet"):
+            r = self.run_tool("t", "--to", folder, project)
+            self.assertEqual(r.returncode, 2, folder)
+            self.assertIn("under KILN_OUT", r.stderr)
+        self.assertTrue(project.is_file())
+        r = self.run_tool("t", "--to", self.out / "host", project, KILN_OUT="")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("KILN_OUT is not set", r.stderr)
         self.assertEqual(self.calls(), [])
 
 
@@ -180,6 +233,12 @@ class Callers(Case):
         self.assertEqual(tree(self.out / "host"), ["Kiln.Api.dll", "Kiln.Eml.dll", "Kiln.Game.dll", "Kiln.Host.dll", "Kiln.Two.dll"])
         self.assertTrue((self.out / "mods/kiln-admin/Kiln.Admin.dll").is_file())
 
+    def test_stage_says_that_the_variants_were_built_one_by_one(self):
+        # the line stage.sh greps for in build-game.sh's log, which nobody reads after a green build
+        text = (REPO / "tools/package/stage.sh").read_text(encoding="utf-8")
+        said = re.search(r"grep '\^(build-game: [^']*)' \"\$logs/build-game\.log\" >&2", text).group(1)
+        self.assertIn(f'echo "{said}', (REPO / "tools/typegen/build-game.sh").read_text(encoding="utf-8"))
+
     def test_deploy_skips_a_failed_service_with_a_warning(self):
         r = self.deploy(STUB_BROKEN="Kiln.One")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -202,7 +261,7 @@ class Real(unittest.TestCase):
     def test_same_files_and_same_assemblies_as_a_build_each(self):
         tmp = tempfile.TemporaryDirectory(prefix="kiln-one-solution-real-")
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name).resolve()
+        root = Path(tmp.name).resolve() / "a folder & more"
         src = root / "src"
         put(src / "Directory.Build.props", "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework>"
             "<Deterministic>true</Deterministic></PropertyGroup></Project>")
@@ -237,9 +296,13 @@ class Real(unittest.TestCase):
                                         str(out / "dotnet"), "-v", "q", "-nologo"], env=env, capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             else:
-                r = subprocess.run([sys.executable, "-I", str(TOOL), "t", "--to", str(out / "host"), str(host), str(lib), "--to",
-                                    str(out / "mod"), str(mod)], env={**env, "KILN_OUT": str(out)}, capture_output=True, text=True)
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                # first with documentation for all, as the SDK is built: nothing of it may stay for the second build
+                for more in (["-p:GenerateDocumentationFile=true"], []):
+                    r = subprocess.run([sys.executable, "-I", str(TOOL), "t", *more, "--to", str(out / "host"), str(host),
+                                        str(lib), "--to", str(out / "mod"), str(mod)], env={**env, "KILN_OUT": str(out)},
+                                       capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertEqual((out / "host/Host.xml").exists(), bool(more))
             trees[way] = {f"{to}/{n}": (out / to / n).read_bytes() for to in ("host", "mod") for n in tree(out / to)}
         self.assertEqual(sorted(trees["one"]), sorted(trees["each"]))
         for wanted in ("host/Base.dll", "host/Base.xml", "host/Host.runtimeconfig.json", "host/Lib.deps.json", "mod/mod.json"):

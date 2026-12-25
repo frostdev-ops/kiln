@@ -69,9 +69,13 @@ with open(target, "w", encoding="utf-8") as f:
             '  <Target Name="Build"><MSBuild Projects="@(Variant)" Targets="Build" BuildInParallel="true" /></Target>\n'
             '</Project>\n')
 PY
+  rm -rf "$out"/dotnet/bin/Kiln.Game/release_*  # made again from obj when nothing changed: a dll there is then this build's
   if dotnet build "$logs/variants.proj" -c Release --artifacts-path "$out/dotnet" -v q -nologo -m -nodeReuse:false >"$logs/variants.log" 2>&1; then
     together=1
   else
+    { grep -E '(^|: )error' "$logs/variants.log" | sort -u | head -20 || tail -25 "$logs/variants.log"; } >&2
+    # a killed compiler or generator (out of memory, mostly) may leave a half-written file that the next build takes as done
+    if grep -qE 'MSB4166|\bexit(ed with code)? 1(29|3[0-9]|4[0-9])\b' "$logs/variants.log"; then rm -rf "$out/dotnet/obj/Kiln.Game"; fi
     echo "build-game: the one build of all ${#builds[@]} variants failed (log: $logs/variants.log): building each alone" >&2
   fi
 fi
