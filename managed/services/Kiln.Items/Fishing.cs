@@ -227,8 +227,8 @@ public static unsafe class Fishing
     {
         if (fromOwner)
         {
+            if (!ModContext.TryCaller("FishingCatchRule.Dispose", out var caller)) return;  // late: the revoke took the rule
             Services.RequireTickThread("FishingCatchRule.Dispose");
-            var caller = ModContext.CurrentMod;
             if (!ReferenceEquals(caller, rule.Mod) && !(caller is null && rule.SetOffMod))
                 throw new InvalidOperationException("this catch rule is another mod's: the mod that set it takes it away");
         }

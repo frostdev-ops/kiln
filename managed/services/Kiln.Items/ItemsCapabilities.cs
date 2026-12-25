@@ -114,6 +114,10 @@ public static unsafe partial class Items
         /// <summary>Kiln.Items' row: the kiln.items.inventory_kinds table is here (<see cref="Items.FindInventoryOwners"/>).</summary>
         public const string InventoryKinds = InventoryKindsCapability;
 
+        /// <summary>sigdb: the catch handout behind <see cref="Fishing.SetCatchRule"/> and <see cref="FishCaughtEvent"/>
+        /// (kiln.fishing, 1.0); kiln-items.dll lowers it when it cannot hook the handout, Kiln.Items when the table is not here.</summary>
+        public const string CatchCount = Fishing.Capability;
+
         // sigdb rows the ones above need
         public const string Transaction = "items.transaction";
         public const string Read = "items.read";
@@ -140,6 +144,7 @@ public static unsafe partial class Items
         PlayerStorageRuntime.ReportCapabilities();  // kiln.items.storage is a table of its own: its rows do not follow kiln.items'
         ReportInventoryKinds();                     // so is kiln.items.inventory_kinds (0.2.0-dev.31)
         ReportReceived();                           // and kiln.items.received (0.2.0-dev.32.11)
+        ReportCatchCount();                         // and kiln.fishing (1.0)
         ItemCosts.Runtime.ReportCapabilities();     // and kiln.item_costs (0.2.0-dev.32): items.costs.exact, items.costs.wear
         RefreshGiveEquip();
         var t = T;  // Services.Get puts the reason on kiln.items when the table is missing or older
@@ -510,6 +515,21 @@ public static unsafe partial class Items
             Lower(Caps.Received, CapabilityReason.ServiceOlder, "kiln.items.received is not loaded (an older kiln-items.dll; update Kiln)");
         else if (!status.Available)
             Off(Caps.Received, status.Detail, Caps.Transaction);
+    }
+
+    // fishing.catch_count is kiln.fishing's row: what kiln-items.dll resolved at its start, lowered here when the table is
+    // missing or says it cannot change the handout
+    private static void ReportCatchCount()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.CatchCount, reason, text);
+        }
+        else if (Fishing.Current is not { } table)
+            Lower(Caps.CatchCount, CapabilityReason.ServiceOlder, "kiln.fishing is not loaded (an older kiln-items.dll; update Kiln)");
+        else if (!table.Available())
+            Off(Caps.CatchCount, "kiln.fishing cannot change the catch handout on this game build", Caps.Transaction);
     }
 
     // KILN_ITEMS_HAS_PICKUP_MOVE in status2, whether or not moves run right now (an older kiln.items never sets it)
