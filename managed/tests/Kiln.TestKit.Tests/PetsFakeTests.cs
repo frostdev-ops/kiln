@@ -9,7 +9,8 @@ public sealed class PetsFakeTests
     private static T Settle<T>(KilnHarness kiln, Func<Task<T>> request)
     {
         var t = kiln.Run(request);
-        kiln.StepUntil(() => t.IsCompleted, maxSteps: 50);
+        // an answer can come by way of the thread pool, in real time. Steps take none: on a busy machine 50 of them were over first
+        kiln.StepUntil(() => t.IsCompleted, maxSteps: 1000, pace: TimeSpan.FromMilliseconds(5));
         return t.Result;
     }
 
