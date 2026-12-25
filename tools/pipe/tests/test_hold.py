@@ -202,13 +202,15 @@ class Hold(Several):
         from unittest import mock
 
         import hold
-        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home, "PIPE_SLICE": ""}), \
+        with mock.patch.object(hold.subprocess, "run") as run, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.home, "PIPE_SLICE": "", "KILN_LAB_GAME": "/a/game", "KILN_OTHER": "x"}), \
                 mock.patch("hold.os.path.exists", return_value=True):
             run.return_value.returncode = 0
             hold.start("u", self.repo, ["run", "all"], f"{self.home}/log")
         words = run.call_args.args[0]
         self.assertIn(f"RuntimeMaxSec={8 * 3600}", words)
         self.assertIn("KillMode=mixed", words)
+        self.assertIn("--setenv=KILN_LAB_GAME=/a/game", words, "the labs of this machine take the game from there")
+        self.assertNotIn("KILN_OTHER", " ".join(words))
 
     def test_the_door_says_stop(self):
         """A cold run hears it too, though it has no helpers."""

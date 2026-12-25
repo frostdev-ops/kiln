@@ -153,7 +153,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it. `PIPE_OUT_PATTERNS`: the patterns of its `out`, one on a line |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
-| `KILN_LAB_GAME` | only for `kind = "lab"`, when it is set where `pipe` was started: a folder of this machine with the game's server. Not in the key either |
+| `KILN_LAB_GAME` | only for `kind = "lab"`, when it is set where `pipe` was started: a folder of this machine with the game's server (`pipe unit` hands it on). Not in the key either |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |

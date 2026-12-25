@@ -55,7 +55,7 @@ def checkout(repo, commit, folder):
 def start(unit, folder, argv, log, up=lambda: False):
     """Detached: a unit of this user's systemd, which stays when nobody is logged in; on a machine whose jobs have a limit together a unit of
     the system, below that limit (slices.py). PIPE_DETACH=process: a plain process. up() says whether the engine is there."""
-    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "USER") or k.startswith("PIPE_") and k != "PIPE_MARK"}
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "USER", *execute.LAB_ENV) or k.startswith("PIPE_") and k != "PIPE_MARK"}
     command = [sys.executable, f"{folder}/tools/pipe/pipe", *argv]
     if os.environ.get("PIPE_DETACH") == "process":
         with open(log, "ab") as f:
