@@ -184,7 +184,7 @@ class WhatThePersonSees(SmallBuild):
         for args, needle in ((("run", "all", "--her"), "unrecognized arguments: --her"), (("run",), "required: target"), (("rnu",), "invalid choice"),
                              (("run", "al"), "Did you mean all"), (("run", "all", "--cores", "0"), "must be above 0"),
                              (("run", "all", "--input", "x"), "must be NAME=DIR"), (("run", "all", "--input", "x=/"), "no such input folder"),
-                             (("check", "--full"), "not built yet"), (("lab", "run", "x"), "not built yet"), (("get", "1"), "not built yet"), (("go", "1"), "not a version"), (("hold", "1"), "--reason must say why"),
+                             (("check", "--full"), "not built yet"), (("lab", "run", "x"), "not built yet"), (("get", "1"), "arguments are required: --to"), (("go", "1"), "not a version"), (("hold", "1"), "--reason must say why"),
                              (("status",), "no run in"), (("log", "x"), "no run in"), (("accept", "says"), "required: --reason")):
             with self.subTest(args):
                 self.assertIn(needle, self.pipe(*args, want=4).stdout)
