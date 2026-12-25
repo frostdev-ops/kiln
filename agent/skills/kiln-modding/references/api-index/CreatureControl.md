@@ -73,9 +73,9 @@ enum: None, PetFollow, PetCombat, Ridden, Quarantine, Vehicle, PetStay, EngineGu
 - `static NewRequestId() -> ControlRequestId` — A new request id for the calling mod (unique, increasing).
 - `static Release(ControlLeaseId lease) -> Task<ControlLeaseResult>` — Releases the calling mod's lease.
 - `static SpawnGroundMover(Guid template, string displayName, WorldPosition position, float yawDegrees = 0) -> GroundMoverResult` `0.2.58` — Creates a transient mover from a mod body template and requests its permanent ground lease.
-- `static StartFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.
+- `static StartFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Starts scripted hover with the creature's own run speed (its template's, whatever a top speed or speed factor made...
 - `static StartFlight(ControlLeaseSnapshot authority, FlightProfile profile) -> FlightState` `0.2.58` — Requests native takeoff from the ground or takes over an already-airborne compatible body.
-- `static StartMomentumFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.
+- `static StartMomentumFlight(ControlLeaseSnapshot authority) -> FlightState` `0.2.58` — Starts scripted momentum flight with the creature's own run speed (as `CreatureControl.StartFlight`) and the...
 - `static StartMomentumFlight(ControlLeaseSnapshot authority, FlightProfile profile, FlightMomentum momentum) -> FlightState` `0.2.58` — Starts a scripted flight using bounded turns and release-to-coast momentum.
 - `static WaitActive(ControlLeaseId lease, double timeoutSimSeconds = 0.5) -> Task<ControlLeaseResult>` — Waits until `lease` is Active (the body is yours), at most `timeoutSimSeconds` of simulation time.
 

@@ -89,10 +89,13 @@ enum: Exact, Major, Any
 - `Required { get; } -> bool` — Whether a client lacking this channel counts as lacking the mod in the mod sync check.
 - `SendNear<T>(WorldPosition position, double radius, T message, NetPeer? except = null) -> int` — Server side: sends to Kiln clients whose player is within `radius` metres of `position`.
 - `SendRaw(NetPeer peer, ushort messageId, ReadOnlySpan<byte> body) -> bool` — Sends raw bytes as message `messageId` (for peers using `NetChannel.OnRaw`).
+- `SendsOverHiddenLines { get; } -> bool` `1.0.0` — Client side: `NetChannel.SendToServer` goes over hidden lines to the other players now, because the server cannot...
 - `SendTo<T>(EntityId player, T message) -> bool` — Server side: sends to the player `player`.
 - `SendTo<T>(NetPeer peer, T message) -> bool` — Sends to one peer (server side: a client; client side: `Network.Server`).
 - `SendToAll<T>(T message, NetPeer? except = null) -> int` — Server side: sends to every Kiln client that has this channel.
 - `SendToServer<T>(T message) -> bool` — Client side: sends to the server.
+- `UseHiddenLines() -> NetChannel` `1.0.0` — Asks that this channel reaches the other players' games when the server cannot carry it: a server without Kiln, or...
+- `UsesHiddenLines { get; } -> bool` `1.0.0` — Whether `NetChannel.UseHiddenLines` was called on this channel.
 - `Version { get; } -> string` — The channel's version.
 
 ## NetClientHandshakeEvent — Server: a Kiln client sent its handshake.
@@ -105,7 +108,8 @@ enum: Exact, Major, Any
 ## NetContext — Who sent a message and how to answer.
 - `Channel { get; } -> NetChannel` — The channel the message arrived on.
 - `Direction { get; } -> NetDirection` — Which way the message travelled: `NetDirection.ToServer` when it is handled on the server, `NetDirection.ToClient`...
-- `Player { get; } -> EntityId` — The sending player's entity (server side).
+- `OverHiddenLines { get; } -> bool` `1.0.0` — True when the message came over hidden chat lines (`NetChannel.UseHiddenLines`): another player's game sent it, not...
+- `Player { get; } -> EntityId` — The sending player's entity (server side; on a client only for a message that came over hidden lines...
 - `Reply<T>(T message) -> bool` — Sends `message` back to the sender on the same channel.
 - `Sender { get; } -> NetPeer` — The client (server side) or the server (client side).
 

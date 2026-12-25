@@ -2,6 +2,10 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_ui_activity.h — service `kiln.ui.activity`
+### KilnUiActivityApi — 16 bytes
+- kiln_ui_activity.h `KilnUiActivityApi.read` @8 `1.0.0` — KILN_OK with *out filled (set out->size first); KILN_ERR_UNAVAILABLE where the game's screens cannot be...
+
 ## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
 ### KilnUiAmmoApi — 40 bytes
 - kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
@@ -103,7 +107,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_hudpanels.h `KilnUiHudPanelsApi.release` @32 `0.2.57` — Any thread.
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
-### KilnUiInputApi — 112 bytes
+### KilnUiInputApi — 152 bytes
 - kiln_ui_input.h `KilnUiInputApi.subscribe_owned` @8 `0.2.22` — fn(input) for every new press of 'sources' (KILN_UI_OWN_*), and the repeats, release and end of the...
 - kiln_ui_input.h `KilnUiInputApi.unsubscribe` @16 `0.2.22` — Ends a subscription (KILN_OK: a call in flight has ended; from inside a kiln.ui callback it may answer...
 - kiln_ui_input.h `KilnUiInputApi.disown` @24 `0.2.22` — Gives up the subscription's press of 'vk' on 'controller' (vk 0: every press it owns) without a callback...
@@ -117,6 +121,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_input.h `KilnUiInputApi.game_rumble` @88 `0.2.56` — The setting: 1 on, 0 off (the default: Enshrouded has rumble off on PC); *strength (may be NULL) its strength.
 - kiln_ui_input.h `KilnUiInputApi.touch_status` @96 `0.2.61` — since 0.2.0-dev.33.3 (ui.pad_rumble.usb, ui.pad_touch; kiln#271): the wired DualSense (above); check...
 - kiln_ui_input.h `KilnUiInputApi.touch_read` @104 `0.2.61` — The touch samples after 'after' (0: every one kept), oldest first, at most 'cap' into 'out' (an array of...
+- kiln_ui_input.h `KilnUiInputApi.share_take` @112 `1.0.0` — Takes *share until share_end, or one of the ends above; end (may be NULL) hears the latter, once. *out its...
+- kiln_ui_input.h `KilnUiInputApi.share_set` @120 `1.0.0` — New channels and values for a live share (why and its place in the order stay).
+- kiln_ui_input.h `KilnUiInputApi.share_end` @128 `1.0.0` — Gives it back, without a call to its end function.
+- kiln_ui_input.h `KilnUiInputApi.share_list` @136 `1.0.0` — The live shares, oldest first, at most 'cap' into 'out' (an array of 'item_size' bytes each, item_size >=...
+- kiln_ui_input.h `KilnUiInputApi.share_movement` @144 `1.0.0` — The movement the newest share gives the game now, into out_xy[0..1]; kiln.client.game_input reads it at...
 
 ## services/kiln_ui_inventory.h — service `kiln.ui.inventory`
 ### KilnUiInventoryApi — 48 bytes
