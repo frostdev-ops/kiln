@@ -66,7 +66,7 @@ typedef struct KilnPatchItem {
 #define KILN_PATCH_GROUP_MAX_ITEMS 64u
 
 /* group_state */
-#define KILN_PATCH_GROUP_NONE 0u        /* no such group (never made, or removed) */
+#define KILN_PATCH_GROUP_NONE 0u        /* no such group (never made, or removed and its bytes are back) */
 #define KILN_PATCH_GROUP_OFF 1u         /* the game's own bytes are there */
 #define KILN_PATCH_GROUP_ON 2u          /* every place holds the group's bytes */
 #define KILN_PATCH_GROUP_WAITING_ON 3u  /* asked on: a thread stands in one of the places; nothing is written yet */
@@ -619,8 +619,9 @@ typedef struct KilnHooksApi {
      * group_state: one of KILN_PATCH_GROUP_* above. Any thread.
      *
      * A group ends with revoke(handle) (or unpatch) and with revoke_owner: its places are restored, at once when no
-     * thread is in the way, else by Kiln shortly after (the call does not wait); group_state answers NONE at once and
-     * hooks.json keeps the group as "restoring" until the bytes are back. */
+     * thread is in the way, else by Kiln shortly after (the call does not wait). group_state answers WAITING_OFF and
+     * hooks.json "restoring" until the bytes are back, then the group is gone (NONE): a module whose code a place jumps to
+     * must stay loaded until then (Kiln never unloads a native mod's DLL). */
     KilnResult(KILN_CALL* patch_group)(KilnOwner owner, const KilnPatchItem* items, uint32_t count, KilnHandle* out);
     KilnResult(KILN_CALL* group_set)(KilnHandle group, uint32_t on);
     uint32_t(KILN_CALL* group_state)(KilnHandle group);

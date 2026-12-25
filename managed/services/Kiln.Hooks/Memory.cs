@@ -92,8 +92,8 @@ public static unsafe class Memory
     /// who has it. Since 1.0.</summary>
     /// <exception cref="ArgumentException">No places, more than 64, or a null one.</exception>
     /// <exception cref="InvalidOperationException">Refused, with the reason: a place is taken by another group or patch,
-    /// is under a Kiln hook, overlaps another place, cannot be read or does not hold the expected bytes. Nothing is
-    /// written and no place is taken.</exception>
+    /// is under a mod's hook, overlaps another place, cannot be read or does not hold the expected bytes, or the mod is
+    /// unloading. Nothing is written and no place is taken.</exception>
     public static PatchGroup PatchGroup(params PatchPlace[] places)
     {
         ArgumentNullException.ThrowIfNull(places);
@@ -112,31 +112,43 @@ public static unsafe class Memory
         var items = new HooksNative.PatchItemRaw[places.Length];
         ulong native = 0;
         int rc;
-        fixed (byte* p = data)
+        lock (HooksGate.Lifecycle)  // as every install: an unload that starts now either sees this group or refuses it
         {
-            var at = 0;
-            for (var i = 0; i < places.Length; i++)
+            HooksGate.RequireOpen("Memory.PatchGroup", mod);
+            var tracker = HooksGate.Track(mod);
+            fixed (byte* p = data)
             {
-                var place = places[i];
-                items[i].Size = (uint)sizeof(HooksNative.PatchItemRaw);
-                items[i].Address = place.Address;
-                items[i].N = (nuint)place.Bytes.Length;
-                items[i].Bytes = p + at;
-                place.Bytes.Span.CopyTo(data.AsSpan(at));
-                at += place.Bytes.Length;
-                if (place.Expected is not { } expected) continue;
-                items[i].Expected = p + at;
-                expected.Span.CopyTo(data.AsSpan(at));
-                at += expected.Length;
+                var at = 0;
+                for (var i = 0; i < places.Length; i++)
+                {
+                    var place = places[i];
+                    items[i].Size = (uint)sizeof(HooksNative.PatchItemRaw);
+                    items[i].Address = place.Address;
+                    items[i].N = (nuint)place.Bytes.Length;
+                    items[i].Bytes = p + at;
+                    place.Bytes.Span.CopyTo(data.AsSpan(at));
+                    at += place.Bytes.Length;
+                    if (place.Expected is not { } expected) continue;
+                    items[i].Expected = p + at;
+                    expected.Span.CopyTo(data.AsSpan(at));
+                    at += expected.Length;
+                }
+                fixed (HooksNative.PatchItemRaw* list = items)
+                    rc = t->PatchGroup(mod.Owner, list, (uint)items.Length, &native);
             }
-            fixed (HooksNative.PatchItemRaw* list = items)
-                rc = t->PatchGroup(mod.Owner, list, (uint)items.Length, &native);
+            if (rc != HooksNative.Ok)
+                throw new InvalidOperationException($"Memory.PatchGroup: {HooksNative.Refusal(t, rc)}");
+            // Retirement can take its cleanup list before Track attaches the first callback.
+            if (!mod.Alive || mod.Unloading)
+            {
+                HooksNative.T->Unpatch(native);
+                HooksGate.Untrack(mod);
+                throw !mod.Alive ? HooksGate.Retired("Memory.PatchGroup", mod) : HooksGate.Unloading("Memory.PatchGroup", mod);
+            }
+            tracker.AddGroup(native);
+            mod.Log.Info($"hooks: patch group of {places.Length} place(s) made, off");
+            return new PatchGroup(native, mod, tracker);
         }
-        if (rc != HooksNative.Ok)
-            throw new InvalidOperationException($"Memory.PatchGroup: {HooksNative.Refusal(t, rc)}");
-        HooksGate.Track(mod);
-        mod.Log.Info($"hooks: patch group of {places.Length} place(s) made, off");
-        return new PatchGroup(native);
     }
 
     // the mod's own read (a Gate raw view) on a core with read_owned, else the old read

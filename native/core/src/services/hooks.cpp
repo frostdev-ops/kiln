@@ -886,7 +886,7 @@ uint32_t KILN_CALL h_group_state(KilnHandle group) {
     return guarded("group_state", once, static_cast<uint32_t>(KILN_PATCH_GROUP_NONE), [&]() -> uint32_t {
         std::lock_guard lock(g_mutex);
         const Group* g = find_group_locked(group);
-        if (!g || g->removed) return KILN_PATCH_GROUP_NONE;
+        if (!g) return KILN_PATCH_GROUP_NONE;  // a removed one is there until its bytes are back
         if (g->on == g->want) return g->on ? KILN_PATCH_GROUP_ON : KILN_PATCH_GROUP_OFF;
         if (!g_group_timer_due) arm_group_timer_locked(g->due);  // a timer that could not be made before
         return g->want ? KILN_PATCH_GROUP_WAITING_ON : KILN_PATCH_GROUP_WAITING_OFF;

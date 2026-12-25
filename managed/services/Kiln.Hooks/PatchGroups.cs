@@ -48,7 +48,7 @@ public enum PatchGroupState
     On = 2,
 
     /// <summary>Switched on, but a thread stands in one of the places: nothing is written yet. Kiln tries again by itself.
-    /// Since 1.0.</summary>
+    /// It ends as <see cref="Off"/> when the memory has changed meanwhile. Since 1.0.</summary>
     WaitingOn = 3,
 
     /// <summary>Switched off, but a thread stands in one of the places: every place is still patched. Kiln tries again by
@@ -58,13 +58,22 @@ public enum PatchGroupState
 
 /// <summary>Several code patches switched together: every place gets its new bytes, or none does. Made by
 /// <see cref="Memory.PatchGroup"/>, off until <see cref="Set"/> switches it on. Kiln stops the game's other threads for
-/// the write, so a mod stops none itself. Any thread may use it. Kiln removes it when the mod unloads. Since 1.0.</summary>
+/// the write, so a mod stops none itself; that stops the game for a moment, so switch it for a key or a setting, not every
+/// frame. Any thread may use it. Kiln removes it when the mod unloads, and the mod's code stays loaded until the game's own
+/// bytes are back. Since 1.0.</summary>
 [RequiresCapability(HooksCaps.Service)]
 public sealed unsafe class PatchGroup : IDisposable
 {
     private ulong _native;
+    private readonly ModContext _mod;
+    private readonly HooksGate.ModHooks _tracker;
 
-    internal PatchGroup(ulong native) => _native = native;
+    internal PatchGroup(ulong native, ModContext mod, HooksGate.ModHooks tracker)
+    {
+        _native = native;
+        _mod = mod;
+        _tracker = tracker;
+    }
 
     /// <summary>Where the group stands now. <see cref="PatchGroupState.WaitingOn"/> and
     /// <see cref="PatchGroupState.WaitingOff"/> turn into On and Off by themselves. Since 1.0.</summary>
@@ -84,8 +93,18 @@ public sealed unsafe class PatchGroup : IDisposable
     /// <see cref="State"/> later); <see cref="PatchGroupState.Removed"/> when the group is gone (nothing is written).
     /// The call never waits for the thread. Since 1.0.</summary>
     /// <exception cref="InvalidOperationException">Switching on was refused: the memory is no longer what it was when the
-    /// group was made, or a place cannot be written. The group stays off.</exception>
+    /// group was made, a place cannot be written, or the mod is unloading. The group stays off.</exception>
     public PatchGroupState Set(bool on)
+    {
+        if (!on) return Switch(false);
+        lock (HooksGate.Lifecycle)  // not between the unload turning the group off and the mod's code going
+        {
+            if (_mod.Alive && _mod.Unloading) throw HooksGate.Unloading("PatchGroup.Set", _mod);
+            return Switch(true);
+        }
+    }
+
+    private PatchGroupState Switch(bool on)
     {
         var handle = Volatile.Read(ref _native);
         var t = HooksNative.Groups;
@@ -104,7 +123,9 @@ public sealed unsafe class PatchGroup : IDisposable
     {
         var handle = Interlocked.Exchange(ref _native, 0);
         var t = HooksNative.T;
-        if (handle != 0 && t != null) t->Unpatch(handle);
+        if (handle == 0 || t == null) return;
+        t->Unpatch(handle);
+        _tracker.GroupRemoved(HooksNative.Groups, handle);
     }
 
     /// <summary>Ends the group, like <see cref="Remove"/>. Since 1.0.</summary>

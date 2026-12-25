@@ -194,6 +194,54 @@ public sealed unsafe class PatchGroupTests : IDisposable
         Assert.Contains(("revoke_owner", 94ul), Calls);
     }
 
+    // A place may hold a jump into the mod's own code: that code must outlive the bytes.
+    [Fact]
+    public void The_unload_turns_the_groups_off_and_waits_while_a_thread_keeps_one_on()
+    {
+        Install();
+        var mod = Mod(97);
+        var group = TestMods.As(mod, () => Memory.PatchGroup(new PatchPlace(0x1000, [1])));
+        _state = (uint)PatchGroupState.WaitingOff;
+        Assert.Contains("1 patch group(s)", TestMods.BeginUnload(mod));
+        Assert.Contains(("off", 41ul), Calls);
+        Assert.Contains("kiln.hooks", TestMods.UnloadWaitsFor(mod));
+
+        // nothing of the mod switches it on again behind the unload, and it makes no new one
+        Calls.Clear();
+        Assert.Contains("is unloading", Assert.Throws<InvalidOperationException>(() => group.Set(true)).Message);
+        Assert.Contains("is unloading", Assert.Throws<InvalidOperationException>(() =>
+            TestMods.As(mod, () => Memory.PatchGroup(new PatchPlace(0x2000, [1])))).Message);
+        Assert.Empty(Calls);
+        Assert.Single(Places);
+
+        _state = (uint)PatchGroupState.Off;
+        Assert.Null(TestMods.UnloadWaitsFor(mod));
+        TestMods.Retire(mod);
+        Assert.Contains(("revoke_owner", 97ul), Calls);
+    }
+
+    [Fact]
+    public void The_unload_waits_for_a_removed_group_whose_bytes_are_still_on()
+    {
+        Install();
+        var mod = Mod(98);
+        var group = TestMods.As(mod, () => Memory.PatchGroup(new PatchPlace(0x1000, [1])));
+        _state = (uint)PatchGroupState.WaitingOff;
+        group.Remove();
+        Assert.Equal(PatchGroupState.Removed, group.State);
+        Assert.Contains("1 patch group(s)", TestMods.BeginUnload(mod));
+        _state = (uint)PatchGroupState.Removed;
+        Assert.Null(TestMods.UnloadWaitsFor(mod));
+
+        // one that was put back at once is forgotten
+        var other = Mod(99);
+        group = TestMods.As(other, () => Memory.PatchGroup(new PatchPlace(0x1000, [1])));
+        group.Remove();
+        Calls.Clear();
+        Assert.Null(TestMods.BeginUnload(other));
+        Assert.Empty(Calls);
+    }
+
     [Fact]
     public void A_core_without_patch_groups_refuses_by_name_and_still_patches()
     {
