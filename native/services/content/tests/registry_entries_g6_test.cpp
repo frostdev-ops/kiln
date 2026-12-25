@@ -785,16 +785,18 @@ void one_adoption_same_world() {
                {{"registry", "items"}, {"select", "x:axe"}, {"field", "maxStack"}, {"op", {{"set", 88}}}},
                {{"registry", "items"}, {"select", "game:sword_t2"}, {"field", "maxStack"}, {"op", {{"set", 5}}}},
                {{"registry", "items"}, {"select", "x:none"}, {"field", "maxStack"}, {"op", {{"set", 5}}}}}}}, registry_schema(), &edits, &refused, &why), "the edits parse: " + why);
-        stage({}, {edits});
+        // the mod's own pack: its registry section edits the item its "add" list defines, and the one its code defines
+        g_files["x/content/x.json"] = R"({"registry": {"alter": [{"registry": "items", "select": "x:axe", "field": "rarity", "op": "epic"},
+            {"registry": "items", "select": "x:blade", "field": "rarity", "op": "rare"}]}})";
+        const std::vector<PackFile> files = files_of({{"x", "x/content/x.json"}});
+        stage(files, {edits});
         registry_live_world_begin(KILN_WORLD_SERVER, packs_follow);
         defs.push_back({false, KILN_CONTENT_ITEMS, guid_text(axe), "x.Axe", guid_text(G2), "x", "a data pack's definition"});
         ++fe_gen;
-        {
-            std::lock_guard lock(store_mutex());
-            registry_live_apply({}, g.in->schema.get());
-        }
-        registry_live_publish();
-        g6(at<uint32_t>(kBladeAt) == 77 && at<uint32_t>(kAxeAt) == 88, "both items have their edit in the world");
+        apply_registry_files(files);
+        g_files.erase("x/content/x.json");
+        g6(at<uint32_t>(kBladeAt) == 77 && at<uint32_t>(kAxeAt) == 88 && at<uint32_t>(kBladeAt + 4) == 2 && at<uint32_t>(kAxeAt + 4) == 3,
+           "both items have the other mod's edit and their own pack's in the world");
         bytes->assign(reinterpret_cast<const uint8_t*>(g_arena), reinterpret_cast<const uint8_t*>(g_arena) + sizeof g_arena);
         const std::string out = all_of(*g.in, g.in->result) + "\nstage\n" + all_of(*g.in, *g.stage_result);
         registry_live_world_stop();
