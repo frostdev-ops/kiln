@@ -1,4 +1,4 @@
-# Ui (Kiln.Ui): part 1 of 5
+# Ui (Kiln.Ui): part 1 of 6
 
 ## AmmoEntry `0.2.71` — One row of a `PlayerAmmo` list: the item at a place and the count the game shows next to it.
 - `AmmoEntry()`
@@ -271,6 +271,13 @@ enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorksho
 - `Reason { get; } -> string?` — Why not, in words; null when `EntityScreenSessionResult.Ok`.
 - `Session { get; } -> EntityScreenSession?` — The open session; null when the screen did not open (or another session is open).
 
+## GameBinding `1.0.0` — What one action is bound to in the game's own controls (`GameUserSettings.TryGetBinding`).
+- `GameBinding(GameAction Action, IReadOnlyList<KeyChord>? Keys, PadButtons? Pad)`
+- `Action { get; init; } -> GameAction` — The action, as `GameInput` names it.
+- `DisplayName { get; } -> string` — The keys, to show in a hint: "E", "Left mouse button or F", "not bound", or "unknown".
+- `Keys { get; init; } -> IReadOnlyList<KeyChord>?` — The keys and mouse buttons (up to two; the left and right mouse buttons are virtual keys 1 and 2); empty when the...
+- `Pad { get; init; } -> PadButtons?` — The controller buttons; null when this client does not know them: the game's controller presets are not in its...
+
 ## GameCompassGlyph `0.2.41` — A compass mark's shape (`GameCompassMark.Glyph`).
 enum: Star, Diamond, Dot
 
@@ -328,6 +335,58 @@ Extension members (C# 14): call them on the receiver (`GameInput.X`, `GameInputP
 - `GameInput.Ammo { get; } -> PlayerAmmo` — The list the game shows for the local player's item in hand, in its own order: entry `[i]` is what...
 - `GameInput.AmmoOf(AmmoKinds kind) -> PlayerAmmo` — One list by its kind, whatever is in hand (the arrows while the player holds a staff): as the game last built it.
 - `GameInputPlayer.SelectAmmoItem(ItemId item) -> Task<GameInputResult>` — Chooses `item` in the list the game shows for the item in hand: its place in `play.Ammo` now, as...
+
+## GameInputChannels `1.0.0` — What a `GameInputShare` takes from the game.
+enum: None, LeftStick, RightStick, LeftTrigger, RightTrigger, MouseLook, Controller, Mouse, Movement
+
+## GameInputFilter `1.0.0` — What the game gets instead of the player's input, for the channels a share takes.
+- `Equals(GameInputFilter other) -> bool`
+- `LeftStick { get; init; } -> Vector2` — The left stick, right and up positive, each -1..1.
+- `LeftTrigger { get; init; } -> float` — The left trigger, 0..1.
+- `MouseLook { get; init; } -> float` — The scale of the mouse motion that turns the camera, 0..4: 0 holds it, 1 leaves it as it is.
+- `Movement { get; init; } -> Vector2` — The movement, right and forward (from where the camera looks) positive, each -1..1: zero stands still.
+- `static operator !=(GameInputFilter left, GameInputFilter right) -> bool`
+- `static operator ==(GameInputFilter left, GameInputFilter right) -> bool`
+- `RightStick { get; init; } -> Vector2` — The right stick, right and up positive, each -1..1.
+- `RightTrigger { get; init; } -> float` — The right trigger, 0..1.
+
+## GameInputShare `1.0.0` — One live share (`GameInput.Share`).
+- `Active { get; } -> bool` — It began and has not ended.
+- `DisplayName { get; } -> string` — What it is for.
+- `Dispose() -> void` — Gives the input back (`GameInputShareEnd.Closed`).
+- `Ended { get; } -> GameInputShareEnd` — Why it ended; `GameInputShareEnd.None` while it is active or when it never began.
+- `Filter { get; } -> GameInputFilter` — What it gives the game for them.
+- `Ok { get; } -> bool` — The input was taken.
+- `Reason { get; } -> string?` — Why it did not begin; null when `GameInputShare.Ok`.
+- `Set(GameInputChannels take, GameInputFilter filter) -> bool` — New channels and values; the share keeps its place (a newer one still wins).
+- `Set(GameInputFilter filter) -> bool` — New values for the channels it takes.
+- `Take { get; } -> GameInputChannels` — The channels it takes.
+
+## GameInputShareEnd `1.0.0` — Why a `GameInputShare` ended (`GameInputShare.Ended`).
+enum: None, FocusLost, WorldChanged, ScreenChanged, Death, Escape, MenuHeld, Closed, Unloaded, Failed
+
+## GameInputShareExtensions `1.0.0` — Input shares, as members of `GameInput`.
+Extension members (C# 14): call them on the receiver (`GameInput.X`), not on `GameInputShareExtensions`.
+- `GameInput.Share(GameInputShareOptions options) -> GameInputShare` — Takes what `options` names from the game until the share ends; Kiln gives it back at the latest when the window...
+- `GameInput.Shares { get; } -> IReadOnlyList<GameInputShareInfo>` — Every live share, every mod's, oldest first; empty where there are none or Kiln cannot share input.
+
+## GameInputShareInfo `1.0.0` — One live share as `GameInput.Shares` lists it: every mod's, oldest first.
+- `GameInputShareInfo(string? ModId, string DisplayName, GameInputChannels Take, GameInputChannels Deciding, bool Suspended, GameInputFilter Filter, TimeSpan Age)`
+- `Age { get; init; } -> TimeSpan` — Since it was taken.
+- `Deciding { get; init; } -> GameInputChannels` — Of those, what it decides now: newer shares and an open game screen take the rest.
+- `DisplayName { get; init; } -> string` — What it is for (`GameInputShareOptions.DisplayName`).
+- `Filter { get; init; } -> GameInputFilter` — What it gives the game.
+- `ModId { get; init; } -> string?` — The mod that took it, or null when Kiln does not know it.
+- `Suspended { get; init; } -> bool` — A game screen is open, so its filters wait.
+- `Take { get; init; } -> GameInputChannels` — The channels it takes.
+
+## GameInputShareOptions `1.0.0` — What `GameInput.Share` takes and how it behaves.
+- `DisplayName { get; init; } -> string?` — What the share is for, shown in `GameInput.Shares` and kiln.log; null or empty: the mod's id.
+- `Filter { get; init; } -> GameInputFilter` — What the game gets instead, for the filtering channels.
+- `OnEnd { get; init; } -> Action<GameInputShareEnd>?` — Once, when the share ends, with the reason, on the thread that saw the end (as the mod; not for...
+- `Take { get; init; } -> GameInputChannels` — The channels taken from the game; at least one.
+- `Update { get; init; } -> Func<GameInputFilter, GameInputFilter>?` — Asked for the values at each client step while the share lives, with the values it has; the answer replaces them.
+- `Window { get; init; } -> UiWindow?` — A Kiln window the share belongs to: the share ends when the window closes, and the window closes when the share ends...
 
 ## GameLanguage — The game's text language (keen::LanguageId, from the game's reflection; docs/re/content.md 8.1).
 - `static Current { get; } -> string` — "de-de", "en-us", ...; "en-us" when unknown (dedicated server, the game's source strings, an older build).
@@ -392,6 +451,18 @@ enum: None, PlayerName, MapPlayerName, MapLabel, PlaceName, BossName, Title, Not
 ## GameUiState — keen::UiState: the game's top-level UI state.
 enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 
+## GameUserSettings `1.0.0` — What the player set in the game's own options: key and controller bindings and volumes, hosting or joined, without Kiln or the mod on the server.
+- `static OnChanged(Action changed) -> IDisposable` — Calls `changed` on the game's main thread when a binding or a volume changes while the player is in a world (looked...
+- `static TryGetBinding(GameAction action, out GameBinding binding) -> bool` — The keys and buttons `action` is bound to.
+- `static TryGetVolumes(out GameVolumes volumes) -> bool` — The volumes of the game's sound options.
+
+## GameVolumes `1.0.0` — The volumes of the game's sound options, each 0 to 1.
+- `GameVolumes()`
+- `GameVolumes(float Master, float Game, float Voice)`
+- `Game { get; init; } -> float` — Game sounds.
+- `Master { get; init; } -> float` — Master volume.
+- `Voice { get; init; } -> float` — Voices.
+
 ## GemForgeCandidate `0.2.5` — One returned GEMS row.
 - `GemForgeCandidate(uint Index, UiItemView SourceRow, UiItemView DisplayedGem, UiItemView? WeaponCarrier)`
 - `DisplayedGem { get; init; } -> UiItemView` — The gem the row displays (for a socketed gem, the socket's gem).
@@ -443,175 +514,3 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 
 ## HudAnchor — Where HUD text sits.
 enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight
-
-## HudArrangement `0.2.57` — One mod's exclusive layout preview.
-- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
-- `Cancel() -> bool` — Discard pending edits and end the lease.
-- `Dispose() -> void` — Cancel an unfinished lease.
-- `IsActive { get; } -> bool` — Whether the lease is still active.
-- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
-- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
-- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
-- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
-- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
-- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
-
-## HudLine — A HUD line created by `Hud.Show`.
-- `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
-- `Color { get; set; } -> Color` — The text colour.
-- `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
-- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
-- `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
-- `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
-- `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
-- `Text { get; set; } -> string` — Text shown (any thread).
-- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
-
-## HudPanel `0.2.57` — A panel the registering mod draws itself.
-- `Available { get; } -> bool` — False for an inert, removed or retired handle.
-- `Dispose() -> void` — Unregister this handle.
-- `Id { get; } -> string` — The local registration id.
-- `IsArranging { get; } -> bool` — An editor is arranging panels.
-- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
-- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
-- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
-- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
-- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
-- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
-- `Visible { get; set; } -> bool` — Whether the owner has content to show.
-
-## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
-- `HudPanelLayout()`
-- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
-- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
-- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
-- `Equals(HudPanelLayout other) -> bool`
-- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
-- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
-- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
-- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
-
-## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
-- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
-- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
-- `MaxScale { get; init; } -> float` — Largest player scale.
-- `MinScale { get; init; } -> float` — Smallest player scale.
-- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
-- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
-- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
-- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
-- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
-- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
-- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
-- `Title { get; init; } -> string?` — Label for a layout editor.
-- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
-- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
-
-## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
-- `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
-- `GamePart { get; } -> GameHudPart?` `0.2.59` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
-- `HasPreview { get; } -> bool` — Whether a preview callback is available to Kiln.
-- `Id { get; } -> string` — Stable local id.
-- `IsPreview { get; } -> bool` — Whether Kiln selected a preview instead of ordinary drawing this frame.
-- `IsVisible { get; } -> bool` — Whether the normal renderer should draw the panel this frame.
-- `Layout { get; } -> HudPanelLayout` — The current authored layout including pending edits, before fitting to the display.
-- `LineGroup { get; } -> HudAnchor?` — The original anchor of a shared HUD-line box, or null for a self-drawn panel.
-- `MaxScale { get; } -> float` — Maximum user multiplier.
-- `MinScale { get; } -> float` — Minimum user multiplier.
-- `ModId { get; } -> string` — Stable owner id.
-- `ModName { get; } -> string` — The owner's display name.
-- `Placement { get; } -> UiPlacement?` — Last placement in window units, or null if unmeasured.
-- `Rect { get; } -> UiRect` — Measured display pixels.
-- `Resizable { get; } -> bool` — Whether the editor may change the scale.
-- `Scale { get; } -> float` — Effective display pixels per unit, or zero if unmeasured.
-- `Title { get; } -> string` — Editor label, falling back to the panel id.
-- `Units { get; } -> HudPanelUnits?` — Panel units.
-
-## HudPanelUnits `0.2.57` — The units of a HUD panel's dimensions and offsets.
-enum: UiPixels, Canvas1080
-
-## HudScreen — keen::HudScreenType (reflected enum of client 26404966): the screen open in game.
-enum: Invalid, InGame, SystemMenu, SettingsMenu, InGameMenu, Map, Journal, Character, PlayerCrafting, Backpack, SkillTree, SkillTreeRespec, FlameAltar, AltarUpgrade, FlameUpgrade, AltarDeactivate, AltarReskill, AltarItemPickup, LoreReading, Signpost, LogicEditor, ReadOnlyLootChest, StorageChest, Collection, FeedingStation, StationBasedCrafting, NpcDialog, NpcCrafting, FactoryCrafting, BlueprintMultiTool, BlueprintMultiToolMaterialCatalog, OvergrowthMultiTool, DecayMultiTool, ScrewdriverMultiToolBuildingMode, ScrewdriverMultiToolGraphManager, ScrewdriverMultiToolEntityConfig, TerraformingSideMenu, NpcSummonerMenu, UserFeedback, TwitchDrops, RedeemCommerceProducts, CommerceProductChest, ItemTinting, TextChat, Social, ShroudForge, CharacterCustomization, Rename, TakeScreenshot, InfoPopup, NewCommerceUnlock, NoUi, TechGallery, YcPlayground
-
-## HudValue `0.2.3` — The HUD pairs a provider can replace.
-enum: Health, Stamina, Mana
-
-## InventoryPanelOptions `0.2.12` — Options of a panel beside the game's inventory screens (`Inventory.AddPanel`).
-- `Interactive { get; init; } -> bool` — Buttons in the panel take the mouse while it is over the panel (the game does not see those clicks).
-- `Screens { get; init; } -> InventoryScreens` — The screens it shows on (both by default).
-- `Side { get; init; } -> InventoryPanelSide` — Where the panel sits beside the slots.
-- `Style { get; init; } -> UiStyle` — The panel's look; `UiStyle.Player` by default (the game's look unless the player chose another).
-- `Theme { get; init; } -> UiTheme?` — Your own theme for the panel (`Themes.Define`), over `InventoryPanelOptions.Style`.
-- `When { get; init; } -> Func<InventoryScreen, bool>?` — Show only when this returns true (e.g. chests only once their entity is known); null = always.
-- `Width { get; init; } -> float` — Width in pixels at scale 1 (height fits the contents).
-
-## InventoryPanelSide `0.2.12` — Where a panel sits beside the game's slots.
-enum: Right, Left, Below
-
-## InventoryScreen `0.2.12` — One of the game's inventory screens, open now (`Inventory.Screen`).
-- `InventoryScreen()`
-- `InventoryScreen(InventoryScreenKind Kind, HudScreen Hud, EntityId Container)`
-- `Container { get; init; } -> EntityId` — On a chest screen: the chest's entity (the game's play.target; for a chest the server sent, the server's id of it).
-- `Hud { get; init; } -> HudScreen` — The game's screen (Backpack, InGameMenu, StorageChest, CommerceProductChest).
-- `Kind { get; init; } -> InventoryScreenKind` — Backpack or chest.
-- `static Of(GameScreen screen) -> InventoryScreen?` — The inventory screen of a game screen, or null (any other screen: the play view, a station, the map...).
-
-## InventoryScreenChangedEvent `0.2.12` — Posted on Kiln's event bus when one of the game's inventory screens opens, closes or changes (another chest, the chest's entity named a frame late).
-- `InventoryScreenChangedEvent(InventoryScreen? previous, InventoryScreen? current)`
-- `Current { get; } -> InventoryScreen?` — The screen after the change; null when none is open.
-- `Previous { get; } -> InventoryScreen?` — The screen before the change; null when none was open.
-
-## InventoryScreenKind `0.2.12` — Which of the game's inventory screens is open.
-enum: Backpack, Chest
-
-## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
-enum: Backpack, Chest, All
-
-## KeyAssignment `0.2.63` — One slot in a binding's immutable `KeyBinding.Assignments` snapshot.
-- `Default { get; } -> KeyChord` — The mod's current default.
-- `Id { get; } -> string` — Stable slot ID, e.g. "keyboard", "keyboard.num" or "controller".
-- `IsController { get; } -> bool` — The pad column, even when the slot is empty.
-- `IsOverridden { get; } -> bool` — True for a player choice, even if it matches the current default.
-- `Key { get; } -> KeyChord` — The effective chord, including `KeyChord.None` for a cleared slot.
-
-## KeyBinding — One registered key binding (Forge: a KeyMapping).
-- `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `0.2.63` — Read-only snapshot in column order, primary first in each column.
-- `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
-- `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
-- `Context { get; } -> KeyContext?` `1.0.0` — The selector the last `KeyBinding.SetContext` restricted this action to (the same instance), or null: never...
-- `ContextLabel { get; set; } -> UiText?` `1.0.0` — Optional short text that says when this shortcut works ("While gliding", "World map").
-- `ContextValue { get; } -> string?` `1.0.0` — The value of `KeyBinding.Context` this action fires for (the `value` the last `KeyBinding.SetContext` took, as...
-- `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
-- `Description { get; } -> string` — What the key does, as the Keys page shows it.
-- `Dispose() -> void` — Removes the binding.
-- `Enabled { get; set; } -> bool` — False: the binding does not fire.
-- `Help { get; set; } -> UiText?` `0.2.63` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected (for example...
-- `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
-- `IsDown { get; } -> bool` — Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
-- `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`): its keyboard key or mouse input...
-- `KeyboardKey { get; } -> KeyChord` `0.2.59` — The first assigned keyboard key or mouse input in column order, never a controller button; None when there is none.
-- `OnGameScreens { get; set; } -> bool` — A key that types something (a letter, digit, punctuation or Space, without Ctrl or Alt) fires only during play or...
-- `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
-- `OnRelease { get; set; } -> Action?` — Runs on key release.
-- `PadKey { get; } -> KeyChord` `0.2.59` — The first assigned controller button in column order; None when there is none.
-- `SetContext(KeyContext? context, string? value = null) -> void` `0.2.63` — Restrict this action to one value of a shared selector.
-- `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
-- `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
-- `WindowOnly { get; } -> bool` `1.0.0` — A window key (`KeyBindings.RegisterWindowKey`): it fires only while one of its mod's windows or screens has the...
-
-## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
-- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
-- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
-- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
-- `static HintKey(KeyBinding binding) -> string?` `1.0.0` — The keyboard legend of `binding`'s key for a `UiHint.Key` ("Ctrl+S": its caps), or null when it is unbound or on a...
-- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
-- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
-- `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
-- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
-- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
-- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
-- `static RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `1.0.0` — Registers a window key: a shortcut of your mod's windows (`defaultKey` "R", "Ctrl+S") that the player sees and can...
-- `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
-- `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.

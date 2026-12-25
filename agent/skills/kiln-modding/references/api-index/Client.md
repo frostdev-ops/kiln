@@ -35,6 +35,7 @@ enum: None, Busy, Stale, NoLocalPlayer, ModUnloaded, Rejected
 enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 
 ## Client — The game client: side, session state, the local player, and the client world's tick.
+- `static Activity { get; } -> ClientActivity` `1.0.0` — What the player at this computer is doing: playing, typing, in a menu, on the map, dead, loading or in the main...
 - `static Available { get; } -> bool` — True when the kiln.client service is there (any Kiln with hooks enabled).
 - `const CharacterCapability = "characters.local" -> string` `1.0.0` — The capability row: the character this player plays can be read (a game client of a measured build; off on a...
 - `static ClientWorldSession { get; } -> uint` — Client worlds since the game started (one per hosted or joined game).
@@ -68,6 +69,16 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `IsCompleted { get; } -> bool` — Always false: the continuation never runs inline.
 - `OnCompleted(Action continuation) -> void` — Queues `continuation` to run on the main thread at the next client-world step.
 - `UnsafeOnCompleted(Action continuation) -> void` — The same as `Awaiter.OnCompleted`: queues `continuation` for the next client-world step.
+
+## ClientActivity `1.0.0` — One answer to "what is the player doing" (`Client.Activity`).
+- `ClientActivity()`
+- `ClientActivity(ClientActivityKind Kind, bool? AreaLoaded)`
+- `AreaLoaded { get; init; } -> bool?` — The game has finished loading the world round the player; null when Kiln cannot tell (no world, or a game build...
+- `DisplayName { get; } -> string` — What to show: "Playing", "In a menu" and so on; "Unknown" when Kiln cannot tell.
+- `Kind { get; init; } -> ClientActivityKind` — What the player is doing; `ClientActivityKind.Unknown` when Kiln cannot tell.
+
+## ClientActivityKind `1.0.0` — What the player at this computer is doing (`ClientActivity.Kind`).
+enum: Unknown, MainMenu, Loading, Playing, Typing, Menu, Map, Dead
 
 ## ClientPlayer `1.0.0` — Another player, as a game client knows them (`Client.TryGetOtherPlayers`).
 - `ClientPlayer(EntityId Entity, string Name, bool IsLoaded, WorldPosition? Position)`
@@ -113,7 +124,7 @@ enum: Copied, Refused, Busy, Unavailable
 enum: None, NoSample, Busy, Stale, Faulted
 
 ## GameAction `0.2.28` — The game's own digital actions, after its rebinding and controller mapping, decoded from the local player's input record.
-enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `0.2.68`
+enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `0.2.68`, Glide `1.0.0`
 
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).
@@ -121,10 +132,12 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.5
 - `static HotbarSlot { get; } -> int?` `0.2.71` — The local player's selected action bar (hotbar) slot, or null when Kiln has no read of it.
 - `static IsHeld(GameAction action) -> bool` — Whether `action` was held at the last sample.
 - `static IsHeldInGame(GameAction action) -> bool` `1.0.0` — Whether `action` is down in what the game itself gets: held by the player's keys or controller, or by any mod.
+- `static Movement { get; } -> GameMovement?` `1.0.0` — The local player's movement input at the newest client step, or null where Kiln cannot read it (a server, a build...
 - `static OnSample(GameInputHandler handler) -> IDisposable` — Calls `handler` for each local input sample until the returned handle is disposed.
 - `static OnSampleWith(GameInputHandler handler, GameInputOptions options) -> IDisposable` `0.2.68` — Calls `handler` for each local input sample until the returned handle is disposed, with `options`.
 - `static Play(GameInputOptions options = GameInputOptions.None) -> GameInputPlayer` `0.2.68` — A new `GameInputPlayer`: presses, holds and releases of the local player's actions, a direction for them and the...
 - `static Repeat(GameAction action, TimeSpan interval, Func<bool>? whileHeld = null) -> IDisposable` — Presses and releases `action` every `interval` (at least 50 ms) while `whileHeld` is true (default: while the action...
+- `static TapOrHold(GameTapOrHoldOptions options) -> IDisposable` `1.0.0` — Tap or hold on one of the game's own inputs: the game does not get the input until it is decided, then gets one...
 - `static WasPressed(GameAction action) -> bool` — Whether `action` went down at the last sample.
 
 ## GameInputGate `0.2.68` — Where a `GameInput` sample stands: open, or the gate that is closed.
@@ -170,6 +183,25 @@ enum: None, Gate, Skipped, Changed, NoPlayer, WorldEnded, Ended, Unsupported, Bl
 - `Player { get; } -> EntityId` — The local player.
 - `Press(GameAction action) -> void` — Sets `action` for this sample.
 - `Release(GameAction action) -> void` — Clears `action` for this sample.
+
+## GameMovement `1.0.0` — The local player's movement input at the newest client step (`GameInput.Movement`): right and forward positive, each -1..1, from where the camera looks.
+- `GameMovement()`
+- `GameMovement(Vector2 Player, Vector2 Game, bool Shared)`
+- `Game { get; init; } -> Vector2` — What the game gets: the same, or what a mod put there (a movement share, a `GameInputPlayer` step's direction).
+- `Player { get; init; } -> Vector2` — What the player's keys and controller say.
+- `Shared { get; init; } -> bool` — A movement share (`GameInput.Share` with `GameInputChannels.Movement`) wrote `Game`.
+
+## GameTapOrHoldDecision `1.0.0` — What `GameInput.TapOrHold` decided.
+enum: Tap, Hold
+
+## GameTapOrHoldOptions `1.0.0` — What `GameInput.TapOrHold` watches and what it does with the decision.
+- `Decided { get; init; } -> Action<GameTapOrHoldDecision>?` — Told each decision, on the game's main thread, at the step the press is sent.
+- `Hold { get; init; } -> IReadOnlyCollection<GameAction>` — Pressed for the game when it was a hold; may be empty.
+- `HoldTime { get; init; } -> TimeSpan` — How long it must stay down to be a hold.
+- `Source { get; init; } -> IReadOnlyCollection<GameAction>` — The input: these actions newly down together at one step (one key or button can be bound to several, as jump and...
+- `Tap { get; init; } -> IReadOnlyCollection<GameAction>` — Pressed for the game when it was a tap; may be empty.
+- `TapGap { get; init; } -> TimeSpan` — A tap is sent only once the `GameTapOrHoldOptions.Tap` actions have been up this long (the game ignores a second...
+- `When { get; init; } -> Func<bool>?` — Asked at each step, except while the player still keeps a decided hold down: false leaves the input to the game.
 
 ## LocalCharacter `1.0.0` — The character a player plays on this computer (`Client.TryGetCharacter`).
 - `LocalCharacter()`

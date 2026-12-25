@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2820,
-    "constants": 2945,
-    "features": 582
+    "symbols": 2838,
+    "constants": 2976,
+    "features": 587
   },
   "features": {
     "abilities.attributes": true,
@@ -110,6 +110,7 @@
     "audio.play": true,
     "audio.vibration": true,
     "audio.voiceover": true,
+    "bases.client": true,
     "body.collider_scale": true,
     "body.graph_inputs": true,
     "body.graph_retarget": true,
@@ -143,6 +144,7 @@
     "characters.id": true,
     "characters.local": true,
     "characters.preset_lookup": true,
+    "chat.hidden": true,
     "chat.players": true,
     "chat.receive": true,
     "chat.send": true,
@@ -374,6 +376,8 @@
     "pacing.message_wait": true,
     "pacing.server_wait": true,
     "pacing.task_workers": true,
+    "places.client": true,
+    "places.client.quest": true,
     "playeranim.draw_time": true,
     "players.action_cancel": true,
     "players.action_hold_attack": true,
@@ -545,6 +549,7 @@
     "tools.preview": true,
     "types.events": true,
     "types.systems": true,
+    "ui.activity_game": true,
     "ui.ammo.catalog": true,
     "ui.ammo.context": true,
     "ui.ammo.cursor": true,
@@ -2286,6 +2291,7 @@
     "ui/ResolveAssetSpec": "0xa55280",
     "ui/ResourceBar": "0xc922f0",
     "ui/ResourceBarUpdate": "0xdb18f0",
+    "ui/Root": "0x287c4d8",
     "ui/ScrollGamepadActive": "0xa54ac0",
     "ui/ScrollInputEval": "0xd66ee0",
     "ui/ScrollLayoutBegin": "0xa44e70",
@@ -2547,6 +2553,17 @@
     "audio/vo.start": "0x58",
     "audio/vo.sys": "0x10",
     "audio/vo.volume": "0x708",
+    "bases/client.chest_count": "0x8",
+    "bases/client.chests": "0x0",
+    "bases/client.count": "0x24",
+    "bases/client.max": "0x100",
+    "bases/client.min": "0xf0",
+    "bases/client.permissions": "0x2cb8",
+    "bases/client.player_pos": "0x2c68",
+    "bases/client.records": "0x30",
+    "bases/client.registry": "0x3f18",
+    "bases/client.registry_permissions": "0x10",
+    "bases/client.stride": "0x130",
     "body/camera.distance": "0x40",
     "body/camera.local_xy": "0x34",
     "body/camera.local_z": "0x3c",
@@ -2743,6 +2760,10 @@
     "characters/struct.list": "0x1e50",
     "characters/struct.main_pages": "0x1e38",
     "characters/struct.refs": "0x1e28",
+    "chat/client.allowed": "0x46a8b2",
+    "chat/client.local_handle": "0x46a154",
+    "chat/cmd.send_chat": "0x78",
+    "chat/cmd.tail": "0x404",
     "chat/gs.chat": "0x60",
     "chat/gs.player_stride": "0x148",
     "chat/gs.players": "0x1e0",
@@ -3713,6 +3734,18 @@
     "pins/registry.slot_stride": "0x6c",
     "pins/registry.tail": "0x88",
     "pins/ui.registry": "0x469e00",
+    "places/client.altar_entity": "0x0",
+    "places/client.altar_position": "0x28",
+    "places/client.altar_preferred": "0x40",
+    "places/client.altar_stride": "0x48",
+    "places/client.altars": "0x44ede0",
+    "places/client.base_altar_count": "0x30",
+    "places/client.base_altars": "0x28",
+    "places/client.base_stride": "0xbc8",
+    "places/client.grave_position": "0x10",
+    "places/client.grave_stride": "0xa0",
+    "places/client.graves": "0x3ea048",
+    "places/client.tracked_quest": "0x371f98",
     "playerHolds/block.actor_slot": "0xb8",
     "playerHolds/context.job": "0x0",
     "playerHolds/frame.consumed_slot": "0x1f",
@@ -4801,6 +4834,7 @@
     "ui/cfg.scrollbar_b_hi": "0x100fc",
     "ui/cfg.scrollbar_c": "0x1012c",
     "ui/cfg.sound_entry_cancel": "0x12b18",
+    "ui/client.area_ready": "0x480ba9",
     "ui/command.customization_size": "0x3c",
     "ui/compass.half_span_mrad": "0x550",
     "ui/compass.quarter": "0x13a",
@@ -5051,6 +5085,8 @@
     "ui/node.ui": "0x50",
     "ui/ohb.trail_colour": "0x20",
     "ui/owner.ctx": "0x18",
+    "ui/owner.menu_tab": "0x323f0",
+    "ui/owner.text_input": "0x303c8",
     "ui/params.tail": "0xf4",
     "ui/pb.bar_falling": "0x50",
     "ui/pb.bar_fill": "0x34",
@@ -5093,6 +5129,7 @@
     "ui/registry.bind_count": "0x35304",
     "ui/registry.owner": "0x10",
     "ui/registry.pool": "0x35360",
+    "ui/root.owner": "0xd0",
     "ui/scope.node": "0x8",
     "ui/scope.outline": "0x20",
     "ui/screen_rows.AltarUpgrade.value_frame": "0x430",
@@ -6629,12 +6666,21 @@
         "@chat.node_tags": "static",
         "@chat.players": "static",
         "@chat.readers": "static",
+        "@chat/client.ChatAllowed": "static",
+        "@chat/client.HiddenTail": "static",
+        "@chat/client.HiddenType": "static",
+        "@chat/client.LocalHandleCompare": "static",
+        "@chat/client.LocalHandleSpawn": "static",
         "chat/ChatLogAdd": "static",
         "chat/MarkSent": "static",
         "chat/ReceiveAddLine": "static",
         "chat/ServerReceive": "static"
       },
       "constants": {
+        "chat/client.allowed": "static",
+        "chat/client.local_handle": "static",
+        "chat/cmd.send_chat": "static",
+        "chat/cmd.tail": "static",
         "chat/gs.chat": "static",
         "chat/gs.player_stride": "static",
         "chat/gs.players": "static",
@@ -6664,6 +6710,7 @@
         "chat/sys.readers": "static"
       },
       "features": {
+        "chat.hidden": "static",
         "chat.players": "static",
         "chat.receive": "static",
         "chat.send": "static"
@@ -6823,6 +6870,32 @@
       },
       "features": {
         "client.actionbar_input": "static"
+      }
+    },
+    "client-bases": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@bases/client.Permissions": "static",
+        "@bases/client.PlayerPosition": "static",
+        "@bases/client.Registry": "static"
+      },
+      "constants": {
+        "bases/client.chest_count": "static",
+        "bases/client.chests": "static",
+        "bases/client.count": "static",
+        "bases/client.max": "static",
+        "bases/client.min": "static",
+        "bases/client.permissions": "static",
+        "bases/client.player_pos": "static",
+        "bases/client.records": "static",
+        "bases/client.registry": "static",
+        "bases/client.registry_permissions": "static",
+        "bases/client.stride": "static"
+      },
+      "features": {
+        "bases.client": "static"
       }
     },
     "client-build-cursor": {
@@ -7026,6 +7099,34 @@
       },
       "features": {
         "client.movement_input": "static"
+      }
+    },
+    "client-places": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@places/client.Altars": "static",
+        "@places/client.Graves": "static",
+        "@places/client.TrackedQuest": "static"
+      },
+      "constants": {
+        "places/client.altar_entity": "static",
+        "places/client.altar_position": "static",
+        "places/client.altar_preferred": "static",
+        "places/client.altar_stride": "static",
+        "places/client.altars": "static",
+        "places/client.base_altar_count": "static",
+        "places/client.base_altars": "static",
+        "places/client.base_stride": "static",
+        "places/client.grave_position": "static",
+        "places/client.grave_stride": "static",
+        "places/client.graves": "static",
+        "places/client.tracked_quest": "static"
+      },
+      "features": {
+        "places.client": "static",
+        "places.client.quest": "static"
       }
     },
     "client-players": {
@@ -12406,6 +12507,29 @@
         "ui.screens": "static",
         "ui.slots.tint": "static",
         "ui.system_menu": "static"
+      }
+    },
+    "ui-activity": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/ActivityRoot": "static",
+        "@ui/ClientAreaReady": "static",
+        "@ui/ClientAreaReadySet": "static",
+        "@ui/OwnerMenuTab": "static",
+        "@ui/OwnerTextField": "static",
+        "@ui/OwnerTextFieldSelect": "static",
+        "ui/Root": "static"
+      },
+      "constants": {
+        "ui/client.area_ready": "static",
+        "ui/owner.menu_tab": "static",
+        "ui/owner.text_input": "static",
+        "ui/root.owner": "static"
+      },
+      "features": {
+        "ui.activity_game": "static"
       }
     },
     "ui-confirm": {

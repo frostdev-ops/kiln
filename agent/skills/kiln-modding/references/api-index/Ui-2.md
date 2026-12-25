@@ -1,4 +1,176 @@
-# Ui (Kiln.Ui): part 2 of 5
+# Ui (Kiln.Ui): part 2 of 6
+
+## HudArrangement `0.2.57` — One mod's exclusive layout preview.
+- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
+- `Cancel() -> bool` — Discard pending edits and end the lease.
+- `Dispose() -> void` — Cancel an unfinished lease.
+- `IsActive { get; } -> bool` — Whether the lease is still active.
+- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
+- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
+- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
+- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
+- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
+- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
+
+## HudLine — A HUD line created by `Hud.Show`.
+- `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
+- `Color { get; set; } -> Color` — The text colour.
+- `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
+- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
+- `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
+- `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
+- `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
+- `Text { get; set; } -> string` — Text shown (any thread).
+- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
+
+## HudPanel `0.2.57` — A panel the registering mod draws itself.
+- `Available { get; } -> bool` — False for an inert, removed or retired handle.
+- `Dispose() -> void` — Unregister this handle.
+- `Id { get; } -> string` — The local registration id.
+- `IsArranging { get; } -> bool` — An editor is arranging panels.
+- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
+- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
+- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
+- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
+- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
+- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
+- `Visible { get; set; } -> bool` — Whether the owner has content to show.
+
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
+
+## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
+- `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
+- `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
+- `MaxScale { get; init; } -> float` — Largest player scale.
+- `MinScale { get; init; } -> float` — Smallest player scale.
+- `OffsetX { get; init; } -> float` — Distance right of the anchor in `HudPanelOptions.Units`.
+- `OffsetY { get; init; } -> float` — Distance below the anchor in `HudPanelOptions.Units`.
+- `PivotX { get; init; } -> float?` — Horizontal pivot on the panel, from 0 (left) to 1 (right).
+- `PivotY { get; init; } -> float?` — Vertical pivot on the panel, from 0 (top) to 1 (bottom).
+- `PlayHudOnly { get; init; } -> bool` — Hide during play when `GameScreen.CoversWorld` is true.
+- `Preview { get; init; } -> Action<UiDraw>?` — Optional sample drawn on the render thread during arrangement.
+- `Resizable { get; init; } -> bool` — Whether a player can change the uniform scale.
+- `Title { get; init; } -> string?` — Label for a layout editor.
+- `Units { get; init; } -> HudPanelUnits` — Units for both dimensions and offsets.
+- `Width { get; init; } -> float` — Width at scale 1, in `HudPanelOptions.Units`.
+
+## HudPanelSnapshot `0.2.57` — One entry in `Hud.Panels`.
+- `Defaults { get; } -> HudPanelLayout` — The layout restored by a reset.
+- `GamePart { get; } -> GameHudPart?` `0.2.59` — The game's own HUD part this entry arranges, or null for a mod's panel and a line box.
+- `HasPreview { get; } -> bool` — Whether a preview callback is available to Kiln.
+- `Id { get; } -> string` — Stable local id.
+- `IsPreview { get; } -> bool` — Whether Kiln selected a preview instead of ordinary drawing this frame.
+- `IsVisible { get; } -> bool` — Whether the normal renderer should draw the panel this frame.
+- `Layout { get; } -> HudPanelLayout` — The current authored layout including pending edits, before fitting to the display.
+- `LineGroup { get; } -> HudAnchor?` — The original anchor of a shared HUD-line box, or null for a self-drawn panel.
+- `MaxScale { get; } -> float` — Maximum user multiplier.
+- `MinScale { get; } -> float` — Minimum user multiplier.
+- `ModId { get; } -> string` — Stable owner id.
+- `ModName { get; } -> string` — The owner's display name.
+- `Placement { get; } -> UiPlacement?` — Last placement in window units, or null if unmeasured.
+- `Rect { get; } -> UiRect` — Measured display pixels.
+- `Resizable { get; } -> bool` — Whether the editor may change the scale.
+- `Scale { get; } -> float` — Effective display pixels per unit, or zero if unmeasured.
+- `Title { get; } -> string` — Editor label, falling back to the panel id.
+- `Units { get; } -> HudPanelUnits?` — Panel units.
+
+## HudPanelUnits `0.2.57` — The units of a HUD panel's dimensions and offsets.
+enum: UiPixels, Canvas1080
+
+## HudScreen — keen::HudScreenType (reflected enum of client 26404966): the screen open in game.
+enum: Invalid, InGame, SystemMenu, SettingsMenu, InGameMenu, Map, Journal, Character, PlayerCrafting, Backpack, SkillTree, SkillTreeRespec, FlameAltar, AltarUpgrade, FlameUpgrade, AltarDeactivate, AltarReskill, AltarItemPickup, LoreReading, Signpost, LogicEditor, ReadOnlyLootChest, StorageChest, Collection, FeedingStation, StationBasedCrafting, NpcDialog, NpcCrafting, FactoryCrafting, BlueprintMultiTool, BlueprintMultiToolMaterialCatalog, OvergrowthMultiTool, DecayMultiTool, ScrewdriverMultiToolBuildingMode, ScrewdriverMultiToolGraphManager, ScrewdriverMultiToolEntityConfig, TerraformingSideMenu, NpcSummonerMenu, UserFeedback, TwitchDrops, RedeemCommerceProducts, CommerceProductChest, ItemTinting, TextChat, Social, ShroudForge, CharacterCustomization, Rename, TakeScreenshot, InfoPopup, NewCommerceUnlock, NoUi, TechGallery, YcPlayground
+
+## HudValue `0.2.3` — The HUD pairs a provider can replace.
+enum: Health, Stamina, Mana
+
+## InventoryPanelOptions `0.2.12` — Options of a panel beside the game's inventory screens (`Inventory.AddPanel`).
+- `Interactive { get; init; } -> bool` — Buttons in the panel take the mouse while it is over the panel (the game does not see those clicks).
+- `Screens { get; init; } -> InventoryScreens` — The screens it shows on (both by default).
+- `Side { get; init; } -> InventoryPanelSide` — Where the panel sits beside the slots.
+- `Style { get; init; } -> UiStyle` — The panel's look; `UiStyle.Player` by default (the game's look unless the player chose another).
+- `Theme { get; init; } -> UiTheme?` — Your own theme for the panel (`Themes.Define`), over `InventoryPanelOptions.Style`.
+- `When { get; init; } -> Func<InventoryScreen, bool>?` — Show only when this returns true (e.g. chests only once their entity is known); null = always.
+- `Width { get; init; } -> float` — Width in pixels at scale 1 (height fits the contents).
+
+## InventoryPanelSide `0.2.12` — Where a panel sits beside the game's slots.
+enum: Right, Left, Below
+
+## InventoryScreen `0.2.12` — One of the game's inventory screens, open now (`Inventory.Screen`).
+- `InventoryScreen()`
+- `InventoryScreen(InventoryScreenKind Kind, HudScreen Hud, EntityId Container)`
+- `Container { get; init; } -> EntityId` — On a chest screen: the chest's entity (the game's play.target; for a chest the server sent, the server's id of it).
+- `Hud { get; init; } -> HudScreen` — The game's screen (Backpack, InGameMenu, StorageChest, CommerceProductChest).
+- `Kind { get; init; } -> InventoryScreenKind` — Backpack or chest.
+- `static Of(GameScreen screen) -> InventoryScreen?` — The inventory screen of a game screen, or null (any other screen: the play view, a station, the map...).
+
+## InventoryScreenChangedEvent `0.2.12` — Posted on Kiln's event bus when one of the game's inventory screens opens, closes or changes (another chest, the chest's entity named a frame late).
+- `InventoryScreenChangedEvent(InventoryScreen? previous, InventoryScreen? current)`
+- `Current { get; } -> InventoryScreen?` — The screen after the change; null when none is open.
+- `Previous { get; } -> InventoryScreen?` — The screen before the change; null when none was open.
+
+## InventoryScreenKind `0.2.12` — Which of the game's inventory screens is open.
+enum: Backpack, Chest
+
+## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
+enum: Backpack, Chest, All
+
+## KeyAssignment `0.2.63` — One slot in a binding's immutable `KeyBinding.Assignments` snapshot.
+- `Default { get; } -> KeyChord` — The mod's current default.
+- `Id { get; } -> string` — Stable slot ID, e.g. "keyboard", "keyboard.num" or "controller".
+- `IsController { get; } -> bool` — The pad column, even when the slot is empty.
+- `IsOverridden { get; } -> bool` — True for a player choice, even if it matches the current default.
+- `Key { get; } -> KeyChord` — The effective chord, including `KeyChord.None` for a cleared slot.
+
+## KeyBinding — One registered key binding (Forge: a KeyMapping).
+- `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `0.2.63` — Read-only snapshot in column order, primary first in each column.
+- `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
+- `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
+- `Context { get; } -> KeyContext?` `1.0.0` — The selector the last `KeyBinding.SetContext` restricted this action to (the same instance), or null: never...
+- `ContextLabel { get; set; } -> UiText?` `1.0.0` — Optional short text that says when this shortcut works ("While gliding", "World map").
+- `ContextValue { get; } -> string?` `1.0.0` — The value of `KeyBinding.Context` this action fires for (the `value` the last `KeyBinding.SetContext` took, as...
+- `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
+- `Description { get; } -> string` — What the key does, as the Keys page shows it.
+- `Dispose() -> void` — Removes the binding.
+- `Enabled { get; set; } -> bool` — False: the binding does not fire.
+- `Help { get; set; } -> UiText?` `0.2.63` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected (for example...
+- `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
+- `IsDown { get; } -> bool` — Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
+- `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`): its keyboard key or mouse input...
+- `KeyboardKey { get; } -> KeyChord` `0.2.59` — The first assigned keyboard key or mouse input in column order, never a controller button; None when there is none.
+- `OnGameScreens { get; set; } -> bool` — A key that types something (a letter, digit, punctuation or Space, without Ctrl or Alt) fires only during play or...
+- `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
+- `OnRelease { get; set; } -> Action?` — Runs on key release.
+- `PadKey { get; } -> KeyChord` `0.2.59` — The first assigned controller button in column order; None when there is none.
+- `SetContext(KeyContext? context, string? value = null) -> void` `0.2.63` — Restrict this action to one value of a shared selector.
+- `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
+- `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
+- `WindowOnly { get; } -> bool` `1.0.0` — A window key (`KeyBindings.RegisterWindowKey`): it fires only while one of its mod's windows or screens has the...
+
+## KeyBindings — Key bindings: register, remap, persist (`<configDir>/keybinds.json`: kiln/config or the profile's configDir).
+- `static All { get; } -> IReadOnlyList<KeyBinding>` — Every registered binding.
+- `static FilePath { get; } -> string?` — The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be...
+- `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
+- `static HintKey(KeyBinding binding) -> string?` `1.0.0` — The keyboard legend of `binding`'s key for a `UiHint.Key` ("Ctrl+S": its caps), or null when it is unbound or on a...
+- `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
+- `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
+- `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
+- `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
+- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
+- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
+- `static RegisterWindowKey(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `1.0.0` — Registers a window key: a shortcut of your mod's windows (`defaultKey` "R", "Ctrl+S") that the player sees and can...
+- `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
+- `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.
 
 ## KeyChord — A key with modifiers, written like "F8", "Ctrl+K", "Shift+Alt+F2", "Insert", "Numpad5", "Backquote", "Key223", or a mouse input (since 0.2.0-dev.27): "Mouse4"...
 - `KeyChord()`
@@ -313,258 +485,3 @@ enum: Health, Mana, Stamina, Focus
 - `Strikethrough() -> UiDraw.PopScope` `1.0.0` — Struck-through text until the scope ends: `using (draw.Strikethrough()) draw.Text(20, 20, "Sold out");`.
 - `Text(float x, float y, string text, Color? color = null, float size = 0, TextAlign align = TextAlign.Left, TextStyle style = TextStyle.Shadow, bool middle = false) -> void` — Text at (x, y): the top left corner, the top centre (`TextAlign.Center`) or the top right.
 - `Triangle(Vector2 a, Vector2 b, Vector2 c, Color color, float thickness = 1) -> void` — A triangle outline through three points.
-
-## RenderFrameEvent — Posted on the Kiln event bus once per presented frame of the game client, while anything subscribes to it (Forge: `RenderGuiEvent` / `RenderLevelStageEvent`).
-- `Camera { get; } -> RenderCamera` — The camera the game renders with this frame (`RenderCamera.Valid` expires 500 ms after the last write, or is false...
-- `Capturing { get; } -> bool` — A Kiln screen or window has the mouse and keyboard.
-- `DeltaSeconds { get; } -> float` — Seconds since the previous frame (at most 0.25).
-- `Draw { get; } -> RenderDraw` — Drawing in pixels, under Kiln's windows and over the game's picture, the game's menus included.
-- `Fps { get; } -> float` — Frames per second, smoothed over about half a second.
-- `Frame { get; } -> ulong` — Overlay frames since the game started.
-- `Height { get; } -> float` — Screen height in pixels (`RenderFrameEvent.Width` is the width).
-- `MenuOpen { get; } -> bool` — The Kiln menu is open.
-- `PlayHud { get; } -> RenderDraw` `0.2.35` — Drawing in pixels like `RenderFrameEvent.Draw`, but only on the game's play HUD: it draws nothing while one of the...
-- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world, so `RenderFrameEvent.PlayHud`...
-- `Scale { get; } -> float` — UI scale (DPI); multiply your own pixel sizes by it.
-- `Screen { get; } -> GameScreen` — The game's screen (main menu, in game, map, ...): the one read for this frame (since 0.2.0-dev.31; read again at...
-- `Width { get; } -> float` — Screen size in pixels.
-- `World { get; } -> WorldDraw` — Drawing at world positions with `RenderFrameEvent.Camera`.
-- `WorldOverMenus { get; } -> WorldDraw` `0.2.17` — Drawing at world positions like `RenderFrameEvent.World`, but also while a game menu (map, inventory, crafting, ...)...
-
-## RenderStats — `Render.Stats`: handlers, frames posted, the time all handlers took (last frame and the slowest), handlers turned off, and the camera's state.
-- `RenderStats()`
-- `RenderStats(int Handlers, long Frames, double LastFrameMs, double MaxFrameMs, int Disabled, bool Camera, bool CameraValid, long CameraFrames)`
-- `Camera { get; init; } -> bool` — The game's camera is found on this build (`Render.CameraAvailable`).
-- `CameraFrames { get; init; } -> long` — Camera writes seen since the game started.
-- `CameraValid { get; init; } -> bool` — A camera was written lately (`RenderCamera.Valid`).
-- `Disabled { get; init; } -> int` — How many handlers were turned off (over budget, stalls or exceptions).
-- `Frames { get; init; } -> long` — Frames posted to them.
-- `Handlers { get; init; } -> int` — How many `RenderFrameEvent` handlers are subscribed.
-- `LastFrameMs { get; init; } -> double` — The time all handlers took in the last frame, in milliseconds.
-- `MaxFrameMs { get; init; } -> double` — The longest time all handlers took in one frame, in milliseconds.
-
-## RenderTexture `0.2.42` — A picture Kiln keeps on the GPU for a mod (since 0.2.0-dev.32.14), filled by captures of the game's presented frame: the 3D view with the game's HUD and menus, and...
-- `Capture(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Asks for one capture of `area` (default: the whole picture) at Kiln's next overlay frame (a frame the budget has...
-- `CaptureEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` — Like `RenderTexture.Capture`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
-- `Captures { get; } -> long` — Captures completed into it.
-- `CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI included)...
-- `CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Like `RenderTexture.CaptureWorld`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
-- `Covered { get; } -> bool` — Kiln's screen pass (its effects, the blurred backdrop behind Kiln's menus) drew over the last captured frame.
-- `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
-- `DisplayName { get; } -> string` — The name given at creation, or "Render texture WxH".
-- `Dispose() -> void` — Ends the texture now; its GPU image goes once no frame in flight uses it.
-- `Frame { get; } -> ulong` — The overlay frame (present count) of the last completed capture; 0 before the first.
-- `Height { get; } -> int` — Height in pixels (1..4096), fixed at creation.
-- `Image { get; } -> UiImage` — The image to draw: Kiln's (its Dispose does nothing), the same object for the texture's life.
-- `LastRefusal { get; } -> RenderTextureReason` — The last capture request's refusal (None: accepted).
-- `Pending { get; } -> bool` — A capture waits for one of Kiln's overlay frames.
-- `PixelsReady { get; } -> bool` — The last capture's pixels can be read (`RenderTexture.ReadPixels`; asked with readBack).
-- `ReadPixels() -> byte[]?` — The last capture's pixels (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes of 8-bit...
-- `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
-- `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
-- `State { get; } -> RenderTextureState` — The current state, also after disposal.
-- `StopCapturing() -> void` — Cancels the waiting or repeating capture; the picture already in it stays.
-- `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
-- `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
-- `WorldCapture { get; } -> bool` `0.2.61` — The picture the texture holds now comes from a world capture (`RenderTexture.CaptureWorld`): the world before the...
-
-## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
-enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`
-
-## RenderTextureReasons `0.2.61` — Readable names of `RenderTextureReason` values.
-- `static DisplayName(this RenderTextureReason reason) -> string` — A short readable name of `reason` for logs and UIs; never null or empty (a value this Kiln does not know reads...
-
-## RenderTextureState `0.2.42` — A `RenderTexture`'s state.
-enum: Waiting, Ready, Ended, Failed, Unavailable
-
-## RenderTextureStats `0.2.42` — `Render.TextureStats`: the render textures of every mod.
-- `RenderTextureStats()`
-- `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
-- `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).
-- `Bytes { get; init; } -> long` — GPU and read-back memory the textures hold.
-- `Captures { get; init; } -> long` — Captures recorded since the game started.
-- `Deferred { get; init; } -> long` — Overlay frames in which a due capture had to wait for the budget.
-- `Detail { get; init; } -> string` — Why render textures are off, in words; empty when they work.
-- `Live { get; init; } -> int` — Live textures, all mods.
-- `Pending { get; init; } -> int` — Captures waiting for one of Kiln's overlay frames.
-
-## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
-- `RumbleHandle()`
-- `RumbleHandle(ulong Value)`
-- `IsValid { get; } -> bool` — The handle names an effect that was started (it may have ended since).
-- `Value { get; init; } -> ulong` — kiln.ui.input's handle of the effect (0: none).
-
-## SavedWindowPlacement `0.2.61` — What Kiln keeps for a window that remembers its placement (`UiWindow.RememberedPlacement`, since 0.2.0-dev.33.3): the window's point (`SavedWindowPlacement.PivotX`...
-- `SavedWindowPlacement(float X, float Y, float PivotX, float PivotY, float Width, float Height)`
-- `DisplayName { get; } -> string` — A short description for logs and tooltips, never null or empty ("Saved placement: centre at 50%, 40%, 640 x 480").
-- `Height { get; init; } -> float` — The height it had, in pixels at UI scale 1.
-- `PivotX { get; init; } -> float` — The remembered point of the window, as a fraction of its width (0.5 = the centre).
-- `PivotY { get; init; } -> float` — The remembered point of the window, as a fraction of its height (0.5 = the centre).
-- `Width { get; init; } -> float` — The width it had, in pixels at UI scale 1 (an `UiWindowOptions.AutoResize` window is not given it back: it follows...
-- `X { get; init; } -> float` — The pivot point, as a fraction of the viewport's width.
-- `Y { get; init; } -> float` — The pivot point, as a fraction of the viewport's height.
-
-## SceneSurface `0.2.61` — Where a render texture's picture shows in the world (`Render.DrawSurface`): a flat four-cornered surface around `Center`, `Width` along `Right` and `Height` along `Up`.
-- `SceneSurface(WorldPosition Center, Vector3 Right, Vector3 Up, float Width, float Height, RenderTexture Texture, string DisplayName)`
-- `Center { get; init; } -> WorldPosition` — The surface's centre (world metres, within 1e9 of 0).
-- `DisplayName { get; init; } -> string` — The name given, or "Scene surface".
-- `Height { get; init; } -> float` — Metres along `Up`, above 0 and at most 65,536.
-- `Right { get; init; } -> Vector3` — The texture's +x direction in the world (any length but 0; not parallel to `Up`).
-- `Texture { get; init; } -> RenderTexture` — The render texture whose newest picture it shows (any mod's; nothing while it has none).
-- `Up { get; init; } -> Vector3` — The texture's top direction in the world (any length but 0).
-- `Width { get; init; } -> float` — Metres along `Right`, above 0 and at most 65,536.
-
-## SceneSurfaceStats `0.2.61` — `Render.SurfaceStats`: the scene surfaces of every mod.
-- `SceneSurfaceStats()`
-- `SceneSurfaceStats(bool Available, int Live, int Drawn, bool DepthLive, long Frames, string Detail)`
-- `Available { get; init; } -> bool` — Surfaces draw now (`Render.SurfacePassCapability`'s native side).
-- `DepthLive { get; init; } -> bool` — The last overlay frame had the scene depth.
-- `Detail { get; init; } -> string` — Why surfaces or their depth are off, in words; empty when nothing is.
-- `DisplayName { get; } -> string` — "Scene surfaces".
-- `Drawn { get; init; } -> int` — Surfaces drawn in the last overlay frame.
-- `Frames { get; init; } -> long` — Overlay frames that drew surfaces.
-- `Live { get; init; } -> int` — Live surfaces, all mods.
-
-## ScreenChangedEvent — Posted on Kiln's event bus when the game screen changes (Forge: ScreenEvent.Opening / Closing).
-- `ScreenChangedEvent(GameScreen previous, GameScreen current)`
-- `Current { get; } -> GameScreen` — The screen after the change.
-- `KindChanged { get; } -> bool` — The kind opened (`ScreenChangedEvent.Current`.Kind) when it differs from the previous one.
-- `Previous { get; } -> GameScreen` — The screen before the change.
-
-## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
-enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
-
-## SilhouetteReason `0.2.41` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
-enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView
-
-## SilhouetteShape `0.2.41` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
-enum: Auto, Box, Mesh
-
-## SlotButton `0.2.12` — A mouse button on a slot.
-enum: Left, Right, Pad `0.2.14`
-
-## SlotClick `0.2.12` — A click on a slot the game drew.
-- `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
-- `Button { get; init; } -> SlotButton` — The button that was pressed.
-- `Holder { get; } -> EntityId` — The entity whose inventory holds the slot (the player, a chest), when the game's models said.
-- `Item { get; } -> ItemId` — The item in the slot (`VisibleSlot.Item`); 0 for an empty slot.
-- `ItemEntity { get; } -> EntityId` — The item entity (weapons, tools, armour, cans).
-- `Level { get; } -> int` `0.2.14` — The item's level as the game drew the slot (`VisibleSlot.Level`).
-- `Modifiers { get; init; } -> SlotModifiers` — The modifier keys held with it.
-- `Pad { get; init; } -> KeyChord?` `0.2.14` — The controller chord pressed, for a `SlotClickOptions.Pad` click (`SlotButton.Pad`); null for a mouse click.
-- `Pointer { get; init; } -> Vector2?` `0.2.13` — Where the button went down, in the overlay's pixels: the space `UiDraw` draws in and `UiDraw.Pointer` reports, with...
-- `Rarity { get; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (`VisibleSlot.Rarity`).
-- `Screen { get; init; } -> GameScreen` — The game screen the click was on.
-- `Slot { get; init; } -> VisibleSlot` — The slot that was clicked, as the game drew it.
-- `Taken { get; init; } -> bool` — True when Kiln kept the press from the game (`SlotClickOptions.Take`).
-
-## SlotClickOptions `0.2.12` — Which clicks a handler gets (`Inventory.OnClick`).
-- `Button { get; init; } -> SlotButton` — The mouse button.
-- `Modifiers { get; init; } -> SlotModifiers` — Held exactly (None: a plain click).
-- `Pad { get; init; } -> KeyChord?` `0.2.14` — A game controller's button or combination instead of a mouse click (`KeyChord.Parse("Pad:LS")`, `"Pad:LB+A"`...
-- `Take { get; init; } -> bool` — The game never sees the press (no pick-up, no move).
-
-## SlotMark `0.2.12` — A mark on a slot: drawn over the game's slot, in this player's game only.
-- `SlotMark()`
-- `SlotMark(Color Color, SlotMarkStyle Style = SlotMarkStyle.Border, float Thickness = 3)`
-- `Color { get; init; } -> Color` — The mark's colour (use alpha for `SlotMarkStyle.Fill`).
-- `Deconstruct(out Color Color, out SlotMarkStyle Style, out float Thickness) -> void`
-- `Equals(SlotMark other) -> bool`
-- `static operator !=(SlotMark left, SlotMark right) -> bool`
-- `static operator ==(SlotMark left, SlotMark right) -> bool`
-- `Style { get; init; } -> SlotMarkStyle` — How the mark is drawn.
-- `Thickness { get; init; } -> float` — The line width of a border, and the gap of a corner square, in pixels at UI scale 1 (at least 1 pixel is drawn).
-
-## SlotMarkStyle `0.2.12` — How a mark is drawn on a slot.
-enum: Border, Fill, Corner
-
-## SlotModifiers `0.2.12` — Modifier keys held with a click (exact: Ctrl alone is not Ctrl+Shift).
-enum: None, Ctrl, Shift, Alt
-
-## StatusLine — A status line of a mod (see `StatusLines`).
-- `Dispose() -> void` — Removes the line.
-- `Id { get; } -> string` — The line's name within its mod: giving the same one again replaces the line.
-- `ModId { get; } -> string` — The mod that added it ("kiln" for Kiln's own).
-- `Text { get; } -> IReadOnlyList<string>` — The lines this entry reports right now (a source runs now, on the calling thread).
-
-## StatusLines — Persistent status lines of mods.
-- `static Add(Func<string?> source, string? id = null) -> StatusLine` — Adds a line whose text `source` computes whenever someone looks.
-- `static All() -> IReadOnlyList<ModStatus>` — Every mod that has lines, in load order, with the lines as of now.
-- `static Lines(string modId) -> IReadOnlyList<string>` — The mod's lines now (in the order it added them); empty when it has none.
-- `static Remove(string id) -> bool` — Removes the calling mod's line `id`; false when it has none, and for a late call (your mod has unloaded; since 1.0)...
-- `static Set(string id, string? text) -> StatusLine?` — Sets the text of line `id` of the calling mod, creating it (it stays until changed).
-- `static Summary() -> string` — The status as text, one block per mod: `mod-id 1.2.0` and its lines indented.
-- `static WriteToLog(Logger? log = null) -> void` — Writes `StatusLines.Summary` into the log (one line per status line, tagged "status").
-
-## SurfaceDraw `0.2.61` — A `SceneSurface` drawn with a `SurfacePass` for a mod (since 0.2.0-dev.33.3), by Kiln's overlay at every frame while it lives: under world faces, Kiln's windows and...
-- `DepthTested { get; } -> bool` — The last frame tested it against the scene depth.
-- `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
-- `DisplayName { get; } -> string` — The surface's name (`SceneSurface.DisplayName`).
-- `Dispose() -> void` — Ends the draw now.
-- `EffectivePass { get; } -> SurfacePass` — The pass drawn: `SurfaceDraw.Pass` after every `Render.OverrideSurface` edit.
-- `Frame { get; } -> ulong` — The overlay frame (present count) that last drew it; 0 before the first.
-- `LastFrame { get; } -> SurfaceDrawOutcome` — What the last overlay frame did with it.
-- `Pass { get; } -> SurfacePass` — The pass the mod asked for.
-- `Reason { get; } -> SurfaceDrawReason` — Why it is in its state (None while live).
-- `State { get; } -> SurfaceDrawState` — The current state, also after disposal.
-- `Surface { get; } -> SceneSurface` — Where it draws (the last `SurfaceDraw.Update`'s).
-- `Update(SceneSurface surface, SurfacePass pass) -> SurfaceDrawReason` — Registers the surface again with a new placement and pass: the new native record replaces the old in the same step...
-
-## SurfaceDrawOutcome `0.2.61` — What Kiln's last overlay frame did with a live `SurfaceDraw`.
-enum: Drawn, Waiting, Hidden, NoTexture, OutOfView, NoDepth, NoCamera, Ended, Gpu
-
-## SurfaceDrawOutcomes `0.2.61` — Display names of `SurfaceDrawOutcome`.
-- `static DisplayName(this SurfaceDrawOutcome outcome) -> string` — A short, readable name of the outcome.
-
-## SurfaceDrawReason `0.2.61` — Why a `SurfaceDraw` is in its state.
-enum: None, NoBackend, OverlayOff, Released, OwnerUnloaded, WorldChanged, Replaced
-
-## SurfaceDrawReasons `0.2.61` — Display names of `SurfaceDrawReason`.
-- `static DisplayName(this SurfaceDrawReason reason) -> string` — A short, readable name of the reason.
-
-## SurfaceDrawState `0.2.61` — A `SurfaceDraw`'s state.
-enum: Live, Ended, Unavailable
-
-## SurfaceDrawStates `0.2.61` — Display names of `SurfaceDrawState`.
-- `static DisplayName(this SurfaceDrawState state) -> string` — A short name of the state for logs and tools.
-
-## SurfacePass `0.2.61` — How a `SceneSurface` draws (`Render.DrawSurface`): its tint, how it meets the scene's depth and its texture coordinates.
-- `SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string DisplayName)`
-- `static Default { get; } -> SurfacePass` — The whole texture as captured, tested against the scene's depth.
-- `Depth { get; init; } -> WorldFaceDepth` — How the surface meets the scene (`WorldFaceDepth.Tested`: a part behind terrain, a wall or a character is not drawn...
-- `DepthBias { get; init; } -> float` — Metres a part may lie behind the scene and still count as in front, 0..1000 (default 0.02: a surface on a wall stays...
-- `DepthBiasPerMetre { get; init; } -> float` — Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre).
-- `DisplayName { get; init; } -> string` — The name given, or "Surface pass".
-- `Hidden { get; init; } -> bool` — Kept but not drawn (no overlay frame is drawn for it).
-- `Priority { get; init; } -> int` — The drawing order among surfaces (higher later: on top), then the order of creation.
-- `Tint { get; init; } -> Color` — Multiplies each texel, alpha included (`Color.White`: as captured).
-- `UvTransform { get; init; } -> Vector4` — Texture coordinates: X, Y scale and Z, W offset (a corner's 0..1 position times the scale plus the offset; (1, 1, 0...
-
-## TextAlign — Text alignment for `RenderDraw.Text` and its game-style overload.
-enum: Left, Center, Right
-
-## TextStyle — Text look for `RenderDraw.Text`.
-enum: Plain, Shadow, Outline
-
-## ToastKind — The kind of a `Hud.Toast` message, which sets its look.
-enum: Info, Success, Warning, Error
-
-## ToolInput `0.2.44` — Tool input sessions: a mod holds keys, mouse buttons, the wheel, the hotbar and game actions back from the game while one of its tools is in use, and gets them itself.
-- `static Available { get; } -> bool` — Sessions can begin here (capability `ui.tool_input`).
-- `static Begin(ToolInputOptions options) -> ToolInputSession` — Begins a session with `options`: from now until it ends, what they name is the mod's and not the game's.
-- `static HotbarAvailable { get; } -> bool` — `ToolInputOptions.Hotbar` works here (capabilities `ui.tool_input` and `client.actionbar_hold`).
-
-## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
-enum: None, Closed, GameMenu, Death, World, Unloaded
-
-## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
-- `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
-- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
-- `HoldActions { get; init; } -> IReadOnlyCollection<GameAction>` — The game's own actions held released at every input sample, whatever the player bound them to (capability...
-- `Hotbar { get; init; } -> bool` — The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot keys, a...
-- `Keys { get; init; } -> IReadOnlyCollection<uint>` — Keyboard keys taken with any modifiers, as `KeyPress.Code` gives them (the Keys page's codes: letters and digits are...
-- `OnEnd { get; init; } -> Action<ToolInputEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
-- `OnKey { get; init; } -> Action<KeyPress>?` — A taken key or button: its press, repeats and release (`KeyPress.Owned` for the repeats and the release...
-- `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
-- `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
-- `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.

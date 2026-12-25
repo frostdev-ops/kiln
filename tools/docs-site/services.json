@@ -577,8 +577,12 @@
       ],
       "capabilities": [
         {
+          "name": "chat.hidden",
+          "members": 1
+        },
+        {
           "name": "kiln.chat",
-          "members": 9
+          "members": 10
         }
       ],
       "samples": [
@@ -854,7 +858,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 79
+          "members": 80
         },
         {
           "name": "kiln.gamedata",
@@ -1508,7 +1512,7 @@
       "capabilities": [
         {
           "name": "queries.cells",
-          "members": 2
+          "members": 3
         },
         {
           "name": "queries.collider_volume",
@@ -1532,7 +1536,7 @@
         },
         {
           "name": "queries.overlap_origins",
-          "members": 2
+          "members": 3
         },
         {
           "name": "queries.path",

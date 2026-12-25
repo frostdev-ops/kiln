@@ -1,5 +1,22 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
+- `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
+- `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
+- `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
+- `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
+- `OldHash { get; } -> string` — The previously observed table hash.
+
+## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
+- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
+- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
+- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
+
+## MenuBlock — The crafting menu a station or villager opens.
+- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
+- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like` (or...
+- `Workshop { get; init; } -> string?` `1.0.0` — A game workshop id (`"0x..."`, such as a `GameWorkshops` constant) whose menu it borrows tabs and icons from...
+
 ## MenuDefinitionResult `0.2.17` — What `StationMenus.Define` answered.
 - `Generation { get; init; } -> ulong` — The generation of this game's station menus after the call.
 - `Ok { get; init; } -> bool` — The layout is stored and shows on the station's menu.
