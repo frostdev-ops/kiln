@@ -61,8 +61,9 @@ internal interface IHarvestWorld
     /// drops.</summary>
     bool LootsOnDestroy(EntityId node);
 
-    /// <summary>The node keeps what it gives in an inventory of its own (the game's DefaultInventory): the game's node
-    /// program passes it by, so a hit pays nothing.</summary>
+    /// <summary>The node appeared this step and the game has not filled its inventory yet (it still has the game's
+    /// DefaultInventory, which the game takes off again a step later): until then the game's node program passes it by, so
+    /// a hit pays nothing.</summary>
     bool HoldsInventory(EntityId node);
 
     /// <summary>The node's live drop state, or null when it cannot be read here.</summary>
@@ -88,7 +89,7 @@ internal static class HarvestTargets
     internal const string TeachesText =
         "it teaches the one who harvests it (a skill-point plant): only a player's hit, or the lesson is lost";
     internal const string OwnInventoryText =
-        "it keeps what it gives in an inventory of its own: the game pays nothing for a hit on it";
+        "it has just appeared and the game is still filling its inventory: a hit pays from the next step on";
     internal const string BreaksIntoLootText =
         "it breaks into random loot of its own, which is not the node's drops and cannot be held back: hit it with its drops";
 
@@ -102,7 +103,7 @@ internal static class HarvestTargets
         {
             case null: return No(HarvestStatus.Unavailable, entity, self, UnreadableText);
             case true when w.HoldsInventory(entity):
-                return No(HarvestStatus.NotHarvestable, entity, self, w.HasOffer(entity) ? ByHandText : OwnInventoryText);
+                return No(HarvestStatus.NotHarvestable, entity, self, OwnInventoryText);
             // a node asked about as it is: a wild one, or a planted crop's stage given as the stage itself (the crop answer decides)
             case true: return Found(entity, entity, self, resource, planted: w.IsPlanted(entity) == true);
         }
@@ -116,8 +117,7 @@ internal static class HarvestTargets
         {
             case null: return No(HarvestStatus.Unavailable, entity, self, UnreadableText);
             case true when w.HoldsInventory(stage):
-                return No(HarvestStatus.NotHarvestable, entity, self,
-                    w.HasOffer(stage) || w.HasOffer(entity) ? ByHandText : OwnInventoryText);
+                return No(HarvestStatus.NotHarvestable, entity, self, OwnInventoryText);
             case true: return Found(entity, stage, staged, resource, planted: true);
         }
         return No(HarvestStatus.NotHarvestable, entity, self, w.HasOffer(stage) || w.HasOffer(entity) ? ByHandText : GrowingText);
@@ -309,7 +309,7 @@ internal static class HarvestCaps
         if (!players) return (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.players is not loaded");
         if (!world) return (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.world is not loaded");
         if (!templateReads)
-            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder, "kiln.world reads no template values (older than 0.2.0-dev.32.9)");
+            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder, "kiln.world reads no template values (older than 0.2.0-dev.33.32)");
         if (!types)
             return (CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
                 "the game's types do not describe MiningNode.resourceType and DynamicUpgrade.entityId on this build (kiln.types)");

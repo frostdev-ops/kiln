@@ -880,7 +880,7 @@ if (t.Ok && t.Planted) Log.Info($"{t.DisplayName} is ready to hit ({t.Resource})
 | `HarvestStatus` | Meaning |
 |---|---|
 | `Ok` | The hit is on its way (the game applies it in its next step); `Impact` is the short-lived impact entity (none for a creature's or nobody's blow) |
-| `NotHarvestable` | Nothing to hit: not a resource node, a creature, a crop whose current stage is not a node yet, one gathered by hand with E (use `Gameplay.Inject.Loot` for those), or one that keeps what it gives in an inventory of its own (since 0.2.0-dev.33.31; before, `Hit` answered `Ok` for such a node and nothing fell). From `HitWith` also: the two refusals under "By a creature or nobody, and without drops" |
+| `NotHarvestable` | Nothing to hit: not a resource node, a creature, a crop whose current stage is not a node yet, one gathered by hand with E (use `Gameplay.Inject.Loot` for those), or, only in the step in which it appears, a node with an inventory of its own such as a hazelnut or coffee tree with fruit (the game fills it one step later and pays for a hit from then on: ask again a step after the spawn; since 0.2.0-dev.33.31, before, `Hit` answered `Ok` in that step and nothing fell). From `HitWith` also: the two refusals under "By a creature or nobody, and without drops" |
 | `NotLoaded` | The entity, or the crop's current growth stage, is not in the server world (from `HitWith`: or the creature said to have struck) |
 | `WrongSide` | A game joined to a server: the server harvests |
 | `Unavailable` | Capability `abilities.harvest` is off or pending; `Reason` says why. Returned on the tick thread rather than throwing for that state |
