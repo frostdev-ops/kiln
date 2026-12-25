@@ -442,7 +442,7 @@ public sealed class RidersLabTestMod : Mod
     private async Task Bush()
     {
         var home = Pos(_bot);
-        var creature = await Put(Fighter, await On(home, 3, 0, 0.3));
+        var creature = await Put(Fighter, await Beside(home, 3));
         await Steps(50);
         Creatures.Of(creature).AiEnabled = false;
         List<(string Name, string Strike, EntityId Node, WorldPosition At)> bushes = [];
@@ -715,7 +715,7 @@ public sealed class RidersLabTestMod : Mod
             return;
         }
         var home = Pos(_bot);
-        var creature = await Put(Fighter, await On(home, 3, 0, 0.3));
+        var creature = await Put(Fighter, await Beside(home, 3));
         await Steps(50);
         Creatures.Of(creature).AiEnabled = false;
         // one tree nothing ever touches: it must stand at the end, or the lab's ground takes nodes away by itself
@@ -859,7 +859,7 @@ public sealed class RidersLabTestMod : Mod
     private async Task Hundred(WorldPosition home)
     {
         var count = Plant("overflow") ? 300 : 100;
-        var creature = await Put(Fighter, await On(home, 3, 0, 0.3));
+        var creature = await Put(Fighter, await Beside(home, 3));
         await Steps(50);
         Creatures.Of(creature).AiEnabled = false;
         List<EntityId> trees = [];
@@ -1207,11 +1207,14 @@ public sealed class RidersLabTestMod : Mod
             damaged[e.ImpactId] = damaged.GetValueOrDefault(e.ImpactId) + (doubled && how == "through" ? 2 : 1);
         });
 
+        // what kiln.combat saw and did meanwhile: whether the attackers swung at all, and where a hit went
+        static ulong[] Counts() => Combat.Status is { } s ? [s.HitsSeen, s.HitsHeld, s.HitsReleased, s.HitsCanceled, s.RepeatHits] : [0, 0, 0, 0, 0];
         async Task Phase(string name, int seconds)
         {
             how = name;
             damaged = [];
             offers = [];
+            var was = Counts();
             double t = 0;
             await Drive((i, dt) =>
             {
@@ -1229,6 +1232,8 @@ public sealed class RidersLabTestMod : Mod
             });
             Say("INFO", $"{name}: the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}, the attackers " +
                         string.Join(" and ", foes.Select(f => World.Exists(f) ? $"{F(Flat(Pos(f), Pos(_bot)))} m off" : "gone")));
+            var d = Counts().Zip(was, (now, then) => now - then).ToArray();
+            Say("INFO", $"{name}: kiln.combat saw {d[0]} hit(s), held {d[1]}, let {d[2]} go, canceled {d[3]}, {d[4]} repeat(s); {damaged.Count} blow(s) landed");
             await Steps(10);
         }
 
@@ -1246,7 +1251,7 @@ public sealed class RidersLabTestMod : Mod
             else if (how == "zero") e.Amount = 0;
         }
 
-        using var sub = Events.On<EntityHurtEvent>(Handler);
+        var sub = Events.On<EntityHurtEvent>(Handler);
         await Phase("through", 30);
         var offered = offers.Count == 0 ? 0 : offers.Values.Max(l => l.Count);
         var hit = damaged.Count == 0 ? 0 : damaged.Values.Max();
@@ -1278,6 +1283,11 @@ public sealed class RidersLabTestMod : Mod
         text = $"a handler that sets Amount = 0, 20 s: {offers.Count} blows, at most {offered} offer(s) per blow, {offers.Values.Count(l => l.Count > 1)} offered twice, {unmarked} with the wrong IsRepeat";
         if (offers.Count < 3) Say("SKIP", "Amount = 0: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered <= 2 && unmarked == 0, text);
+
+        // the handler gone again: blows that come now and did not under it were kept from the player by it
+        sub.Dispose();
+        await Phase("again", 20);
+        Say("INFO", $"the handler gone, 20 s: {damaged.Count} blows landed");
         Clear();
     }
 
@@ -1394,7 +1404,7 @@ public sealed class RidersLabTestMod : Mod
 
     private async Task<(RideSnapshot Ride, EntityId Mount)> Board(float size, bool groundBlows)
     {
-        var mount = await Put(MountName, await On(Pos(_bot), 3, 0, 0.3));
+        var mount = await Put(MountName, await Beside(Pos(_bot), 3));
         await Steps(50);
         Creatures.Of(mount).AiEnabled = false;
         Combat.Heal(_bot, 100000);  // a "tamed" mount bites while its AI is still on
@@ -1501,7 +1511,7 @@ public sealed class RidersLabTestMod : Mod
         {
             await Back(dx);
             var me = Pos(_bot);
-            var mount = await Put(MountName, await On(me, 3, 0, 0.3));
+            var mount = await Put(MountName, await Beside(me, 3));
             await Steps(50);
             Creatures.Of(mount).AiEnabled = false;
             Combat.Heal(_bot, 100000);
@@ -1596,7 +1606,7 @@ public sealed class RidersLabTestMod : Mod
         var wanted = Creatures.Template(Fighter)?.Model ?? throw new InvalidOperationException("no model to choose");
         if (what == "set")
         {
-            var creature = await Put(MountName, await On(Pos(_bot), 4, 0, 0.3));
+            var creature = await Put(MountName, await Beside(Pos(_bot), 4));
             await Steps(50);
             Creatures.Of(creature).AiEnabled = false;
             if (!Plant("model")) Creatures.Of(creature).Model = GameModelRef.Model(wanted);
