@@ -42094,7 +42094,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/SceneMesher",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [
@@ -42119,7 +42124,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/BrickFocus",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [
@@ -42143,7 +42153,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/WaterRaster",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [
@@ -42167,7 +42182,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/PreWater",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [
@@ -42191,7 +42211,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/GlowPre",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [
@@ -42215,7 +42240,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/VeinProcess",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [
@@ -42237,7 +42267,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "render/HideThreshold",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [],
@@ -42331,7 +42366,12 @@
           "side": "client",
           "stability": "internal",
           "symbol": "vfx/EffectTick",
-          "modes": [],
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "override"
+          ],
           "taps": [],
           "thread": "render",
           "params": [

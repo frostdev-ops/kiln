@@ -51,6 +51,10 @@ LEAVES = {
 }
 
 
+# Getters that take nothing: their return type is the whole signature.
+NO_PARAMS = {"render/HideThreshold"}
+
+
 def function_starts(image):
     va, size = image.sections[".pdata"]
     return {struct.unpack_from("<I", image.img, at)[0] for at in range(va, va + size - 11, 12)}
@@ -72,7 +76,7 @@ class Catalog(unittest.TestCase):
         for symbol in sorted(set(LISTED["client"]) | set(LISTED["server"])):
             with self.subTest(symbol):
                 entry = self.by_symbol[symbol]
-                if set(entry["modes"]) - {"observe"}:
+                if set(entry["modes"]) - {"observe"} and symbol not in NO_PARAMS:
                     self.assertTrue(entry["params"])
 
 

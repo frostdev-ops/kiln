@@ -31644,7 +31644,12 @@
       "symbol": "render/SceneMesher",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Runs the terrain mesher for a frame, around the focus point. Has one caller.",
       "params": [
         {
@@ -31678,7 +31683,12 @@
       "symbol": "render/BrickFocus",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Updates where the voxel world's fine detail is centred. Has one caller.",
       "params": [
         {
@@ -31707,7 +31717,12 @@
       "symbol": "render/WaterRaster",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Records the water raster pass. Has one caller.",
       "params": [
         {
@@ -31736,7 +31751,12 @@
       "symbol": "render/PreWater",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Records the pass drawn before the water. Has one caller.",
       "params": [
         {
@@ -31765,7 +31785,12 @@
       "symbol": "render/GlowPre",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Records the preparation of the glow. Has one caller.",
       "params": [
         {
@@ -31794,7 +31819,12 @@
       "symbol": "render/VeinProcess",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Processes the terrain mesher's surface after it has run. Has one caller.",
       "params": [
         {
@@ -31813,7 +31843,12 @@
       "symbol": "render/HideThreshold",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "The threshold below which the renderer hides an instance. Has one caller.",
       "params": [],
       "returns": "f32"
@@ -31898,7 +31933,12 @@
       "symbol": "vfx/EffectTick",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "override"
+      ],
       "doc": "Steps the effects for a frame's view. Has one caller.",
       "params": [
         {
