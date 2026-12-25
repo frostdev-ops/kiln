@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""Finds forgotten checks: a file that looks like a test, or a tool with --check, that no entry of pipeline/checks runs.
+"""Finds forgotten checks: a file that looks like a test, a script in a test folder or a tool with --check, that no entry of pipeline/checks runs.
 
 complete.py FOLDER     exit 0: every one belongs to an entry or stands in not-a-check.toml with a reason; 1: the findings
 
 A file belongs to an entry when the entry discovers it, names it in `run` or `covers`, or when a script that belongs to
 one names it: by its path, by its file name if the file lies beside or below the script, or by a file name that is there only once.
-A comment names nothing. A file with a reason is not taken by its name alone: a script may name it in a message.
+A comment names nothing. A file with a reason is not taken by its name alone: a script may name it in a message. A script in a test folder needs
+no reason of its own when another file of a test folder, or one with a reason, uses it: it is a part of that.
 """
 import json
 import os
@@ -21,15 +22,18 @@ from formats import STEPS_SCHEMA, PipeError  # noqa: E402
 NOT = graph.NOT_ENTRIES[0]
 VENDORED = re.compile(r"(^|/)(third_party|node_modules|upstream)/")
 TEST = re.compile(r"""(^|/)(
-    test_[^/]*\.(py|mjs|sh) | [^/]*_test\.(py|mjs|sh) | test-[^/]*\.(sh|mjs) | (self)?test\.(sh|py) |
+    test[_-][^/]*\.(py|mjs|sh) | [^/]*[_-]test\.(py|mjs|sh) | (self)?test\.(sh|py) |
     tests?/(.*/)?run[^/]*\.(sh|py) | [^/]*\.(test|spec|it)\.(ts|tsx|js|mjs) |
     [^/]*Tests\.csproj | managed/tests/[^/]+/[^/]+\.csproj | schema/tests/[^/]+\.mjs | (crates|runner|gpl|launcher/src-tauri)/(.*/)?tests/[^/]+\.rs )$""", re.X)
+FOLDER = re.compile(r"(^|/)tests?/(.*/)?[^/]+\.(py|sh|mjs)$")
+STARTS = re.compile(r"""\A\#! | ^if\ __name__\ ==\ ["']__main__""", re.X | re.M)   # somebody starts it: not a module for others
 SCRIPT = re.compile(r"\.(py|sh|ts|mjs|js)$")
+NAMES = re.compile(r"\.(py|sh|ts|mjs|js|rs|csproj)$")   # a test in Rust or C# starts scripts too
 # the option where a tool takes it, not where another tool is called with it
 CHECKS = re.compile(r"""add_argument\([^)\n]*["']--check["'] | ["']--check["']\ (not\ )?in\  | (==|===)\ *["']?--check\b |
                         ^\s*--check(\||\)) | includes\(["']--check["']\) | \ in\ [({\[][^)}\]\n]*["']--check["']""", re.X | re.M)
 WORD = re.compile(r"[A-Za-z0-9_./-]+\.(?:py|sh|mjs|ts|js)\b")
-COMMENT = re.compile(r'\A(?:\s|#[^\n]*\n)*r?"""[\s\S]*?"""|^[ \t]*(?:#|//)[^\n]*', re.M)  # a file's docstring, and whole lines
+DOCSTRING = re.compile(r'(?:\s|#[^\n]*\n)*r?"""[\s\S]*?"""')
 MUST = ("tier", "class", "owner", "protects")
 
 
@@ -41,18 +45,20 @@ def looks(path, text):
         return "looks like a test"
     if SCRIPT.search(path) and not path.startswith("tools/pipe/") and "--check" in text(path) and CHECKS.search(text(path)):
         return "is a tool with --check"
+    if FOLDER.search(path) and STARTS.search(text(path)):
+        return "is a script in a test folder"
     return None
 
 
 class Repo:
     def __init__(self, folder):
         self.folder = folder
-        found = []
+        found, top = [], folder.rstrip("/") + "/"
         for base, dirs, files in os.walk(folder):
             dirs[:] = [d for d in dirs if d != ".git"]
-            found += [os.path.relpath(os.path.join(base, f), folder) for f in files]
+            found += [f"{base}/{f}".removeprefix(top) for f in files]
         self.files = graph.Files(found)
-        self.texts = {}
+        self.texts, self.called = {}, {}
 
     def text(self, path):
         if path not in self.texts:
@@ -60,8 +66,20 @@ class Repo:
                 self.texts[path] = f.read()
         return self.texts[path]
 
+    def words(self, path):
+        """The names of scripts in a file, without those in its docstring and in lines that are a comment."""
+        if path not in self.called:
+            text, out = self.text(path), set()
+            m = DOCSTRING.match(text)
+            for w in WORD.finditer(text, m.end() if m else 0):
+                line = text[text.rfind("\n", 0, w.start()) + 1:w.start()].lstrip(" \t")
+                if not line.startswith(("#", "//")) and not (not line and w[0].startswith("//")):
+                    out.add(w[0])
+            self.called[path] = out
+        return self.called[path]
 
-def owned(repo, declared, wanted, excused):
+
+def owned(repo, steps, wanted, excused):
     """{path: entry} for the wanted files that belong to one, and what the entries get wrong."""
     out, bad, todo = {}, [], []
     names = {}
@@ -73,7 +91,7 @@ def owned(repo, declared, wanted, excused):
             out[path] = entry
             todo.append(path)
 
-    for name, (where, e) in declared.entries.items():
+    for name, (where, e) in steps.entries.items():
         if e["kind"] not in ("check", "lab"):
             continue
         if where != graph.STEPS_FILE:
@@ -96,15 +114,35 @@ def owned(repo, declared, wanted, excused):
                 take(h, name)
     while todo:
         path = todo.pop()
-        if not SCRIPT.search(path):
-            continue
-        here = path.rpartition("/")[0]
-        for word in set(WORD.findall(COMMENT.sub("", repo.text(path)))):
-            base = word.rpartition("/")[2]
-            for p in names.get(base, ()):
-                if p != path and p not in excused and (word.endswith(p) or p.startswith(here + "/") or len(names[base]) == 1):
-                    take(p, out[path])
+        for p in _uses(repo, path, names):
+            if p not in excused:
+                take(p, out[path])
     return out, bad
+
+
+def _uses(repo, path, names):
+    """The wanted files that a script names. names: {file name: [paths]}"""
+    if not NAMES.search(path):
+        return
+    here = path.rpartition("/")[0]
+    for word in repo.words(path):
+        base = word.rpartition("/")[2]
+        for p in names.get(base, ()):
+            if p != path and (word.endswith(p) or p.startswith(here + "/") or len(names[base]) == 1):
+                yield p
+
+
+def parts(repo, wanted, mine, excused):
+    """The scripts in test folders that belong to another file there, or to one with a reason: its helper."""
+    left = {p for p, why in wanted.items() if why.endswith("folder") and p not in mine and p not in excused}
+    names, out = {}, set()
+    for p in left:
+        names.setdefault(p.rpartition("/")[2], []).append(p)
+    if left:
+        for path in sorted(repo.files.paths):
+            if path in wanted or path in excused:
+                out.update(_uses(repo, path, names))
+    return out
 
 
 def reasons(repo):
@@ -119,14 +157,17 @@ def reasons(repo):
                    if not isinstance(why, str) or len(why.split()) < 3]
 
 
+def declared(repo):
+    return graph.parse({p: repo.text(p) for p in repo.files.paths
+                        if p == graph.STEPS_FILE or (graph.CHECKS.fullmatch(p) and p not in graph.NOT_ENTRIES)})
+
+
 def findings(folder):
     repo = Repo(folder)
-    declared = graph.parse({p: repo.text(p) for p in repo.files.paths
-                            if p == graph.STEPS_FILE or (graph.CHECKS.fullmatch(p) and p not in graph.NOT_ENTRIES)})
     wanted = {p: why for p in repo.files.paths for why in [looks(p, repo.text)] if why}
     allowed, wrong = reasons(repo)
     named = {pattern: [p for p in repo.files.match(pattern) if p in wanted] for pattern in allowed}
-    mine, bad = owned(repo, declared, wanted, {p for hits in named.values() for p in hits})
+    mine, bad = owned(repo, declared(repo), wanted, {p for hits in named.values() for p in hits})
     bad += wrong
     excused = set()
     for pattern, hits in named.items():
@@ -135,9 +176,10 @@ def findings(folder):
         elif all(p in mine for p in hits):
             bad.append((NOT, f"{pattern!r} belongs to {mine[hits[0]]}, which runs it: remove the line"))
         excused.update(hits)
+    helpers = parts(repo, wanted, mine, excused)
     bad += [(p, f"{why} and no entry runs it: add it to an entry of pipeline/checks (discover or covers), or to {NOT} with the reason")
-            for p, why in wanted.items() if p not in mine and p not in excused]
-    return bad, len(wanted), len(excused - set(mine))
+            for p, why in wanted.items() if p not in mine and p not in excused and p not in helpers]
+    return bad, len(wanted) - len(helpers), len(excused - set(mine))
 
 
 def main(argv):

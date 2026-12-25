@@ -41,6 +41,15 @@ class Rules(unittest.TestCase):
         self.refused("unknown table or field 'input'", OK, checks='[input.x]\nwhy="x"')
         self.refused("{nme} is unknown", OK.replace('"run/a.sh"', '"run/a.sh {nme}"') + 'discover = "src/*.cpp"')
 
+    def test_one_broken_file_hides_no_fault_behind_hundreds(self):
+        """What the broken file declares is missing in every other file: only its own fault is told."""
+        texts = {"pipeline/steps.toml": 'schema = 1\n[input.x]\nwhy = "x"\n[input.x]\nwhy = "twice"\n',
+                 "pipeline/checks/a.toml": "schema = 1\n" + "".join(f'[check.c{i}]\nrun = "run/a.sh"\nwhy = "w"\nsrc = ["x:*"]\n' for i in range(9))}
+        with self.assertRaises(PipeError) as e:
+            graph.parse(texts)
+        self.assertEqual(2, len(str(e.exception).splitlines()), e.exception)
+        self.assertIn("pipeline/steps.toml: not valid TOML", str(e.exception))
+
     def test_format_number(self):
         for text in ("", "schema = 2\n"):
             with self.assertRaisesRegex(PipeError, "must begin with schema = 1"):

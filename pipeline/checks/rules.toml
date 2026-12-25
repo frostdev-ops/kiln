@@ -13,6 +13,20 @@ owner    = "pipeline"
 protects = "that a new test runs somewhere"
 why      = "no file that looks like a test, and no tool with --check, is without an entry"
 
+# A rule that looks for files by a pattern, or skips what it cannot find, is green about files that its entry forgot. This runs each
+# with the whole repository and compares what it opens.
+[check.rule-views]
+run      = "pipeline/run/rule.py --find ': ' tools/pipe/views.py ."
+src      = ["**/*", "!native/third_party/**"]
+tier     = "full"
+class    = "pure"
+cores    = 4
+ram_gb   = 6
+est_s    = 25
+owner    = "pipeline"
+protects = "that a rule sees in pipe what it sees in the repository"
+why      = "no rule script opens a file that its entry does not name"
+
 [check.api-record]
 run      = "pipeline/run/rule.py --find '^  ' tools/release/api-gate.sh record --worktree"
 src      = ["managed/**", "tools/release/api-gate.sh", "tools/release/lib/*.py"]
@@ -54,7 +68,7 @@ why      = "the registry schemas are sound, and the files made from them are cur
 
 [check.registry-regmap]
 run      = "pipeline/run/rule.py --message '^regmap_check: (?!.* rows resolved, )' --find '^regmap_check: (?!.* rows resolved, )' tools/registrygen/regmap_check.py"
-src      = ["schema/**", "sigdb/**", "regmap/**", "tools/registrygen/**"]
+src      = ["schema/**", "sigdb/**", "regmap/**", "tools/registrygen/**", "managed/**/PublicAPI.*.txt"]
 tier     = "edit"
 class    = "pure"
 cores    = 4
@@ -126,7 +140,8 @@ why      = "the docs' C# snippets and Generated/ agree (managed-check compiles t
 [check.game-access]
 run      = "pipeline/run/rule.py --find '^gate-check: FAIL' tools/gate/gate_check.py"
 src      = ["native/**/*.cpp", "native/**/*.h", "native/**/*.hpp", "native/**/*.c", "sigdb/symbols/**", "tools/gate/*", "managed/services/Kiln.Gate/**",
-            "schema/**"]
+            "schema/**", "crates/kiln-manage/src/manifest.rs", "docs/kiln/modding/manifest.md", "managed/Kiln.Host/GateGeneration.cs",
+            "native/services/content/tests/gate_generation_cases.json"]   # four of the six places of the Gate's switch API
 tier     = "edit"
 class    = "pure"
 cores    = 4
