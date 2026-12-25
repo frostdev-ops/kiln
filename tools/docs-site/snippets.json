@@ -49,6 +49,12 @@
             "Voxel[] roofCells",
             "void Warn(string why) { }"
           ]
+        },
+        "10": {
+          "wrap": "method",
+          "stubs": [
+            "WorldPosition at"
+          ]
         }
       }
     },

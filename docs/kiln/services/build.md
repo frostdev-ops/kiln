@@ -1040,13 +1040,40 @@ if (Build.PlacementAvailable)
   no-build zones; `NoBuildStrict`, the ones the game keeps around NPCs; `OutsidePlayableArea`, a corner of the bounds
   outside the playable area): the same two game calls for boxes of your own.
 - Not part of it: what a player's cursor checks for the player (reach, permission, materials, enemies near, the altar
-  limit: `Build.BaseLimits`), what occupies the spot, the slope a client's cursor sees, and the Shroud.
+  limit: `Build.BaseLimits`), what occupies the spot, the slope a client's cursor sees, and the Shroud. For an altar,
+  [`CheckAltarPlacement`](#may-an-altar-stand-here-since-10) adds the Shroud, the limit and water.
 - Both are tick-thread calls that throw `KilnUnavailableException` where `build.placement` is off (an older kiln.build,
   or a game build where the functions do not resolve: held per build), `ArgumentException` for a coordinate that is NaN
   or infinite or an inverted box, and `BuildException` when no server world runs or the game's code faulted.
 - Kiln.Admin's `bases_place_altar` runs them before it places a Flame Altar
   ([admin-protocol.md](../launcher/admin-protocol.md), "Placing an altar"). Evidence: docs/re/build.md section 7,
   "Placement checks"; `tools/sigport/tests/test_build_placement.py` checks the feature on all seven builds.
+
+## May an altar stand here (since 1.0)
+
+`Build.CheckAltarPlacement(position, rotation, item)` places nothing. It says whether a Flame Altar may stand at a spot, with every reason against it. Leave `item` out for the game's Flame Altar.
+
+```csharp
+var spot = Build.CheckAltarPlacement(at);
+if (spot.Allowed == false) Log.Info($"No altar here: {spot.DisplayName}");
+else if (spot.Allowed is null) Log.Info($"Could not check: {AltarRefusals.DisplayName(spot.Unknown)}");
+else if (spot.OverlappingBases is { Count: > 0 }) Log.Info("An altar here would join a base that is there already");
+```
+
+| `AltarRefusal` | Whose test |
+|---|---|
+| `OutsidePlayableArea`, `NoBuildZone`, `NpcNoBuildZone` | the game's zone checks, as `CheckPlacement` runs them |
+| `Shroud` | the game's shroud sample at the spot, judged as its build cursor judges it |
+| `AltarLimit` | the altars the game counts against the limit at the world's Flame level (`Build.BaseLimits`), as its build cursor compares them |
+| `Water` | water in the placement box, for an item that does not allow it (the Flame Altar allows it) |
+
+`Allowed` is false when a reason applies, true when none does and each could be judged, and null when none was found but something could not be judged: `Unknown` says what. The shroud is unknown where its data is not loaded, and in shroud a Flame has cleared (`Shroud.Kind` is `Cleared`): there the game also asks a Flame level Kiln does not read.
+
+The game has no smallest distance between altars. An altar whose build zone would meet another base joins it, and `OverlappingBases` lists those bases with their centres.
+
+Not judged, because only a player's own build cursor does: the slope of the ground (that test runs on the player's computer alone, so a server cannot run it), reach, permission, materials, enemies near and what stands on the spot.
+
+The call is for the server and a hosted world. A joined player's game has no server world, and there is no Kiln read of what its build cursor says. A Kiln client of an older version changes nothing about the answer.
 
 ## Base rules and base limits (since 0.2.0-dev.31)
 

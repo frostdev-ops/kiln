@@ -134,3 +134,37 @@ Kiln.PropRayResult.Scanned.init -> void
 Kiln.PropRayResult.Undecided.get -> int
 Kiln.PropRayResult.Undecided.init -> void
 static Kiln.Build.RaycastProps(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.PropExtent extent = Kiln.PropExtent.Collider, Kiln.PropFilter filter = Kiln.PropFilter.Static) -> Kiln.PropRayResult!
+Kiln.AltarRefusal
+Kiln.AltarRefusal.None = 0 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.OutsidePlayableArea = 1 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.NoBuildZone = 2 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.NpcNoBuildZone = 4 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.Shroud = 8 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.Water = 16 -> Kiln.AltarRefusal
+Kiln.AltarRefusal.AltarLimit = 32 -> Kiln.AltarRefusal
+Kiln.AltarRefusals
+static Kiln.AltarRefusals.DisplayName(Kiln.AltarRefusal refusal) -> string!
+Kiln.AltarPlacementCheck
+Kiln.AltarPlacementCheck.<Clone>$() -> Kiln.AltarPlacementCheck!
+Kiln.AltarPlacementCheck.AltarPlacementCheck() -> void
+Kiln.AltarPlacementCheck.Allowed.get -> bool?
+Kiln.AltarPlacementCheck.DisplayName.get -> string!
+Kiln.AltarPlacementCheck.Placement.get -> Kiln.PlacementCheck!
+Kiln.AltarPlacementCheck.Placement.init -> void
+Kiln.AltarPlacementCheck.Refused.get -> Kiln.AltarRefusal
+Kiln.AltarPlacementCheck.Refused.init -> void
+Kiln.AltarPlacementCheck.Unknown.get -> Kiln.AltarRefusal
+Kiln.AltarPlacementCheck.Unknown.init -> void
+Kiln.AltarPlacementCheck.Shroud.get -> Kiln.ShroudReading?
+Kiln.AltarPlacementCheck.Shroud.init -> void
+Kiln.AltarPlacementCheck.Limits.get -> Kiln.BaseLimits?
+Kiln.AltarPlacementCheck.Limits.init -> void
+Kiln.AltarPlacementCheck.OverlappingBases.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerBase!>?
+Kiln.AltarPlacementCheck.OverlappingBases.init -> void
+Kiln.AltarPlacementCheck.Equals(Kiln.AltarPlacementCheck? other) -> bool
+override Kiln.AltarPlacementCheck.Equals(object? obj) -> bool
+override Kiln.AltarPlacementCheck.GetHashCode() -> int
+override Kiln.AltarPlacementCheck.ToString() -> string!
+static Kiln.AltarPlacementCheck.operator !=(Kiln.AltarPlacementCheck? left, Kiln.AltarPlacementCheck? right) -> bool
+static Kiln.AltarPlacementCheck.operator ==(Kiln.AltarPlacementCheck? left, Kiln.AltarPlacementCheck? right) -> bool
+static Kiln.Build.CheckAltarPlacement(Kiln.WorldPosition position, System.Numerics.Quaternion rotation = default(System.Numerics.Quaternion), string? item = null) -> Kiln.AltarPlacementCheck!
