@@ -520,6 +520,6 @@
       "11": { "wrap": "method" }
     } },
     "docs/kiln/services/time.md": { "cover": "listed", "fences": { "6": { "wrap": "members" } } },
-    "docs/kiln/services/rules.md": { "cover": "listed", "fences": { "4": { "wrap": "method", "stubs": ["PlayerRef player"] } } }
+    "docs/kiln/services/rules.md": { "cover": "listed", "fences": { "4": { "wrap": "method", "stubs": ["PlayerRef player"] }, "5": { "wrap": "method", "stubs": ["PlayerRef player"] } } }
   }
 }

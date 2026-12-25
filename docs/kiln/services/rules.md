@@ -93,6 +93,7 @@ Every member is optional (null: no opinion).
 | `NoGlider` | switch | the glider cannot be opened: the game's own "may the glider open" check answers no each step (one already open ends as in the game). The server's answer holds for every game; a game with Kiln's hook also keeps it closed on the player's screen (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
+| `UpdraftsPerFlight` | whole number | how many updrafts the glider gives in one flight; 1 = the game's own, 0 = none. Only for a player whose game confirmed the hook (see "Updrafts per flight"). Since 1.0 | server + client |
 | `AirJumpSpeed` | m/s | the least upward speed a jump in the air leaves a falling character with (null or 0: the game's). Since 1.0 | server + client |
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
@@ -111,7 +112,8 @@ Every member is optional (null: no opinion).
   Creative player's boost strength then multiplies the boost, and a `maxGlideSpeed` the server set itself holds the
   result too, see "Glider boost strength");
 - `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it);
-- `AirJumps` and `AirJumpSpeed` take the largest of each (a set that says 0 jumps loses to one that says 2; a speed of 0 says nothing);
+- `AirJumps`, `AirJumpSpeed` and `UpdraftsPerFlight` take the largest of each (a set that says 0 jumps or 0 updrafts loses to one
+  that says 2; a speed of 0 says nothing);
 - `CharacterFlight`: an explicit `Off` wins, then the widest mode;
 - `FlightPose`: the rule set set last that names one wins (a look, not a permission);
 - `FlightVerticalSpeed` and `FlightVerticalSprintFactor`: the same, each value on its own (the rule set set last that
@@ -1010,6 +1012,42 @@ its hook (kiln:rules message 2); until then, and for a player without Kiln, the 
 jump to them too, so nothing pulls them back. A server without the sites denies the rules (`EffectiveRules.Denied`:
 `airJumpsUnavailable`), and `Rules.Status().AirJumps` is false. The four hooks are in only while some rule set carries
 one of the two, and come out again when none does; without the rules the game's code is untouched.
+
+## Updrafts per flight
+Since 1.0 (`native/services/rules/updraft.cpp`, the math in `updraft_math.h`; docs/re/rules.md 7.5). A `PlayerRules`
+member, also the `kiln:playerRules` field `updraftsPerFlight`:
+
+```csharp
+// three updrafts in every flight for everyone, each at least a second after the last
+RuleSet lifts = Rules.Apply(RuleScope.Everyone, new PlayerRules { UpdraftsPerFlight = 3 });
+
+// on the server: end the updraft that is lifting this player, and let them start over without landing
+if (PlayerStates.InUpdraft(player.Entity.Id))
+    PlayerStates.EndUpdraft(player.Entity.Id);
+Gate.Write(CharacterState.UpdraftUsed, PlayerKeys.Of(player), false);
+
+// when the mod's effect ends
+lifts.Dispose();
+```
+
+- **`UpdraftsPerFlight`**: how many updrafts one flight gives (null or 1: the game's one; 0: none). A flight ends when the
+  character is on the ground again: that is when the game gives its updraft back, and Kiln's count starts over with it.
+  One updraft starts at least a second after the last. There is no upper limit. Each updraft still needs what the game
+  asks of one (the skill, the glider, its cost as far as the game's own action takes it); the rule gives more of them, not
+  updrafts to a character who has none.
+- After the first, the game no longer offers an updraft, so its on-screen prompt for one stays away; the same button at
+  the same moment still starts the next.
+- **`playerState.updraftUsed`** reads whether the game holds the character's updraft as used, and writes it: `false` gives
+  it back (under a rule, the flight's count starts again), `true` takes it away. Server side; the game replicates it; not
+  saved.
+- **`PlayerStates.InUpdraft` and `EndUpdraft`** (also on `Player`): whether an updraft is lifting the player, and ending
+  it: its action stops and the upward pushes it still had are taken away. The speed the character already has stays.
+  Server side; a joined player's game follows a moment later.
+
+The server's world and the player's own prediction both run the rule, so a player gets it only once their game confirmed
+its hook; until then, and for a player without Kiln, they have the game's one updraft, on the server too. A server without
+the places denies the rule (`EffectiveRules.Denied`: `updraftsUnavailable`), and `Rules.Status().Updrafts` is false. The
+two hooks are in only while some rule set carries the rule. Not yet seen in a running game.
 
 ## Tool tuning
 Since 0.2.0-dev.32.16 (`native/services/rules/tuning.cpp`, the math in `tool_tuning.h`; docs/re/rules.md 4.1). Five more

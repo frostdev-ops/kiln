@@ -537,6 +537,25 @@ hooks:
 The method is Air Time's (Greeneye0, MIT); Air Time changes the code at its places, Kiln only swaps registers there and
 writes the two values. Not seen at runtime.
 
+### 7.5 The updraft: `rules/UpdraftSpent` and `rules/UpdraftStart` **[refl] [dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-updraft.json). The player's action step starts an updraft when jump is pressed
+while hang gliding, the ability allows it and `DynamicLocomotion.flags` bit 0x40 (`IsUpdraftDepleted`, +0xf8) is clear.
+It calls `abilities/StartSequence` with sequence 0 (the game's selector picks by trigger 10 and input 32) and, on the
+same path, sets the bit (`or word [rax+0xf8], 0x40`). The bit is state, not recomputed each step: the only clear found on
+the server is one system's `and word [rax+0xf8], 0xffbf` next to its write of the character's position. Kiln's two mid
+hooks:
+
+| Site | Where | What | client 27410447 | server 27410843 |
+|---|---|---|---|---|
+| `rules/UpdraftSpent` | the test of the bit | rax swapped for a byte of this thread's own that says what the rule allows | `0x2e2c20` | `0xcd5c0` |
+| `rules/UpdraftStart` | the start call's last instructions | for a further updraft: r9d = the updraft's sequence, the trigger 24 (ExternalAbortAndOverride) | `0x2e2f06` | `0xcd8a6` |
+
+A further updraft has to be named: after the first, the selector picks no sequence for the jump press. The number comes
+from kiln.gamedata (`Movement_Tool_HangGlider_Updraft_Skill`). Ending one (`KilnPlayerStateApi.updraft`) resets the
+actor's action and empties the pushes of `keen::ecs::Impulse.impulses` whose `keepAliveMask` is exactly HangGliding
+(1<<37) and which go straight up, the ones Air Time drops to cut an updraft short. The method is Air Time's (Greeneye0,
+MIT). Not seen at runtime.
+
 ## 8. The character's collision step (NoClip) **[refl] [dis] [cap]**
 
 How a character moves in one step, as the program catalog and the disassembly of both exes show it (the per-entity
