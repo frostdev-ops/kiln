@@ -365,7 +365,8 @@ class Runs:
         goes on makes most of its files again as they were."""
         os.makedirs(self.root, exist_ok=True)
         ident = hashlib.sha256(canonical(identity)).hexdigest()[:8]
-        base = re.sub(r"[^A-Za-z0-9_.-]", "-", target)[:60] + f"-{ident}"
+        # short: a step's paths are in it, and some names made from a path have a limit (a socket 107 characters, a mutex of .NET 255)
+        base = re.sub(r"[^A-Za-z0-9_.-]", "-", target)[:30] + f"-{ident}"
         guard = os.open(f"{self.root}/.lock", os.O_RDWR | os.O_CREAT, 0o644)
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)
