@@ -638,7 +638,7 @@ Read `channel.UsesHiddenLines` (asked), `channel.SendsOverHiddenLines` (in use n
 
 **Trust nothing that comes this way.** Another player's game sent it, and any program on their PC can send its own;
 every player's computer gets every line. Send nothing private. A message and its header (the channel's name and version)
-fit 4096 bytes, and a game sends only a few lines a second (about 170 bytes each), so this suits a ping or a small state,
+fit 4096 bytes, and a game sends only a few lines a second (about 150 bytes each), so this suits a ping or a small state,
 not bulk data. A player without the mod sees what the [hidden lines page](services/chat.md#hidden-lines-since-10) says.
 
 ## The contract (dev.27)
