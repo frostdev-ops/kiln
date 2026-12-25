@@ -51,6 +51,27 @@ extern "C" {
  * foreign-hook detection and the hook map. Appended after the v1 functions; v1 callers are unchanged. */
 #define KILN_HOOKS_VERSION 2u
 
+/* One place of a patch group (patch_group below): `n` bytes to write at `address`. `size` is sizeof(KilnPatchItem) of
+ * the caller's header, and the array is stepped by items[0].size. `expected`, when not NULL, is `n` bytes the memory
+ * must hold now for the group to be made (the caller's idea of the original); NULL takes whatever is there. */
+typedef struct KilnPatchItem {
+    uint32_t size;
+    uint32_t reserved; /* 0 */
+    uintptr_t address;
+    const void* bytes;
+    size_t n;
+    const void* expected;
+} KilnPatchItem;
+
+#define KILN_PATCH_GROUP_MAX_ITEMS 64u
+
+/* group_state */
+#define KILN_PATCH_GROUP_NONE 0u        /* no such group (never made, or removed) */
+#define KILN_PATCH_GROUP_OFF 1u         /* the game's own bytes are there */
+#define KILN_PATCH_GROUP_ON 2u          /* every place holds the group's bytes */
+#define KILN_PATCH_GROUP_WAITING_ON 3u  /* asked on: a thread stands in one of the places; nothing is written yet */
+#define KILN_PATCH_GROUP_WAITING_OFF 4u /* asked off: the same, with every place still patched */
+
 /* A detour call in progress. Passed to every detour handler and back to call_original. The handler may change args
  * before calling the original, and may change the return value after. `reserved` is the native chain cursor: do not
  * touch it, just pass the same KilnHookCall* to call_original. */
@@ -247,6 +268,11 @@ typedef struct KilnSig {
 /* detour_typed_checked's refusal (since 0.2.0-dev.29): a thread could not be checked, or stood inside the bytes the
  * first detour on the target replaces; nothing was written. A later attempt may succeed. */
 #define KILN_HOOKS_ERR_UNCHECKED 102
+/* raw_detour_ex: the bytes at the target are not the game's, or the lengths or the brought instructions are unusable
+ * (since 1.0; last_refusal says which) */
+#define KILN_HOOKS_ERR_PROLOGUE 103
+#define KILN_HOOKS_PROLOGUE_REPLACED_MAX 32u
+#define KILN_HOOKS_PROLOGUE_MAX 128u
 
 #define KILN_TYPED_CONTINUE ((uintptr_t)0)
 #define KILN_TYPED_SKIP ((uintptr_t)1)
@@ -540,6 +566,60 @@ typedef struct KilnHooksApi {
      * under a fault guard (KILN_ERR_NOT_FOUND when before or after cannot be read). Any thread, never waits for a turn. */
     KilnResult(KILN_CALL* note_owned)(KilnOwner owner, uintptr_t addr, const void* before, const void* after, size_t n,
                                       uint32_t removal, KilnStr source);
+
+    /* ======== a hook that brings its own first instructions (since 1.0): check header.size covers it ========
+     * raw_detour_ex: raw_detour for a function whose first instructions Kiln cannot move itself (a RIP-relative load or
+     * a short jump the hook rewrote by hand). `replaced_len` is how many bytes of the function's start the detour takes
+     * over (whole instructions of the game's code, at least 5, at most KILN_HOOKS_PROLOGUE_REPLACED_MAX) and `prologue`
+     * is the `prologue_len` bytes (at least 1, at most KILN_HOOKS_PROLOGUE_MAX) that do what they did. Kiln copies them
+     * next to the function and *original runs them; Kiln adds a jump to target + replaced_len after them (never reached
+     * when the bytes jump back themselves). Kiln does not read or check them, so data such as the address of a
+     * `jmp [rip+0]` may be among them. They run from somewhere else, so they must be position-independent (a RIP-relative
+     * operand or a relative jump only when it lands inside them; an absolute `jmp [rip+0] / address` is fine), must hold
+     * no address inside the mod's own module (they stay after the mod is gone, as the detour does), and must leave the
+     * registers and the stack as the replaced instructions would.
+     *
+     * Before anything changes, the `replaced_len` bytes at `target` must be the exe file's (not what another mod or
+     * loader left there): KILN_HOOKS_ERR_PROLOGUE with a reason (last_refusal) otherwise. Only the game's exe (not a
+     * module opened with open_module: it has no file view). The write is checked like mid2_checked's (no thread may
+     * stand in the replaced bytes, and none may be unreadable): KILN_HOOKS_ERR_UNCHECKED and nothing written then; try
+     * again. A thread that is only on its way back into the replaced bytes (a call among them) is not seen.
+     *
+     * A target that already has a Kiln detour keeps it: the hook joins its chain like raw_detour, and the brought bytes
+     * are not used (kiln.log and hooks.json say so). Later links on a target with a brought prologue use it: the first
+     * hook on a target decides what is run. */
+    KilnResult(KILN_CALL* raw_detour_ex)(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                                         void** original, const void* prologue, size_t prologue_len,
+                                         size_t replaced_len, KilnHandle* out);
+
+    /* ======== several code patches switched together (since 1.0): check header.size covers each member ========
+     * patch_group: `count` (1..KILN_PATCH_GROUP_MAX_ITEMS) places, each 1..4096 bytes, as one handle. The group is made
+     * OFF: nothing is written. All or none: a bad item refuses the whole call. Refused (KILN_ERR_UNAVAILABLE, with the
+     * reason and who is there in last_refusal) when a place overlaps another group, a single patch, a Kiln detour or
+     * code a Kiln service protects, and when `expected` differs from the memory. While the group exists no other patch
+     * or group may take these places (kiln.hooks' `write` is not stopped, as for any patch).
+     * The bytes before are kept, and restored when the group is turned off.
+     *
+     * group_set: on != 0 writes every place, 0 puts the old bytes back; every other thread is stopped for it, so no mod
+     * stops threads itself. No thread may stand in the middle of a place: then nothing is written and Kiln tries again by
+     * itself shortly (group_state says WAITING_ON / WAITING_OFF until it is done). Returns KILN_OK either way; it never
+     * waits. Turning on again when already on (and off when off) is KILN_OK. KILN_ERR_NOT_FOUND: no such group;
+     * KILN_ERR_UNAVAILABLE (turning on): the memory is no longer what it was when the group was made, so it stays off.
+     * A thread's return address inside a place is not seen.
+     *
+     * group_state: one of KILN_PATCH_GROUP_* above. Any thread.
+     *
+     * A group ends with revoke(handle) (or unpatch) and with revoke_owner: its places are restored, at once when no
+     * thread is in the way, else by Kiln shortly after (the call does not wait); group_state answers NONE at once and
+     * hooks.json keeps the group as "restoring" until the bytes are back. */
+    KilnResult(KILN_CALL* patch_group)(KilnOwner owner, const KilnPatchItem* items, uint32_t count, KilnHandle* out);
+    KilnResult(KILN_CALL* group_set)(KilnHandle group, uint32_t on);
+    uint32_t(KILN_CALL* group_state)(KilnHandle group);
+
+    /* last_refusal (since 1.0): why the last raw_detour_ex, patch_group or group_set on this thread was refused, with
+     * typed_refusal's buffer rules; empty after a call that succeeded. A patch refused because a patch group holds the
+     * bytes says so here too. */
+    KilnResult(KILN_CALL* last_refusal)(char* buf, size_t cap, size_t* len);
 } KilnHooksApi;
 
 #ifdef __cplusplus
@@ -556,8 +636,14 @@ static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is append
 static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
 static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
 static_assert(offsetof(KilnHooksApi, note_owned) == 344, "note_owned is appended at 344");
-static_assert(sizeof(KilnHooksApi) == 352, "KilnHooksApi is 352 bytes");
+static_assert(offsetof(KilnHooksApi, raw_detour_ex) == 352, "raw_detour_ex is appended at 352");
+static_assert(offsetof(KilnHooksApi, patch_group) == 360, "patch_group is appended at 360");
+static_assert(offsetof(KilnHooksApi, group_set) == 368, "group_set is appended at 368");
+static_assert(offsetof(KilnHooksApi, group_state) == 376, "group_state is appended at 376");
+static_assert(offsetof(KilnHooksApi, last_refusal) == 384, "last_refusal is appended at 384");
+static_assert(sizeof(KilnHooksApi) == 392, "KilnHooksApi is 392 bytes");
 static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
+static_assert(sizeof(KilnPatchItem) == 40, "KilnPatchItem is 40 bytes");
 #else
 _Static_assert(offsetof(KilnHooksApi, read_original) == 296, "read_original is appended at 296");
 _Static_assert(offsetof(KilnHooksApi, code_state) == 304, "code_state is appended at 304");
@@ -566,8 +652,14 @@ _Static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is appen
 _Static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
 _Static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
 _Static_assert(offsetof(KilnHooksApi, note_owned) == 344, "note_owned is appended at 344");
-_Static_assert(sizeof(KilnHooksApi) == 352, "KilnHooksApi is 352 bytes");
+_Static_assert(offsetof(KilnHooksApi, raw_detour_ex) == 352, "raw_detour_ex is appended at 352");
+_Static_assert(offsetof(KilnHooksApi, patch_group) == 360, "patch_group is appended at 360");
+_Static_assert(offsetof(KilnHooksApi, group_set) == 368, "group_set is appended at 368");
+_Static_assert(offsetof(KilnHooksApi, group_state) == 376, "group_state is appended at 376");
+_Static_assert(offsetof(KilnHooksApi, last_refusal) == 384, "last_refusal is appended at 384");
+_Static_assert(sizeof(KilnHooksApi) == 392, "KilnHooksApi is 392 bytes");
 _Static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
+_Static_assert(sizeof(KilnPatchItem) == 40, "KilnPatchItem is 40 bytes");
 #endif
 
 #endif /* KILN_HOOKS_H */

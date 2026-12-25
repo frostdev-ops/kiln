@@ -24,11 +24,15 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "nlohmann/json.hpp"
 
 #include "../common.h"
 #include "../image.h"
@@ -104,6 +108,22 @@ R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept
     } while (0)
 
 // ---- memory ----
+// Why this thread's last raw_detour_ex, patch, patch_group or group_set was refused (last_refusal).
+std::string& refusal_text() {
+    static thread_local std::string text;
+    return text;
+}
+
+// How kiln.log and a refusal name an address: "rva 0x..." in the game exe.
+std::string place_text(uintptr_t addr) {
+    char at[32];
+    if (addr >= image().base && addr - image().base < image().size)
+        std::snprintf(at, sizeof at, "rva 0x%llx", static_cast<unsigned long long>(addr - image().base));
+    else
+        std::snprintf(at, sizeof at, "0x%llx", static_cast<unsigned long long>(addr));
+    return at;
+}
+
 bool poke(uintptr_t addr, const void* bytes, size_t n) {
     if (!addr || n == 0) return false;
     DWORD old = 0;
@@ -340,7 +360,16 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         // refused.
         if (!reg::owner_alive(owner)) return KILN_ERR_REVOKED;
         auto code_guard = code::registry().lock();
+        refusal_text().clear();
         if (protected_refusal("patch", owner, addr, n)) return KILN_ERR_UNAVAILABLE;
+        if (const auto* held = code::registry().reserved_overlap_locked(addr, n)) {  // a patch group's place (1.0)
+            refusal_text() = "a patch group of " + held->holder + " holds some of the bytes at " + place_text(addr);
+            static std::set<uintptr_t> logged;  // under g_mutex
+            if (logged.size() < 4096 && logged.insert(addr).second)
+                KLOG_W("hooks: patch by %s refused, nothing written: %s", reg::owner_name(owner).c_str(),
+                       refusal_text().c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
         if (!seh::copy(original.data(), reinterpret_cast<const void*>(addr), n)) return KILN_ERR_NOT_FOUND;
         if (!seh::copy(installed.data(), bytes, n)) return KILN_ERR_INTERNAL;
         // Everything that can fail to allocate is done before the bytes change.
@@ -396,7 +425,403 @@ size_t restore_gate_patches(KilnOwner owner) {
 }
 namespace {
 
-KilnResult KILN_CALL h_unpatch(KilnHandle h) { return unpatch_bytes(h, "unpatched"); }
+// ---- patch groups (patch_group, group_set, group_state; 1.0) ----
+// A group's places are held in code::registry() while it exists (no other patch, group or new detour takes them); what
+// stands on them is recorded there while it is on, as a patch's bytes are. Everything here is under g_mutex, then the
+// code lock. Nothing runs until a group is switched: no timer, no thread stop.
+struct GroupPlace {
+    uintptr_t address = 0;
+    std::vector<uint8_t> original, installed;
+};
+struct Group {
+    KilnHandle handle = 0;
+    KilnOwner owner = 0;
+    std::string holder;                  // the owner's name, kept after it goes
+    std::vector<GroupPlace> places;      // sorted by address, none overlapping another
+    uint64_t hold = 0;                   // code::registry()'s reservation
+    std::vector<uint64_t> records;       // ... and its records, while on
+    std::vector<KilnHandle> rows;        // the Native tier's rows, while on
+    bool on = false, want = false;
+    bool removed = false;                // revoked: turned off, then dropped
+    const char* outcome = "unpatched";   // what the Native tier is told when it is turned off
+    uint32_t tries = 0;                  // tries that found a thread in the way
+};
+std::vector<std::unique_ptr<Group>>& groups() {
+    static auto& g = *new std::vector<std::unique_ptr<Group>>;
+    return g;
+}
+constexpr uint32_t kGroupLogTries = 20;    // about 6 s of waiting: one line
+constexpr uint32_t kGroupForceTries = 40;  // a removal then writes although a thread cannot be checked (never one seen inside)
+
+// One place switched: told to the Native tier once no lock is held.
+struct TierNote {
+    bool on = false;
+    KilnOwner owner = 0;
+    KilnHandle row = 0;
+    const char* outcome = "";
+    GroupPlace place;
+};
+void tell_tier(const std::vector<TierNote>& notes) {
+    const NativeTier* t = tier();
+    if (!t) return;
+    static std::atomic<bool> once{false};
+    guarded("patch group record", once, static_cast<KilnResult>(KILN_OK), [&]() -> KilnResult {
+        for (const TierNote& n : notes) {
+            if (n.on)
+                t->patched(n.owner, n.place.address, n.place.original.data(), n.place.installed.data(),
+                           n.place.installed.size(), n.row);
+            else
+                t->restored(n.row, n.outcome);
+        }
+        return KILN_OK;
+    });
+}
+
+Group* find_group_locked(KilnHandle h) {
+    for (auto& g : groups())
+        if (g->handle == h) return g.get();
+    return nullptr;
+}
+
+enum class Switched { done, busy, changed, failed };
+
+// g_mutex held. Writes what the group is asked to be, with the other threads stopped, or nothing.
+Switched switch_locked(Group& g, bool even_unchecked, std::vector<TierNote>& notes, chain::SpanWrite& w) {
+    if (g.on == g.want) return Switched::done;
+    const bool on = g.want;
+    const size_t n = g.places.size();
+    // Places that touch are written as one span, so no thread is let stand between two of them.
+    std::vector<uintptr_t> starts;
+    std::vector<std::vector<uint8_t>> bytes;
+    for (const GroupPlace& p : g.places) {
+        const std::vector<uint8_t>& b = on ? p.installed : p.original;
+        if (!starts.empty() && starts.back() + bytes.back().size() == p.address)
+            bytes.back().insert(bytes.back().end(), b.begin(), b.end());
+        else
+            starts.push_back(p.address), bytes.push_back(b);
+    }
+    std::vector<chain::CodeSpan> spans;
+    for (size_t i = 0; i < starts.size(); ++i) spans.push_back({starts[i], bytes[i].data(), bytes[i].size()});
+    // Everything that can fail to allocate is done before a byte changes.
+    std::vector<TierNote> mine(n);
+    for (size_t i = 0; i < n; ++i) mine[i].place = g.places[i];
+    std::vector<uint64_t> records;
+    records.reserve(n);
+    notes.reserve(notes.size() + n);
+
+    auto code_guard = code::registry().lock();
+    if (on) {  // only what was there when the group was made is written over (a later writer's bytes are not lost)
+        std::vector<uint8_t> now;
+        for (const GroupPlace& p : g.places) {
+            now.resize(p.original.size());
+            if (!seh::copy(now.data(), reinterpret_cast<const void*>(p.address), now.size()) || now != p.original)
+                return Switched::changed;
+        }
+        for (const GroupPlace& p : g.places)  // recorded before the bytes change (hooks_code.h add_locked)
+            records.push_back(code::registry().add_locked(p.address, p.original, p.installed, true));
+    } else {
+        for (const uint64_t token : g.records) code::registry().remove_locked(token);
+    }
+    w = chain::write_spans_stopped(spans.data(), spans.size(), even_unchecked);
+    if (!w.written) {
+        if (on) {
+            for (const uint64_t token : records) code::registry().remove_locked(token);
+        } else {
+            g.records.clear();
+            for (const GroupPlace& p : g.places)
+                g.records.push_back(code::registry().add_locked(p.address, p.original, p.installed, true));
+        }
+        return w.protect_failed ? Switched::failed : Switched::busy;
+    }
+    g.on = on;
+    g.tries = 0;
+    if (on) {
+        g.records.swap(records);
+        g.rows.clear();
+        for (size_t i = 0; i < n; ++i) {
+            const KilnHandle row = g_next_handle.fetch_add(1);
+            g.rows.push_back(row);
+            mine[i].on = true, mine[i].owner = g.owner, mine[i].row = row;
+        }
+    } else {
+        g.records.clear();
+        for (size_t i = 0; i < n && i < g.rows.size(); ++i) mine[i].row = g.rows[i], mine[i].outcome = g.outcome;
+        g.rows.clear();
+    }
+    for (TierNote& note : mine) notes.push_back(std::move(note));
+    KLOG_I("hooks: patch group %llu of %s turned %s: %zu place(s), the other threads stood still for %.2f ms",
+           static_cast<unsigned long long>(g.handle), g.holder.c_str(), on ? "on" : "off", n, w.stopped_ms);
+    return Switched::done;
+}
+
+// g_mutex held. One try at what the group is asked to be. True: nothing is left to do.
+bool try_group_locked(Group& g, std::vector<TierNote>& notes) {
+    // A removal does not wait for ever for a thread Kiln cannot read; a thread seen inside a place is always waited for.
+    const bool even_unchecked = g.removed && g.tries >= kGroupForceTries;
+    chain::SpanWrite w;
+    const Switched r = switch_locked(g, even_unchecked, notes, w);
+    const auto handle = static_cast<unsigned long long>(g.handle);
+    if (r == Switched::done) {
+        if (even_unchecked && w.unchecked)
+            KLOG_W("hooks: patch group %llu of %s was put back although %u thread(s) could not be checked", handle,
+                   g.holder.c_str(), w.unchecked);
+        return true;
+    }
+    if (g.want && (r == Switched::changed || r == Switched::failed)) {
+        KLOG_W("hooks: patch group %llu of %s stays off: %s", handle, g.holder.c_str(),
+               r == Switched::changed ? "the memory is no longer what it was when the group was made"
+                                      : "a place's page cannot be made writable");
+        g.want = false;
+        return true;
+    }
+    if (++g.tries == kGroupLogTries)  // putting the old bytes back is tried until it works
+        KLOG_W("hooks: patch group %llu of %s still waits to be turned %s: %u thread(s) stand in a place, %u cannot be "
+               "checked%s", handle, g.holder.c_str(), g.want ? "on" : "off", w.inside, w.unchecked,
+               w.protect_failed ? ", and a page cannot be made writable" : "");
+    return false;
+}
+
+// g_mutex held. Forgets a removed group whose places are the game's own again.
+void drop_group_locked(const Group* g) {
+    {
+        auto code_guard = code::registry().lock();
+        code::registry().release_reservations_locked(g->hold);
+    }
+    auto& all = groups();
+    all.erase(std::remove_if(all.begin(), all.end(), [&](const auto& x) { return x.get() == g; }), all.end());
+}
+
+// The retry timer of groups that wait (1, 2, 4, ... 500 ms). Under g_mutex.
+HANDLE g_group_timer = nullptr;
+uint32_t g_group_timer_ms = 0;  // what the armed timer waits; 0: none is armed
+uint32_t retry_ms(uint32_t tries) { return tries < 9 ? 1u << tries : 500u; }
+void CALLBACK on_group_timer(PVOID, BOOLEAN);
+void arm_group_timer_locked(uint32_t ms) {
+    if (g_group_timer_ms && g_group_timer_ms <= ms) return;
+    if (g_group_timer) DeleteTimerQueueTimer(nullptr, g_group_timer, nullptr), g_group_timer = nullptr;  // never waits
+    g_group_timer_ms =
+        CreateTimerQueueTimer(&g_group_timer, nullptr, &on_group_timer, nullptr, ms, 0, WT_EXECUTEONLYONCE) ? ms : 0;
+}
+
+void retry_groups() {
+    std::vector<TierNote> notes;
+    {
+        std::lock_guard lock(g_mutex);
+        g_group_timer_ms = 0;
+        uint32_t next = 0;
+        for (size_t i = groups().size(); i-- > 0;) {
+            Group& g = *groups()[i];
+            if (g.on == g.want && !g.removed) continue;
+            if (try_group_locked(g, notes)) {
+                if (g.removed) drop_group_locked(&g);
+                continue;
+            }
+            const uint32_t ms = retry_ms(g.tries);
+            next = next ? std::min(next, ms) : ms;
+        }
+        if (next) arm_group_timer_locked(next);
+    }
+    tell_tier(notes);
+    if (!notes.empty()) mark_map_dirty();
+}
+void CALLBACK on_group_timer(PVOID, BOOLEAN) {
+    static std::atomic<bool> once{false};
+    guarded("the patch group timer", once, false, [] {
+        retry_groups();
+        return true;
+    });
+}
+
+// g_mutex held. Takes a group down: at once when no thread is in the way, else by the timer; nothing waits.
+void remove_group_locked(Group& g, const char* outcome, std::vector<TierNote>& notes) {
+    g.removed = true;
+    g.want = false;
+    g.tries = 0;
+    g.outcome = outcome;
+    if (try_group_locked(g, notes))
+        drop_group_locked(&g);
+    else
+        arm_group_timer_locked(retry_ms(g.tries));
+}
+
+bool remove_group(KilnHandle h) {
+    std::vector<TierNote> notes;
+    {
+        std::lock_guard lock(g_mutex);
+        Group* g = find_group_locked(h);
+        if (!g || g->removed) return false;
+        remove_group_locked(*g, "unpatched", notes);
+    }
+    tell_tier(notes);
+    mark_map_dirty();
+    return true;
+}
+
+KilnResult patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t count, KilnHandle* out) {
+    std::string& why = refusal_text();
+    why.clear();
+    const auto refuse = [&](KilnResult rc, std::string text) {
+        why = std::move(text);
+        static std::mutex m;
+        static std::map<KilnOwner, uint64_t> refused;  // logged at the 1st, 2nd, 4th, ... refusal of one owner
+        uint64_t times = 0;
+        {
+            std::lock_guard lock(m);
+            times = ++refused[owner];
+        }
+        if (code::Registry::log_refusal(times))
+            KLOG_W("hooks: patch group of %s refused, nothing written: %s", reg::owner_name(owner).c_str(), why.c_str());
+        return rc;
+    };
+    if (!out || !items || !count || count > KILN_PATCH_GROUP_MAX_ITEMS)
+        return refuse(KILN_ERR_INVALID_ARGUMENT, "a group takes 1 to " + std::to_string(KILN_PATCH_GROUP_MAX_ITEMS) +
+                                                     " places, their array and a handle to fill");
+    uint32_t stride = 0;
+    if (!seh::copy(&stride, &items[0].size, sizeof stride) || stride < sizeof(KilnPatchItem))
+        return refuse(KILN_ERR_INVALID_ARGUMENT, "items[0].size is not the size of a KilnPatchItem");
+    struct Asked {
+        GroupPlace place;
+        std::vector<uint8_t> expected;
+    };
+    std::vector<Asked> asked(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const std::string which = "place " + std::to_string(i);
+        KilnPatchItem it{};
+        if (!seh::copy(&it, reinterpret_cast<const uint8_t*>(items) + size_t{i} * stride, sizeof it))
+            return refuse(KILN_ERR_INVALID_ARGUMENT, which + " cannot be read");
+        if (!it.address || !it.bytes || !it.n || it.n > 4096 || it.address + it.n < it.address)
+            return refuse(KILN_ERR_INVALID_ARGUMENT, which + " needs an address, its bytes and a length of 1 to 4096");
+        asked[i].place.address = it.address;
+        asked[i].place.installed.resize(it.n);
+        if (!seh::copy(asked[i].place.installed.data(), it.bytes, it.n))
+            return refuse(KILN_ERR_INVALID_ARGUMENT, which + ": its bytes cannot be read");
+        if (it.expected) {
+            asked[i].expected.resize(it.n);
+            if (!seh::copy(asked[i].expected.data(), it.expected, it.n))
+                return refuse(KILN_ERR_INVALID_ARGUMENT, which + ": its expected bytes cannot be read");
+        }
+    }
+    std::sort(asked.begin(), asked.end(),
+              [](const Asked& a, const Asked& b) { return a.place.address < b.place.address; });
+    for (size_t i = 1; i < asked.size(); ++i)
+        if (asked[i].place.address - asked[i - 1].place.address < asked[i - 1].place.installed.size())
+            return refuse(KILN_ERR_INVALID_ARGUMENT,
+                          "two of its places overlap at " + place_text(asked[i].place.address));
+    // Kiln's hooks on these places, by name (the chain mutex, taken before the patch mutex and never inside it).
+    std::vector<std::string> hooked;
+    for (const Asked& a : asked) hooked.push_back(chain::detour_over(a.place.address, a.place.installed.size()));
+
+    std::lock_guard lock(g_mutex);
+    if (!reg::owner_alive(owner)) return refuse(KILN_ERR_REVOKED, "the owner is gone");
+    auto code_guard = code::registry().lock();
+    auto& registry = code::registry();
+    for (size_t i = 0; i < asked.size(); ++i) {
+        GroupPlace& p = asked[i].place;
+        const size_t n = p.installed.size();
+        const std::string at = place_text(p.address);
+        if (protected_refusal("patch_group", owner, p.address, n))
+            return refuse(KILN_ERR_UNAVAILABLE, at + " is code a Kiln service protects for an engine call");
+        if (const auto* held = registry.reserved_overlap_locked(p.address, n))
+            return refuse(KILN_ERR_UNAVAILABLE, at + " is already in a patch group of " + held->holder);
+        for (const Patch& x : patches())
+            if (x.addr < p.address + n && p.address < x.addr + x.original.size())
+                return refuse(KILN_ERR_UNAVAILABLE, at + " is already patched by " + reg::owner_name(x.owner));
+        if (!hooked[i].empty())
+            return refuse(KILN_ERR_UNAVAILABLE, "a Kiln hook is on " + at + ": " + hooked[i]);
+        if (registry.recorded_over_locked(p.address, n))
+            return refuse(KILN_ERR_UNAVAILABLE, "a Kiln hook or patch is on " + at);
+        p.original.resize(n);
+        if (!seh::copy(p.original.data(), reinterpret_cast<const void*>(p.address), n))
+            return refuse(KILN_ERR_NOT_FOUND, "the memory at " + at + " cannot be read");
+        if (!asked[i].expected.empty() && asked[i].expected != p.original)
+            return refuse(KILN_ERR_UNAVAILABLE, "the memory at " + at + " is not what the place expects");
+    }
+    auto g = std::make_unique<Group>();
+    g->handle = g_next_handle.fetch_add(1);
+    g->owner = owner;
+    g->holder = reg::owner_name(owner);
+    for (Asked& a : asked) g->places.push_back(std::move(a.place));
+    g->records.reserve(count);
+    g->rows.reserve(count);
+    groups().reserve(groups().size() + 1);
+    g->hold = registry.new_token_locked();
+    for (const GroupPlace& p : g->places) registry.reserve_locked(g->hold, p.address, p.original.size(), g->holder);
+    *out = g->handle;
+    KLOG_I("hooks: patch group %llu of %s: %u place(s), off", static_cast<unsigned long long>(g->handle),
+           g->holder.c_str(), count);
+    groups().push_back(std::move(g));
+    mark_map_dirty();
+    return KILN_OK;
+}
+
+KilnResult group_set(KilnHandle h, bool on) {
+    std::string& why = refusal_text();
+    why.clear();
+    std::vector<TierNote> notes;
+    KilnResult rc = KILN_OK;
+    {
+        std::lock_guard lock(g_mutex);
+        Group* g = find_group_locked(h);
+        if (!g || g->removed) {
+            why = "there is no such patch group";
+            return KILN_ERR_NOT_FOUND;
+        }
+        if (g->want == on) return KILN_OK;  // there already, or the timer is at it
+        g->want = on;
+        g->tries = 0;
+        if (!try_group_locked(*g, notes)) {
+            arm_group_timer_locked(retry_ms(g->tries));
+        } else if (g->on != on) {
+            why = "the memory is no longer what it was when the group was made, or a page cannot be written; the group "
+                  "stays off";
+            rc = KILN_ERR_UNAVAILABLE;
+        }
+    }
+    tell_tier(notes);
+    mark_map_dirty();
+    return rc;
+}
+
+KilnResult KILN_CALL h_patch_group(KilnOwner owner, const KilnPatchItem* items, uint32_t count, KilnHandle* out) {
+    KILN_GUARD("patch_group", KILN_ERR_INTERNAL, return patch_group(owner, items, count, out););
+}
+KilnResult KILN_CALL h_group_set(KilnHandle group, uint32_t on) {
+    KILN_GUARD("group_set", KILN_ERR_INTERNAL, return group_set(group, on != 0););
+}
+uint32_t KILN_CALL h_group_state(KilnHandle group) {
+    static std::atomic<bool> once{false};
+    return guarded("group_state", once, static_cast<uint32_t>(KILN_PATCH_GROUP_NONE), [&]() -> uint32_t {
+        std::lock_guard lock(g_mutex);
+        const Group* g = find_group_locked(group);
+        if (!g || g->removed) return KILN_PATCH_GROUP_NONE;
+        if (g->on == g->want) return g->on ? KILN_PATCH_GROUP_ON : KILN_PATCH_GROUP_OFF;
+        if (!g_group_timer_ms) arm_group_timer_locked(retry_ms(g->tries));  // a timer that could not be made before
+        return g->want ? KILN_PATCH_GROUP_WAITING_ON : KILN_PATCH_GROUP_WAITING_OFF;
+    });
+}
+
+// hooks.json "patchGroups" (only while a group exists).
+void groups_map_section(void* json, const char*) {
+    auto& doc = *static_cast<nlohmann::ordered_json*>(json);
+    std::lock_guard lock(g_mutex);
+    if (groups().empty()) return;
+    auto list = nlohmann::ordered_json::array();
+    for (const auto& g : groups()) {
+        nlohmann::ordered_json row, places = nlohmann::ordered_json::array();
+        row["owner"] = g->holder;
+        row["state"] = g->removed ? "restoring"
+                       : g->on == g->want ? (g->on ? "on" : "off")
+                                          : (g->want ? "waiting on" : "waiting off");
+        for (const GroupPlace& p : g->places) places.push_back({{"at", place_text(p.address)}, {"bytes", p.original.size()}});
+        row["places"] = std::move(places);
+        list.push_back(std::move(row));
+    }
+    doc["patchGroups"] = std::move(list);
+}
+
+KilnResult KILN_CALL h_unpatch(KilnHandle h) {
+    KILN_GUARD("unpatch", KILN_ERR_INTERNAL, return remove_group(h) ? KILN_OK : unpatch_bytes(h, "unpatched"););
+}
 
 // ---- modules opened for hooks (open_module, since 0.2.0-dev.29.19) ----
 // A hook may go into the game's image, or into the executable sections of a module a caller opened: another mod's DLL
@@ -587,6 +1012,58 @@ KilnResult KILN_CALL h_raw_detour(KilnOwner owner, uintptr_t target, const KilnH
     KILN_GUARD("raw_detour", KILN_ERR_INTERNAL, return chain::install_raw(owner, target, order_of(order), fn, original, out););
 }
 
+KilnResult copy_text(const std::string& text, char* buf, size_t cap, size_t* len) {
+    if (len) *len = text.size();
+    if (!buf || cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, text.data(), text.size());
+    buf[text.size()] = 0;
+    return KILN_OK;
+}
+
+// The name of an owner of a single patch over some byte of [addr, addr + n), or "".
+std::string patch_owner_over(uintptr_t addr, size_t n) {
+    std::lock_guard lock(g_mutex);
+    for (const Patch& p : patches())
+        if (p.addr < addr + n && addr < p.addr + p.original.size()) return reg::owner_name(p.owner);
+    return {};
+}
+
+KilnResult KILN_CALL h_raw_detour_ex(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn,
+                                     void** original, const void* prologue, size_t prologue_len, size_t replaced_len,
+                                     KilnHandle* out) {
+    KILN_GUARD("raw_detour_ex", KILN_ERR_INTERNAL, {
+        std::string& why = refusal_text();
+        why.clear();
+        if (!fn || !prologue) {
+            why = !fn ? "no handler" : "no instructions brought";
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
+        chain::Brought b;
+        b.replaced = replaced_len;
+        if (prologue_len && prologue_len <= KILN_HOOKS_PROLOGUE_MAX) {  // else the engine refuses the empty copy
+            b.prologue.resize(prologue_len);
+            if (!seh::copy(b.prologue.data(), prologue, prologue_len)) {
+                why = "the brought instructions cannot be read";
+                return KILN_ERR_INVALID_ARGUMENT;
+            }
+        } else {
+            why = "prologue_len is " + std::to_string(prologue_len) + ": it must be 1 to " +
+                  std::to_string(KILN_HOOKS_PROLOGUE_MAX);
+            return static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE);
+        }
+        const KilnResult rc = chain::install_raw_ex(owner, target, order_of(order), fn, b, original, out, &why);
+        if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE)) {
+            const std::string patcher = patch_owner_over(target, replaced_len);
+            if (!patcher.empty()) why += " (a patch of " + patcher + " is there)";
+        }
+        return rc;
+    });
+}
+
+KilnResult KILN_CALL h_last_refusal(char* buf, size_t cap, size_t* len) {
+    KILN_GUARD("last_refusal", KILN_ERR_INTERNAL, return copy_text(refusal_text(), buf, cap, len););
+}
+
 uintptr_t KILN_CALL h_caller(KilnHandle h) { return chain::caller_of(h); }
 
 KilnResult KILN_CALL h_detour2(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, uint32_t arg_count,
@@ -636,14 +1113,6 @@ int sig_positions(const KilnSig* sig) {
 std::string& typed_refusal_text() {
     static thread_local std::string text;
     return text;
-}
-
-KilnResult copy_text(const std::string& text, char* buf, size_t cap, size_t* len) {
-    if (len) *len = text.size();
-    if (!buf || cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
-    std::memcpy(buf, text.data(), text.size());
-    buf[text.size()] = 0;
-    return KILN_OK;
 }
 
 // The descriptor against the function's code (chapter 06b §4.3, §9.7). KILN_OK when the hook may be installed.
@@ -801,6 +1270,8 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
     static std::atomic<bool> once{false};
     size_t removed = guarded("revoke_owner", once, size_t{0}, [&] { return chain::revoke_owner(owner); });
     std::vector<KilnHandle> restored;
+    std::vector<TierNote> notes;
+    bool had_groups = false;
     {
         std::lock_guard lock(g_mutex);
         // Newest first: an owner's patch over another of its own holds that one's bytes as its original, and an owner whose
@@ -812,9 +1283,22 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
             restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
             ++removed;
         }
+        static std::atomic<bool> once_groups{false};
+        guarded("revoke_owner's patch groups", once_groups, false, [&] {
+            for (size_t i = groups().size(); i-- > 0;) {
+                Group& g = *groups()[i];
+                if (g.owner != owner || g.removed) continue;
+                had_groups = true;
+                ++removed;
+                remove_group_locked(g, "restored", notes);
+            }
+            return true;
+        });
     }
     if (const NativeTier* t = tier())  // their raw entries close (the Gate's report: restored)
         for (KilnHandle h : restored) t->restored(h, "restored");
+    tell_tier(notes);
+    if (had_groups) mark_map_dirty();
     if (removed) KLOG_I("hooks: revoked %zu hook(s)/patch(es) of owner %llu", removed,
                         static_cast<unsigned long long>(owner));
     return KILN_OK;
@@ -1004,6 +1488,13 @@ const KilnHooksApi kTable = {
     &h_read_owned,
     // a hosted loader's own writes through the Gate (0.2.0-dev.32 round 3, G5b)
     &h_note_owned,
+    // a hook that brings its own first instructions (1.0)
+    &h_raw_detour_ex,
+    // several patches switched together (1.0)
+    &h_patch_group,
+    &h_group_set,
+    &h_group_state,
+    &h_last_refusal,
 };
 
 std::mutex g_ready_mutex;
@@ -1038,7 +1529,9 @@ bool ensure_ready() {
     env.image_hi = image().base + image().size;
     env.game_dir = u8(paths().game);
     env.changed = &map_changed;
-    return chain::init(env);
+    if (!chain::init(env)) return false;
+    chain::add_map_extension(&groups_map_section);
+    return true;
 }
 
 void write_map(const char* phase) {

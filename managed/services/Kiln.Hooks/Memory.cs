@@ -75,10 +75,68 @@ public static unsafe class Memory
         int rc;
         fixed (byte* p = bytes) rc = t->Patch(mod.Owner, address, p, (nuint)bytes.Length, &native);
         if (rc != HooksNative.Ok)
-            throw new InvalidOperationException($"Memory.Patch at 0x{address:X}: {HooksNative.Describe(rc)}");
+        {
+            // a place a patch group holds says who has it (1.0); the reason is this call's only for "unavailable"
+            var groups = HooksNative.Groups;
+            var why = rc == HooksNative.Unavailable && groups != null ? HooksNative.Refusal(groups, rc) : HooksNative.Describe(rc);
+            throw new InvalidOperationException($"Memory.Patch at 0x{address:X}: {why}");
+        }
         HooksGate.Track(mod);
         mod.Log.Info($"hooks: patched {bytes.Length} byte(s) at 0x{address:X}");
         return new HookHandle(0, native);
+    }
+
+    /// <summary>Makes a patch group: several places switched together, all or none. It is off until
+    /// <see cref="Kiln.PatchGroup.Set"/> switches it on, and making it writes nothing. The places are the group's until it
+    /// is removed or the mod unloads: another group, a <see cref="Patch"/> or a new hook on one of them is refused and told
+    /// who has it. Since 1.0.</summary>
+    /// <exception cref="ArgumentException">No places, more than 64, or a null one.</exception>
+    /// <exception cref="InvalidOperationException">Refused, with the reason: a place is taken by another group or patch,
+    /// is under a Kiln hook, overlaps another place, cannot be read or does not hold the expected bytes. Nothing is
+    /// written and no place is taken.</exception>
+    public static PatchGroup PatchGroup(params PatchPlace[] places)
+    {
+        ArgumentNullException.ThrowIfNull(places);
+        if (places.Length == 0 || places.Length > HooksNative.PatchGroupMaxItems)
+            throw new ArgumentException($"a group takes 1 to {HooksNative.PatchGroupMaxItems} places", nameof(places));
+        var total = 0;
+        foreach (var place in places)
+        {
+            if (place == null) throw new ArgumentException("a place is null", nameof(places));
+            total += place.Bytes.Length + (place.Expected?.Length ?? 0);
+        }
+        var mod = HooksGate.RequireMod("Memory.PatchGroup");
+        var t = HooksNative.RequireGroups("Memory.PatchGroup");
+        // one buffer for every place's bytes and expected bytes, pinned once
+        var data = new byte[total];
+        var items = new HooksNative.PatchItemRaw[places.Length];
+        ulong native = 0;
+        int rc;
+        fixed (byte* p = data)
+        {
+            var at = 0;
+            for (var i = 0; i < places.Length; i++)
+            {
+                var place = places[i];
+                items[i].Size = (uint)sizeof(HooksNative.PatchItemRaw);
+                items[i].Address = place.Address;
+                items[i].N = (nuint)place.Bytes.Length;
+                items[i].Bytes = p + at;
+                place.Bytes.Span.CopyTo(data.AsSpan(at));
+                at += place.Bytes.Length;
+                if (place.Expected is not { } expected) continue;
+                items[i].Expected = p + at;
+                expected.Span.CopyTo(data.AsSpan(at));
+                at += expected.Length;
+            }
+            fixed (HooksNative.PatchItemRaw* list = items)
+                rc = t->PatchGroup(mod.Owner, list, (uint)items.Length, &native);
+        }
+        if (rc != HooksNative.Ok)
+            throw new InvalidOperationException($"Memory.PatchGroup: {HooksNative.Refusal(t, rc)}");
+        HooksGate.Track(mod);
+        mod.Log.Info($"hooks: patch group of {places.Length} place(s) made, off");
+        return new PatchGroup(native);
     }
 
     // the mod's own read (a Gate raw view) on a core with read_owned, else the old read
