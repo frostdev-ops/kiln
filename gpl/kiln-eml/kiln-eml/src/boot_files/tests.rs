@@ -174,19 +174,120 @@ fn the_backup_pair_is_read_when_a_loader_patched_the_files() {
     assert_eq!((chosen.index, chosen.resources), (path("kfc"), path("kfc_resources")));
 }
 
+/// `index` with one more chunk of resources: what a loader's own output lists over the files it was built from.
+fn with_one_more_chunk(index: &[u8]) -> Vec<u8> {
+    let number = |at: usize| u32::from_le_bytes(index[at..at + 4].try_into().unwrap()) as usize;
+    let (place, count) = (0x88, number(0x8c));
+    let table = place + number(place);
+    let (from, rows) = (table + 20 * (count - 1), &index[table..table + 20 * count]);
+    let mut more = [number(from), number(from + 4), number(from + 8), number(from + 12), number(from + 16)];
+    (more[0], more[3]) = (more[0] + more[1], more[3] + more[4]);
+    let mut out = index.to_vec();
+    out.extend_from_slice(rows);
+    more.iter().for_each(|&n| out.extend_from_slice(&(n as u32).to_le_bytes()));
+    out[place..place + 4].copy_from_slice(&((index.len() - place) as u32).to_le_bytes());
+    out[place + 4..place + 8].copy_from_slice(&(count as u32 + 1).to_le_bytes());
+    out
+}
+
+#[test]
+fn a_backup_built_over_the_installed_files_is_no_original() {
+    let (dir, _) = game("backup-over");
+    let path = |name: &str| dir.0.join(format!("{STEM}.{name}"));
+    let mut live = std::fs::read(path("kfc")).unwrap();
+    // the synthetic game's second container lists a content it does not have: none, as a real index would say
+    let containers = 0x18 + u32::from_le_bytes(live[0x18..0x1c].try_into().unwrap()) as usize;
+    live[containers + 16 + 8..containers + 32].fill(0);
+    let over = with_one_more_chunk(&live);
+    std::fs::write(path("kfc"), &live).unwrap();
+    std::fs::write(path("kfc.bak"), &over).unwrap();
+    std::fs::copy(path("kfc_resources"), path("kfc_resources.bak")).unwrap();
+    let chosen = archive::files(&dir.0, STEM);
+    assert!(chosen.which.contains("was made from them with changes"), "{}", chosen.which);
+    assert_eq!((chosen.index, chosen.resources), (path("kfc"), path("kfc_resources")));
+    // the other way round, as every loader leaves it: the backup
+    std::fs::write(path("kfc"), &over).unwrap();
+    std::fs::write(path("kfc.bak"), &live).unwrap();
+    let chosen = archive::files(&dir.0, STEM);
+    assert_eq!((chosen.index, chosen.resources), (path("kfc.bak"), path("kfc_resources.bak")));
+}
+
+#[test]
+fn files_that_change_or_do_not_belong_together_are_refused() {
+    let (dir, fixture) = game("mixed");
+    let resources = dir.0.join(format!("{STEM}.kfc_resources"));
+    let bytes = std::fs::read(&resources).unwrap();
+    let line = |query: &str| fixture["answers"].as_array().unwrap().iter().find(|l| l["q"] == query).unwrap();
+
+    // a loader appends to the resource file between the opening and the first read
+    let mut files = open(&dir.0, &fixture);
+    std::fs::write(&resources, [&bytes[..], b"more"].concat()).unwrap();
+    for query in ["item:Material_T1_Wood_Logs", "names:items", "names:resources/keen::ItemInfo", "names:templates/Health"] {
+        let answer = files.query(query);
+        assert!(matches!(&answer, Answer::Unavailable(why) if why.contains("changed while it was read")), "{query}: {answer:?}");
+    }
+    // opened after it, the longer file is as good as any
+    let mut files = open(&dir.0, &fixture);
+    assert_eq!(differs(&mut files, line("item:Material_T1_Wood_Logs")), None);
+    assert_eq!(differs(&mut files, line("names:items")), None);
+
+    // half a copy
+    std::fs::write(&resources, &bytes[..bytes.len() / 2]).unwrap();
+    let why = Archive::open(&archive::files(&dir.0, STEM)).err().unwrap();
+    assert!(why.contains("enshrouded_server.kfc_resources is shorter than enshrouded_server.kfc says"), "{why}");
+
+    // an executable of another build: one type's layout is another
+    std::fs::write(&resources, &bytes).unwrap();
+    let archive = Archive::open(&archive::files(&dir.0, STEM)).unwrap();
+    let item = kinds::fnv1a32(kinds::ITEM);
+    let same: HashMap<u32, u32> = archive.layouts().collect();
+    assert!(same.len() > 5 && same.contains_key(&item));
+    assert_eq!(fits(&archive, STEM, |hash| same.get(&hash).map(|&layout| (kinds::ITEM, layout))), Ok(()));
+    assert_eq!(fits(&archive, STEM, |_| None), Ok(()), "a type the executable does not have is no proof");
+    let why = fits(&archive, STEM, |hash| same.get(&hash).map(|&layout| (kinds::ITEM, layout ^ u32::from(hash == item))));
+    let why = why.unwrap_err();
+    assert!(why.contains("of another version of the game than enshrouded_server.exe (1 kind(s)"), "{why}");
+    assert!(why.contains("keen::ItemInfo is one"), "{why}");
+}
+
+#[test]
+fn with_little_room_the_answers_are_the_same() {
+    let (dir, fixture) = game("little-room");
+    let mut files = open(&dir.0, &fixture);
+    let lines = fixture["answers"].as_array().unwrap();
+    let all: Vec<String> = lines.iter().filter_map(|line| differs(&mut files, line)).collect();
+    assert!(all.is_empty(), "{}", all.join("\n"));
+    let whole = files.held_bytes();
+    // room for some types but not for all: a type used later pushes out another and is read again when it is asked for
+    let mut files = open(&dir.0, &fixture);
+    files.archive.held_max = whole - 1;
+    for line in lines.iter().chain(lines.iter().rev()) {
+        assert_eq!(differs(&mut files, line), None);
+        assert!(files.held_bytes() < whole, "{} of {whole}", files.held_bytes());
+    }
+    assert!(files.held_bytes() > 0);
+}
+
 #[test]
 fn a_damaged_or_missing_game_is_said_and_never_panics() {
     let (dir, fixture) = game("damaged");
     let resources = dir.0.join(format!("{STEM}.kfc_resources"));
-    let bytes = std::fs::read(&resources).unwrap();
-    // cut inside its first chunk
-    std::fs::write(&resources, &bytes[..64]).unwrap();
+    let mut bytes = std::fs::read(&resources).unwrap();
+    // the first chunk is not what was packed
+    bytes[4..64].fill(0x5a);
+    std::fs::write(&resources, &bytes).unwrap();
     let mut files = open(&dir.0, &fixture);
-    let answered: Vec<Answer> = ["item:Material_T1_Wood_Logs", "names:items", "material:StoneRough", "template:x"]
-        .iter()
-        .map(|q| files.query(q))
-        .collect();
-    assert!(answered.iter().all(|a| matches!(a, Answer::Unavailable(why) if why.contains("chunk"))), "{answered:?}");
+    let ask = |files: &mut BootFiles| -> Vec<Answer> {
+        ["item:Material_T1_Wood_Logs", "names:items", "material:StoneRough", "names:resources/keen::ItemInfo"]
+            .iter()
+            .map(|q| files.query(q))
+            .collect()
+    };
+    let answered = ask(&mut files);
+    assert!(answered.iter().all(|a| matches!(a, Answer::Unavailable(why) if why.contains("chunk 0"))), "{answered:?}");
+    let read = files.read_bytes();
+    assert_eq!(ask(&mut files), answered);
+    assert_eq!(files.read_bytes(), read, "a chunk that cannot be read is tried once");
     drop(files);
 
     let why = BootFiles::open(&dir.0, STEM).err().unwrap();

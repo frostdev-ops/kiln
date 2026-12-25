@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use kfc::guid::{Guid, ResourceId};
-use kfc::reflection::TypeRegistry;
+use kfc::reflection::{LookupKey, TypeRegistry};
 use serde_json::Value;
 
 use archive::Archive;
@@ -26,10 +26,8 @@ use walk::{ConfigNames, Graph, Stop, Walker};
 
 pub use table::{KilnEmlBootFilesV1, kiln_eml_boot_files_service};
 
-/// The executable and the archive index are refused above these.
+/// The executable is refused above this.
 const EXE_MAX: u64 = 256 << 20;
-/// `names:templates/<component>` answers kept (kiln.boot's snapshot reader keeps as many).
-const COMPONENTS_KEPT: usize = 64;
 const NOT_FOUND: &str = "not in the game's files";
 
 /// What a query comes to.
@@ -59,7 +57,9 @@ pub struct BootFiles {
     kinds: [Option<Result<Kind, String>>; 4],
     /// Why a kind that is empty has no entries (the game's data is not what the rule reads).
     empty: [Option<String>; 4],
-    components: HashMap<String, Vec<String>>,
+    /// `names:templates/<component>`: the templates (their places in the kind's order) by the types of their own
+    /// components, made for all types at the first such query.
+    components: Option<HashMap<String, Vec<u32>>>,
 }
 
 impl BootFiles {
@@ -75,6 +75,9 @@ impl BootFiles {
         let registry =
             TypeRegistry::load_from_executable(&exe).map_err(|e| format!("{stem}.exe's type list could not be read: {e}"))?;
         let graph = Graph::from_registry(&registry)?;
+        fits(&archive, stem, |hash| {
+            registry.get_by_hash(LookupKey::Qualified(hash)).map(|t| (t.qualified_name.as_str(), t.internal_hash))
+        })?;
         Ok(Self::with(graph, archive, files.which))
     }
 
@@ -86,7 +89,7 @@ impl BootFiles {
             configs: None,
             kinds: [None, None, None, None],
             empty: [None, None, None, None],
-            components: HashMap::new(),
+            components: None,
         }
     }
 
@@ -227,30 +230,37 @@ impl BootFiles {
 
     /// The templates one of whose own components has this type.
     fn templates_with(&mut self, component: &str) -> Result<Vec<String>, String> {
-        if let Some(hit) = self.components.get(component) {
-            return Ok(hit.clone());
+        if self.components.is_none() {
+            self.components = Some(self.templates_by_component()?);
         }
-        let rows: Vec<(String, kinds::Row)> =
-            self.kind(Which::Templates)?.iter().map(|(n, r)| (n.clone(), *r)).collect();
-        self.configs()?;
-        let Some(configs) = &self.configs else { return Err("the impact programs were not read".into()) };
-        let walker = Walker::new(&self.graph, configs);
-        let mut names = Vec::new();
-        for (name, row) in rows {
+        let hits = self.components.as_ref().and_then(|c| c.get(component)).cloned().unwrap_or_default();
+        let names: Vec<&String> = self.kind(Which::Templates)?.keys().collect();
+        Ok(hits.iter().filter_map(|&i| names.get(i as usize).map(|n| n.to_string())).collect())
+    }
+
+    fn templates_by_component(&mut self) -> Result<HashMap<String, Vec<u32>>, String> {
+        let rows: Vec<kinds::Row> = self.kind(Which::Templates)?.values().copied().collect();
+        let no_configs = ConfigNames::new();
+        let walker = Walker::new(&self.graph, &no_configs);
+        let mut templates: HashMap<usize, Vec<u32>> = HashMap::new();
+        for (number, row) in (0..).zip(rows) {
             let Some(list) = self.graph.fields(row.ty).iter().find(|f| f.name == "components").cloned() else {
                 continue;
             };
             let blob = self.archive.read(&row.id)?;
-            let types = walker.variants(self.graph.get(list.ty), &blob, i64::from(list.offset));
-            if types.iter().any(|&t| walk::brief_of(&self.graph.ty(t).name) == component) {
-                names.push(name);
+            for ty in walker.variants(self.graph.get(list.ty), &blob, i64::from(list.offset)) {
+                templates.entry(ty).or_default().push(number);
             }
         }
-        if self.components.len() >= COMPONENTS_KEPT {
-            self.components.clear();
+        let mut by_name: HashMap<String, Vec<u32>> = HashMap::new();
+        for (ty, numbers) in templates {
+            by_name.entry(walk::brief_of(&self.graph.ty(ty).name).to_string()).or_default().extend(numbers);
         }
-        self.components.insert(component.to_string(), names.clone());
-        Ok(names)
+        for numbers in by_name.values_mut() {
+            numbers.sort_unstable();
+            numbers.dedup();
+        }
+        Ok(by_name)
     }
 
     fn resource(&mut self, arg: &str) -> Answer {
@@ -300,15 +310,24 @@ impl BootFiles {
         if ids.is_empty() {
             return Answer::NotFound("no resource of this type in the game's files".into());
         }
-        let name_at = self.graph.hashed(hash).and_then(|t| kinds::name_member(&self.graph, t));
+        let ty = self.graph.hashed(hash);
+        let name_at = ty.and_then(|t| kinds::name_member(&self.graph, t));
+        // no value of these types is read afterwards: their bytes (up to 50 MiB) are not held for one
+        let names_only = ty.is_some_and(|t| kinds::VALUES_NOT_STORED.contains(&self.graph.ty(t).name.as_str()));
         let mut entries: Vec<(String, String, u32)> = Vec::with_capacity(ids.len());
         let mut ordered = ids;
         self.archive.in_stream_order(&mut ordered);
         for id in ordered {
-            let name = match name_at {
-                // a resource that cannot be read has no name; the list stands
-                Some(at) => self.archive.read(&id).map_or(String::new(), |blob| walk::blob_string(&blob, at).into()),
-                None => String::new(),
+            let blob = match name_at {
+                None => Ok(None),
+                Some(_) if names_only => self.archive.read_once(&id).map(|blob| Some(blob.into())),
+                Some(_) => self.archive.read(&id).map(Some),
+            };
+            let name = match (blob, name_at) {
+                (Ok(Some(blob)), Some(at)) => walk::blob_string(&blob, at).to_string(),
+                (Ok(_), _) => String::new(),
+                // a list with some of its names missing would be taken for the game's
+                (Err(why), _) => return Answer::Unavailable(why),
             };
             entries.push((name, walk::guid_text(id.guid().data()), id.part_index()));
         }
@@ -331,6 +350,23 @@ impl BootFiles {
         value.insert("names".into(), Value::from(names));
         value.insert("resources".into(), Value::Array(list));
         answer(NO_GUID, hash, 0, &Value::Object(value).to_string())
+    }
+}
+
+/// The archive was made for this executable: each has a hash of every resource type's layout, and values read by
+/// another layout are wrong without a sign of it. They differ while a server is only half updated.
+fn fits<'a>(archive: &Archive, stem: &str, of_exe: impl Fn(u32) -> Option<(&'a str, u32)>) -> Result<(), String> {
+    let mut other: Vec<&str> = archive
+        .layouts()
+        .filter_map(|(hash, layout)| of_exe(hash).filter(|&(_, exe)| exe != layout).map(|(name, _)| name))
+        .collect();
+    other.sort_unstable();
+    match other.first() {
+        None => Ok(()),
+        Some(first) => Err(format!(
+            "{stem}.kfc is of another version of the game than {stem}.exe ({} kind(s) of data have another layout, {first} is one)",
+            other.len()
+        )),
     }
 }
 
