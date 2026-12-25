@@ -160,3 +160,5 @@ override Kiln.CircleResult.Equals(object? obj) -> bool
 override Kiln.CircleResult.ToString() -> string!
 Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
 static Kiln.Creatures.FootingOf(Kiln.EntityId body) -> Kiln.BodyFooting
+Kiln.CreatureRef.TopSpeed.get -> float?
+Kiln.CreatureRef.TopSpeed.set -> void

@@ -404,6 +404,7 @@ public readonly unsafe partial struct CreatureRef
         CreaturesNative.FeaturesOff => "Features.Disabled",
         CreaturesNative.Home => "Home",
         CreaturesNative.Leash => "Leash",
+        CreaturesNative.TopSpeed => "TopSpeed",
         _ => $"field {field}",
     };
 
@@ -469,6 +470,59 @@ public readonly unsafe partial struct CreatureRef
         get => (float)GetRaw(CreaturesNative.Speed).Number;
         set => SetNumber(CreaturesNative.Speed, value, "SpeedFactor");
     }
+
+    /// <summary>The fastest this creature goes over the ground, in metres a second; null when no mod has set one. Set, its
+    /// sprint is this speed and none of its other speeds is above it (<see cref="SpeedFactor"/> multiplies the result), and a
+    /// jump keeps the speed it was started with instead of dropping to the game's own. It can be above the creature's own
+    /// sprint, and 0 holds it in place.
+    /// <para>It is the calling mod's: null takes it back, and it ends when the mod unloads, when the creature dies or goes, and
+    /// on <see cref="Reset"/>. With two mods the newest counts, then the one before. The read is the one that counts, whoever
+    /// set it. Since 1.0.</para>
+    /// <para>A speed beyond 30 m/s is used, with one warning. A flight ordered without a speed of its own takes the creature's
+    /// run speed, so a top speed below that slows it too. Not yet seen in the game: how a jump looks at speed.</para></summary>
+    /// <exception cref="ArgumentOutOfRangeException">Below 0, or no number.</exception>
+    /// <exception cref="NotSupportedException">The entity has no speeds of its own (a prop, a part). A
+    /// <see cref="KilnUnavailableException"/>: the native kiln.creatures is older than 1.0. Nothing is changed then.</exception>
+    [TickThreadOnly]
+    [RequiresCapability("kiln.creatures")]
+    public float? TopSpeed
+    {
+        get
+        {
+            var t = Creatures.Tick("CreatureRef");
+            var v = new CreaturesNative.Value();
+            var rc = t->Get(Entity.Value, CreaturesNative.TopSpeed, 0, &v);
+            if (rc == CreaturesNative.InvalidArgument) throw OlderTopSpeed();
+            Creatures.Check(rc, rc == CreaturesNative.Unavailable ? Unreadable(CreaturesNative.TopSpeed, 0) : $"entity {Entity}: read TopSpeed");
+            return v.Number < 0 ? null : (float)v.Number;
+        }
+        set
+        {
+            if (value is { } speed && !(speed >= 0 && speed <= float.MaxValue))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "a top speed is 0 m/s or more");
+            if (Creatures.IsLate(_owner, "CreatureRef.TopSpeed", static () => Creatures.Tick("CreatureRef"))) return;
+            var t = Creatures.Tick("CreatureRef");
+            var o = Creatures.RequireOwner(_owner, "TopSpeed");
+            if (value is not { } top)
+            {
+                uint taken = 0;
+                var reset = t->Reset(o.Native, Entity.Value, CreaturesNative.TopSpeed, 0, &taken);
+                Creatures.Check(reset, $"entity {Entity}: TopSpeed");
+                if (taken > 0) Creatures.Changed(Entity, "TopSpeed");
+                return;
+            }
+            var v = new CreaturesNative.Value { Number = top };
+            var rc = t->Set(o.Native, Entity.Value, CreaturesNative.TopSpeed, 0, &v);
+            if (rc == CreaturesNative.InvalidArgument) throw OlderTopSpeed();  // the speed itself was checked above
+            if (rc == CreaturesNative.Unavailable)
+                throw new NotSupportedException($"entity {Entity}: no top speed: it has no speeds of its own (a prop or a part), or this game build keeps them in another shape");
+            Creatures.Check(rc, $"entity {Entity}: TopSpeed");
+            Creatures.Changed(Entity, "TopSpeed");
+        }
+    }
+
+    private KilnUnavailableException OlderTopSpeed() =>
+        CreaturesCaps.Older($"entity {Entity}: a top speed needs a newer kiln.creatures than this server's; update Kiln there. Nothing was changed");
 
     /// <summary>Damage multiplier (DamageMod_Multiplier; DamageMod = base * multiplier + adder).</summary>
     [TickThreadOnly]

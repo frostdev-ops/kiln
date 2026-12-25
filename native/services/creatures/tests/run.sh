@@ -86,6 +86,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
     -o "$KILN_OUT/creatures-tests/scaling-test"
 "$KILN_OUT/creatures-tests/scaling-test"
 
+# A top speed kept in a jump (since 1.0): the tick's look at each body and the stage after the game's mover
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/top_speed_test.cpp" "$here/../top_speed.cpp" -o "$KILN_OUT/creatures-tests/top-speed-test"
+"$KILN_OUT/creatures-tests/top-speed-test"
+
 # Animation state holds (After stage on locomotion_animation for downed villager poses)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_state_test.cpp" -o "$KILN_OUT/creatures-tests/anim-state-test"
