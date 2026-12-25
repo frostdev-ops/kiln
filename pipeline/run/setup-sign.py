@@ -10,11 +10,11 @@ place of the same file without a signature.
     setup-sign.py all direct|nexus     after it: every signed file for this setup is in it
     setup-sign.py makensis REAL ARG... stands before NSIS's makensis: Tauri writes the lines that make the folders in another order every time
 
-A file is known by its bytes: signed.jsonl of the steps sign-setup-* (sign.py) has the SHA-256 before and after. Whatever is not in it ends the
-build: an unsigned program in a signed setup is what Windows warns about, and nobody would hear of it before."""
+A file is known by its bytes: it is the same program as one that the steps sign-setup-* (sign.py) have signed, but for the signature. (Their
+signed.jsonl says so too, but it holds the time, and a setup's step would never be the same again.) Whatever has no signed one ends the build: an
+unsigned program in a signed setup is what Windows warns about, and nobody would hear of it before."""
 import glob
 import hashlib
-import json
 import os
 import re
 import sys
@@ -41,16 +41,21 @@ def write(path, data):
         f.write(data)
 
 
+def bare(data):
+    """The SHA-256 of a program without its signature; "" for what is no program."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../tools/release/lib"))
+    import sign_relay   # here: `mark` does without it
+    return sha(sign_relay.content(data)) if sign_relay.is_pe(data) else ""
+
+
 def signed():
     """{SHA-256 without signature: (the signed file, its SHA-256)} of all signing steps before this one"""
     out, dep = {}, os.environ["KILN_SETUP_SIGNED"]
     for step in glob.glob(f"{glob.escape(dep)}/sign-setup-*"):
-        files = {sha(read(f"{d}/{n}")): f"{d}/{n}" for d, _, names in os.walk(f"{step}/signed") for n in names}
-        for row in map(json.loads, read(f"{step}/signed.jsonl").splitlines()):
-            if row["out"] not in files:
-                stop(f"{os.path.basename(step)}/signed.jsonl names a file that is not there: {row['path']}")
-            out[row["in"]] = (files[row["out"]], row["out"])
-    return out or stop(f"no signing step before this one: there is no sign-setup-*/signed.jsonl in {dep}")
+        for path in sorted(f"{d}/{n}" for d, _, names in os.walk(f"{step}/signed") for n in names):
+            data = read(path)
+            out[bare(data) or stop(f"{path} is not a program")] = (path, sha(data))
+    return out or stop(f"no signing step before this one: there is no sign-setup-*/signed in {dep}")
 
 
 def mark(program, to):
@@ -65,9 +70,9 @@ def sign(word, path):
     name = os.path.basename(path)
     if sha(data) in {out for _, out in known.values()}:   # a file of Python, when setup.sh packs a second time
         said = sha(data)
-    elif sha(data) in known:
-        said = known[sha(data)][1]
-        write(path, read(known[sha(data)][0]))
+    elif bare(data) in known:
+        source, said = known[bare(data)]
+        write(path, read(source))
         os.utime(path, (int(os.environ["SOURCE_DATE_EPOCH"]),) * 2)   # NSIS keeps the times of files
     elif name.endswith("-setup.exe"):
         said = "the setup, signed later"
