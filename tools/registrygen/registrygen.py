@@ -3783,11 +3783,13 @@ def check_function(reg, root):
 
     entry_allowed = {
         "id", "stableId", "displayName", "side", "thread", "symbol", "callingConvention", "stability",
-        "modes", "capability", "doc", "stackArgs", "params", "returns", "sret", "returnSize", "taps", "notes", "order",
+        "modes", "capability", "doc", "stackArgs", "params", "returns", "sret", "returnSize", "taps", "calls", "notes",
+        "order",
     }
     entry_req = ("id", "side", "thread", "symbol", "callingConvention", "stability", "modes", "params", "returns")
     param_allowed = {"name", "type", "reg", "size", "mutable"}
     tap_allowed = {"name", "symbol", "mode", "checked", "mutatesMemory", "capability", "reads", "writes", "notes", "order"}
+    call_allowed = {"name", "displayName", "callee", "symbol", "side", "notes"}
     binding_allowed = {"name", "reg", "type"}
 
     seen_ids = set()
@@ -3795,6 +3797,10 @@ def check_function(reg, root):
     func_sym_owners = {}
     # (side_one, symbol) -> (entry_id, tap_name) for taps
     tap_sym_owners = {}
+    # (side_one, symbol) -> "<entry_id>#<call>" for named calls
+    call_sym_owners = {}
+    # (where, sides, callee) of every named call, checked once all the functions are known
+    call_callees = []
     # Track entries with their modes so we can cross-check taps vs functions
     entry_meta = []
 
@@ -4056,7 +4062,70 @@ def check_function(reg, root):
                 if bn in read_map and read_map[bn] != (breg, btype):
                     errs.append(f"{bw}: write {bn!r} disagrees with read {bn!r} ({read_map[bn]} vs {(breg, btype)})")
 
+        # Validate named calls: one call instruction inside this function, wrapped by name (kiln.gate.functions wrap_call)
+        calls = entry.get("calls")
+        if calls is not None and not isinstance(calls, list):
+            errs.append(f"{where}: calls must be a list")
+            calls = []
+        seen_calls = set()
+        for ci, call in enumerate(calls or []):
+            cw = f"{where}.calls[{ci}]"
+            if not isinstance(call, dict):
+                errs.append(f"{cw}: call must be an object")
+                continue
+            for k in ("name", "displayName", "callee", "symbol"):
+                if k not in call:
+                    errs.append(f"{cw}: \"{k}\" is missing")
+            for k in call:
+                if k not in call_allowed:
+                    errs.append(f"{cw}: unknown key \"{k}\"")
+            cn = call.get("name")
+            if not isinstance(cn, str) or not GF_TAP_NAME.match(cn):
+                errs.append(f"{cw}: call name {cn!r} must be lower camel case")
+            elif cn in seen_calls:
+                errs.append(f"{cw}: duplicate call name {cn!r} in {where}")
+            else:
+                seen_calls.add(cn)
+            if not isinstance(call.get("displayName"), str) or not call["displayName"].strip():
+                errs.append(f"{cw}: displayName must be a non-empty string")
+            if "notes" in call and not isinstance(call["notes"], str):
+                errs.append(f"{cw}: notes must be a string")
+            csides = _gf_sides_list(side)
+            if "side" in call:
+                if call["side"] not in ("server", "client") or side != "both":
+                    errs.append(f"{cw}: side is \"server\" or \"client\", and only for a function of side \"both\"")
+                else:
+                    csides = (call["side"],)
+            callee = call.get("callee")
+            if not isinstance(callee, str) or not GF_ENTRY_ID.match(callee):
+                errs.append(f"{cw}: callee must be the id of a listed function")
+            else:
+                call_callees.append((cw, csides, callee))
+            csym = call.get("symbol")
+            if not isinstance(csym, str) or not csym.strip():
+                errs.append(f"{cw}: symbol must be a non-empty string")
+                continue
+            for s in csides:
+                if (s, csym) in call_sym_owners:
+                    errs.append(f"{cw}: duplicate call symbol {csym!r} on side {s} (already used by {call_sym_owners[(s, csym)]})")
+                else:
+                    call_sym_owners[(s, csym)] = f"{eid}#{cn}"
+                if sigdb_syms is not None and csym not in sigdb_syms.get(s, set()):
+                    errs.append(f"{cw}: call symbol {csym!r} not found in composed sigdb/symbols/ for side {s}")
+
         entry_meta.append((eid or where, side, sym, modes, taps or [], _gf_priority(entry)))
+
+    listed = {e.get("id"): e.get("side") for e in entries if isinstance(e, dict)}
+    for cw, csides, callee in call_callees:
+        if callee not in listed:
+            errs.append(f"{cw}: callee {callee!r} is not a listed function")
+            continue
+        for s in csides:
+            if listed[callee] != "both" and listed[callee] != s:
+                errs.append(f"{cw}: callee {callee!r} is not listed for the {s}")
+    for (s, csym), who in sorted(call_sym_owners.items()):
+        if (s, csym) in func_sym_owners:
+            errs.append(f"{name}.{who}: call symbol {csym!r} is the function symbol of {func_sym_owners[(s, csym)]}")
 
     # Cross-check tap symbols against top-level function symbols:
     # A tap may sit on its OWN parent function's symbol. Both are links of one chain there, so when the parent has entry
@@ -4192,6 +4261,16 @@ def render_gate_functions_native(regs, lock, root):
         "    int32_t order_priority = 0;",
         "};",
         "",
+        "// One named call of the game (catalog \"calls\"): the call instruction, and the listed function it calls.",
+        "struct CallDesc {",
+        "    const char* name;",
+        "    const char* display_name;",
+        "    const char* symbol;",
+        "    const char* capability;",
+        "    uint32_t callee_id;",
+        "    uint32_t sides;",
+        "};",
+        "",
         "struct FuncDesc {",
         "    const char* id;",
         "    const char* display_name;",
@@ -4213,10 +4292,14 @@ def render_gate_functions_native(regs, lock, root):
         "    const char* order_before = nullptr;",
         "    const char* order_after = nullptr;",
         "    int32_t order_priority = 0;",
+        "    // the named calls inside it (catalog \"calls\"); null / 0 for a function without any",
+        "    const CallDesc* calls = nullptr;",
+        "    uint32_t call_count = 0;",
         "};",
         "",
     ]
 
+    stable_ids = {r.spec["id"]: field_id(lock, r) for reg in regs for r in reg.rows}
     func_rows = []
     sig_rows = []
     for reg in regs:
@@ -4244,6 +4327,16 @@ def render_gate_functions_native(regs, lock, root):
                 out.append("};")
                 out.append("")
 
+            calls = entry.get("calls") or []
+            if calls:
+                out.append(f"inline constexpr CallDesc kCalls_{ident_name}[] = {{")
+                for call in calls:
+                    csides = GF_SIDES[call.get("side") or side]
+                    out.append(f"    {{{cstr(call['name'])}, {cstr(call['displayName'])}, {cstr(call['symbol'])}, "
+                               f"{cstr(parent_cap)}, 0x{stable_ids[call['callee']]:08x}u, {csides}}},")
+                out.append("};")
+                out.append("")
+
             if params:
                 out.append(f"inline constexpr KilnSigArg kParams_{ident_name}[] = {{")
                 for p in params:
@@ -4262,11 +4355,14 @@ def render_gate_functions_native(regs, lock, root):
             dname = entry.get("displayName") or eid
             nstack = _gf_stack_args(entry)
             taps_ptr = f"kTaps_{ident_name}" if taps else "nullptr"
+            tail = _gf_order_fields(entry.get("order"))
+            if calls:  # positional initializers: the order members come first
+                tail = (tail or ", nullptr, nullptr, 0") + f", kCalls_{ident_name}, {len(calls)}u"
             func_rows.append(
                 f"    {{{cstr(eid)}, {cstr(dname)}, {cstr(entry['symbol'])}, {cstr(parent_cap)}, "
                 f"0x{sid:08x}u, {GF_SIDES[side]}, {GF_THREADS[entry['thread']]}, {GF_STABILITIES[entry['stability']]}, "
                 f"{modes_expr}, {len(params)}u, {nstack}u, {ret_kind}, {ret_size}u, "
-                f"{'true' if sret else 'false'}, {taps_ptr}, {len(taps)}u{_gf_order_fields(entry.get('order'))}}},"
+                f"{'true' if sret else 'false'}, {taps_ptr}, {len(taps)}u{tail}}},"
             )
             params_ptr = f"kParams_{ident_name}" if params else "nullptr"
             sig_rows.append(
@@ -5511,6 +5607,27 @@ def _render_gate_functions_area_abi(area, items, reflected):
             "",
         ]
 
+        # Per-call names: what wrap_call takes, for a native mod's IDE
+        for call in entry.get("calls") or []:
+            cname = call["name"]
+            out += [
+                f"// {call['displayName']}: the call {eid} makes to {call['callee']} at one place. A wrapper has",
+                f"// {call['callee']}'s signature.",
+                f"struct call_{cname} {{",
+                f"    static constexpr const char* kName = {cstr(eid + '#' + cname)};",
+                f"    static constexpr const char* kDisplayName = {cstr(call['displayName'])};",
+                f"    static constexpr const char* kCallee = {cstr(call['callee'])};",
+                "",
+                "    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,",
+                "                           const KilnGateFunctionsApi* api = bound()) noexcept {",
+                "        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)",
+                "            return KILN_ERR_UNAVAILABLE;",
+                f"        return api->wrap_call(owner, KilnStr{{kName, {len((eid + '#' + cname).encode('utf-8'))}u}}, order, fn, original, out);",
+                "    }",
+                "};",
+                "",
+            ]
+
         # Per-tap structs
         for ti, tap in enumerate(taps):
             tname = tap["name"]
@@ -5871,6 +5988,12 @@ def _render_gate_functions_internal_doc(reg, lock):
                     f"| {q}{t['name']}{q} | {q}{t['symbol']}{q} | {mode_txt} | "
                     f"{'yes' if t.get('checked') else 'no'} | {q}{tcap}{q} | {reads_txt} | {writes_txt} |"
                 )
+        calls = e.get("calls") or []
+        if calls:
+            lines += ["", "| Named call | Display name | Goes to | Side | Symbol | Notes |", "|---|---|---|---|---|---|"]
+            for c in calls:
+                lines.append(f"| {q}{e['id']}#{c['name']}{q} | {c['displayName']} | {q}{c['callee']}{q} | "
+                             f"{c.get('side') or e['side']} | {q}{c['symbol']}{q} | {c.get('notes') or '-'} |")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -5892,6 +6015,7 @@ GF_PUBLIC_TIERS = ("service", "advanced")  # the internal tier is Kiln's own (Re
 def _gf_public_leak_re(reg):
     syms = {e["symbol"] for e in reg.doc.get("entries") or []}
     syms |= {t["symbol"] for e in reg.doc.get("entries") or [] for t in (e.get("taps") or [])}
+    syms |= {c["symbol"] for e in reg.doc.get("entries") or [] for c in (e.get("calls") or [])}
     words = list(GF_PUBLIC_LEAK_WORDS)
     words += [r"(?<![\w/])" + re.escape(x) + r"(?![\w/])" for x in sorted(syms, key=len, reverse=True) if x]
     return re.compile("|".join(words))
@@ -6014,6 +6138,25 @@ def render_gate_functions_doc(reg, lock, public=True):
         dname = e.get("displayName") or e["id"]
         lines.append(f"| {q}{e['id']}{q} | {dname} | {e['side']} | {e['thread']} | {e['stability']} | {modes} | "
                      f"{q}{cap}{q} | {taps} |")
+    named = [(r.spec, c) for r in reg.rows for c in (r.spec.get("calls") or [])]  # every tier: a mod looks names up here
+    if named:
+        lines += [
+            "",
+            "## Named calls",
+            "",
+            "One place where a function calls another. A native mod wraps just that call by its name with "
+            f"{q}wrap_call{q}; its wrapper has the signature of the function the call goes to. C# mods read them with "
+            f"{q}GameFunctions.NamedCalls{q}. When the called function has few callers, wrap the function itself "
+            "instead. [Wrap one call of a function](../../services/hooks.md#wrap-one-call-of-a-function) says how, what "
+            "a wrapper can't do and how to ask for a name.",
+            "",
+            "| Named call | Display name | Goes to | Side | Thread | What it is |",
+            "|---|---|---|---|---|---|",
+        ]
+        for e, c in named:
+            note = c.get("notes") or ""
+            lines.append(f"| {q}{e['id']}#{c['name']}{q} | {c['displayName']} | {q}{c['callee']}{q} | "
+                         f"{c.get('side') or e['side']} | {e['thread']} | {'-' if not note or leak.search(note) else note} |")
     lines += ["", "## Functions in detail", ""]
     for r in rows:
         e = r.spec

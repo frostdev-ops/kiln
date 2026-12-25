@@ -429,6 +429,11 @@ GAME_CALL_DECL(2)
 GAME_CALL_DECL(3)
 GAME_CALL_DECL(4)
 GAME_CALL_DECL(5)
+// game_asm_wc6 calls game_asm_wc6_jump, a jump the linker could have left (E9) to game_asm_wc6_callee.
+int game_asm_wc6(int);
+extern char game_asm_wc6_call[];
+extern char game_asm_wc6_jump[];
+int game_asm_wc6_callee(int);
 int game_asm_game_before(int);
 int game_asm_game_over(int);
 int game_asm_game_dest(int);
@@ -503,6 +508,17 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
         GAME_CALL(game_asm_wc1) GAME_ASM(game_asm_wc1_callee) GAME_CALL(game_asm_wc2) GAME_ASM(game_asm_wc2_callee)
         GAME_CALL(game_asm_wc3) GAME_ASM(game_asm_wc3_callee) GAME_CALL(game_asm_wc4) GAME_ASM(game_asm_wc4_callee)
         GAME_CALL(game_asm_wc5) GAME_ASM(game_asm_wc5_callee) ".text\n");
+
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
+        ".globl game_asm_wc6\n.def game_asm_wc6; .scl 2; .type 32; .endef\ngame_asm_wc6:\n"
+        "  sub rsp, 0x28\n"
+        ".globl game_asm_wc6_call\ngame_asm_wc6_call:\n"
+        "  call game_asm_wc6_jump\n  add eax, 100\n  add rsp, 0x28\n  ret\n"
+        ".balign 32, 0xCC\n"
+        ".globl game_asm_wc6_jump\ngame_asm_wc6_jump:\n"
+        "  .byte 0xE9\n  .long game_asm_wc6_callee - game_asm_wc6_jump - 5\n"
+        ".balign 32, 0xCC\n"
+        GAME_ASM(game_asm_wc6_callee) ".text\n");
 
 // 16 more of them for test_code_lock_order: first installs while other threads poll code_state.
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
@@ -4423,6 +4439,25 @@ void test_wrapped_calls() {
               why.find("changed the call") != std::string::npos && wc_bytes(s5.call) == other,
           "bytes changed past Kiln refuse it too", why);
     std::memcpy(reinterpret_cast<void*>(s5.call), file5.data(), 5);
+
+    // ---- a call that goes through a jump the linker left ----
+    {
+        const WcSite s6{at(game_asm_wc6_call), at(&game_asm_wc6_callee), &game_asm_wc6};
+        const auto* from = reinterpret_cast<const uint8_t*>(s6.call);
+        g_file[s6.call] = std::vector<uint8_t>(from, from + 32);
+        g_file[at(game_asm_wc6_jump)] = std::vector<uint8_t>(game_asm_wc6_jump, game_asm_wc6_jump + 8);
+        snapshot_file(reinterpret_cast<const void*>(s6.callee));
+        const std::vector<uint8_t> file6 = wc_bytes(s6.call);
+        const std::vector<uint8_t> jump = wc_bytes(at(game_asm_wc6_jump));
+        KilnHandle h6 = 0;
+        why.clear();
+        check(chain::call_blocker(s6.call, s6.callee).empty() &&
+                  wc_wrap(4, s6, 0, "t/wc-jump", &wc_pass<0>, &g_wc_p[0], &h6, &why) == KILN_OK && s6.run(1) == 102 &&
+                  wc_bytes(s6.call) != file6 && wc_bytes(at(game_asm_wc6_jump)) == jump,
+              "a call through the linker's jump is wrapped by its callee's name; the jump is not touched", why);
+        check(A->revoke(h6) == KILN_OK && wc_bytes(s6.call) == file6 && s6.run(1) == 102, "and given back");
+        check(!chain::call_blocker(s6.call, s5.callee).empty(), "a jump to another function is no call to this one");
+    }
 
     // ---- installs and removals in any order while two threads call ----
     std::atomic<bool> stop{false};

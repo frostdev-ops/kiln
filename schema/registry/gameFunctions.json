@@ -23336,6 +23336,15 @@
           "notes": "Shared epilogue site before rbx is restored: rbx = JumpTypeResult*, rdi = choice context (ProgramContext* at [rdi]). Calls items/JobStorage and world/CurrentEntityId, then mutates candidate byte at [rbx+8] via registered listeners.",
           "mutatesMemory": true
         }
+      ],
+      "calls": [
+        {
+          "name": "tryStep",
+          "displayName": "Jump Type Chooser: Try Jump Step",
+          "callee": "players.jumpStep",
+          "symbol": "players/JumpTypeChooser.TryStepCall",
+          "notes": "Tries one kind of jump."
+        }
       ]
     },
     {
@@ -27336,7 +27345,58 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Player System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "world/PlayerSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "sleepingCheck",
+          "displayName": "Player System: Sleeping Check",
+          "callee": "combat.actorStateTest",
+          "symbol": "world/PlayerSystem.SleepingCheckCall",
+          "notes": "Whether the player is sleeping."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Player System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "world/PlayerSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        },
+        {
+          "name": "jumpPressed",
+          "displayName": "Player System: Jump Pressed",
+          "callee": "players.buttonHeld",
+          "symbol": "world/PlayerSystem.JumpPressedCall",
+          "notes": "Whether the jump button changed in this step."
+        },
+        {
+          "name": "updraftCheck",
+          "displayName": "Player System: Updraft Check",
+          "callee": "abilities.abilityTest",
+          "symbol": "world/PlayerSystem.UpdraftCheckCall",
+          "notes": "Whether the player can use the updraft."
+        },
+        {
+          "name": "updraftStart",
+          "displayName": "Player System: Updraft Start",
+          "callee": "abilities.startSequence",
+          "symbol": "world/PlayerSystem.UpdraftStartCall",
+          "notes": "Starts the action sequence after the updraft checks."
+        },
+        {
+          "name": "glidePressed",
+          "displayName": "Player System: Glide Pressed",
+          "callee": "players.buttonHeld",
+          "symbol": "world/PlayerSystem.GlidePressedCall",
+          "notes": "Whether the glide button changed in this step."
+        }
+      ]
     },
     {
       "id": "world.physicsRay",
@@ -27563,7 +27623,16 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-player per-tick function on jobWorker threads; hook work runs every tick for each active player."
+      "notes": "Hot per-player per-tick function on jobWorker threads; hook work runs every tick for each active player.",
+      "calls": [
+        {
+          "name": "lootSearch",
+          "displayName": "Area Loot System: Loot Search",
+          "callee": "world.spatialQuery",
+          "symbol": "items/AreaLootSystem.LootSearchCall",
+          "notes": "Searches the world around for loot."
+        }
+      ]
     },
     {
       "id": "items.lootAction",
@@ -27584,7 +27653,16 @@
           "reg": "rcx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "calls": [
+        {
+          "name": "sourceInventory",
+          "displayName": "Loot Action: Loot Source Inventory",
+          "callee": "items.lootSourceInventory",
+          "symbol": "items/LootAction.SourceInventoryCall",
+          "notes": "Looks up the inventory the loot comes out of."
+        }
+      ]
     },
     {
       "id": "players.fallDamage",
@@ -27606,7 +27684,23 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Fall Damage System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "players/FallDamageSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Fall Damage System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "players/FallDamageSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
     },
     {
       "id": "players.fallDetection",
@@ -27628,7 +27722,23 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Fall Detection System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "players/FallDetectionSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Fall Detection System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "players/FallDetectionSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
     },
     {
       "id": "players.gravity",
@@ -27650,7 +27760,30 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Gravity System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "players/GravitySystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "terminalSpeed",
+          "displayName": "Gravity System: Terminal Fall Speed",
+          "callee": "players.terminalFallSpeed",
+          "symbol": "players/GravitySystem.TerminalSpeedCall",
+          "notes": "Asks for the fastest this body may fall."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Gravity System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "players/GravitySystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
     },
     {
       "id": "players.motion",
@@ -27672,7 +27805,23 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Player Motion System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "players/MotionSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Player Motion System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "players/MotionSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
     },
     {
       "id": "players.glider",
@@ -27694,7 +27843,23 @@
         }
       ],
       "returns": "void",
-      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only."
+      "notes": "Hot per-tick ECS system on jobWorker threads; observe-only.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Glider System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "players/GliderSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Glider System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "players/GliderSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
     },
     {
       "id": "world.groundQuery",
@@ -28805,7 +28970,16 @@
       ],
       "returns": "opaquePtr",
       "stackArgs": 3,
-      "notes": "a, b and c are passed on or read for one flag; what they are isn't known. The function takes seven arguments, three of them on the stack."
+      "notes": "a, b and c are passed on or read for one flag; what they are isn't known. The function takes seven arguments, three of them on the stack.",
+      "calls": [
+        {
+          "name": "jumpLearned",
+          "displayName": "Jump Step: Jump Skill Check",
+          "callee": "skills.isUnlocked",
+          "symbol": "players/JumpStep.JumpLearnedCall",
+          "notes": "Whether the player has learned the skill this jump needs."
+        }
+      ]
     },
     {
       "id": "players.terminalFallSpeed",
@@ -29035,7 +29209,23 @@
         }
       ],
       "returns": "void",
-      "notes": "Nothing calls it directly: the game reaches it through its table of systems."
+      "notes": "Nothing calls it directly: the game reaches it through its table of systems.",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Teleport System: First Row",
+          "callee": "world.iterNext",
+          "symbol": "world/GuardedTeleportUpdate.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Teleport System: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "world/GuardedTeleportUpdate.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
     },
     {
       "id": "world.despawnCheck",
@@ -30806,6 +30996,151 @@
         }
       ],
       "returns": "void"
+    },
+    {
+      "id": "world.actorRotation",
+      "displayName": "Actor Rotation",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/ActorRotationSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program actor_rotation: it turns actors, a gliding player's steering among them. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "gliderItem",
+          "displayName": "Actor Rotation: Glider Item Lookup",
+          "callee": "content.itemRegistryFind",
+          "symbol": "world/ActorRotationSystem.GliderItemCall",
+          "notes": "Looks up the item of the glider the actor is turning with."
+        }
+      ]
+    },
+    {
+      "id": "items.areaDepositTrigger",
+      "displayName": "Area Deposit Trigger",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/AreaDepositTriggerSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program area_deposit_trigger: it starts the deposit of a station into the chests around it. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "depositEvents",
+          "displayName": "Area Deposit Trigger: Deposit Events",
+          "callee": "world.collectEvents",
+          "symbol": "items/AreaDepositTriggerSystem.DepositEventsCall",
+          "notes": "Collects the area deposit events."
+        },
+        {
+          "name": "stationProp",
+          "displayName": "Area Deposit Trigger: Station Prop Lookup",
+          "callee": "world.entityRecord",
+          "symbol": "items/AreaDepositTriggerSystem.StationPropCall",
+          "notes": "Looks up the depositing station's prop."
+        }
+      ]
+    },
+    {
+      "id": "players.controlLocomotion",
+      "displayName": "Control Locomotion",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "players/ControlLocomotionSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program player_control_locomotion: it runs a player's movement from their input, gliding among it. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "glidingCheck",
+          "displayName": "Control Locomotion: Gliding Check",
+          "callee": "combat.actorStateTest",
+          "symbol": "players/ControlLocomotionSystem.GlidingCheckCall",
+          "notes": "Whether the player is gliding, before the dive is handled."
+        },
+        {
+          "name": "firstGlideRoll",
+          "displayName": "Control Locomotion: Glide Roll Start (First Place)",
+          "callee": "abilities.triggerSequence",
+          "symbol": "players/ControlLocomotionSystem.FirstGlideRollCall",
+          "notes": "The first of the two places that start the glide roll."
+        },
+        {
+          "name": "secondGlideRoll",
+          "displayName": "Control Locomotion: Glide Roll Start (Second Place)",
+          "callee": "abilities.triggerSequence",
+          "symbol": "players/ControlLocomotionSystem.SecondGlideRollCall",
+          "notes": "The second of the two places that start the glide roll."
+        }
+      ]
+    },
+    {
+      "id": "world.locomotionImpulse",
+      "displayName": "Locomotion Impulse",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/LocomotionImpulseSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program locomotion_impulse: it applies the pushes waiting on a body. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "firstRow",
+          "displayName": "Locomotion Impulse: First Row",
+          "callee": "world.iterNext",
+          "symbol": "world/LocomotionImpulseSystem.FirstRowCall",
+          "notes": "Asks for the first row before the loop."
+        },
+        {
+          "name": "nextRow",
+          "displayName": "Locomotion Impulse: Next Row",
+          "callee": "world.iterNext",
+          "symbol": "world/LocomotionImpulseSystem.NextRowCall",
+          "notes": "Asks for the next row at the end of the loop."
+        }
+      ]
+    },
+    {
+      "id": "items.lootSourceInventory",
+      "displayName": "Loot Source Inventory",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/LootSourceInventory",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "Looks up the inventory loot comes out of and returns it, or null. Listed so that a named call to it can be wrapped.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "source",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "reader",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

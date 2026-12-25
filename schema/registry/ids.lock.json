@@ -33184,6 +33184,13 @@
               "mutatesMemory": true,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "tryStep",
+              "callee": "players.jumpStep",
+              "symbol": "players/JumpTypeChooser.TryStepCall"
+            }
           ]
         },
         "quests.knowledgeInputPush": {
@@ -38422,7 +38429,44 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "world/PlayerSystem.FirstRowCall"
+            },
+            {
+              "name": "sleepingCheck",
+              "callee": "combat.actorStateTest",
+              "symbol": "world/PlayerSystem.SleepingCheckCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "world/PlayerSystem.NextRowCall"
+            },
+            {
+              "name": "jumpPressed",
+              "callee": "players.buttonHeld",
+              "symbol": "world/PlayerSystem.JumpPressedCall"
+            },
+            {
+              "name": "updraftCheck",
+              "callee": "abilities.abilityTest",
+              "symbol": "world/PlayerSystem.UpdraftCheckCall"
+            },
+            {
+              "name": "updraftStart",
+              "callee": "abilities.startSequence",
+              "symbol": "world/PlayerSystem.UpdraftStartCall"
+            },
+            {
+              "name": "glidePressed",
+              "callee": "players.buttonHeld",
+              "symbol": "world/PlayerSystem.GlidePressedCall"
+            }
+          ]
         },
         "world.physicsRay": {
           "id": 729,
@@ -38587,7 +38631,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "lootSearch",
+              "callee": "world.spatialQuery",
+              "symbol": "items/AreaLootSystem.LootSearchCall"
+            }
+          ]
         },
         "items.lootAction": {
           "id": 735,
@@ -38611,7 +38662,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "sourceInventory",
+              "callee": "items.lootSourceInventory",
+              "symbol": "items/LootAction.SourceInventoryCall"
+            }
+          ]
         },
         "players.fallDamage": {
           "id": 736,
@@ -38635,7 +38693,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDamageSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDamageSystem.NextRowCall"
+            }
+          ]
         },
         "players.fallDetection": {
           "id": 737,
@@ -38659,7 +38729,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDetectionSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/FallDetectionSystem.NextRowCall"
+            }
+          ]
         },
         "players.gravity": {
           "id": 738,
@@ -38683,7 +38765,24 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GravitySystem.FirstRowCall"
+            },
+            {
+              "name": "terminalSpeed",
+              "callee": "players.terminalFallSpeed",
+              "symbol": "players/GravitySystem.TerminalSpeedCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GravitySystem.NextRowCall"
+            }
+          ]
         },
         "players.motion": {
           "id": 739,
@@ -38707,7 +38806,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/MotionSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/MotionSystem.NextRowCall"
+            }
+          ]
         },
         "players.glider": {
           "id": 740,
@@ -38731,7 +38842,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GliderSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "players/GliderSystem.NextRowCall"
+            }
+          ]
         },
         "world.groundQuery": {
           "id": 741,
@@ -39711,7 +39834,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "jumpLearned",
+              "callee": "skills.isUnlocked",
+              "symbol": "players/JumpStep.JumpLearnedCall"
+            }
+          ]
         },
         "players.terminalFallSpeed": {
           "id": 778,
@@ -39894,7 +40024,19 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "world/GuardedTeleportUpdate.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "world/GuardedTeleportUpdate.NextRowCall"
+            }
+          ]
         },
         "world.despawnCheck": {
           "id": 785,
@@ -41414,6 +41556,158 @@
             "uiContext:opaquePtr@rcx"
           ],
           "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.actorRotation": {
+          "id": 1030,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/ActorRotationSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "gliderItem",
+              "callee": "content.itemRegistryFind",
+              "symbol": "world/ActorRotationSystem.GliderItemCall"
+            }
+          ]
+        },
+        "items.areaDepositTrigger": {
+          "id": 1031,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/AreaDepositTriggerSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "depositEvents",
+              "callee": "world.collectEvents",
+              "symbol": "items/AreaDepositTriggerSystem.DepositEventsCall"
+            },
+            {
+              "name": "stationProp",
+              "callee": "world.entityRecord",
+              "symbol": "items/AreaDepositTriggerSystem.StationPropCall"
+            }
+          ]
+        },
+        "players.controlLocomotion": {
+          "id": 1032,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "players/ControlLocomotionSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "glidingCheck",
+              "callee": "combat.actorStateTest",
+              "symbol": "players/ControlLocomotionSystem.GlidingCheckCall"
+            },
+            {
+              "name": "firstGlideRoll",
+              "callee": "abilities.triggerSequence",
+              "symbol": "players/ControlLocomotionSystem.FirstGlideRollCall"
+            },
+            {
+              "name": "secondGlideRoll",
+              "callee": "abilities.triggerSequence",
+              "symbol": "players/ControlLocomotionSystem.SecondGlideRollCall"
+            }
+          ]
+        },
+        "world.locomotionImpulse": {
+          "id": 1033,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/LocomotionImpulseSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "firstRow",
+              "callee": "world.iterNext",
+              "symbol": "world/LocomotionImpulseSystem.FirstRowCall"
+            },
+            {
+              "name": "nextRow",
+              "callee": "world.iterNext",
+              "symbol": "world/LocomotionImpulseSystem.NextRowCall"
+            }
+          ]
+        },
+        "items.lootSourceInventory": {
+          "id": 1034,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/LootSourceInventory",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "context:opaquePtr@rcx",
+            "source:opaquePtr@rdx",
+            "reader:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": [],

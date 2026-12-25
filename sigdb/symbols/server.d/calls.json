@@ -1,0 +1,418 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Named calls (gameFunctions \"calls\": one call instruction of the game a mod wraps by name) and the functions listed for them. A call row is its place inside the function around it; the core also checks that the exe holds a call to the named callee there. Cut from the dedicated server of build 27410843.",
+  "symbols": {
+    "world/ActorRotationSystem.GliderItemCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/ActorRotationSystem",
+            "size": 23368
+          },
+          "pattern": "8B 4B 38 E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84",
+          "offset": 3
+        }
+      ]
+    },
+    "items/AreaDepositTriggerSystem.DepositEventsCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDepositTriggerSystem",
+            "size": 1524
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B BD ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 4C 8D 24 C7 49 3B FC"
+        }
+      ]
+    },
+    "items/AreaDepositTriggerSystem.StationPropCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaDepositTriggerSystem",
+            "size": 1524
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 4C 8B 45 88 48 8D 8D"
+        }
+      ]
+    },
+    "players/FallDetectionSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDetectionSystem",
+            "size": 1391
+          },
+          "pattern": "48 8D 54 24 30 49 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/FallDetectionSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDetectionSystem",
+            "size": 1391
+          },
+          "pattern": "40 88 30 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 44 0F 28 8C 24",
+          "offset": 3
+        }
+      ]
+    },
+    "players/FallDamageSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDamageSystem",
+            "size": 1347
+          },
+          "pattern": "48 8D 54 24 60 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/FallDamageSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/FallDamageSystem",
+            "size": 1347
+          },
+          "pattern": "48 8D 54 24 60 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "world/GuardedTeleportUpdate.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/GuardedTeleportUpdate",
+            "size": 2089
+          },
+          "pattern": "48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "world/GuardedTeleportUpdate.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/GuardedTeleportUpdate",
+            "size": 2089
+          },
+          "pattern": "48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 7
+        }
+      ]
+    },
+    "players/GravitySystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GravitySystem",
+            "size": 695
+          },
+          "pattern": "48 8D 55 A7 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "players/GravitySystem.TerminalSpeedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GravitySystem",
+            "size": 695
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 4D F7 0F 28 F0 48 85 C9 74"
+        }
+      ]
+    },
+    "players/GravitySystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GravitySystem",
+            "size": 695
+          },
+          "pattern": "48 8D 55 A7 48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 7
+        }
+      ]
+    },
+    "players/GliderSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GliderSystem",
+            "size": 374
+          },
+          "pattern": "48 8D 54 24 40 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/GliderSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/GliderSystem",
+            "size": 374
+          },
+          "pattern": "48 8D 54 24 40 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "world/PlayerSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "48 8D 55 F0 48 8B CB E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 7
+        }
+      ]
+    },
+    "world/PlayerSystem.SleepingCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 0B 48 8B C8 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 5
+        }
+      ]
+    },
+    "world/PlayerSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "48 8B CB 41 B8 C8 05 00 00 E8 ?? ?? ?? ?? 84 C0",
+          "offset": 9
+        }
+      ]
+    },
+    "world/PlayerSystem.JumpPressedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 20 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 5
+        }
+      ]
+    },
+    "world/PlayerSystem.UpdraftCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 85 C9 74 ?? 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? B2 25"
+        }
+      ]
+    },
+    "world/PlayerSystem.UpdraftStartCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "89 7C 24 70 E8 ?? ?? ?? ?? 48 8B 45 70 48 8D 95",
+          "offset": 4
+        }
+      ]
+    },
+    "world/PlayerSystem.GlidePressedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/PlayerSystem",
+            "size": 17466
+          },
+          "pattern": "B2 25 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8D",
+          "offset": 5
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem.GlidingCheckCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/ControlLocomotionSystem",
+            "size": 9902
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 85 C9 74"
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem.FirstGlideRollCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/ControlLocomotionSystem",
+            "size": 9902
+          },
+          "pattern": "66 C7 44 24 20 18 00 E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 84 DB 74",
+          "offset": 7
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem.SecondGlideRollCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/ControlLocomotionSystem",
+            "size": 9902
+          },
+          "pattern": "66 C7 44 24 20 18 00 E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? B2 23 48 8B CE",
+          "offset": 7
+        }
+      ]
+    },
+    "items/AreaLootSystem.LootSearchCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "E8 ?? ?? ?? ?? 32 D2 66 89 B5 D8 05 00 00 88 95"
+        }
+      ]
+    },
+    "items/LootAction.SourceInventoryCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/LootAction",
+            "size": 2298
+          },
+          "pattern": "E8 ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 49 8B D5 48 8B F8"
+        }
+      ]
+    },
+    "players/JumpStep.JumpLearnedCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/JumpStep",
+            "size": 285
+          },
+          "pattern": "4D 8B C1 49 8B D2 E8 ?? ?? ?? ?? 84 C0 74 ?? F2 0F 10 15",
+          "offset": 6
+        }
+      ]
+    },
+    "players/JumpTypeChooser.TryStepCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/JumpTypeChooser",
+            "size": 894
+          },
+          "pattern": "E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 44 38 AD ?? ?? ?? ?? 77 ?? 48 8B 4F 18 B2 06"
+        }
+      ]
+    },
+    "players/MotionSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/MotionSystem",
+            "size": 2652
+          },
+          "pattern": "48 8D 54 24 60 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "players/MotionSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "players/MotionSystem",
+            "size": 2652
+          },
+          "pattern": "48 8D 54 24 60 48 8B CE E8 ?? ?? ?? ?? F3 0F 10 35",
+          "offset": 8
+        }
+      ]
+    },
+    "world/LocomotionImpulseSystem.FirstRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/LocomotionImpulseSystem",
+            "size": 1395
+          },
+          "pattern": "48 8D 54 24 30 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 84",
+          "offset": 8
+        }
+      ]
+    },
+    "world/LocomotionImpulseSystem.NextRowCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "world/LocomotionImpulseSystem",
+            "size": 1395
+          },
+          "pattern": "48 8D 54 24 30 49 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85",
+          "offset": 8
+        }
+      ]
+    },
+    "world/ActorRotationSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 48 8D 95 ?? ?? ?? ?? 44 0F 29 9C 24"
+        }
+      ]
+    },
+    "items/AreaDepositTriggerSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 41 B8 A8 00 00 00 48 8D 54 24 40"
+        }
+      ]
+    },
+    "players/ControlLocomotionSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 55 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 70 01 00 00 48 8D 55 80"
+        }
+      ]
+    },
+    "world/LocomotionImpulseSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 4C 8B F9 E8 ?? ?? ?? ?? 48 83 38 00 0F 84 ?? ?? ?? ?? 41 B8 80 00 00 00"
+        }
+      ]
+    },
+    "@items/LootSourceInventory.caller": {
+      "find": [
+        {
+          "pattern": "E8 {items/LootSourceInventory:rel32} 4C 8B 85 ?? ?? ?? ?? 4C 8B F8 0F 10 00 49 8D 50 01 48 89 95"
+        }
+      ]
+    }
+  }
+}

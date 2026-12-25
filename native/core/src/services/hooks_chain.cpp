@@ -1754,13 +1754,19 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
 // ---------------------------------------------------------------------------------------------------------------------
 // Wrapped calls (CallSite). g_mutex and code::registry()'s lock are held by every function here unless it says else.
 
-// The exe file has `call callee` at `site`; its five bytes go to `out`. Takes no lock.
-bool call_in_file(uintptr_t site, uintptr_t callee, uint8_t out[5]) {
+// The exe file has `call callee` at `site`, straight or through a jump the linker left (E9, itself to `callee`). The
+// call's five bytes go to `out` and the address it calls to `*target`. Takes no lock.
+bool call_in_file(uintptr_t site, uintptr_t callee, uint8_t out[5], uintptr_t* target) {
     const State& s = S();
     if (!s.env.file_bytes || !s.env.file_bytes(site, out, 5) || out[0] != 0xE8) return false;
     int32_t rel = 0;
     std::memcpy(&rel, out + 1, 4);
-    return site + 5 + static_cast<intptr_t>(rel) == callee;
+    *target = site + 5 + static_cast<intptr_t>(rel);
+    if (*target == callee) return true;
+    uint8_t jump[5] = {};
+    if (!s.env.file_bytes(*target, jump, 5) || jump[0] != 0xE9) return false;
+    std::memcpy(&rel, jump + 1, 4);
+    return *target + 5 + static_cast<intptr_t>(rel) == callee;
 }
 
 std::string link_owners(const Target& t) {
@@ -1991,7 +1997,8 @@ KilnResult install_call(KilnOwner owner, uintptr_t site, uintptr_t callee, const
     const auto alive = [&] { return !s.env.owner_alive || s.env.owner_alive(owner); };
     if (!alive()) return done(KILN_ERR_REVOKED);
     uint8_t file[5] = {};
-    if (!call_in_file(site, callee, file)) {
+    uintptr_t target = 0;  // what the call calls: the chain ends there, so a linker's jump stays on the way
+    if (!call_in_file(site, callee, file, &target)) {
         text = "the game's file has no call to that function there";
         return done(KILN_ERR_UNAVAILABLE);
     }
@@ -2001,7 +2008,7 @@ KilnResult install_call(KilnOwner owner, uintptr_t site, uintptr_t callee, const
     std::lock_guard lock(s.mutex);
     if (!alive()) return done(KILN_ERR_REVOKED);
     auto code_guard = code::registry().lock();
-    Target* t = call_for(site, callee, where, file, &text);
+    Target* t = call_for(site, target, where, file, &text);
     if (!t) return done(KILN_ERR_UNAVAILABLE);
     normalize(*t);
     const bool had_links = !t->order.empty();
@@ -2025,7 +2032,8 @@ std::string call_blocker(uintptr_t site, uintptr_t callee) {
     State& s = S();
     if (!s.ready) return "kiln.hooks is not available";
     uint8_t file[5] = {};
-    if (!call_in_file(site, callee, file)) return "the game's file has no call to that function there";
+    uintptr_t target = 0;
+    if (!call_in_file(site, callee, file, &target)) return "the game's file has no call to that function there";
     const std::string holder = s.env.holder_at ? s.env.holder_at(site, 5) : std::string();
     std::lock_guard lock(s.mutex);
     auto code_guard = code::registry().lock();

@@ -114,6 +114,7 @@ struct MockHost {
     bool wrap_chain_known = true;
     std::function<void()> during_wrap_install;  // inside env.install_wrap, after the link is placed, outside mu
     std::function<void()> during_wrap_remove;   // inside env.remove_wrap, outside mu
+    std::string call_refusal;                   // not empty: env.install_call and call_blocker refuse with it
 
     size_t live_wrap_links() {
         std::lock_guard l(mu);
@@ -267,6 +268,35 @@ struct MockHost {
             for (const WrapLink* w : live) out->push_back(w->handle);
             return true;
         };
+        // wrap_call: the same stand-in, keyed by the call's address
+        e.install_call = [](void* c, KilnOwner owner, uintptr_t site, uintptr_t callee, const KilnHookOrder* order,
+                            void* fn, void** original, KilnHandle* out, std::string* why) -> KilnResult {
+            auto* h = static_cast<MockHost*>(c);
+            std::function<void()> during;
+            {
+                std::lock_guard l(h->mu);
+                if (!h->call_refusal.empty()) {
+                    *why = h->call_refusal;
+                    return KILN_ERR_UNAVAILABLE;
+                }
+                for (auto& w : h->wrap_links)
+                    if (w.live && w.target == site && w.fn == fn) w.live = false;
+                if (original) *original = reinterpret_cast<void*>(callee + 0x30000000ull);
+                *out = h->next_wrap_link++;
+                h->wrap_links.push_back({*out, owner, site, fn, order->priority,
+                                         (order->flags & KILN_HOOK_NEWEST_FIRST) != 0,
+                                         std::string(order->label.ptr, order->label.len), {}, {}, true});
+                during = h->during_wrap_install;
+            }
+            if (during) during();
+            return KILN_OK;
+        };
+        e.call_blocker = [](void* c, uintptr_t, uintptr_t) -> std::string {
+            auto* h = static_cast<MockHost*>(c);
+            std::lock_guard l(h->mu);
+            return h->call_refusal;
+        };
+        e.call_order = e.chain_order;
         e.call_original_frame = [](void* c, KilnCallFrame* frame) -> KilnResult {
             auto* h = static_cast<MockHost*>(c);
             std::lock_guard l(h->mu);
@@ -5747,6 +5777,227 @@ void run() {
 
 }  // namespace wraps
 
+// ---- wrap_call(): a named call of the game, as the service keeps it --------------------------------------------------
+// The chain on the call itself (bytes, threads, taps) is hooks_v2_test's; here a stand-in for kiln.hooks takes the link.
+
+namespace calls {
+
+constexpr uint32_t kAround = 0x00990200u, kTarget = 0x00990201u, kGone = 0x00990202u;
+
+const CallDesc kCalls[] = {
+    {"first", "Around: First", "calls/First", "", kTarget, KILN_GF_SIDE_BOTH},
+    {"next", "Around: Next", "calls/Next", "", kTarget, KILN_GF_SIDE_BOTH},
+    {"serverOnly", "Around: Server", "calls/Server", "", kTarget, KILN_GF_SIDE_SERVER},
+    {"held", "Around: Held", "calls/Held", "calls.held", kTarget, KILN_GF_SIDE_BOTH},
+    {"lost", "Around: Lost", "calls/Lost", "", kTarget, KILN_GF_SIDE_BOTH},
+    {"noCallee", "Around: No Callee", "calls/NoCallee", "", kGone, KILN_GF_SIDE_BOTH},
+};
+
+const std::vector<FuncDesc>& catalog() {
+    static const std::vector<FuncDesc> funcs = [] {
+        std::vector<FuncDesc> v{
+            wraps::wrap_desc("test.around", "calls/Around", kAround, 0),  // no modes: its calls only
+            wraps::wrap_desc("test.target", "calls/Target", kTarget, 0),  // the callee's modes limit nothing
+            wraps::wrap_desc("test.gone", "calls/Gone", kGone, 0),        // never found
+        };
+        v[0].calls = kCalls;
+        v[0].call_count = static_cast<uint32_t>(std::size(kCalls));
+        return v;
+    }();
+    return funcs;
+}
+
+void symbols(MockHost& h) {
+    const uintptr_t b = h.image_base;
+    h.symbols = {{"calls/Around", b + 0x1000}, {"calls/Target", b + 0x2000},   {"calls/First", b + 0x1010},
+                 {"calls/Next", b + 0x1020},   {"calls/Server", b + 0x1030},   {"calls/Held", b + 0x1040},
+                 {"calls/NoCallee", b + 0x1050}};
+}
+
+KilnStr str(std::string_view s) { return KilnStr{s.data(), s.size()}; }
+
+KilnResult wrap(const KilnGateFunctionsApi* api, KilnOwner owner, std::string_view name, const KilnHookOrder* order,
+                void* fn, void** original = nullptr, KilnHandle* out = nullptr) {
+    return api->wrap_call(owner, str(name), order, fn, original, out);
+}
+
+KilnGameCallPointInfo info_of(const KilnGateFunctionsApi* api, std::string_view name) {
+    KilnGameCallPointInfo i{};
+    i.size = sizeof(i);
+    check(api->find_call(str(name), &i) == KILN_OK, "calls: find_call " + std::string(name));
+    return i;
+}
+
+std::vector<std::string> on(const KilnGateFunctionsApi* api, std::string_view name) {
+    std::vector<std::string> out;
+    for (uint32_t i = 0;; ++i) {
+        KilnGameCallPointLink l{};
+        l.size = sizeof(l);
+        if (api->call_link(str(name), i, &l) != KILN_OK) break;
+        out.emplace_back(l.owner);
+    }
+    return out;
+}
+
+nlohmann::json point_of(GameFunctionsCore& core, const std::string& name) {
+    const auto rep = nlohmann::json::parse(core.report_json_string());
+    for (const auto& f : rep["functions"])
+        if (f.contains("callPoints"))
+            for (const auto& c : f["callPoints"])
+                if (c["name"] == name) return c;
+    return nullptr;
+}
+
+void test_reads_while_nobody_wraps() {
+    MockHost host;
+    symbols(host);
+    host.features["calls.held"] = false;
+    GameFunctionsCore core(host.make_env(true), catalog().data(), catalog().size());
+    const KilnGateFunctionsApi* api = core.table();
+    check(api->header.size >= offsetof(KilnGateFunctionsApi, call_link) + sizeof(api->call_link) && api->wrap_call &&
+              api->find_call && api->call_at && api->call_link,
+          "calls: in the table, covered by header.size");
+
+    const KilnGameCallPointInfo first = info_of(api, "test.around#first");
+    check(first.available == 1 && first.wrappers == 0 && first.func_id == kAround && first.call_index == 0 &&
+              first.callee_id == kTarget && std::string(first.display_name) == "Around: First" &&
+              std::string(first.callee) == "test.target" && first.reason[0] == '\0',
+          "calls: what a name is");
+    KilnGameCallPointInfo at{};
+    at.size = sizeof(at);
+    check(api->call_at(kAround, 1, &at) == KILN_OK && std::string(at.name) == "test.around#next" && at.call_index == 1,
+          "calls: call_at counts from 0 inside the function");
+    check(api->call_at(kAround, 6, &at) == KILN_ERR_NOT_FOUND && api->call_at(kTarget, 0, &at) == KILN_ERR_NOT_FOUND &&
+              api->call_at(0x00990abcu, 0, &at) == KILN_ERR_NOT_FOUND,
+          "calls: past the last one, a function without calls, an unknown function");
+
+    const auto reason = [&](const char* name) {
+        const KilnGameCallPointInfo i = info_of(api, name);
+        check(i.available == 0, std::string("calls: not available: ") + name);
+        return std::string(i.reason);
+    };
+    check(reason("test.around#serverOnly").find("not listed for the client") != std::string::npos, "calls: wrong side");
+    check(reason("test.around#held").find("calls.held") != std::string::npos, "calls: capability off");
+    check(reason("test.around#lost").find("not found") != std::string::npos, "calls: the call's own name unresolved");
+    check(reason("test.around#noCallee").find("test.gone") != std::string::npos, "calls: the callee unresolved");
+
+    check(on(api, "test.around#first").empty() && host.wrap_links.empty() && point_of(core, "test.around#first").is_null(),
+          "calls: reading places nothing and reports nothing");
+}
+
+void test_errors() {
+    MockHost host;
+    symbols(host);
+    host.features["calls.held"] = false;
+    host.revoked_owners.insert(9);
+    host.owner_names = {{61, "native.one"}};
+    GameFunctionsCore core(host.make_env(true), catalog().data(), catalog().size());
+    const KilnGateFunctionsApi* api = core.table();
+    void* orig = nullptr;
+    KilnHandle h = 77;
+    check(wrap(api, 1, "test.around#first", nullptr, nullptr, &orig, &h) == KILN_ERR_INVALID_ARGUMENT && h == 0,
+          "calls: no function");
+    check(wrap(api, 1, "test.around", nullptr, wraps::handler(0)) == KILN_ERR_INVALID_ARGUMENT, "calls: no '#' in the name");
+    check(wrap(api, 9, "test.around#first", nullptr, wraps::handler(0)) == KILN_ERR_REVOKED, "calls: revoked owner");
+    check(wrap(api, 1, "test.nothing#first", nullptr, wraps::handler(0)) == KILN_ERR_NOT_FOUND, "calls: unknown function");
+    check(wrap(api, 1, "test.around#third", nullptr, wraps::handler(0)) == KILN_ERR_NOT_FOUND, "calls: unknown call");
+    check(wrap(api, 1, "test.target#first", nullptr, wraps::handler(0)) == KILN_ERR_NOT_FOUND,
+          "calls: a function without calls");
+    check(wrap(api, 1, "test.around#serverOnly", nullptr, wraps::handler(0)) == KILN_GF_ERR_WRONG_SIDE, "calls: wrong side");
+    check(wrap(api, 1, "test.around#held", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
+              wrap(api, 1, "test.around#lost", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
+              wrap(api, 1, "test.around#noCallee", nullptr, wraps::handler(0)) == KILN_ERR_UNAVAILABLE &&
+              host.wrap_links.empty(),
+          "calls: nothing is asked of kiln.hooks for a call that is off");
+
+    // kiln.hooks' refusal (the bytes are not a call to that function any more) is the answer and stays readable.
+    host.call_refusal = "another mod or loader changed the call (it goes to other.dll+0x10)";
+    check(wrap(api, 61, "test.around#first", nullptr, wraps::handler(0), &orig, &h) == KILN_ERR_UNAVAILABLE && h == 0 &&
+              orig == nullptr && host.live_wrap_links() == 0,
+          "calls: refused by kiln.hooks, nothing placed");
+    const KilnGameCallPointInfo i = info_of(api, "test.around#first");
+    check(i.available == 0 && std::string(i.reason) == host.call_refusal, "calls: find_call says why");
+    const auto point = point_of(core, "test.around#first");
+    check(!point.is_null() && point["available"] == false && point["refused"][0]["mod"] == "native.one" &&
+              point["refused"][0]["reason"] == host.call_refusal,
+          "calls: the report names the refused mod and the reason");
+    const auto rep = nlohmann::json::parse(core.report_json_string());
+    bool listed = false;
+    for (const auto& c : rep["conflicts"])
+        if (c["kind"] == "call" && c["call"] == "test.around#first") listed = c["losers"][0]["owner"] == "native.one";
+    check(listed, "calls: and the conflict report");
+    host.call_refusal.clear();
+    check(wrap(api, 61, "test.around#first", nullptr, wraps::handler(0)) == KILN_OK &&
+              !point_of(core, "test.around#first").contains("refused"),
+          "calls: once it works the refusal is gone");
+}
+
+void test_order_and_removal() {
+    MockHost host;
+    symbols(host);
+    host.owner_names = {{71, "native.alpha"}, {72, "native.beta"}, {73, "native.gamma"}};
+    GameFunctionsCore core(host.make_env(true), catalog().data(), catalog().size());
+    const KilnGateFunctionsApi* api = core.table();
+    void* orig = nullptr;
+    KilnHandle ha = 0, hb = 0, hc = 0;
+    const KilnHookOrder high = wraps::order_at(3, 0, "alpha/first");
+    const KilnHookOrder mid = wraps::order_at(2);
+    const KilnHookOrder low = wraps::order_at(1);
+    check(wrap(api, 72, "test.around#first", &mid, wraps::handler(1), &orig, &hb) == KILN_OK &&
+              wrap(api, 73, "test.around#first", &low, wraps::handler(2), &orig, &hc) == KILN_OK &&
+              wrap(api, 71, "test.around#first", &high, wraps::handler(0), &orig, &ha) == KILN_OK,
+          "calls: three owners");
+    check(orig == reinterpret_cast<void*>(host.image_base + 0x2000 + 0x30000000ull),
+          "calls: *original is what the chain handed out, built to the callee");
+    check(on(api, "test.around#first") == std::vector<std::string>{"native.alpha", "native.beta", "native.gamma"},
+          "calls: call_link in the order they run");
+    check(info_of(api, "test.around#first").wrappers == 3 && info_of(api, "test.around#next").wrappers == 0 &&
+              wraps::count_of(core, "wrappers") == 3 && wraps::owners(core, "test.around").empty(),
+          "calls: counted on the call, not on the function");
+    const auto point = point_of(core, "test.around#first");
+    check(!point.is_null() && point["callee"] == "test.target" && point["wrappers"].size() == 3 &&
+              point["wrappers"][0]["label"] == "alpha/first" && point["wrappers"][1]["label"] == "test.around#first",
+          "calls: the report; an empty label becomes the name");
+
+    KilnHandle again = 0;
+    check(wrap(api, 72, "test.around#first", &mid, wraps::handler(1), &orig, &again) == KILN_OK && again != hb &&
+              info_of(api, "test.around#first").wrappers == 3 && api->unsubscribe(hb) == KILN_ERR_NOT_FOUND,
+          "calls: the same fn again replaces its link");
+    KilnHandle other = 0;
+    check(wrap(api, 72, "test.around#next", &mid, wraps::handler(1), &orig, &other) == KILN_OK &&
+              info_of(api, "test.around#first").wrappers == 3 && info_of(api, "test.around#next").wrappers == 1,
+          "calls: the same fn on another call is its own link");
+    check(api->unsubscribe(ha) == KILN_OK && api->unsubscribe(ha) == KILN_ERR_NOT_FOUND &&
+              on(api, "test.around#first") == std::vector<std::string>{"native.beta", "native.gamma"},
+          "calls: unsubscribe takes one out");
+    check(api->revoke_owner(72) == 2 && on(api, "test.around#next").empty() &&
+              on(api, "test.around#first") == std::vector<std::string>{"native.gamma"},
+          "calls: an owner's unload takes its links out");
+    check(api->unsubscribe(hc) == KILN_OK && host.live_wrap_links() == 0 && wraps::count_of(core, "wrappers") == 0 &&
+              point_of(core, "test.around#first").is_null(),
+          "calls: nothing left");
+
+    host.during_wrap_install = [&] {
+        {
+            std::lock_guard l(host.mu);
+            host.revoked_owners.insert(73);
+        }
+        (void)api->revoke_owner(73);
+    };
+    KilnHandle late = 0;
+    check(wrap(api, 73, "test.around#first", nullptr, wraps::handler(2), &orig, &late) == KILN_ERR_REVOKED && late == 0 &&
+              host.live_wrap_links() == 0 && info_of(api, "test.around#first").wrappers == 0,
+          "calls: an owner that ends while its link is placed keeps none");
+}
+
+void run() {
+    test_reads_while_nobody_wraps();
+    test_errors();
+    test_order_and_removal();
+}
+
+}  // namespace calls
+
 int main() {
     test_single_hook_multiplexing_and_order();
     test_engine_boundary_order();
@@ -5788,6 +6039,7 @@ int main() {
     test_open_stability_tiers_and_first_use_logging();
     test_first_use_note_stays_off_the_hot_path();
     wraps::run();
+    calls::run();
     // The seq_cst path (Wine/Proton, TSan, no membarrier) under the same hammer; quiescent here, as the seam requires.
     GameFunctionsCore::ebr_force_symmetric_for_test();
     check(!GameFunctionsCore::ebr_asymmetric(), "ebr: forced onto the seq_cst path");

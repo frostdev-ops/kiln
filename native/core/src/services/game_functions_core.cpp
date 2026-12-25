@@ -1029,7 +1029,22 @@ struct GameFunctionsCore::Impl {
         std::shared_ptr<const TapPlan> plan = std::make_shared<TapPlan>();
     };
 
+    // One named call of the game (catalog "calls"). No entry of its own in the dispatch: a wrapper on it is a
+    // kiln.hooks chain on that call.
+    struct ColdCall {
+        functions_schema::CallDesc desc{};
+        uint32_t func_idx = 0;                                   // the function the call is in
+        std::string name, display_name, symbol, capability;      // name "<function id>#<call>"; capability: its effective
+        bool side_ok = false;
+        uintptr_t address = 0;                                   // the call instruction (mu)
+        uintptr_t rva = 0;                                       // (mu)
+        std::vector<std::pair<std::string, std::string>> refused;  // (mod, why) of refused wrappers (mu)
+    };
+    static constexpr size_t kMaxRefusedPerCall = 16;
+
     struct ColdFunc {
+        uint32_t call_offset = 0;
+        uint32_t call_count = 0;
         uint32_t tap_offset = 0;
         uint32_t tap_count = 0;
         functions_schema::FuncDesc desc{};
@@ -1101,6 +1116,7 @@ struct GameFunctionsCore::Impl {
         KilnHandle link = 0;    // kiln.hooks'
         KilnOwner owner = 0;
         uint32_t func_idx = 0;
+        uint32_t call_idx = kNoIndex;  // wrap_call: the named call; `target` is then the call instruction
         uintptr_t target = 0;
         void* fn = nullptr;
         int32_t priority = 0;
@@ -1109,6 +1125,99 @@ struct GameFunctionsCore::Impl {
         std::string label;
     };
     std::vector<Wrap> wraps;
+    // The named calls of every function, a function's own next to each other. Fixed after construction.
+    std::vector<ColdCall> calls;
+    std::unordered_map<std::string, uint32_t> call_by_name;
+
+    uintptr_t ensure_call_resolved(uint32_t call_idx) {
+        ColdCall& cc = calls[call_idx];
+        {
+            std::lock_guard l(mu);
+            if (cc.address != 0) return cc.address;
+        }
+        uintptr_t addr = 0;
+        if (!env.resolve_symbol || cc.symbol.empty() || !cc.side_ok || !env.resolve_symbol(env.ctx, cc.symbol, &addr) ||
+            addr == 0)
+            return 0;
+        std::lock_guard l(mu);
+        if (cc.address == 0) {
+            cc.address = addr;
+            cc.rva = compute_rva(addr, env.image_base, env.image_size);
+        }
+        return cc.address;
+    }
+
+    // Where a named call and its callee are, when a wrapper could be asked for; else why not. Outside every lock.
+    std::string call_places(uint32_t call_idx, uintptr_t* site, uintptr_t* callee) {
+        const ColdCall& cc = calls[call_idx];
+        if (!cc.side_ok)
+            return std::string("this call is not listed for the ") + (env.side == KILN_SIDE_SERVER ? "server" : "client");
+        if (!cc.capability.empty() && env.feature_on && !env.feature_on(env.ctx, cc.capability))
+            return "turned off on this build of the game (capability " + cc.capability + ")";
+        if (!env.install_call || !env.remove_wrap) return "kiln.hooks is not available";
+        *site = ensure_call_resolved(call_idx);
+        if (*site == 0) return "the call was not found in this build of the game";
+        const uint32_t to = find_func_idx(cc.desc.callee_id);
+        if (to == kNoIndex) return "the function it calls is not in the catalog";
+        *callee = ensure_func_resolved(to);
+        if (*callee == 0) return cold_funcs[to].id + ", the function it calls, was not found in this build of the game";
+        return {};
+    }
+
+    void note_refused(uint32_t call_idx, const std::string& who, const std::string& why) {
+        std::lock_guard l(mu);
+        auto& refused = calls[call_idx].refused;
+        for (auto& [mod, reason] : refused)
+            if (mod == who) {
+                reason = why;
+                return;
+            }
+        if (refused.size() < kMaxRefusedPerCall) refused.emplace_back(who, why);
+    }
+
+    // The wrappers of one call in the order they run. Outside every lock.
+    std::vector<Wrap> call_wraps(uint32_t call_idx) {
+        std::vector<Wrap> rows;
+        {
+            std::lock_guard l(mu);
+            for (const Wrap& w : wraps)
+                if (w.call_idx == call_idx) rows.push_back(w);
+        }
+        if (rows.empty()) return rows;
+        std::vector<KilnHandle> links;
+        const bool known = env.call_order && env.call_order(env.ctx, rows.front().target, &links);
+        if (!known) {
+            std::sort(rows.begin(), rows.end(), [](const Wrap& a, const Wrap& b) {
+                return a.priority != b.priority ? a.priority > b.priority : a.handle < b.handle;
+            });
+            return rows;
+        }
+        std::vector<Wrap> ordered;
+        for (const KilnHandle link : links)
+            for (const Wrap& w : rows)
+                if (w.link == link) ordered.push_back(w);
+        return ordered;
+    }
+
+    void fill_call_info(uint32_t call_idx, KilnGameCallPointInfo* out) {
+        const ColdCall& cc = calls[call_idx];
+        uintptr_t site = 0, callee = 0;
+        std::string why = call_places(call_idx, &site, &callee);
+        if (why.empty() && env.call_blocker) why = env.call_blocker(env.ctx, site, callee);
+        const uint32_t to = find_func_idx(cc.desc.callee_id);
+        const uint32_t count = static_cast<uint32_t>(call_wraps(call_idx).size());
+        *out = KilnGameCallPointInfo{};
+        out->size = sizeof(KilnGameCallPointInfo);
+        out->func_id = cold_funcs[cc.func_idx].desc.stable_id;
+        out->call_index = call_idx - cold_funcs[cc.func_idx].call_offset;
+        out->callee_id = cc.desc.callee_id;
+        out->available = why.empty() ? 1u : 0u;
+        out->wrappers = count;
+        copy_field(out->name, cc.name);
+        copy_field(out->display_name, cc.display_name);
+        if (to != kNoIndex) copy_field(out->callee, cold_funcs[to].id);
+        copy_field(out->reason, why);
+    }
 
     // Host-admitted dynamic community functions (cold miss path only; never touches built-in HotFunc/LUT).
     std::atomic<uint32_t> dyn_count{0};
@@ -3175,6 +3284,9 @@ GameFunctionsCore::GameFunctionsCore(const Env& env, const functions_schema::Fun
         total_taps += (funcs[i].taps ? funcs[i].tap_count : 0u);
     }
     impl_->num_taps = total_taps;
+    size_t total_calls = 0;
+    for (size_t i = 0; i < count; ++i) total_calls += funcs[i].calls ? funcs[i].call_count : 0u;
+    impl_->calls.reserve(total_calls);
     if (count > 0) {
         impl_->hot_funcs = std::make_unique<Impl::HotFunc[]>(count);
         impl_->cold_funcs = std::make_unique<Impl::ColdFunc[]>(count);
@@ -3229,6 +3341,23 @@ GameFunctionsCore::GameFunctionsCore(const Env& env, const functions_schema::Fun
             if (fd.stable_id < min_all) min_all = fd.stable_id;
             if (fd.stable_id > max_all) max_all = fd.stable_id;
             ++prefix_counts[static_cast<uint16_t>(fd.stable_id >> 16)];
+        }
+
+        cf.call_offset = static_cast<uint32_t>(impl_->calls.size());
+        cf.call_count = fd.calls ? fd.call_count : 0u;
+        for (uint32_t ci = 0; ci < cf.call_count; ++ci) {
+            const functions_schema::CallDesc& cd = fd.calls[ci];
+            Impl::ColdCall cc;
+            cc.desc = cd;
+            cc.func_idx = fi;
+            cc.name = cf.id + "#" + safe_cstr(cd.name);
+            cc.display_name = safe_cstr(cd.display_name);
+            cc.symbol = safe_cstr(cd.symbol);
+            cc.capability = safe_cstr(cd.capability);
+            if (cc.capability.empty()) cc.capability = cf.capability;
+            cc.side_ok = this_side && side_matches(impl_->env.side, cd.sides ? cd.sides : fd.side);
+            impl_->call_by_name.emplace(cc.name, static_cast<uint32_t>(impl_->calls.size()));
+            impl_->calls.push_back(std::move(cc));
         }
 
         const uint32_t tcount = fd.taps ? fd.tap_count : 0u;
@@ -4129,7 +4258,7 @@ KilnResult GameFunctionsCore::wrap(KilnOwner owner, uint32_t stable_id, const Ki
             if (!cf.hooked) cf.patch_len = patch_len;
             // The same fn at this address again: kiln.hooks replaced that link, so its record goes with it.
             for (auto it = impl_->wraps.begin(); it != impl_->wraps.end();) {
-                if (it->fn == fn && it->target == target) {
+                if (it->call_idx == kNoIndex && it->fn == fn && it->target == target) {
                     impl_->handles.erase(it->handle);
                     it = impl_->wraps.erase(it);
                 } else {
@@ -4154,6 +4283,147 @@ KilnResult GameFunctionsCore::wrap(KilnOwner owner, uint32_t stable_id, const Ki
         impl_->note_mod_use_slow(func_idx, owner, owner_label, false);
     }
     if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::wrap_call(KilnOwner owner, KilnStr name, const KilnHookOrder* order, void* fn,
+                                        void** original, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!fn || !str_valid(name) || !name.len) return KILN_ERR_INVALID_ARGUMENT;
+    KilnHookOrder ord{};
+    if (order) {
+        constexpr uint32_t kBase = offsetof(KilnHookOrder, flags);
+        if (order->size < kBase || !str_valid(order->label) || !str_valid(order->before) || !str_valid(order->after))
+            return KILN_ERR_INVALID_ARGUMENT;
+        std::memcpy(&ord, order, std::min<size_t>(order->size, sizeof(ord)));
+    }
+    ord.size = sizeof(ord);
+    const std::string key(sv(name));
+    if (key.find('#') == std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+
+    const OwnerAccess oa = impl_->check_owner_access(owner);
+    if (!oa.alive) return KILN_ERR_REVOKED;
+    const auto found = impl_->call_by_name.find(key);
+    if (found == impl_->call_by_name.end()) return KILN_ERR_NOT_FOUND;
+    const uint32_t call_idx = found->second;
+    const Impl::ColdCall& cc = impl_->calls[call_idx];
+    if (!cc.side_ok) return KILN_GF_ERR_WRONG_SIDE;
+    const uint32_t func_idx = cc.func_idx;
+
+    Impl::Wrap rec;
+    rec.owner = owner;
+    rec.func_idx = func_idx;
+    rec.call_idx = call_idx;
+    rec.fn = fn;
+    rec.priority = ord.priority;
+    rec.newest_first = (ord.flags & KILN_HOOK_NEWEST_FIRST) != 0;
+    rec.owner_name = impl_->name_of_owner(owner);
+    rec.label = ord.label.len ? std::string(sv(ord.label)) : cc.name;
+    ord.label = KilnStr{rec.label.data(), rec.label.size()};
+    const std::string owner_label = rec.owner_name;
+
+    KilnHandle handle = 0;
+    KilnHandle link = 0;
+    {
+        std::lock_guard ilock(impl_->install_mu);
+        uintptr_t site = 0, callee = 0;
+        std::string why = impl_->call_places(call_idx, &site, &callee);
+        if (!why.empty()) {
+            impl_->note_refused(call_idx, owner_label, why);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        rec.target = site;
+        {
+            std::lock_guard l(impl_->mu);
+            impl_->wraps.reserve(impl_->wraps.size() + 1);
+            handle = impl_->next_handle++;
+            rec.handle = handle;
+            impl_->handles.emplace(handle, HandleEntry{HandleKind::Wrap, func_idx, 0});
+        }
+        const auto forget = [&] {
+            std::lock_guard l(impl_->mu);
+            impl_->handles.erase(handle);
+        };
+        KilnResult rc = KILN_ERR_INTERNAL;
+        try {
+            rc = impl_->env.install_call(impl_->env.ctx, owner, site, callee, &ord, fn, original, &link, &why);
+        } catch (...) {
+            forget();
+            throw;
+        }
+        if (rc != KILN_OK || link == 0) {
+            forget();
+            if (!why.empty()) impl_->note_refused(call_idx, owner_label, why);
+            if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+            return rc != KILN_OK ? rc : static_cast<KilnResult>(KILN_ERR_UNAVAILABLE);
+        }
+        rec.link = link;
+        bool gone = false;
+        {
+            std::lock_guard l(impl_->mu);
+            // The same fn on this call again: kiln.hooks replaced that link, so its record goes with it.
+            for (auto it = impl_->wraps.begin(); it != impl_->wraps.end();) {
+                if (it->call_idx == call_idx && it->fn == fn) {
+                    impl_->handles.erase(it->handle);
+                    it = impl_->wraps.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            auto& refused = impl_->calls[call_idx].refused;  // it works now
+            refused.erase(std::remove_if(refused.begin(), refused.end(),
+                                         [&](const auto& r) { return r.first == owner_label; }),
+                          refused.end());
+            // Asked under mu, which revoke_owner takes: an owner that ended meanwhile keeps no wrapper.
+            if (!impl_->owner_is_alive(owner)) {
+                impl_->handles.erase(handle);
+                gone = true;
+            } else {
+                impl_->wraps.push_back(std::move(rec));  // reserved above
+            }
+        }
+        if (gone) {
+            (void)impl_->env.remove_wrap(impl_->env.ctx, link);
+            return KILN_ERR_REVOKED;
+        }
+    }
+    if (out) *out = handle;
+    if (oa.advanced_mod && impl_->hot_funcs[func_idx].stability != KILN_GF_STABILITY_ADVANCED)
+        impl_->note_mod_use_slow(func_idx, owner, owner_label, false);
+    if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::find_call(KilnStr name, KilnGameCallPointInfo* out) {
+    if (!out || out->size < sizeof(KilnGameCallPointInfo) || !str_valid(name)) return KILN_ERR_INVALID_ARGUMENT;
+    const auto found = impl_->call_by_name.find(std::string(sv(name)));
+    if (found == impl_->call_by_name.end()) return KILN_ERR_NOT_FOUND;
+    impl_->fill_call_info(found->second, out);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out) {
+    if (!out || out->size < sizeof(KilnGameCallPointInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t idx = impl_->find_func_idx(stable_id);
+    if (idx == kNoIndex || index >= impl_->cold_funcs[idx].call_count) return KILN_ERR_NOT_FOUND;
+    impl_->fill_call_info(impl_->cold_funcs[idx].call_offset + index, out);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out) {
+    if (!out || out->size < sizeof(KilnGameCallPointLink) || !str_valid(name)) return KILN_ERR_INVALID_ARGUMENT;
+    const auto found = impl_->call_by_name.find(std::string(sv(name)));
+    if (found == impl_->call_by_name.end()) return KILN_ERR_NOT_FOUND;
+    const std::vector<Impl::Wrap> rows = impl_->call_wraps(found->second);
+    if (index >= rows.size()) return KILN_ERR_NOT_FOUND;
+    const Impl::Wrap& w = rows[index];
+    *out = KilnGameCallPointLink{};
+    out->size = sizeof(KilnGameCallPointLink);
+    out->priority = w.priority;
+    out->newest_first = w.newest_first ? 1u : 0u;
+    out->handle = w.handle;
+    copy_field(out->owner, w.owner_name);
+    copy_field(out->label, w.label);
     return KILN_OK;
 }
 
@@ -5267,6 +5537,7 @@ std::string GameFunctionsCore::report_json_string() {
         std::map<uintptr_t, std::pair<bool, std::vector<KilnHandle>>> chains;  // target -> known, links in order
         std::map<KilnHandle, size_t> place;
         for (const auto& w : wrap_snap) {
+            if (w.call_idx != kNoIndex) continue;  // a named call's: listed with its call below
             auto [it, fresh] = chains.try_emplace(w.target);
             auto& [known, links] = it->second;
             if (fresh) {
@@ -5300,6 +5571,57 @@ std::string GameFunctionsCore::report_json_string() {
     ojson jfuncs = ojson::array();
     ojson jconflicts = ojson::array();
     ojson jnonadv = ojson::array();
+
+    // The named calls someone wraps or could not wrap, by function (all outside mu_: call_places asks the host).
+    std::map<uint32_t, ojson> call_rows;
+    for (uint32_t ci = 0; ci < impl_->calls.size(); ++ci) {
+        const Impl::ColdCall& cc = impl_->calls[ci];
+        std::vector<std::pair<std::string, std::string>> refused;
+        {
+            std::lock_guard l(impl_->mu);
+            refused = cc.refused;
+        }
+        const std::vector<Impl::Wrap> rows = impl_->call_wraps(ci);
+        if (rows.empty() && refused.empty()) continue;
+        uintptr_t site = 0, callee = 0;
+        std::string why = impl_->call_places(ci, &site, &callee);
+        if (why.empty() && impl_->env.call_blocker) why = impl_->env.call_blocker(impl_->env.ctx, site, callee);
+        const uint32_t to = impl_->find_func_idx(cc.desc.callee_id);
+        ojson jc;
+        jc["name"] = cc.name;
+        jc["displayName"] = cc.display_name;
+        jc["symbol"] = cc.symbol;
+        jc["callee"] = to == kNoIndex ? std::string() : impl_->cold_funcs[to].id;
+        jc["available"] = why.empty();
+        if (!why.empty()) jc["reason"] = why;
+        ojson jw = ojson::array();
+        for (const Impl::Wrap& w : rows)
+            jw.push_back({{"owner", w.owner_name},
+                          {"priority", w.priority},
+                          {"newestFirst", w.newest_first},
+                          {"label", w.label}});
+        cnt_wrappers += jw.size();
+        jc["wrappers"] = std::move(jw);
+        if (!refused.empty()) {
+            ojson jr = ojson::array(), losers = ojson::array();
+            for (const auto& [mod, reason] : refused) {
+                jr.push_back({{"mod", mod}, {"reason", reason}});
+                losers.push_back({{"owner", mod}, {"label", cc.name}});
+            }
+            jc["refused"] = std::move(jr);
+            ++cnt_conflicts;
+            jconflicts.push_back({{"function", impl_->cold_funcs[cc.func_idx].id},
+                                  {"displayName", cc.display_name},
+                                  {"symbol", cc.symbol},
+                                  {"kind", "call"},
+                                  {"call", cc.name},
+                                  {"winner", ""},
+                                  {"winnerLabel", ""},
+                                  {"losers", std::move(losers)},
+                                  {"reason", refused.back().second}});
+        }
+        call_rows[cc.func_idx].push_back(std::move(jc));
+    }
 
     {
         std::lock_guard l(impl_->mu);
@@ -5406,8 +5728,9 @@ std::string GameFunctionsCore::report_json_string() {
                 cnt_wrappers += jwraps.size();
             }
 
+            const auto cit = call_rows.find(i);
             if (cf.hooked || !active_subs.empty() || fcalls > 0 || ffaults > 0 || has_conflict || any_tap_active ||
-                !jwraps.empty()) {
+                !jwraps.empty() || cit != call_rows.end()) {
                 ojson jsubs = ojson::array();
                 for (const SubRecord* s : active_subs) {
                     jsubs.push_back({
@@ -5432,6 +5755,8 @@ std::string GameFunctionsCore::report_json_string() {
                 jf["faults"] = ffaults;
                 jf["subscribers"] = std::move(jsubs);
                 if (!jwraps.empty()) jf["wrappers"] = std::move(jwraps);
+                // ("calls" above is the call count)
+                if (cit != call_rows.end()) jf["callPoints"] = std::move(cit->second);
                 if (!jtaps.empty()) jf["taps"] = std::move(jtaps);
                 jfuncs.push_back(std::move(jf));
             }
@@ -5635,6 +5960,23 @@ KilnResult KILN_CALL b_wrap(KilnOwner o, uint32_t sid, const KilnHookOrder* orde
     auto* c = active_core();
     return c ? c->wrap(o, sid, order, fn, original, out) : KILN_ERR_UNAVAILABLE;
 }
+KilnResult KILN_CALL b_wrap_call(KilnOwner o, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
+                                 KilnHandle* out) {
+    auto* c = active_core();
+    return c ? c->wrap_call(o, name, order, fn, original, out) : KILN_ERR_UNAVAILABLE;
+}
+KilnResult KILN_CALL b_find_call(KilnStr name, KilnGameCallPointInfo* out) {
+    auto* c = active_core();
+    return c ? c->find_call(name, out) : KILN_ERR_UNAVAILABLE;
+}
+KilnResult KILN_CALL b_call_at(uint32_t sid, uint32_t index, KilnGameCallPointInfo* out) {
+    auto* c = active_core();
+    return c ? c->call_at(sid, index, out) : KILN_ERR_UNAVAILABLE;
+}
+KilnResult KILN_CALL b_call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out) {
+    auto* c = active_core();
+    return c ? c->call_link(name, index, out) : KILN_ERR_UNAVAILABLE;
+}
 void KILN_CALL b_note_call_fault(uint32_t sid, uintptr_t target, unsigned long code) {
     auto* c = active_core();
     if (c) c->note_call_fault(sid, target, code);
@@ -5668,6 +6010,10 @@ const KilnGateFunctionsApi kBoundTable = {
     &b_prepare_call,
     &b_note_call_fault,
     &b_wrap,
+    &b_wrap_call,
+    &b_find_call,
+    &b_call_at,
+    &b_call_link,
 };
 
 }  // namespace

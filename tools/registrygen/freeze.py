@@ -91,7 +91,8 @@ LOCK_DOC = ("Every registry and field name Kiln's registry schemas have publishe
 # format 2's keys beside format 1's contract keys (rg.CONTRACT_KEYS, rg.FUNCTION_CONTRACT_KEYS)
 FIELD_EXTRAS = ("registry", "holds", "cadence", "holdLimit", "inStep", "save", "replicates", "transactional",
                 "unit", "formula", "nullValue", "modAttributeKeys")
-FUNCTION_EXTRAS = ("capability", "tapCapabilities", "callingConvention", "sret", "parameterOptions", "tapOptions", "order")
+FUNCTION_EXTRAS = ("capability", "tapCapabilities", "callingConvention", "sret", "parameterOptions", "tapOptions", "order",
+                   "calls")
 DECLARED_EXTRAS = ("registry", "default", "unit", "elementUnit")
 FIELD_KEYS = rg.CONTRACT_KEYS + FIELD_EXTRAS
 FUNCTION_KEYS = rg.FUNCTION_CONTRACT_KEYS + FUNCTION_EXTRAS
@@ -200,6 +201,9 @@ def function_extras(entry):
     if taps:
         c["tapOptions"] = [{"symbol": t.get("symbol"), "mutatesMemory": t.get("mutatesMemory", False),
                             "order": t.get("order")} for t in taps]
+    calls = [k for k in entry.get("calls") or [] if isinstance(k, dict)]
+    if calls:  # a mod wraps a call by name with its callee's signature: neither may change; "side" only when narrower
+        c["calls"] = [{key: k[key] for key in ("name", "callee", "symbol", "side") if key in k} for k in calls]
     return c
 
 
@@ -386,6 +390,13 @@ def _extra_change(k, a, b, old):
         return k, None
     elif k in ("tapCapabilities", "tapOptions") and isinstance(b, list) and b[:len(a or [])] == (a or []):
         return f"{k} appended", None
+    elif k == "calls" and isinstance(b, list):  # named calls are looked up by name: new ones and any order are fine
+        now = {c.get("name"): c for c in b}
+        def kept(c):
+            n = now.get(c.get("name"))
+            return n is not None and (n == c or n == {key: v for key, v in c.items() if key != "side"})
+        if all(kept(c) for c in a or []):
+            return f"calls + {_words(sorted(set(now) - {c.get('name') for c in a or []})) or '(reordered or widened)'}", None
     return None, f"{k} {a!r} -> {b!r}"
 
 
