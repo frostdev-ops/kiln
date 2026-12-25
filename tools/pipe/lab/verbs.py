@@ -51,6 +51,13 @@ def leave(lab, who, drop=False):
     return lab.leave(who, drop)
 
 
+@verb(who="must", agent=True)
+def own_game(lab, who):
+    """The player's own game has Kiln in this start and brings nothing. Without this step the server waits 15 s for what a bot's game might bring,
+    until it gives the character its extra storage back."""
+    lab.game_of(who, "lab:own-game", "1", lambda *_: None)
+
+
 @verb(who="must", item="item", count="whole?")
 def give(lab, who, item, count=1):
     """The player gets an item through the game's own inventory."""

@@ -200,9 +200,9 @@ class Store(world.World):
         self.assertEqual(self.again().check(new)["files"], 3)  # and the new one stays
 
     def test_what_dead_makers_and_old_runs_left(self):
-        left = world.put(self.store / "part/.tmp/1-dead/files/x", "x").parents[1]
+        left = world.put(self.store / "part/.tmp/0-dead/files/x", "x").parents[1]
         os.utime(left, (1, 1))
-        busy = world.put(self.store / "part/.tmp/2-busy/files/x", "x").parents[1]
+        busy = world.put(self.store / "part/.tmp/0-busy/files/x", "x").parents[1]
         hashed = self.parts.add("runtime", "ab" * 12, self.src)
         mod = self.parts.add("labmods", "probe@" + "cd" * 12, self.src)
         named = self.parts.add("runtime", "by-hand", self.src)

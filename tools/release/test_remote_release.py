@@ -501,8 +501,6 @@ class BeforeTheMachine(unittest.TestCase):
 
     def test_a_gate_against_an_older_release_than_the_last_one(self):
         top = Path(__file__).resolve().parents[2]
-        if not (top / "pipeline/run/last-release.py").exists():
-            self.skipTest("a checkout without the release gate")
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
             shutil.copytree(top / "tools/release", repo / "tools/release", ignore=shutil.ignore_patterns("__pycache__", "test_*"))
