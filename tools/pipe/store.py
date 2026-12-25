@@ -17,6 +17,7 @@ from keys import file_hash
 
 DAY = 86400
 CAP_GB = 60
+CACHE_GB, CACHE_DAYS = 40, 14
 KEPT_DAMAGED = 14 * DAY
 FICLONE = 0x40049409   # linux/fs.h: a file that shares the other one's blocks (btrfs, xfs)
 
@@ -199,6 +200,8 @@ class Store:
     def cache(self, name, image):
         path = f"{self.root}/cache/{name}/{hashlib.sha256(image.encode()).hexdigest()[:16]}"
         os.makedirs(path, exist_ok=True)
+        with open(f"{path}.used", "wb"):   # when it was used last: what reads the folder changes the folder's own times
+            pass
         return path
 
     # ------------------------------------------------------------ several engines, and room
@@ -241,14 +244,35 @@ class Store:
                 finally:
                     os.close(fd)
 
+    def _trim_caches(self):
+        """A cache goes as a whole, since what lies in it may belong together: when no step used it for two weeks, and the one unused for
+        longest while all of them take more than CACHE_GB. What was used in the last day stays: a step may be at work in it."""
+        caches = []
+        for name in os.scandir(f"{self.root}/cache"):
+            for e in os.scandir(name.path) if name.is_dir() else ():
+                if e.is_dir(follow_symlinks=False):
+                    caches.append((_mtime(f"{e.path}.used") or e.stat().st_mtime, _size(e.path), e.path))
+        total = sum(size for _, size, _ in caches)
+        for used, size, path in sorted(caches):
+            idle = time.time() - used
+            if idle < DAY or (idle < CACHE_DAYS * DAY and total <= CACHE_GB * 1e9):
+                break
+            gone(f"{path}.packed")   # first, or a later cache of this name would count as filled (packs.py)
+            gone(f"{path}.used")
+            tmp = self.tmp()
+            os.rename(path, tmp)
+            _remove(tmp)
+            total -= size
+
     def trim(self):
         """Removes what was not used for longest until the blobs are under the store's cap (GB, in the file `cap`). What was used
-        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. cache/ and part/ do not count."""
+        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. part/ belongs to the labs, which tidy it themselves."""
         fd = self.try_lock("trim")
         if fd is None:
             return 0
         try:
             self._sweep()
+            self._trim_caches()
             try:
                 with open(f"{self.root}/cap", encoding="utf-8") as f:
                     cap = float(f.read()) * 1e9
@@ -316,6 +340,18 @@ def _touch(path):
         os.utime(path, ns=(time.time_ns(), os.stat(path).st_mtime_ns))
     except (FileNotFoundError, PermissionError):
         pass
+
+
+def _size(folder):
+    """What the files in it take on the disk."""
+    total = 0
+    for base, _, files in os.walk(folder):
+        for n in files:
+            try:
+                total += os.lstat(f"{base}/{n}").st_blocks * 512
+            except FileNotFoundError:
+                continue
+    return total
 
 
 def open_walk(folder):

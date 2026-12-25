@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Object caches for machines that are new: what one machine compiled comes to the next one as packs in the shared store.
 
-A cache here is a folder whose files are written once, under a name that says what is in them (ccache, sccache). A pack is a tar
-of the files that no pack had yet. Files that change under the same name do not travel: hidden ones, `tmp`, `stats`, `*.lock`.
+Only the caches that `[settings] shared_caches` names travel. Their files must be written once, under a name that says what is in them
+(ccache, sccache). A pack is a tar of the files that no pack had yet. Hidden files, `tmp`, `stats` and `*.lock` stay here.
 A cache only saves time: whatever goes wrong here is said and forgotten.
 """
 import hashlib
@@ -19,11 +19,14 @@ SMALL = 1 << 20          # less than this is not worth a pack
 
 
 class Packs:
-    def __init__(self, shared, store, say=print):
-        self.shared, self.store, self.say = shared, store, say
+    def __init__(self, shared, store, names, say=print):
+        self.shared, self.store, self.names, self.say = shared, store, set(names), say
         self._full = {}      # (name, image) -> lock, held while it is being filled
         self._mx = threading.Lock()
         self._filled = set()
+
+    def _travels(self, name, image):
+        return name in self.names and not image.startswith("unsealed")
 
     @staticmethod
     def _known(folder):
@@ -44,7 +47,7 @@ class Packs:
 
     def fill(self, name, image, folder):
         """Before a step that uses the cache: brings the packs this machine does not have."""
-        if image.startswith("unsealed"):
+        if not self._travels(name, image):
             return
         with self._lock(name, image):
             if (name, image) in self._filled:
@@ -91,7 +94,7 @@ class Packs:
 
     def keep(self, name, image, folder):
         """After a step that used the cache and passed: what is new in it becomes a pack, while the run goes on."""
-        if not image.startswith("unsealed") and self.shared.line.post.there():
+        if self._travels(name, image) and self.shared.line.post.there():
             threading.Thread(target=self._keep, args=(name, image, folder), daemon=True, name=f"pack {name}").start()
 
     def _keep(self, name, image, folder):

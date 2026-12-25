@@ -113,6 +113,34 @@ class TheStore(MadeUp):
         formats.write_atomic(f"{self.store}/cap", b"0")
         self.assertTrue(self.s.trim() >= 0 and self.s.get(new))
 
+    def cache(self, name, image, days, mb):
+        path = self.s.cache(name, image)
+        os.makedirs(f"{path}/closed")
+        for f in (f"{path}/x", f"{path}/closed/y"):
+            with open(f, "wb") as out:
+                out.write(os.urandom(mb << 19))
+        os.chmod(f"{path}/closed", 0o555)
+        with open(f"{path}.packed", "w") as f:
+            f.write("x\n")
+        when = time.time() - days * 86400
+        os.utime(f"{path}.used", (when, when))
+        return path
+
+    def test_trim_takes_whole_caches(self):
+        """The old one always, the others from the one unused for longest while all are too big, today's never."""
+        old, second, first, today = (self.cache(n, i, d, 2) for n, i, d in (("a", "1", 15), ("b", "1", 5), ("a", "2", 9), ("a", "3", 0)))
+        os.makedirs(f"{self.store}/part/game/1")
+        self.s.trim()
+        self.assertEqual([False, True, True, True], [os.path.exists(p) for p in (old, second, first, today)])
+        self.assertEqual([], [p for p in (f"{old}.packed", f"{old}.used") if os.path.exists(p)])
+        with mock.patch("store.CACHE_GB", 0.005):
+            self.s.trim()
+        self.assertEqual([True, False, True], [os.path.exists(p) for p in (second, first, today)])
+        with mock.patch("store.CACHE_GB", 0):
+            self.s.trim()
+        self.assertEqual([False, True, True], [os.path.exists(p) for p in (second, today, f"{self.store}/part/game/1")])
+        self.assertEqual([], os.listdir(f"{self.store}/tmp"))
+
     def test_trim_sweeps_what_killed_engines_left(self):
         held, old = self.s.try_lock("held"), self.s.try_lock("old")
         os.close(old)

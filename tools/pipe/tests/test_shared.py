@@ -80,13 +80,13 @@ class SharedStore(SeveralMachines):
             for v in $(seq {version}); do
               if [ -e "$c/a/$v" ]; then echo "had $v"; else echo "made $v"; head -c 1500000 /dev/urandom >"$c/a/$v"; fi
             done
-            date +%N >"$c/stats"; echo half >"$c/tmp/x"
+            date +%N >"$c/stats"; echo half >"$c/tmp/x"; head -c 1500000 /dev/urandom >"$PIPE_CACHE/own/x"
             g++ -I"$PIPE_DEP/header" -Isrc src/main.cpp -o "$PIPE_OUT/bin/prog"
             ''')
         with open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8") as f:
             text = f.read()
         if "cache" not in text:
-            text = text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc"]')
+            text = text.replace('out = ["bin/*"]', 'out = ["bin/*"]\ncache = ["cc", "own"]').replace("[settings]", '[settings]\nshared_caches = ["cc"]')
             self.write("pipeline/steps.toml", text)
         self.commit()
 
@@ -103,7 +103,7 @@ class SharedStore(SeveralMachines):
         self.cached(3)
         self.home_run(machine="two")
         self.assertEqual(["had 1", "had 2", "made 3"], self.log("two"))
-        self.assertEqual(2, len(self.door.packs), "the second pack holds only what is new")
+        self.assertEqual(["cc", "cc"], [p["name"] for p in self.door.packs], "the second pack holds only what is new, and the other cache stays at home")
         self.assertLess(self.door.packs[1]["size"], 2_000_000)
         self.door.cut("")
         self.cached(4)

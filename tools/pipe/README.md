@@ -84,7 +84,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
-| `cache` | names of object caches, mounted writable; not in the key. For files that are written once under a name that says what is in them (ccache, sccache): new ones travel to other machines | `[]` |
+| `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint | 1 |
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
@@ -92,7 +92,8 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
-`plan` fail) and `stamped = [patterns of step names]`; `[unused]` with `"pattern" = "why no step needs it"`;
+`plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
+files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]`.
 
 ### What a step sees
@@ -176,6 +177,10 @@ run/    plan.json  journal.jsonl  lock  alive  accept.jsonl  steps/<step, "/" as
 ```
 `log.txt` is the newest try's and grows while it runs. `tries.json` is there while a step waits for another try. `alive` is locked while anything
 of a step may live.
+
+After a run the store is tidied: the blobs unused for longest go while all of them are over 60 GB (or the number in `cap`), a cache goes as a
+whole when no step used it for two weeks, or the one unused for longest while all are over 40 GB. What was used in the last day stays.
+`part/` belongs to the labs.
 
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
 miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
