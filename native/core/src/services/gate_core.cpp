@@ -3561,12 +3561,18 @@ struct Gate::Impl {
                 c.pin_sync_pending = true;
             const std::string why = away ? "gate:stale_key: " + ref() + " is not here now" : "gate:stale_key: " + ref() + " names nothing now";
             // an in-step hold of a key that is away (a character not in game) is armed at its binder already, for when it is back
-            if (away && holds_changed && (b.flags & KILN_GATE_F_IN_STEP)) sync_inline(W, c, b, key);
+            const std::string not_in_step =
+                away && holds_changed && (b.flags & KILN_GATE_F_IN_STEP) ? sync_inline(W, c, b, key) : std::string();
             for (Entry* w : writes) finish(W.kind, w->ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
             for (HoldRec* h : c.holds)
-                if (h->ticket)
-                    finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
-                           away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
+                if (h->ticket) {
+                    // the step only holds it, and the binder could not take it: nothing would apply it when the key is back
+                    if (away && in_step_only(b) && !not_in_step.empty())
+                        finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_REFUSED, nullptr, nullptr, not_in_step);
+                    else
+                        finish(W.kind, std::exchange(h->ticket, 0), away ? KILN_GATE_PENDING : KILN_GATE_DROPPED, nullptr, nullptr,
+                               away ? "gate:away: " + ref() + " is not here now; the hold applies when it is back" : why);
+                }
             if (txn_reason) *txn_reason = "gate:stale_key: " + ref() + " names nothing now";
             return writes.empty();
         }

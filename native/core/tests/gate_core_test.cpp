@@ -1845,6 +1845,16 @@ void test_in_step_holds() {
     f.hold_of(g9, 1, 9, KILN_GATE_MIN, 4, 0, 0, &at);
     f.turn();
     check(f.m.armed(1, 4, inf) && res(*f.g, at).outcome == KILN_GATE_PENDING, "a character away: armed for when it is back");
+    f.m.away.insert(10);
+    f.m.no_place = "gate:unmapped: no place in the step";
+    uint64_t av = 0, as = 0;
+    f.hold_of(g9, 1, 10, KILN_GATE_MIN, 4, 0, 0, &av);
+    f.hold_of(g9, 0, 10, KILN_GATE_MIN, 70, 0, KILN_GATE_CADENCE_INLINE, &as);
+    f.turn();
+    check(res(*f.g, av).outcome == KILN_GATE_REFUSED && has(res(*f.g, av).reason, "no place in the step"),
+          "a character away, velocity without its place: REFUSED, not told to wait for a hold nobody keeps");
+    check(res(*f.g, as).outcome == KILN_GATE_PENDING, "a character away, stamina without its place: the turn holds it when it is back");
+    f.m.no_place.clear();
     f.g->config().holds = false;
     f.hold_of(g9, 1, 9, KILN_GATE_MIN, 5);
     f.turn();
