@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "templates": {
+    "add": [
+      { "guid": "c0b1e500-0000-4000-8000-0000000000c1", "name": "CL_Vukah_Thrower", "base": "d5d05217-52dc-467a-9192-26b4f661d8d9",
+        "fields": { "AnimationGraphResourceComponent2.animationGraph": "9e31b815-d8e1-5ed2-aee1-fb4c4d0f3990" } },
+      { "guid": "c0b1e500-0000-4000-8000-0000000000c2", "name": "CL_Vukah_NoGraph", "base": "d5d05217-52dc-467a-9192-26b4f661d8d9" },
+      { "guid": "c0b1e500-0000-4000-8000-0000000000c3", "name": "CL_Townfolk_Copy", "base": "8f86c68d-363a-4c6f-91c9-91c35056bbeb",
+        "fields": { "AnimationGraphResourceComponent2.animationGraph": "16a768d4-34ad-5ca9-88a5-feea45d2c25a" } }
+    ],
+    "CL_Vukah_NoGraph": { "AnimationGraphResourceComponent2.animationGraph": "dead0000-0000-4000-8000-00000000beef" }
+  }
+}

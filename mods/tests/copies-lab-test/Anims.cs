@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: MIT
+// Villager states, the game graphs copied with states of their own, and how a body on the server moves in them: the
+// positions of the graph's slots in ServerAnimationGraphSlotComponent, and the state the graph is asked for.
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Kiln;
+
+namespace CopiesLabTest;
+
+public sealed partial class CopiesLabMod
+{
+    private const string VillagerGraph = "402df515-5965-4b01-a17b-17d482a91af4", VukahGraph = "6d44ec65-6ae2-405f-9f62-12a10d721eb7";
+    private const string GraphField = "AnimationGraphResourceComponent2.animationGraph";
+
+    // clips of the game for the player's skeleton, without root motion
+    private const string Slash = "b198a7fe-6893-47a9-84d9-4a39518513d1", Guard = "263941ec-3361-42b0-96e2-35a29f22224b",
+        Parry = "199d1e7e-41b3-4888-b83f-5d2ce1b0b2da", Cast = "8320fa69-4658-463e-aed9-40bfeb41b514";
+
+    private sealed record Anim(string Sequence, Guid State, bool Villager, string What);
+    private readonly Dictionary<string, Anim> _anims = [];
+    private readonly Dictionary<string, Guid> _graphs = [];
+    private readonly List<string> _boot = [];
+
+    private JsonElement? Cooked(string mod, string name)
+    {
+        var file = Path.Combine(Path.GetDirectoryName(Context.Info.Directory.TrimEnd('/', '\\'))!, mod, "assets", "cooked", name + ".graph.json");
+        if (mod == Context.Info.Id) file = Path.Combine(Context.Info.Directory, "assets", "cooked", name + ".graph.json");
+        if (!File.Exists(file)) { _boot.Add($"no cooked file {name}.graph.json of {mod}"); return null; }
+        using var d = JsonDocument.Parse(File.ReadAllText(file));
+        _graphs[name] = d.RootElement.GetProperty("guid").GetGuid();
+        return d.RootElement.Clone();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void BootAnims(BootContext boot)
+    {
+        // each on its own: one refusal or missing member leaves the others standing
+        void Try(string what, Action act)
+        {
+            try { act(); }
+            catch (Exception e) { _boot.Add($"{what}: {e.GetType().Name}: {e.Message.ReplaceLineEndings(" ")}"); }
+        }
+
+        void Declare(string name, Guid state, bool villager, string what, double seconds, bool timed = false)
+        {
+            var sequence = "cl-" + name;
+            var ok = timed ? ActorAnimations.DefineTimedSequence(boot, sequence, state, TimeSpan.FromSeconds(seconds))
+                : ActorAnimations.DefineSequence(boot, sequence, state, TimeSpan.FromSeconds(seconds));
+            if (ok) _anims[name] = new Anim(sequence, state, villager, what);
+            else _boot.Add($"sequence {sequence} was not declared");
+        }
+
+        Try("villager states", () => VillagerStates(boot, Declare));
+        Try("the pack's state", () =>
+        {
+            if (Cooked("copies-lab-village", "village402") is { } pack)
+                Declare("packwave", pack.GetProperty("states").GetProperty("packwave").GetProperty("guid").GetGuid(), true,
+                    "the state of the mod that replaces 402df515", 2);
+        });
+        Try("thrower", () =>
+        {
+            if (Cooked(Context.Info.Id, "thrower") is { } thrower)
+                Declare("throw", thrower.GetProperty("states").GetProperty("rock-throw").GetProperty("guid").GetGuid(), false,
+                    "rock-throw on the Vukah copy", 2);
+        });
+        Try("village copy", () =>
+        {
+            if (Cooked(Context.Info.Id, "villagecopy") is { } copy)
+                Declare("cheer", copy.GetProperty("states").GetProperty("cheer").GetProperty("guid").GetGuid(), true,
+                    "the added state on the villagers' copy", 2);
+        });
+        Try("lid", () => Cooked(Context.Info.Id, "lid"));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void VillagerStates(BootContext boot, Action<string, Guid, bool, string, double, bool> declare)
+    {
+        var mod = boot.ModId;
+        void State(PlayerAnimState s, string what, double seconds)
+        {
+            var r = PlayerAnimStates.Define(s);
+            _boot.Add($"define {s.Name}: {r.Status} {r.Reason}");
+            declare(s.Name, r.Guid != Guid.Empty ? r.Guid : PlayerAnimStates.GuidOf(mod, s.Name), true, what, seconds, false);
+        }
+
+        void Pose(PlayerAnimPose p, string what, double seconds)
+        {
+            var r = PlayerAnimStates.DefinePlayerPose(boot, p);
+            _boot.Add($"define {p.Name}: {r.Status} {r.Reason}");
+            declare(p.Name, r.Guid != Guid.Empty ? r.Guid : PlayerAnimStates.GuidOf(mod, p.Name), true, what, seconds, p.Timed);
+        }
+
+        State(new("warshout", Slash, "SM_Attack_Sword_Shield_FullBody/Attack_Sword_Shield_01") { Villagers = true }, "a mod's attack", 1.5);
+        State(new("highguard", Guard, "Block_FullBody") { Villagers = true, Loop = true }, "a mod's block", 2);
+        Pose(new("kneel") { Clip = Parry, Villagers = true }, "a mod's pose", 2);
+        Pose(new("lean")
+        {
+            Blend = new PlayerAnimBlend { Input = "cl-lean", Clips = new Dictionary<string, string> { ["0"] = Parry, ["1"] = Guard }, Smoothing = -1 },
+            Villagers = true,
+        }, "a blended pose", 6);
+        Pose(new("clocked") { Clip = Guard, Timed = true, Villagers = true }, "a timed pose", 2);
+        Pose(new("stride") { Clip = Parry, Sync = true, Villagers = true }, "a sync pose", 2);
+        // a staff's overlay: no state for a villager (the check that a refusal is seen)
+        State(new("staffcast", Cast, "SM_Staff_Overlay/Staff_Cast_F_Shoot") { Villagers = true }, "a state villagers can't have", 1);
+    }
+
+    // ---- reading a body ----
+
+    private static float[]? Bones(EntityId e)
+    {
+        var b = World.ReadBytes(e, "ServerAnimationGraphSlotComponent");
+        if (b == null || b.Length < 0x20 + 48) return null;
+        var n = (b.Length - 0x20) / 48;
+        var p = new float[n * 3];
+        for (var s = 0; s < n; s++)
+            for (var r = 0; r < 3; r++) p[s * 3 + r] = BitConverter.ToSingle(b, 0x20 + s * 48 + (9 + r) * 4);
+        return p;
+    }
+
+    /// <summary>The farthest any slot is from where it is in <paramref name="from"/>, metres.</summary>
+    private static double Far(float[] from, float[] now)
+    {
+        var far = 0.0;
+        for (var i = 0; i + 2 < Math.Min(from.Length, now.Length); i += 3)
+            far = Math.Max(far, Math.Sqrt(Math.Pow(now[i] - from[i], 2) + Math.Pow(now[i + 1] - from[i + 1], 2) + Math.Pow(now[i + 2] - from[i + 2], 2)));
+        return far;
+    }
+
+    private static uint StateNow(EntityId e)
+    {
+        try { return ActorAnimations.GraphStateOf(e) is { } s ? Convert.ToUInt32(s) : 0; }
+        catch (Exception) { return 0; }
+    }
+
+    private async Task<(float[] rest, double noise)> Rest(EntityId e)
+    {
+        var rest = Bones(e) ?? throw new InvalidOperationException($"{e} has no animation slots on the server");
+        var noise = 0.0;
+        for (var i = 0; i < 90; i++)
+        {
+            await Steps(1);
+            noise = Math.Max(noise, Far(rest, Bones(e)!));
+        }
+        return (rest, noise);
+    }
+
+    private sealed record Played(bool Ok, string? Refused, int Asked, double Moved, double After, string Ends, bool StillAsked);
+
+    /// <summary>Plays one sequence and watches the body until it is over, then a while after.</summary>
+    private async Task<Played> Play(EntityId e, Anim a, float[] rest, int steps = 100)
+    {
+        var id = PlayerAnimStates.IdOf(a.State);
+        if (Plant("leave")) return new(true, null, 0, 0, 0, "planted: not asked for", false);
+        var request = ActorAnimations.Play(e, a.Sequence);
+        if (!request.Ok) return new(false, request.Reason, 0, 0, 0, "", false);
+        var asked = 0;
+        var moved = 0.0;
+        for (var i = 0; i < steps; i++)
+        {
+            await Steps(1);
+            if (StateNow(e) == id) asked++;
+            if (Bones(e) is { } now) moved = Math.Max(moved, Far(rest, now));
+        }
+        var lease = request.Lease!;
+        var ends = $"{lease.Status} {lease.Reason}".Trim();
+        ActorAnimations.Release(lease);
+        await Steps(90);
+        var after = double.MaxValue;
+        for (var i = 0; i < 60; i++)
+        {
+            await Steps(1);
+            if (Bones(e) is { } now) after = Math.Min(after, Far(rest, now));
+        }
+        return new(true, null, asked, moved, after, ends, StateNow(e) == id);
+    }
+
+    private void Judge(string name, Anim a, Played p, double noise)
+    {
+        var floor = Math.Max(0.08, noise * 2);
+        if (!p.Ok) { Check(false, $"{name} ({a.What}): refused: {p.Refused}"); return; }
+        Check(p.Asked > 0, $"{name} ({a.What}): the graph was asked for its id on {p.Asked} steps; the lease ended {p.Ends}");
+        Check(p.Moved > floor, $"{name}: a slot moved {F(p.Moved)} m from rest (idle alone {F(noise)} m, so more than {F(floor)} m counts)");
+        Check(!p.StillAsked && p.After < floor, $"{name}: after it the body is {F(p.After)} m from rest at its nearest and the graph {(p.StillAsked ? "STILL asks for it" : "asks for it no more")}");
+    }
+
+    private static string Enters(AnimationGraphInfo? g, uint id) => g is null ? "no graph" : g.Enters(id) ? "yes" : "no";
+
+    // ---- the villagers ----
+
+    private async Task VillagerPoint()
+    {
+        foreach (var line in _boot) Info($"at boot: {line}");
+        var info = PlayerAnimStates.AnimationGraph(new Guid(VillagerGraph));
+        Info($"the villagers' graph: {PlayerAnimStates.VillagerGraph}, hash {PlayerAnimStates.VillagerGraphHash}, served from {info?.Source} {info?.Mod}");
+        Check(PlayerAnimStates.VillagerGraph == PlayerAnimGraphState.Merged, $"the villagers' graph is Merged (it is {PlayerAnimStates.VillagerGraph})");
+        Check(info is { Source: AnimationGraphSource.Mod, Mod: "copies-lab-village" },
+            $"402df515 is served from the mod that ships a copy of it ({info?.Source} {info?.Mod})");
+        foreach (var name in new[] { "warshout", "highguard", "kneel", "lean", "clocked", "stride" })
+        {
+            var f = PlayerAnimStates.Find(Context.Info.Id, name);
+            var id = f?.Id ?? 0;
+            Check(f is { VillagerStatus: PlayerAnimStateStatus.Live } && PlayerAnimStates.VillagerEnters(id),
+                $"{name}: the player's graph {f?.Status}, the villagers' {f?.VillagerStatus} {f?.VillagerReason}; the villagers' graph compares its id: {PlayerAnimStates.VillagerEnters(id)}");
+        }
+        var staff = PlayerAnimStates.Find(Context.Info.Id, "staffcast");
+        Check(staff is not null && staff.VillagerStatus != PlayerAnimStateStatus.Live && staff.VillagerReason.Length > 0 && !PlayerAnimStates.VillagerEnters(staff.Id),
+            $"staffcast is refused for villagers, with a reason: {staff?.VillagerStatus} \"{staff?.VillagerReason}\"");
+        if (_anims.TryGetValue("packwave", out var pw))
+        {
+            var id = PlayerAnimStates.IdOf(pw.State);
+            Check(PlayerAnimStates.VillagerEnters(id), $"the merged graph still enters the replacing mod's own state (packwave): {PlayerAnimStates.VillagerEnters(id)}");
+        }
+        else Check(false, "the replacing mod's state is not declared (see the boot lines)");
+
+        var home = Pos(_bot);
+        var v = await Put(Townfolk, home with { X = home.X + 14 });
+        await Steps(120);
+        Villagers.Of(v)?.Stay();
+        await Steps(120);
+        var (rest, noise) = await Rest(v);
+        Info($"a townfolk {v}: {rest.Length / 3} slots, idle moves them {F(noise)} m, plays {Villagers.Of(v)?.AnimationGraph}");
+        foreach (var name in new[] { "warshout", "highguard", "kneel", "clocked", "stride", "packwave" })
+        {
+            if (!_anims.TryGetValue(name, out var a)) { Check(false, $"{name}: no sequence"); continue; }
+            Judge(name, a, await Play(v, a, rest), noise);
+        }
+
+        // the blend: held at 0 and at 1
+        if (_anims.TryGetValue("lean", out var lean))
+        {
+            var request = ActorAnimations.Play(v, lean.Sequence);
+            Check(request.Ok, $"lean (a blended pose) plays on a villager: {request.Reason}");
+            if (request.Ok)
+            {
+                var input = ActorAnimations.GraphInputId("cl-lean");
+                async Task<float[]> At(float value)
+                {
+                    ActorAnimations.HoldGraphInput(v, input, value);
+                    await Steps(30);
+                    var read = ActorAnimations.GraphInputOf(v, input);
+                    Info($"lean held at {value}: GraphInputOf says {read}");
+                    return Bones(v)!;
+                }
+                var zero = await At(0);
+                var one = await At(Plant("leave") ? 0 : 1);
+                Check(Far(zero, one) > Math.Max(0.05, noise * 2), $"the blend's two ends put a slot {F(Far(zero, one))} m apart");
+                ActorAnimations.Release(request.Lease!);
+                await Steps(60);
+            }
+        }
+
+        // templates pointed elsewhere
+        var copy = await Put("CL_Townfolk_Copy", home with { X = home.X + 18 });
+        await Steps(150);
+        Villagers.Of(copy)?.Stay();
+        await Steps(90);
+        var copyGraph = Villagers.Of(copy)?.AnimationGraph;
+        Info($"CL_Townfolk_Copy plays {copyGraph}");
+        if (_anims.TryGetValue("warshout", out var shout))
+        {
+            var (r2, n2) = await Rest(copy);
+            var id = PlayerAnimStates.IdOf(shout.State);
+            var g = _graphs.TryGetValue("villagecopy", out var cg) ? PlayerAnimStates.AnimationGraph(cg) : null;
+            Check(g is not null && !g.Enters(id), $"the copy under its own guid does not get another state for villagers: it enters warshout: {Enters(g, id)}");
+            var p = await Play(copy, shout, r2, 60);
+            Info($"warshout asked of the copy's villager: ok {p.Ok}, \"{p.Refused}\", moved {F(p.Moved)} m (idle {F(n2)} m)");
+        }
+        var bench = await Put("Craftingstation_Carpenter_Workbench", home with { Z = home.Z + 14 });
+        await Steps(30);
+        if (_anims.TryGetValue("warshout", out var s2))
+        {
+            var request = ActorAnimations.Play(bench, s2.Sequence);
+            Check(!request.Ok && !string.IsNullOrEmpty(request.Reason), $"asked of a body with no graph it is refused with a text: \"{request.Reason}\"");
+            if (request.Ok) ActorAnimations.Release(request.Lease!);
+        }
+    }
+
+    // ---- the copied graphs ----
+
+    private async Task GraphPoint()
+    {
+        foreach (var line in _boot.Where(l => !l.StartsWith("define "))) Info($"at boot: {line}");
+        if (!_graphs.TryGetValue("thrower", out var thrower) || !_anims.TryGetValue("throw", out var a))
+        {
+            Check(false, "the cooked graph of the thrower is not there");
+            return;
+        }
+        var id = PlayerAnimStates.IdOf(a.State);
+        var info = PlayerAnimStates.AnimationGraph(thrower);
+        Check(info is not null && info.Enters(id), $"the Vukah copy {thrower} is served ({info?.Source} {info?.Mod}) and compares rock-throw's id: {Enters(info, id)}");
+        var game = PlayerAnimStates.AnimationGraph(new Guid(VukahGraph));
+        Check(game is not null && !game.Enters(id), $"the game's Vukah graph is untouched: it does not ({Enters(game, id)})");
+        var named = Content.Templates.Get("CL_Vukah_Thrower")?.GetJson(GraphField)?.ToJsonString();
+        Check(named?.Contains(thrower.ToString(), StringComparison.OrdinalIgnoreCase) == true, $"CL_Vukah_Thrower's graph is the copy: {named}");
+        var none = Content.Templates.Get("CL_Vukah_NoGraph")?.GetJson(GraphField)?.ToJsonString();
+        Check(none?.Contains(VukahGraph, StringComparison.OrdinalIgnoreCase) == true, $"a rule naming a graph nothing has leaves the game's: CL_Vukah_NoGraph has {none}");
+        if (_graphs.TryGetValue("villagecopy", out var cg) && _anims.TryGetValue("cheer", out var cheer))
+        {
+            var g = PlayerAnimStates.AnimationGraph(cg);
+            var move = PlayerAnimStates.FindGameStates("Block_FullBody").SelectMany(s => s.Ids).ToList();
+            var has = move.Count(i => g?.Enters(i) == true);
+            Check(g is not null && g.Enters(PlayerAnimStates.IdOf(cheer.State)), $"the villagers' copy enters its added state: {Enters(g, PlayerAnimStates.IdOf(cheer.State))}");
+            Info($"the villagers' copy compares {has} of {move.Count} id(s) of Kiln's Block_FullBody move; VillagerEnters: {move.Count(PlayerAnimStates.VillagerEnters)}");
+        }
+
+        var home = Pos(_bot);
+        var copy = await Put(Plant("nograph") ? Vukah : "CL_Vukah_Thrower", home with { X = home.X + 30 });
+        var plain = await Put(Vukah, home with { X = home.X + 30, Z = home.Z + 8 });
+        await Steps(60);
+        foreach (var e in new[] { copy, plain })
+            if (!Component(e, "Enemy01BehaviorState", null)) Info($"{e}: its brain could not be taken off");
+        await Steps(120);
+        var (rest, noise) = await Rest(copy);
+        var (rest2, noise2) = await Rest(plain);
+        Info($"two Vukahs: {rest.Length / 3} slots, idle moves them {F(noise)} and {F(noise2)} m");
+        var on = await Play(copy, a, rest, 130);
+        Judge("rock-throw on the copy", a, on, noise);
+        var off = await Play(plain, a, rest2, 130);
+        Check(!off.Ok || off.Moved < Math.Max(0.08, noise2 * 2),
+            $"the same asked of a Vukah on the game's graph: {(off.Ok ? $"a slot moved {F(off.Moved)} m" : $"refused: {off.Refused}")} (idle {F(noise2)} m)");
+
+        // a villager on the copy of the villagers' graph
+        if (_anims.TryGetValue("cheer", out var c))
+        {
+            var v = await Put("CL_Townfolk_Copy", home with { X = home.X + 14 });
+            await Steps(150);
+            Villagers.Of(v)?.Stay();
+            await Steps(90);
+            var (r3, n3) = await Rest(v);
+            Judge("cheer on a villager of the copy", c, await Play(v, c, r3), n3);
+        }
+        Info($"the lid's copy (a state entered from one state only): {(_graphs.TryGetValue("lid", out var lid) ? $"{lid} served: {PlayerAnimStates.AnimationGraph(lid) is not null}" : "not cooked")}");
+    }
+}
