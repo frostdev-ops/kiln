@@ -82,7 +82,10 @@ internal sealed record CatalogMod
     /// <c>write-failed</c>: its last change did not apply). Drawn in the attention colour, never as failed.</summary>
     public bool Warn { get; init; }
 
-    public bool NeedsAttention => State == ModRunState.Failed || Missing;
+    /// <summary>The crash guard skips it: its last start never returned (<see cref="Mods.SkippedStarts"/>).</summary>
+    public bool CrashSkipped { get; init; }
+
+    public bool NeedsAttention => State == ModRunState.Failed || Missing || CrashSkipped;
 
     /// <summary>The state chip's text.</summary>
     public string Chip => Missing ? KilnText.T("catalog.chip.missing") : ModCatalog.ChipText(State);
@@ -777,6 +780,9 @@ internal static class ModCatalog
         Guard("enshwick", () => Enshwick(b, bootDoc));
         // (last: every other engine's rows are made)
         Guard("shroudtopia", () => ShroudtopiaStoodAside(b));
+        // (and last of all, what the crash guard skips, whichever engine made the row)
+        try { CrashSkipped(b.Mods, Kiln.Mods.SkippedStarts.Select(s => (s.Kind, s.Id))); }
+        catch (Exception e) { UiEngine.Log(LogLevel.Warn, "mods page: the skipped list could not be read: " + e.Message); }
 
         var engines = new List<CatalogEngine>();
         var all = new List<CatalogMod>();
@@ -828,6 +834,22 @@ internal static class ModCatalog
     }
 
     private static long _version;
+
+    /// <summary>Marks the rows the crash guard skips (pure: tests): the skip list's kind is the row's engine.</summary>
+    internal static void CrashSkipped(IReadOnlyDictionary<string, List<CatalogMod>> rows, IEnumerable<(string Kind, string Id)> skipped)
+    {
+        foreach (var s in skipped)
+        {
+            if (!rows.TryGetValue(s.Kind, out var mods)) continue;
+            for (var i = 0; i < mods.Count; i++)
+                if (string.Equals(mods[i].Id, s.Id, StringComparison.OrdinalIgnoreCase))
+                    mods[i] = mods[i] with
+                    {
+                        CrashSkipped = true, State = ModRunState.NotLoaded, Word = "skipped",
+                        Reason = KilnText.T("catalog.crash_skipped.reason"), Help = KilnText.T("catalog.crash_skipped.help"),
+                    };
+        }
+    }
 
     /// <summary>A row's picture; its engine's emblem when its icon cannot be read.</summary>
     internal static ModIcon IconOf(CatalogMod m)

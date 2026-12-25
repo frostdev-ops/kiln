@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 
 #include "bundled_lua.h"
@@ -18,6 +19,8 @@
 #include "mod_switch.h"
 #include "../../compat/compat.h"
 #include "../../compat/gate_owner.h"
+#include "../../compat/start_guard.h"
+#include "../lua/src/lua_host/start_mark.h"
 #include "package_owner.h"
 #include "v26_model.h"
 #include "nlohmann/json.hpp"
@@ -1051,6 +1054,51 @@ void prepare_mods() {
     record_lua_host_decision(sep_meta, bun_version, sep_dll, bun_dll, in.reflection, policy, dec);
 }
 
+namespace {
+// The crash guard for the Lua host's script loads (lua_host/start_mark.h): the host asks, kiln-emf writes it down.
+std::mutex g_script_marks_mutex;
+std::map<uint64_t, std::unique_ptr<kcompat::StartGuard>> g_script_marks;
+uint64_t g_script_mark_next = 0;
+
+int script_mark_begin(const char* id, const wchar_t* folder, uint64_t* ticket) {
+    *ticket = 0;
+    if (!id || !folder) return 1;
+    try {
+        auto guard = std::make_unique<kcompat::StartGuard>(kcompat::Host{g_api, g_owner, "emf"}, "emf", id, id,
+                                                          kcompat::script_files(folder));
+        const bool skip = guard->skip();
+        {
+            std::lock_guard lock(g_mods_mutex);  // emf.json says it
+            if (Mod* m = find_mod(id)) {
+                if (skip) {
+                    m->state = "skipped";
+                    m->reason = kcompat::kCrashSkippedReason;
+                } else if (m->reason == kcompat::kCrashSkippedReason) {
+                    m->state.clear();
+                    m->reason.clear();
+                }
+            }
+        }
+        if (skip) return 0;
+        std::lock_guard lock(g_script_marks_mutex);
+        *ticket = ++g_script_mark_next;
+        g_script_marks.emplace(*ticket, std::move(guard));
+    } catch (const std::exception&) {
+        // no memory, or a folder that cannot be listed: the script loads without a mark
+    }
+    return 1;
+}
+
+void script_mark_end(uint64_t ticket) {
+    std::lock_guard lock(g_script_marks_mutex);
+    g_script_marks.erase(ticket);
+}
+
+const emf::lua::StartMarkApi g_script_mark_api{sizeof(emf::lua::StartMarkApi), 1, &script_mark_begin, &script_mark_end};
+}  // namespace
+
+const void* script_start_mark_api() { return &g_script_mark_api; }
+
 void load_mods(const EmfApi* table) {
     lua_libraries.store(nullptr, std::memory_order_release);
     std::vector<Mod*> order;
@@ -1084,6 +1132,16 @@ void load_mods(const EmfApi* table) {
             mod_logf(m, KILN_LOG_WARN, "not loaded: %s", why.c_str());
             continue;
         }
+        // Kiln's crash guard: written down until this mod's load returns; a mod it never returned for is not loaded
+        const kcompat::StartGuard guard(kcompat::Host{g_api, g_owner, "emf"}, "emf", m->id, m->name.empty() ? m->id : m->name,
+                                        {m->dll}, m == bundled ? KILN_START_HOSTS : 0);
+        if (guard.skip()) {
+            m->status = EMF_MOD_REJECTED;
+            m->state = "skipped";
+            m->reason = kcompat::kCrashSkippedReason;
+            mod_logf(m, KILN_LOG_WARN, "%s %s: %s", m->id.c_str(), m->version.c_str(), m->reason.c_str());
+            continue;
+        }
         LARGE_INTEGER f, t0, t1;
         QueryPerformanceFrequency(&f);
         QueryPerformanceCounter(&t0);
@@ -1106,6 +1164,7 @@ void load_mods(const EmfApi* table) {
             using Set = void (*)(const void*);
             if (auto set = reinterpret_cast<Set>(GetProcAddress(h, "kiln_emf_wheel_v1"))) set(wheel_tree_api());
             if (auto set = reinterpret_cast<Set>(GetProcAddress(h, "kiln_emf_window_v1"))) set(window_look_api());
+            if (auto set = reinterpret_cast<Set>(GetProcAddress(h, "kiln_emf_start_mark_v1"))) set(script_start_mark_api());
         }
         if (g_side == KILN_SIDE_CLIENT) bind_mod_keys(m);
         LoadCall call{fn, table, false};

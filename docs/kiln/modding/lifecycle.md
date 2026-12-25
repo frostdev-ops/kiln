@@ -147,6 +147,32 @@ var r = await Mods.ReloadAsync("my-mod");  // also UnloadAsync(id), LoadAsync(fo
 `BootModState`, its committed definitions and its issues ([onboot.md](onboot.md#afterwards)). `ModInfo` (on `Context.Info` and `ModEntry.Info`) carries the whole manifest: side,
 authors, description, license, url, apiVersion, dependencies, exports, features, `Advanced`.
 
+## A mod that crashes the start (since 1.0)
+Before a mod's start code runs, Kiln writes down which mod is starting, and takes the note away when the start returns.
+If the game stops in between, the next start leaves that mod out: "skipped, the game may have crashed while it was
+starting". This covers .NET mods (`OnBoot`, `OnLoad`), native mods, Enshrouded ModLoader DLL mods, Greeneye, EMF (each
+DLL mod and each Lua script), Flame, Shroudtopia, Shroudlink and SET.
+
+- It says "may have": a power cut, a killed process or a game closed while it loads leaves the same note. A changed file,
+  or one press of **Try again** (launcher or Mods page), brings the mod back.
+- Only the mod whose own start was running counts. When starts ran on two threads at once, both are skipped: Kiln cannot
+  tell which one it was.
+- A loader that starts other mods from inside its own start (EMF's Lua host) is skipped only when it had written those
+  starts down.
+- A skipped .NET mod is `ModState.Skipped` with that text in `Error`, and a mod that needs it is skipped with it.
+- A start that returned, also by throwing, is not this: such a mod is `Failed`, as before.
+- The list is each game folder's own, one for the client and one for the server, and nothing about it goes over the
+  network.
+
+```csharp
+// every loader's skipped mods on this side, not only .NET mods
+foreach (var skipped in Mods.SkippedStarts)
+    Log.Warn($"{skipped.Name} ({skipped.Loader}) skipped since {skipped.Since:u}");
+// take one off the list: it starts at the next start of the game; a .NET mod can be started at once with a reload
+if (Mods.SkippedStarts.FirstOrDefault(s => s.Id == "my-mod") is { } held && Mods.TryAgain(held.Kind, held.Id))
+    Mods.Reload(held.Id, result => Log.Info(result.Message));
+```
+
 ## Inter-mod messages (Forge's InterModComms)
 ```csharp
 // receiver (in OnLoad)

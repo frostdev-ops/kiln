@@ -45,6 +45,7 @@
 #include "save_backup.h"
 #include "sigdb.h"
 #include "staged.h"
+#include "start_guard.h"
 #include "stop_facts.h"
 #include "tick.h"
 #include "unverified_prompt.h"
@@ -682,6 +683,7 @@ bool wait_for_file_text(const std::filesystem::path& file, const std::string& te
 // first (progress.json "failed", boot.json with the boot section, capabilities.json), then the process ends with the
 // exit code.
 void hold_boot(void* user, const std::string& last_line) {
+    start_guard::abandon();  // Kiln stops this start itself: no mod's start is blamed for it
     auto& f = *static_cast<BootFacts*>(user);
     const std::string why = "the boot mods' content was not published, so Kiln stopped the start before the game's "
                             "entry point (no save loads without it); boot.json \"boot\" says which mod and why";
@@ -700,6 +702,7 @@ FactsBox<BootFacts>& g_facts = *new FactsBox<BootFacts>;
 // kiln.boot's stop after the entry point (a required boot mod whose published content could not be applied,
 // boot_svc b_activation_fault): the same state files as hold_boot, from the facts boot() ended with.
 void late_hold_boot(void*, const std::string& last_line) {
+    start_guard::abandon();
     const std::string why = "a required boot mod's content could not be applied, so Kiln stopped the start (no save loads "
                             "without it); boot.json \"boot\" says which mod and why";
     bool published = false;
@@ -738,6 +741,7 @@ bool wait_for_stop_record(const std::filesystem::path& file, uint32_t code) {
 // says which file it did not see.
 std::atomic<bool> g_stop_before_entry{true};
 void stop_state(void*, const std::string& last_line, const std::string& why, uint32_t code) {
+    start_guard::abandon();
     progress_state::failed(why);
     const bool facts = g_facts.with([&](BootFacts& f) {
         f.errors.push_back(why);
@@ -1033,6 +1037,9 @@ void boot() {
     // Settle any running or crashed background ShroudForge pre-start pass before kiln-eml, safe idle, or the game
     // itself can open .kfc / .kfc_resources.
     early_plugins::settle_prepass();
+    // the crash guard for mods' starts: what the last run left, before any mod's code (a chain DLL, a native mod, a
+    // plugin's mods, .NET)
+    start_guard::init(side == KILN_SIDE_SERVER);
     gates::configure(side, config().preview_all, config().preview);  // before early plugins or any service init
     // after apply_side: kiln.json's side section may switch .NET (clr) off or on, and the plan follows what applies
     progress_state::begin(kiln_build, side_name(side), f.started_ms, started_utc, start_plan());

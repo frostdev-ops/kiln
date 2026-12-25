@@ -31,6 +31,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/owners_internal.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_progress.h"
+#include "services/kiln_start_guard.h"
 #include "../../plugins/compat/original_code_service.h"
 #include "../src/mod_values_host.h"  // KILN_MOD_VALUES_BACKEND_SERVICE (Kiln-internal)
 #include "../src/owners_internal.h"  // KILN_OWNERS_INTERNAL_SERVICE (Kiln-internal)
@@ -86,6 +87,10 @@ const void* observation_table() { return &catalog; }
 const void* dynamic_host_table() { return &dynamic_host; }
 }
 namespace progress { const void* table() { return nullptr; } }
+namespace start_guard {
+const KilnServiceHeader own{sizeof(KilnStartGuardApi), KILN_START_GUARD_VERSION};  // stands for start_guard.cpp's table
+const void* table() { return &own; }
+}  // namespace start_guard
 namespace compat {
 const OriginalCodeApi original{{sizeof(OriginalCodeApi), kOriginalCodeVersion}, nullptr, nullptr, nullptr, nullptr, nullptr};
 const OriginalCodeApi* original_code_table() { return &original; }  // stands for the core's compat.cpp table
@@ -489,6 +494,31 @@ void launch_views() {
     alive.erase(7);
 }
 
+// kiln.start_guard (start_guard.h): the same, the core's own table in every view, hooked or safe idle.
+void start_guard_views() {
+    using namespace kiln;
+    const KilnStr name{KILN_START_GUARD_SERVICE, std::strlen(KILN_START_GUARD_SERVICE)};
+    for (const bool hooks : {true, false}) {
+        g_hooks = hooks;
+        check(api_service(name, 1) == &start_guard::own && api_service_services(name, 1) == &start_guard::own &&
+                  api_service_managed_host(name, 1) == &start_guard::own,
+              std::string("every view resolves kiln.start_guard").append(hooks ? " (hooks on)" : " (safe idle)").c_str());
+        check(!api_service(name, 2) && !api_service_services(name, 2) && !api_service_managed_host(name, 2),
+              "...not for a later version");
+    }
+    g_hooks = true;
+    const KilnServiceHeader spoof{sizeof(KilnStartGuardApi), 1};
+    alive.insert(7);
+    service_owner_add(7);
+    const int before = caps::published;
+    check(api_register_service(2, name, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(7, name, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(7, name, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody publishes kiln.start_guard");
+    check(caps::published == before && api_service(name, 1) == &start_guard::own, "and the core's table stays");
+    alive.erase(7);
+}
+
 // kiln.internal.launch (launch_internal.h): the core's own, through the services' view only; nobody publishes it.
 void internal_launch_views() {
     using namespace kiln;
@@ -760,6 +790,7 @@ int main() {
     resource_rules_host_view();
     managed_names_resolve();
     launch_views();
+    start_guard_views();
     internal_launch_views();
     internal_hooks_views();
     const KilnServiceHeader table{sizeof(KilnServiceHeader), 1};

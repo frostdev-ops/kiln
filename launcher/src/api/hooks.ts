@@ -235,7 +235,7 @@ export function invalidateGame(qc: QueryClient, g: GameId, opts?: { skipStatus?:
     ...(opts?.skipStatus ? [] : [qk.gameStatus(g)]),
     qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles,
     qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.voxelEnvelope(g), qk.backups(g),
-    ["cook_plan", g], ["launch_progress", g],
+    ["cook_plan", g], ["launch_progress", g], ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal
@@ -254,6 +254,7 @@ function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
     qk.launchState(g),
     qk.runtimeStatus(g),
     ["launch_progress", g],
+    ["launch_crash_skips", { game: g }],
   ];
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
 }

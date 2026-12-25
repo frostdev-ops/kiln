@@ -23,6 +23,21 @@ public sealed class ModCatalogTests : IDisposable
         catch (IOException) { }
     }
 
+    [Fact]
+    public void A_mod_the_crash_guard_skips_says_so_and_offers_try_again()
+    {
+        var rows = new Dictionary<string, List<CatalogMod>>
+        {
+            ["greeneye"] = [new() { Engine = "greeneye", Id = "Lantern", Name = "Lantern", State = ModRunState.Loaded }],
+            ["kiln"] = [new() { Engine = "kiln", Id = "lantern", Name = "Another", State = ModRunState.Loaded }],
+        };
+        ModCatalog.CrashSkipped(rows, [("greeneye", "lantern"), ("set", "gone")]);
+        var skipped = Assert.Single(rows["greeneye"]);
+        Assert.True(skipped.CrashSkipped && skipped.NeedsAttention);
+        Assert.Equal((ModRunState.NotLoaded, "skipped"), (skipped.State, skipped.Word));
+        Assert.False(rows["kiln"][0].CrashSkipped);  // another kind's mod with the same id is not skipped
+    }
+
     private void Write(string file, object o) => File.WriteAllText(Path.Combine(State, file), JsonSerializer.Serialize(o));
     private void WriteRaw(string file, string text) => File.WriteAllText(Path.Combine(State, file), text);
 

@@ -5,7 +5,7 @@
  * token and gets the Kiln API and a Kiln owner of its own generation, named "greeneye:<mod id>" (the name of the mod's
  * Gate sub-owner), so owner-scoped calls (render textures, world faces, ...) are the mod's and end with that generation.
  * Under Greeneye's own loader there is no kiln-greeneye.dll: the lookup finds nothing and the mod keeps its own path.
- * Nothing of GreeneyeHost changes (it stays Greeneye Loader's API 2).
+ * Nothing here touches GreeneyeHost: it is Greeneye Loader's own table (API 3 since loader 1.2.4).
  *
  *   HMODULE kg = GetModuleHandleA(KILN_GREENEYE_DLL);
  *   KilnGreeneyeBridgeFn bridge = kg ? (KilnGreeneyeBridgeFn)GetProcAddress(kg, KILN_GREENEYE_BRIDGE_EXPORT) : NULL;

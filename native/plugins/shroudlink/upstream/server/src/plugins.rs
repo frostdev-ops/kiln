@@ -361,6 +361,16 @@ pub fn load_from(roots: Vec<PathBuf>, shadow: PathBuf) {
     let mut loader = Loader { roots, shadow, sources: Vec::new(), copies: 0, checked: Instant::now() };
     for path in loader.dlls() {
         let stamp = modified(&path);
+        // kiln: Kiln's crash guard, written down until this DLL's load and on_load return
+        #[cfg(feature = "kiln")]
+        let mark = crate::kiln::StartMark::new(&path);
+        #[cfg(feature = "kiln")]
+        if mark.skip {
+            log!("shroudlink: {}: {}", path.display(), crate::kiln::CRASH_SKIPPED);
+            outcome(&path, Err(crate::kiln::CRASH_SKIPPED.to_string()));
+            loader.sources.push(Source { path, modified: stamp });
+            continue;
+        }
         match loader.load_copy(&path) {
             Ok(plugin) => {
                 log!("shroudlink: loaded mod '{}' from {}", plugin.id, path.display());
@@ -389,6 +399,19 @@ pub fn reload_changed(host: &mut Host) {
         let stamp = modified(&path);
         let known = loader.sources.iter().position(|s| s.path == path);
         if known.is_some_and(|i| loader.sources[i].modified == stamp) {
+            continue;
+        }
+        // kiln: a new or changed DLL's start is written down as the first load's is
+        #[cfg(feature = "kiln")]
+        let mark = crate::kiln::StartMark::new(&path);
+        #[cfg(feature = "kiln")]
+        if mark.skip {
+            log!("shroudlink: {}: {}", path.display(), crate::kiln::CRASH_SKIPPED);
+            outcome(&path, Err(crate::kiln::CRASH_SKIPPED.to_string()));
+            match known {
+                Some(i) => loader.sources[i].modified = stamp,
+                None => loader.sources.push(Source { path, modified: stamp }),
+            }
             continue;
         }
         // a file still being written fails to load; it is retried on the next check

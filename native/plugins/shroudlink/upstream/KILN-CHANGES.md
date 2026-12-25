@@ -31,6 +31,13 @@ Launcher server sync (marked `kiln:`):
 |---|---|
 | `server/src/kiln.rs` | `roots` also takes the direct subfolders of `shroudlink_mods/` (`mod_folders`: not hidden, not an EML folder, no links), where the launcher's server sync puts each mod (`shroudlink_mods/<id>/`). Discovery keeps the outermost listed root as its path-check boundary; the running loader retains checked directory handles for its automatic dropin root from before discovery until process exit, preventing root/ancestor replacement between discovery, copying and hot reload while allowing DLL updates. Handles use `OwnedHandle` for ownership and cross-thread transfer. Discovery deduplicates DLLs by volume/file identity and exact contents, including hard links and separately copied/renamed DLLs, with the first profile/dropin occurrence winning. Content comparisons hold checked paths and use bounded buffers for equal-sized files; distinct DLLs sharing a filename remain separate. Profile order, then sorted flat DLLs, then sorted subfolders and their DLLs determine load order. Overlapping-root/copy/hard-link, directory-pinning/update and replaced-dropin-root regression tests. Upstream's own core still reads only `shroudlink_mods/*.dll`. |
 
+Crash guard (1.0.0, marked `kiln:`):
+
+| File | Change |
+|---|---|
+| `server/src/kiln.rs` | `StartMark`: one DLL's start written down in Kiln's `kiln.start_guard` (kind `shroudlink`, id the file stem); without the service every DLL loads. |
+| `server/src/plugins.rs` | a `StartMark` around each load, at startup and on hot reload; a DLL whose last start never returned is listed as skipped. |
+
 Own loader and drop-ins (dev.22, marked `kiln:`):
 
 | File | Change |

@@ -20,6 +20,7 @@ import { elapsed, useServerFlow, useServerFlows, type Flow } from "./serverActio
 import { startStep, startTrack, startView } from "./startProgress";
 import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerStatus, type ServerModX } from "./serverApi";
 import { ServerFolder } from "./ServerFolder";
+import { CrashSkipNotice } from "../../shell/CrashSkipNotice";
 import { kilnUpdateFor, shortKiln } from "./kilnUpdate";
 import { alwaysLocal, offerHere, webPanelLines, webPanelOf } from "./webPanel";
 import { useT } from "../../i18n";
@@ -177,6 +178,8 @@ function Steady({ id, panel }: { id: string; panel: ReactNode }) {
         </Banner>
       )}
       {panel}
+      {/* (1.0) the mods this server's starts skip after a crash, each with Try again */}
+      {!remote && <CrashSkipNotice target={{ server: id }} />}
       {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
       {!noKiln && <BuildPackNote pack={featureRead(st).data?.pack} />}
       {/* the only keyed child here: a second sibling keyed by the id keeps stale copies of it in the page */}

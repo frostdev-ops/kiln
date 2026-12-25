@@ -2,11 +2,11 @@
 // gate: binder hooks (Greeneye's hook owner: hook sites, D7; the jumps it writes are told to plugin.cpp, which records them as greeneye:<id> raw entries)
 // gate: raw-function dynamic Greeneye mod detour bridge wired into kiln.gate.functions overlap map
 // Ported from Greeneye Loader 1.2.2 src/hot.cpp (MIT, Copyright (c) 2026 Greeneye0; licenses/GreeneyeLoader-LICENSE.txt),
-// github.com/Greeneye0/greeneye-loader-enshrouded commit 4b13108. Changes for Kiln: logging through Kiln (one log
+// github.com/Greeneye0/greeneye-loader-enshrouded commit 4b13108, with 1.2.4's host loader name and hook list (commit 9427de3). Changes for Kiln: logging through Kiln (one log
 // tag per mod), mod folders from Kiln profiles as well as greeneye/, an extra safe point on Kiln's client-world tick,
 // and status queries for kiln/state/greeneye.json. Kiln additionally hardens loading, staging, leases and reads.
 //
-// The loader owns every hook of every mod (API 2 of common/greeneye.h), so a mod can be replaced
+// The loader owns every hook of every mod (API 2 and 3 of common/greeneye.h), so a mod can be replaced
 // while the game or the dedicated server runs. Ported from Find's development loader
 // (FindMod/loader/main.cpp, HOTLOADING.md), extended to several mods.
 //
@@ -61,6 +61,7 @@
 // Kiln callback of the very generation it retires. The Gate sub-owner the hook sites' jumps are recorded under
 // (plugin.cpp) is the mod's for the life of the process, as the jumps are.
 #include <windows.h>
+#include <share.h>
 #include <tlhelp32.h>
 #include <algorithm>
 #include <array>
@@ -737,6 +738,7 @@ Generation* Load(Mod& mod, std::string& why)
     h.redirectCall = &RedirectCall;
     h.poll = &Poll;
     h.keep = &Keep;
+    h.loader = kgreeneye::kLoaderName;  // API 3
     Generation* raw = g.get();
     EnterCriticalSection(&g_pendingLock);
     mod.generations.push_back(std::move(g)); // retained even if it never starts
@@ -1398,6 +1400,154 @@ std::string StartMod(const ModInfo& info, bool* started)
     if (g_hotReload)
         Status(mod, ok ? outcome : "error: " + outcome);
     return ok ? "started (" + outcome + ")" : outcome;
+}
+
+// --- greeneye\hooks.txt: every place patched for a Greeneye mod, who owns it, and what was there ------------------------
+// Greeneye Loader 1.2.4's WriteHookList over Kiln's hook records. The game's own bytes come from Kiln's view of the exe
+// (kiln.hooks read_original) or, without it, from the exe file; a hook that is a link in Kiln's chain is listed like any
+// other, and a place Kiln or a Kiln mod patched first says so.
+
+namespace {
+
+std::string ModuleOf(const void* p)
+{
+    HMODULE m = nullptr;
+    wchar_t path[MAX_PATH];
+    if (!p || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                  static_cast<LPCWSTR>(p), &m) ||
+        !GetModuleFileNameW(m, path, MAX_PATH))
+        return "";
+    const wchar_t* name = wcsrchr(path, L'\\');
+    return Narrow(name ? name + 1 : path);
+}
+
+// Hooking libraries jump first to a small stub in allocated memory, which jumps on into the module. Follows such jumps
+// (a few hops, readable memory only) to name that module.
+std::string ModuleBehind(const void* p)
+{
+    for (int hop = 0; hop < 4 && p; ++hop) {
+        std::string name = ModuleOf(p);
+        if (!name.empty())
+            return name;
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery(p, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT ||
+            !(mbi.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_READONLY | PAGE_READWRITE)) ||
+            static_cast<const uint8_t*>(p) + 16 > static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize)
+            return "";
+        auto code = static_cast<const uint8_t*>(p);
+        if (jumppatch::KindOf(code) == jumppatch::None)
+            return "";
+        p = jumppatch::Destination(code);
+    }
+    return "";
+}
+
+// Where the jump that was at s.target led (from the saved bytes: a relative jump counts from the target, not from the
+// copy), or null.
+const void* SavedDestination(const Slot& s)
+{
+    int32_t d = 0;
+    void* p = nullptr;
+    switch (jumppatch::KindOf(s.saved)) {
+    case jumppatch::MovRax:
+        memcpy(&p, s.saved + 2, 8);
+        return p;
+    case jumppatch::Rel32:
+        memcpy(&d, s.saved + 1, 4);
+        return s.target + 5 + d;
+    case jumppatch::RipIndirect:
+        memcpy(&d, s.saved + 2, 4);
+        return Copy(&p, s.target + 6 + d, sizeof(p)) ? p : nullptr;
+    default:
+        return nullptr;
+    }
+}
+
+} // namespace
+
+void WriteHookList()
+{
+    if (!g_initialized)
+        return;
+    const std::wstring dir = g_gameDir + L"greeneye";
+    CreateDirectoryW(dir.c_str(), nullptr);  // there already for folder mods and the launcher's copies
+    FILE* out = _wfsopen((dir + L"\\hooks.txt").c_str(), L"w", _SH_DENYWR);
+    if (!out) {
+        Log("hooks.txt: could not write it in greeneye\\");
+        return;
+    }
+    fputs("# Every place in the game's code patched for a Greeneye mod at game start (kiln-greeneye), and the mod that owns it.\n"
+          "# \"before us\": the bytes there were not the game's own when the hook was made, so another mod, a tool or Kiln\n"
+          "# patched that place first (the hook goes behind the jump it finds). Hook sites a hot reload added later are not\n"
+          "# listed.\n",
+          out);
+    const auto base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    uint8_t* text = nullptr;
+    size_t textSize = 0;
+    std::vector<uint8_t> file;  // the exe file's code, read only when Kiln cannot answer
+    bool fileRead = false;
+    AcquireSRWLockShared(&g_slotsLock);
+    std::vector<const uint8_t*> seen;
+    unsigned places = 0;
+    std::map<std::string, unsigned> foreign; // "Quick Deposit behind creative.dll" -> places
+    for (const auto& sp : g_slots) {
+        const Slot& s = *sp;
+        if (s.staged)
+            continue;
+        const bool first = std::find(seen.begin(), seen.end(), s.target) == seen.end();
+        const bool safePoint = g_loaderMod && s.owner == g_loaderMod.get();
+        const std::string owner = safePoint ? "kiln-greeneye (the reload safe point)" : s.owner ? s.owner->info.name : "?";
+        fprintf(out, "exe+0x%06lx  %-4s %2zu bytes  %s", static_cast<unsigned long>(s.target - base), s.call ? "call" : "hook",
+                s.length, owner.c_str());
+        if (!first) {
+            fputs("  (also hooked by a mod listed above)\n", out);
+            continue;
+        }
+        seen.push_back(s.target);
+        ++places;
+        // What was there when the hook was made: the game's bytes, or someone else's patch.
+        uint8_t own[32] = {};
+        bool read = g_kilnCode && g_kilnCode(reinterpret_cast<uintptr_t>(s.target), own, s.length);
+        if (!read) {
+            if (!fileRead) {
+                fileRead = true;
+                std::string why;
+                if (!TextSection(text, textSize) || !ReadOriginalCode(file, why))
+                    file.clear();
+            }
+            if (text && s.target >= text && static_cast<size_t>(s.target - text) + s.length <= file.size()) {
+                memcpy(own, file.data() + (s.target - text), s.length);
+                read = true;
+            }
+        }
+        std::string note;
+        if (!read) {
+            note = "  (could not compare with the exe on disk)";
+        } else if (memcmp(s.saved, own, s.length) != 0) {
+            const bool jump = s.call || jumppatch::KindOf(s.saved) != jumppatch::None;
+            // a redirected call keeps its old callee in s.base; for a jump it is where the saved jump led
+            const std::string who = jump ? ModuleBehind(s.call ? s.base : SavedDestination(s)) : "";
+            if (!jump)
+                note = "  << changed before us (the bytes differ from the exe on disk)";
+            else
+                note = "  << patched before us" + (who.empty() ? std::string(" (goes to memory no module owns: another mod's hook)")
+                                                               : " (goes into " + who + ")");
+            ++foreign[owner + (who.empty() ? "" : " behind " + who)];
+        }
+        fprintf(out, "%s\n", note.c_str());
+    }
+    ReleaseSRWLockShared(&g_slotsLock);
+    fclose(out);
+    std::string summary;
+    unsigned before = 0;
+    for (const auto& [who, count] : foreign) {
+        summary += (summary.empty() ? "" : ", ") + who + (count > 1 ? " (" + std::to_string(count) + ")" : "");
+        before += count;
+    }
+    if (summary.empty())
+        Log("hooks.txt: %u places patched, none patched by anything else first", places);
+    else
+        Log("hooks.txt: %u places patched; %u of them were patched by something else first: %s", places, before, summary.c_str());
 }
 
 void StartWatcher()

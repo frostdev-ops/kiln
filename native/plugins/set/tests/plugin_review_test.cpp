@@ -19,6 +19,7 @@ void setSystemsAvailable(bool) {} void bindKiln(const KilnApi*, KilnOwner) {}
 void configure(const std::string&, Sink) {} int tested_builds = 0; void setGameBuild(uint32_t, bool tested) { tested_builds += tested; }
 std::vector<ModReport> reports; void (*reported)() = nullptr;
 std::vector<ModReport> modReports() { return reports; } void onModsReported(void (*fn)()) { reported = fn; }
+void setStartMark(StartMark) {}  // the crash guard around init.lua (lua_runtime_test)
 void queue(std::string) { if (throw_queue) throw std::runtime_error("queue failed"); ++queued; }
 // SET-NOLIMITS: the SET mods' settings layers, handed to the registry at start (admin.inl keepSettingsBounds)
 std::vector<std::string> kept; void keepSettingsBounds(const KilnApi*, const std::string& file) { kept.push_back(file); }

@@ -99,6 +99,10 @@ each with its icon (or its framework's emblem), its name, its author and framewo
 - **Mods that did not start.** When any mod did not start, the first main menu of a start shows one notice: "Kiln: 3 mods
   did not start. See Mods in the Kiln menu, or the launcher's Play page." Open Mods here to see which ones are in
   **Error** (a mod that failed to start or whose folder is missing); the launcher's Play page names each with its reason.
+- **Skipped mods** (since 1.0). A mod that was starting when the game stopped is left out of the next start and shows as
+  **Skipped**: "the game may have crashed while it was starting". **Try again** on its page takes it off the list: a
+  Kiln mod starts at once, any other mod at the next start of the game. A changed mod file does the same by itself. The
+  launcher's Play page lists the same mods.
 
 **The "What's new" window** (since 0.2.0-dev.32.28). When a Kiln mod you have updates, and its author wrote notes for
 the new version, the main menu shows them once, in one window for every mod that updated: each mod's icon, its name,
