@@ -402,10 +402,18 @@ def expand(d, tree, inputs, read=None):
     repo = Files(tree)
     given = {k: Files(v) for k, v in inputs.items()}
     check_inputs(d, inputs)
-    bad, steps, entries, absent, named = [], {}, {}, {}, set()
+    bad, steps, entries, absent, named, asked = [], {}, {}, {}, set(), {}
 
     def files(patterns, at):
-        """(repository files, {input folder: files}, problem with an input folder)"""
+        """(repository files, {input folder: files}, problem with an input folder). The hundreds of steps of one entry mostly ask for the
+        same: it is worked out, and sorted, once."""
+        key = (at, *patterns)
+        if key not in asked:
+            in_repo, in_folder, problem = asked[key] = _files(patterns, at)
+            named.update(in_repo)
+        return asked[key]
+
+    def _files(patterns, at):
         found, taken, problem = {"": set()}, {}, ""
         split = [(p.startswith("!"), *p.removeprefix("!").rpartition(":")[::2]) for p in patterns]
         for minus, folder, rest in split:
@@ -422,7 +430,7 @@ def expand(d, tree, inputs, read=None):
                 else:
                     bad.append(f"{at}: " + (f"every file of {rest!r} is taken out again by a ! pattern" if hits else f"no file matches {rest!r}" + _submodule(rest)))
             found.setdefault(folder, set()).update(left)
-        return found.pop(""), found, problem
+        return tuple(sorted(found.pop(""))), {k: tuple(sorted(v)) for k, v in found.items()}, problem
 
     def _submodule(rest):
         """A pattern below a submodule finds nothing: the repository only holds the submodule's commit."""
@@ -449,7 +457,7 @@ def expand(d, tree, inputs, read=None):
             continue
         if "discover" in e:
             in_repo, in_folder, problem = files(e["discover"], at)
-            hits = [("", p) for p in sorted(in_repo)] + [(f, p) for f in sorted(in_folder) for p in sorted(in_folder[f])]
+            hits = [("", p) for p in in_repo] + [(f, p) for f in sorted(in_folder) for p in in_folder[f]]
             if not hits:
                 hits = [("", None)]
                 if not problem:
@@ -461,7 +469,7 @@ def expand(d, tree, inputs, read=None):
             step = _step(name, path, e, folder, hit, files, repo, read, bad, "" if hit else problem)
             if step.name in steps:
                 bad.append(f"{at}: two files give the step {step.name}; set name = \"path\"")
-            named.update(step.src)
+            named.update(step.run[:1], step.verify[:1])
             for one in _shards(step, e):
                 steps[one.name] = one
                 entries[name].append(one.name)
@@ -493,6 +501,17 @@ def expand(d, tree, inputs, read=None):
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
     unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p)]
     return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries), d.shared_caches)
+
+
+def _with(paths, more):
+    """A sorted tuple of paths with a few more in it."""
+    out = None
+    for p in more:
+        i = bisect.bisect_left(out or paths, p)
+        if (out or paths)[i:i + 1] not in ((p,), [p]):
+            out = out or list(paths)
+            out.insert(i, p)
+    return paths if out is None else tuple(out)
 
 
 def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
@@ -530,15 +549,14 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
                 patterns.append(quoted(beside))
         patterns += [fill(p, quoted) for p in reads]
     src, inputs, lacks = files(patterns, at)
-    if hit is not None and not folder:
-        src.add(hit)  # after the ! patterns: they may leave out the others of its kind
+    own = {hit} if hit is not None and not folder else set()  # after the ! patterns: they may leave out the others of its kind
     run = tuple(fill(w) for w in shlex.split(e["run"]))
     verify = tuple(fill(w) for w in shlex.split(e.get("verify", "")))
-    src.update(run[:1], verify[:1])
+    own.update(run[:1], verify[:1])
     kind = e["kind"]
     return Step(
-        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"]), src=tuple(sorted(src)),
-        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(fill(x, quoted) for x in deps),
+        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"]), src=_with(src, own),
+        inputs=tuple(sorted(inputs.items())), deps=tuple(fill(x, quoted) for x in deps),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),

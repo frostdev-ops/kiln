@@ -7,9 +7,9 @@ no Windows SDK, libclang package, Windows executable, or handwritten C layout is
 """
 import argparse
 import ast
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -356,6 +356,23 @@ def generate_header(root, relative, clang, tmp):
     return ''.join(text), records, layouts, {'function_macros': function_macros, 'inline_helpers': sorted(helpers)}
 
 
+def try_header(job):
+    try:
+        return generate_header(*job)
+    except GenerationError as error:
+        return error
+
+
+def generate_headers(root, headers, clang, tmp):
+    """What generate_header gives for each, or its error, in their order; several at once: a header is four runs of clang and a big JSON."""
+    jobs = [(root, relative, clang, tmp) for relative in headers]
+    cores = int(os.environ.get('PIPE_CORES') or min(8, os.cpu_count() or 1))
+    if cores < 2 or len(jobs) < 8 or 'fork' not in multiprocessing.get_all_start_methods():
+        return [try_header(job) for job in jobs]
+    with multiprocessing.get_context('fork').Pool(cores) as pool:
+        return pool.map(try_header, jobs, chunksize=1)
+
+
 def generate(root, clang):
     root = Path(root).resolve()
     abi = Path('native/core/abi')
@@ -365,16 +382,11 @@ def generate(root, clang):
         raise GenerationError('missing native/core/abi/kiln_api.h')
     outputs, inventory, names = {}, {}, {}
     assertions = [BANNER, '#[cfg(target_pointer_width = "64")]\nconst _: () = {\n']
-    # The time goes into clang, four runs a header: several headers at once, taken in their order.
-    cores = int(os.environ.get('PIPE_CORES') or min(8, os.cpu_count() or 1))
-    with tempfile.TemporaryDirectory(prefix='kiln-abigen-') as directory, ThreadPoolExecutor(cores) as pool:
-        tmp = Path(directory)
-        made = [pool.submit(generate_header, root, relative, clang, tmp) for relative in headers]
-        for relative, one in zip(headers, made):
-            try:
-                text, records, layouts, ignored = one.result()
-            except GenerationError as error:
-                raise GenerationError(relative.as_posix() + ': ' + str(error)) from error
+    with tempfile.TemporaryDirectory(prefix='kiln-abigen-') as directory:
+        for relative, one in zip(headers, generate_headers(root, headers, clang, Path(directory))):
+            if isinstance(one, GenerationError):
+                raise GenerationError(relative.as_posix() + ': ' + str(one)) from one
+            text, records, layouts, ignored = one
             core = relative.name == 'kiln_api.h'
             module = relative.stem
             outputs['src/bindings.rs' if core else 'src/services/' + module + '.rs'] = text
