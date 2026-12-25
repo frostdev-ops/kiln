@@ -314,6 +314,20 @@ test("the game functions card: counts, an override conflict by the function's na
   await expect(card).not.toContainText("0x1234abcd");
 });
 
+test("the game functions card: a refused wrapper on a named call says who and why, not that somebody overrides it", async ({ page }) => {
+  const r = gameFunctionsFixture();
+  r.gameFunctions.conflicts = [{ function: "players.gravity", call: "players.gravity#terminalSpeed", displayName: "Gravity: Terminal Speed",
+    symbol: "players/GravitySystem.TerminalSpeedCall", kind: "call", winner: "", winnerLabel: "",
+    losers: [{ owner: "smallcan", label: "players.gravity#terminalSpeed" }], reason: "a patch group of bigcan holds bytes of the call" }] as unknown as typeof r.gameFunctions.conflicts;
+  await report(page, r);
+  const row = page.getByTestId("registry-game-function-conflict");
+  await expect(row).toHaveCount(1);
+  await expect(row.getByTestId("registry-name")).toHaveText("Gravity: Terminal Speed");
+  await expect(row).toContainText("smallcan");
+  await expect(row).toContainText("Refused: a patch group of bigcan holds bytes of the call");
+  await expect(row).not.toContainText("overrides");
+});
+
 test("the game functions card in German says the conflict's kind in German", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "languages", { get: () => ["de"] }));
   await report(page, gameFunctionsFixture(), false, "Registerkonflikte");
