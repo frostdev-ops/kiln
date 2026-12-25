@@ -94,7 +94,7 @@ internal sealed class PageTools : IKilnPage
         if (log) _logAt = now;
         if (hooks) _hooksAt = now;
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).Mods) names.TryAdd(m.Id, m.Name);
+        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).AllParts()) names.TryAdd(m.Id, m.Name);
         string? Name(string id) => names.TryGetValue(id, out var n) ? n : null;
         ThreadPool.UnsafeQueueUserWorkItem(_ =>
         {

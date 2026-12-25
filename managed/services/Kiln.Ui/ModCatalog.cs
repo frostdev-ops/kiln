@@ -104,6 +104,25 @@ internal sealed record CatalogMod
     public IReadOnlyList<ModChangelogEntry> Changelog { get; init; } = [];
     /// <summary>A Kiln settings mod: the gameplay mod it is for (<see cref="ModInfo.SettingsFor"/>).</summary>
     public (string Engine, string Id)? SettingsFor { get; init; }
+
+    /// <summary>A pair's two parts as the catalog read them, the mod and then its Kiln settings (<see cref="ModPairs"/>);
+    /// empty for a row of one mod. The row itself has the mod's name, version, folder and key and the worse of the two
+    /// states.</summary>
+    public IReadOnlyList<CatalogMod> Pair { get; init; } = [];
+
+    /// <summary>A pair's Kiln settings part, or null.</summary>
+    public CatalogMod? Companion => Pair.Count == 2 ? Pair[1] : null;
+
+    /// <summary>The mods this row stands for: both parts of a pair, else itself.</summary>
+    public IReadOnlyList<CatalogMod> Parts() => Pair.Count == 2 ? Pair : [this];
+
+    /// <summary>Whether this row is, or holds, the mod <paramref name="id"/> of <paramref name="engine"/> (null: any).</summary>
+    public bool Is(string? engine, string id)
+    {
+        foreach (var part in Parts())
+            if (part.Id == id && (engine is null || part.Engine == engine)) return true;
+        return false;
+    }
 }
 
 /// <summary>One engine (a group of mods).</summary>
@@ -139,6 +158,8 @@ internal sealed record CatalogSnapshot
     public int? Generation { get; init; }
 
     public int Problems => Mods.Count(m => m.NeedsAttention);
+    /// <summary>Every mod the rows stand for, each part of a pair on its own: what a look-up by id reads.</summary>
+    public IEnumerable<CatalogMod> AllParts() => Mods.SelectMany(m => m.Parts());
     public static readonly CatalogSnapshot Empty = new();
 }
 
@@ -190,6 +211,9 @@ internal static class ModCatalog
         "eml" => "EML", "xhl" => "XHL", "shroudforge" => "ShroudForge", "set" => "SET", "greeneye" => "Greeneye", "flame" => "Flame",
         "shroudtopia" => "Shroudtopia", "enshwick" => "Enshwick", "shroudlink" => "shroudlink", "ember" => "Ember", "dllmod" => "Enshrouded ModLoader", _ => kind,
     };
+
+    /// <summary>The engines of a row's mods: "Greeneye + Kiln" for a pair.</summary>
+    public static string EnginesName(CatalogMod m) => string.Join(" + ", m.Parts().Select(p => EngineName(p.Engine)).Distinct());
 
     /// <summary>One line about what the engine is, for the details.</summary>
     public static string EngineAbout(string kind) => EngineOrder.Contains(kind) ? KilnText.T("catalog.about." + kind) : "";
@@ -782,23 +806,9 @@ internal static class ModCatalog
         // (last: every other engine's rows are made)
         Guard("shroudtopia", () => ShroudtopiaStoodAside(b));
 
-        var engines = new List<CatalogEngine>();
         var all = new List<CatalogMod>();
         foreach (var kind in EngineOrder)
-        {
-            b.Mods.TryGetValue(kind, out var mods);
-            mods ??= [];
-            b.Engines.TryGetValue(kind, out var e);
-            var problems = mods.Count(m => m.NeedsAttention);
-            if (mods.Count == 0 && e.Health != EngineHealth.Problem) continue;  // engines without mods are not listed
-            var health = problems > 0 ? EngineHealth.Problem : e.Health;
-            engines.Add(new CatalogEngine
-            {
-                Kind = kind, Name = EngineName(kind), Word = e.Word, Health = health, Note = e.Note, Count = mods.Count,
-                Problems = problems, Reported = e.Reported,
-            });
-            all.AddRange(mods);
-        }
+            if (b.Mods.TryGetValue(kind, out var mods)) all.AddRange(mods);
         // Greeneye may report only the selected package. Check the standard loose folder on the
         // catalog worker, only for a matching profile entry and never on the draw thread. Kiln's own copy there (its
         // marker: activation placed it for the profile) is that entry, not a second installation.
@@ -815,6 +825,23 @@ internal static class ModCatalog
         UniqueKeys(all);
         for (var i = 0; i < all.Count; i++)
             all[i] = all[i] with { Icon = IconOf(all[i]), Imported = ModImported.Of(all[i].Folder, src.ConfigDir) };
+        // a mod and its Kiln settings are one row (ModPairs)
+        all = ModPairs.Fold(all, m => profile.Of(m.Engine).Find(e => string.Equals(e.Id, m.Id, StringComparison.OrdinalIgnoreCase))?.Enabled);
+        var engines = new List<CatalogEngine>();
+        foreach (var kind in EngineOrder)
+        {
+            // a pair counts under both its engines: either one's filter lists it
+            var rows = all.Where(m => m.Parts().Any(p => p.Engine == kind)).ToList();
+            b.Engines.TryGetValue(kind, out var e);
+            var problems = rows.Count(m => m.NeedsAttention);
+            if (rows.Count == 0 && e.Health != EngineHealth.Problem) continue;  // engines without mods are not listed
+            var health = problems > 0 ? EngineHealth.Problem : e.Health;
+            engines.Add(new CatalogEngine
+            {
+                Kind = kind, Name = EngineName(kind), Word = e.Word, Health = health, Note = e.Note, Count = rows.Count,
+                Problems = problems, Reported = e.Reported,
+            });
+        }
         string? profileLine = profile.Mode switch
         {
             "no-mods" => KilnText.T("catalog.profile.no_mods"),
@@ -2371,10 +2398,12 @@ internal static class ModCatalog
         var sb = new StringBuilder();
         foreach (var e in s.Engines)
         {
-            sb.Append(e.Name).Append(": ").Append(e.Count).Append(e.Count == 1 ? " mod" : " mods");
+            // every mod on its own, a pair's two parts too: a log or a console says what each one does
+            var mods = s.AllParts().Where(m => m.Engine == e.Kind).ToList();
+            sb.Append(e.Name).Append(": ").Append(mods.Count).Append(mods.Count == 1 ? " mod" : " mods");
             if (e.Note is { } n) sb.Append(". ").Append(n);
             sb.Append('\n');
-            foreach (var m in s.Mods.Where(m => m.Engine == e.Kind))
+            foreach (var m in mods)
             {
                 sb.Append("  ").Append(m.Name);
                 if (m.Version.Length > 0) sb.Append(' ').Append(m.Version);

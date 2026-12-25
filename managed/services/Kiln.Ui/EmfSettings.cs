@@ -592,7 +592,7 @@ internal static class EmfSettingsStore
     /// is not: its schema file may be left from an earlier run, and `set` cannot reach a mod that is not loaded. A mod switched
     /// on that applies at the next start is not loaded yet either.</summary>
     internal static ModRef[] ListedMods(CatalogSnapshot s) =>
-        s.Mods.Where(m => m.Engine == "emf" && m.State == ModRunState.Loaded && m.Word is ("loaded" or "script")
+        s.AllParts().Where(m => m.Engine == "emf" && m.State == ModRunState.Loaded && m.Word is ("loaded" or "script")
                           && m.Emf is { ConfigDir.Length: > 0 } && EmfIni.ValidId(m.Id))
             .Select(m => new ModRef(m.Id, m.Name, m.Emf!.ConfigDir, m.Folder)).ToArray();
 

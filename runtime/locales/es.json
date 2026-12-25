@@ -579,6 +579,7 @@
       "path_copied": "Copiado",
       "path_not_copied": "No se pudo copiar",
       "settings": "Configuración",
+      "settings_only": "Solo configuración. Importa o activa {id} para usar las funciones en el juego.",
       "raw_id": "ID del mod",
       "raw_engine": "Motor",
       "raw_folder": "Carpeta",

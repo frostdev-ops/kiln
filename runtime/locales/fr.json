@@ -579,6 +579,7 @@
       "path_copied": "Copié",
       "path_not_copied": "Copie impossible",
       "settings": "Paramètres",
+      "settings_only": "Réglages uniquement. Importez ou activez {id} pour jouer avec ce mod.",
       "raw_id": "ID du mod",
       "raw_engine": "Moteur",
       "raw_folder": "Dossier",

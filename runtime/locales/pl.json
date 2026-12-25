@@ -501,6 +501,7 @@
       "path_copied": "Skopiowano",
       "path_not_copied": "Nie udało się skopiować",
       "settings": "Ustawienia",
+      "settings_only": "Tylko ustawienia. Zaimportuj lub włącz {id}, aby używać moda w grze.",
       "raw_id": "ID moda",
       "raw_engine": "Silnik",
       "raw_folder": "Folder",

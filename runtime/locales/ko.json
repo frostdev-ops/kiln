@@ -572,6 +572,7 @@
       "path_copied": "복사됨",
       "path_not_copied": "복사하지 못함",
       "settings": "설정",
+      "settings_only": "설정만 있습니다. 게임에서 사용하려면 {id} 모드를 가져오거나 켜세요.",
       "raw_id": "모드 ID",
       "raw_engine": "엔진",
       "raw_folder": "폴더",

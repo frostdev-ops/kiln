@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// A mod and its Kiln settings part ("settingsFor" in kiln.mod.json) are one row of the Mods page. The rule is the launcher's
+// Mods list's (launcher/src/shell/mods.ts attachPairs, kiln_manage::companions::link): change them together. Only a
+// declared pair counts, never a name, and only when it is clear: one settings mod for one mod.
+namespace Kiln;
+
+internal static class ModPairs
+{
+    /// <summary>Folds each pair of <paramref name="mods"/> into the gameplay mod's row and gives settings whose mod is not
+    /// there a note. <paramref name="listed"/> is a row's switch in the profile, null when the profile does not list
+    /// it.</summary>
+    internal static List<CatalogMod> Fold(List<CatalogMod> mods, Func<CatalogMod, bool?> listed)
+    {
+        // a second copy the page names under another row (DuplicateInstalls) is no part of its own
+        var copies = DuplicateInstalls.Group(mods);
+        var rows = mods.Where(m => !(copies.TryGetValue(m, out var under) && under.Count == 0)).ToList();
+        bool On(CatalogMod m) => listed(m) ?? m.State != ModRunState.Disabled;
+
+        var targeted = rows.Where(IsSettings).Select(TargetOf).ToHashSet(StringComparer.Ordinal);
+        // what settings can be for: no settings mod itself, and a mod that runs (Ember mods do not yet)
+        var games = rows.Where(m => m.SettingsFor is null && m.Engine != "ember").ToLookup(m => Key(m.Engine, m.Id), StringComparer.Ordinal);
+        var settings = rows.Where(m => IsSettings(m) && !targeted.Contains(Key(m.Engine, m.Id)))
+            .ToLookup(TargetOf, StringComparer.Ordinal);
+
+        var pairs = new Dictionary<CatalogMod, CatalogMod>(ReferenceEqualityComparer.Instance);  // the mod's row -> its settings
+        var folded = new HashSet<CatalogMod>(ReferenceEqualityComparer.Instance);
+        foreach (var claim in settings)
+        {
+            if (claim.Count() != 1 || games[claim.Key].ToArray() is not [var game]) continue;
+            var part = claim.First();
+            if (listed(part) is not null && listed(game) is null) continue;  // the profile's settings, a copy in the game folder
+            if (On(part) && !On(game)) continue;  // settings on for a mod that is off: two rows, and the settings say so
+            pairs[game] = part;
+            folded.Add(part);
+        }
+
+        var result = new List<CatalogMod>(mods.Count);
+        foreach (var m in mods)
+        {
+            if (folded.Contains(m)) continue;
+            if (pairs.TryGetValue(m, out var part)) result.Add(Join(m, part, On(m), On(part)));
+            else if (IsSettings(m) && On(m) && !m.NeedsAttention && !games[TargetOf(m)].Any(g => On(g) && !g.Missing))
+                result.Add(SettingsOnly(m, hasCopies: copies.ContainsKey(m)));
+            else result.Add(m);
+        }
+        return result;
+    }
+
+    private static bool IsSettings(CatalogMod m) => m.Engine == "kiln" && m.SettingsFor is { Engine.Length: > 0 };
+
+    private static string Key(string engine, string id) => engine + "/" + id.ToLowerInvariant();
+
+    private static string TargetOf(CatalogMod m) => Key(m.SettingsFor!.Value.Engine, m.SettingsFor.Value.Id);
+
+    // the Mods list's "Settings only": switched on, and the mod they are for is not there or is switched off
+    private static CatalogMod SettingsOnly(CatalogMod m, bool hasCopies)
+    {
+        var (engine, id) = m.SettingsFor!.Value;
+        return m with
+        {
+            Reason = m.Reason ?? KilnText.T("modspage.detail.settings_only", ("id", engine + ":" + id)),
+            // the attention colour; not on a row with other copies, which DuplicateInstalls names under it only while it is plain
+            Warn = m.Warn || (!hasCopies && m.State == ModRunState.Loaded),
+        };
+    }
+
+    // how bad a part's state is for the pair's row; a part that is switched off counts for nothing
+    private static int Severity(CatalogMod m) => m.NeedsAttention ? 3
+        : m.State == ModRunState.NotLoaded && !ModsRules.OwnLoaderRuns(m) ? 2
+        : m.State == ModRunState.Waiting ? 1 : 0;
+
+    // The pair's row: the mod's name, version, folder and key, and the worse of the two states. A reason that is one
+    // part's names its engine, so a failed row says which part failed.
+    private static CatalogMod Join(CatalogMod game, CatalogMod settings, bool gameOn, bool settingsOn)
+    {
+        var worse = (settingsOn ? Severity(settings) : 0) > (gameOn ? Severity(game) : 0) ? settings : game;
+        static string Of(CatalogMod part, string what) => ModCatalog.EngineName(part.Engine) + ": " + what;
+        string? reason;
+        if (ReferenceEquals(worse, settings)) reason = Of(settings, settings.Reason ?? settings.Chip);
+        else if (game.NeedsAttention) reason = Of(game, game.Reason ?? game.Chip);
+        else if (game.Reason is { } own) reason = own;
+        else if (!settingsOn || settings.State == ModRunState.Disabled)
+            reason = Of(settings, settings.Reason ?? KilnText.T("catalog.profile.off"));
+        else reason = null;
+        return game with
+        {
+            Pair = [game, settings],
+            State = worse.State, Missing = worse.Missing, Word = worse.Word, Help = worse.Help, Reason = reason,
+            Warn = game.Warn || settings.Warn,
+            SearchText = game.SearchText + " " + settings.SearchText,
+        };
+    }
+}

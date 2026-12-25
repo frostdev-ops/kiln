@@ -487,6 +487,7 @@
       "path_copied": "Copiato",
       "path_not_copied": "Impossibile copiare",
       "settings": "Impostazioni",
+      "settings_only": "Solo impostazioni. Importa o attiva {id} per usare la mod nel gioco.",
       "raw_id": "Id della mod",
       "raw_engine": "Motore",
       "raw_folder": "Cartella",

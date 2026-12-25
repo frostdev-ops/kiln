@@ -6,7 +6,7 @@ internal sealed partial class PageMods
     internal static async Task<MetadataRefreshResult> RefreshMetadata(string? id)
     {
         var snapshot = await ModCatalog.ForMetadataRefresh().ConfigureAwait(false);
-        return await About.RefreshForCommand(snapshot.Mods, id).ConfigureAwait(false);
+        return await About.RefreshForCommand([.. snapshot.AllParts()], id).ConfigureAwait(false);
     }
 }
 

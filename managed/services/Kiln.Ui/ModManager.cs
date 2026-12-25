@@ -112,11 +112,11 @@ internal static class ModManagerLogic
     {
         IEnumerable<CatalogMod> mods = f.IsSettings || f.IsMenus ? [] : s.Mods;
         if (f.IsAttention) mods = mods.Where(m => m.NeedsAttention);
-        else if (f.IsEngine) mods = mods.Where(m => m.Engine == f.Kind);
+        else if (f.IsEngine) mods = mods.Where(m => m.Parts().Any(p => p.Engine == f.Kind));
         var engineShown = f.IsAll || f.IsAttention;
         return mods.Where(m => Matches(m, search))
             .Select(m => new ModRow(m, "##mod." + KeyOf(m),
-                engineShown ? ModCatalog.EngineName(m.Engine) + (m.Id != m.Name ? "  ·  " + m.Id : "") : m.Id != m.Name ? m.Id : "",
+                engineShown ? ModCatalog.EnginesName(m) + (m.Id != m.Name ? "  ·  " + m.Id : "") : m.Id != m.Name ? m.Id : "",
                 KeyOf(m)))
             .ToArray();
     }
@@ -349,7 +349,7 @@ internal sealed class ModManagerPage
     {
         if (_selectMod is not { } want || ReferenceEquals(snap, CatalogSnapshot.Empty) || snap.Mods.Count == 0) return;
         _selectMod = null;
-        if (_rows.FirstOrDefault(r => r.Mod.Engine == want.Engine && r.Mod.Id == want.Mod) is { } row) Selected = row.Key;
+        if (_rows.FirstOrDefault(r => r.Mod.Is(want.Engine, want.Mod)) is { } row) Selected = row.Key;
     }
 
     internal IReadOnlyList<EngineRow> EngineRows => _engines;
@@ -777,7 +777,7 @@ internal sealed class ModManagerPage
         var c = ui.Cursor;
         var x = c.ScreenX;
         x += Chip(ui, x, c.ScreenY, m.Chip, GameColors.Of(m), s) + 8 * s;
-        x += Chip(ui, x, c.ScreenY, ModCatalog.EngineName(m.Engine), GameColors.Gold, s) + 8 * s;
+        x += Chip(ui, x, c.ScreenY, ModCatalog.EnginesName(m), GameColors.Gold, s) + 8 * s;
         if (m.Side.Length > 0) Chip(ui, x, c.ScreenY, ModManagerLogic.SideText(m.Side, _snap.Side, m.Engine), GameColors.Idle, s);
         ui.Space(1, 26 * s);
         SfiSafetyNotice.DrawDetails(ui, m, s, Label);  // the whole do-not-save text and the banner's Hide button
@@ -799,6 +799,11 @@ internal sealed class ModManagerPage
         if (engine?.Note is { } note)
             using (ui.PushColor(UiColorSlot.Text, GameColors.Muted)) ui.TextWrapped(note);
 
+        if (m.Companion is { } controls)
+        {
+            Label(ui, KilnText.T("modspage.detail.settings"), s);
+            ui.TextWrapped(ModsRules.SettingsLine(controls));
+        }
         if (m.Engine == "kiln")
         {
             if (m.LoadIndex >= 0)
@@ -806,19 +811,20 @@ internal sealed class ModManagerPage
                 Label(ui, KilnText.T("mods.details.load_order"), s);
                 ui.Text(KilnText.T("mods.details.loads_as", ("number", m.LoadIndex + 1)));
             }
-            if (m.Dependencies.Count > 0)
+        }
+        foreach (var part in m.Parts())
+            if (part.Engine == "kiln" && part.Dependencies.Count > 0)
             {
                 Label(ui, KilnText.T("mods.details.needs"), s);
-                foreach (var d in m.Dependencies)
+                foreach (var d in part.Dependencies)
                 {
-                    var have = d.Id == "kiln" || _snap.Mods.Any(x => x.Engine == "kiln" && x.Id == d.Id && x.State == ModRunState.Loaded);
+                    var have = d.Id == "kiln" || _snap.AllParts().Any(x => x.Engine == "kiln" && x.Id == d.Id && x.State == ModRunState.Loaded);
                     using (ui.PushColor(UiColorSlot.Text, have ? GameColors.Text : d.Optional ? GameColors.Muted : GameColors.Warning))
                         ui.TextWrapped(KilnText.T(have ? d.Optional ? "mods.details.dependency_optional" : "mods.details.dependency"
                             : d.Optional ? "mods.details.dependency_optional_off" : "mods.details.dependency_missing",
                             ("id", d.Id), ("range", d.VersionRange is "*" or "" ? "" : d.VersionRange)));
                 }
             }
-        }
         if (m.Folder is { } folder)
         {
             Label(ui, KilnText.T("mods.details.folder"), s);
@@ -827,18 +833,19 @@ internal sealed class ModManagerPage
                 ui.TextWrapped(folder);
         }
         if (m.Engine == "shroudforge") ShroudForgeUi.Draw(ui, m, s, _k, Label);
-        if (m.Engine == "kiln")
+        foreach (var part in m.Parts())
         {
+            if (part.Engine != "kiln") continue;
             IReadOnlyList<ModStatus> status;
             try { status = StatusLines.Snapshot(TimeSpan.FromMilliseconds(500)); }
             catch (Exception) { status = []; }
-            var mine = status.FirstOrDefault(x => x.ModId == m.Id);
+            var mine = status.FirstOrDefault(x => x.ModId == part.Id);
             if (mine is { Lines.Count: > 0 })
             {
                 Label(ui, KilnText.T("mods.details.status"), s);
                 foreach (var line in mine.Lines) ui.TextWrapped(line);
             }
-            UiEngine.DrawConfig(ui, m.Id, s, Label);
+            UiEngine.DrawConfig(ui, part.Id, s, Label);
         }
         if (m.Engine == "set") SetTools.Draw(ui, m);
     }

@@ -146,7 +146,7 @@ internal sealed class PageServer : IKilnPage
 
     private static string? ModName(string id)
     {
-        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(2)).Mods)
+        foreach (var m in ModCatalog.Snapshot(TimeSpan.FromSeconds(2)).AllParts())
             if (string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) return m.Name;
         return null;
     }

@@ -115,10 +115,10 @@ internal sealed partial class PageMods
         // the player's "Show after updates" for a Kiln mod with notes: read from the seen file's copy in memory (a worker reads
         // the file once), so the detail is made again when the switch changes
         var muted = false;
-        if (m.Engine == "kiln" && m.Changelog.Count > 0)
+        if (ModsRules.ChangelogPart(m) is { } noted)
         {
             ModChangelogSeen.Shared.Want();
-            muted = ModChangelogSeen.Shared.IsMuted(m.Id);
+            muted = ModChangelogSeen.Shared.IsMuted(noted.Id);
         }
         var of = (row.Key, snap.Version, _facts.Stamp, KilnText.Generation, raw, on, entriesHash, settings, muted);
         if (_detail is not null && of == _detailOf) return _detail;
@@ -136,17 +136,19 @@ internal sealed partial class PageMods
 
     // The mod's own entries in the menu the player can open here (a Kiln mod's: Ui.Menus names their owner by its name),
     // looked up again only when the menu's list or the mod changed (with their hash for the detail's cache key).
-    private (IReadOnlyList<GameMenuRow> Rows, string Name, IReadOnlyList<GameMenuRow> Mine, int Hash) _entriesOf = ([], "", [], 0);
+    private (IReadOnlyList<GameMenuRow> Rows, CatalogMod? Mod, IReadOnlyList<GameMenuRow> Mine, int Hash) _entriesOf = ([], null, [], 0);
 
     private (IReadOnlyList<GameMenuRow> Mine, int Hash) EntriesOf(CatalogMod m)
     {
-        if (m.Engine != "kiln" || _menuRows.Count == 0) return ([], 0);
-        if (ReferenceEquals(_entriesOf.Rows, _menuRows) && _entriesOf.Name == m.Name) return (_entriesOf.Mine, _entriesOf.Hash);
+        if (_menuRows.Count == 0) return ([], 0);
+        if (ReferenceEquals(_entriesOf.Rows, _menuRows) && ReferenceEquals(_entriesOf.Mod, m)) return (_entriesOf.Mine, _entriesOf.Hash);
+        // a Kiln mod's, or those of a pair's Kiln part
+        var names = m.Parts().Where(p => p.Engine == "kiln").Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         List<GameMenuRow>? mine = null;
         foreach (var e in _menuRows)
-            if (e.Mod is { } owner && string.Equals(owner, m.Name, StringComparison.Ordinal)) (mine ??= []).Add(e);
+            if (e.Mod is { } owner && names.Contains(owner)) (mine ??= []).Add(e);
         IReadOnlyList<GameMenuRow> list = mine is null ? [] : mine;
-        _entriesOf = (_menuRows, m.Name, list, list.Count == 0 ? 0 : HashOf(list));
+        _entriesOf = (_menuRows, m, list, list.Count == 0 ? 0 : HashOf(list));
         return (list, _entriesOf.Hash);
     }
 
@@ -333,6 +335,7 @@ internal sealed partial class PageMods
                 foreach (var e in d.MoreEntries) EntryRow(ui, ctx, e, false, w);
             }
             if (m.Engine == "kiln") Status(ui, m, w);
+            if (m.Companion is { Engine: "kiln" } settingsPart) Status(ui, settingsPart, w);
         }
         // the engines' own blocks keep their drawing (plain ImGui in the player's look): ShroudForge's news, waits, switch
         // and settings; SET's tools button
@@ -401,7 +404,10 @@ internal sealed partial class PageMods
         Gap(ui, 6);
         var after = !d.ChangelogMuted;
         if (ui.Toggle(KilnText.T("modspage.detail.whatsnew_after") + "##kiln.mods.changelog", ref after))
-            _ = ModChangelogSeen.Shared.SetMuted(row.Mod.Id, !after, row.Mod.Version);
+        {
+            var noted = ModsRules.ChangelogPart(row.Mod) ?? row.Mod;
+            _ = ModChangelogSeen.Shared.SetMuted(noted.Id, !after, noted.Version);
+        }
         if (ui.LastWidget.Focused) ctx.Focused(FocusPrimary);
         Gap(ui, 14);
     }
@@ -666,7 +672,7 @@ internal sealed partial class PageMods
                 _focusSettings = false;
             }
             if (ui.ActionButton(settings + "##kiln.mods.settings", UiButtonKind.Secondary, new UiWidgetOptions { Width = sw }))
-                OpenSettings(ctx, row.Mod.Id);
+                OpenSettings(ctx, SettingsOf(row) ?? row.Mod.Id);
             if (ui.LastWidget.Focused) ctx.Focused(FocusSettings);  // back from Settings: focus here again
         }
         else _focusSettings = false;

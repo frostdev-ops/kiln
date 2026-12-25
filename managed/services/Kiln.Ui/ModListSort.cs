@@ -110,8 +110,9 @@ internal sealed class ModListSort(ModsSort initial)
         for (int i = 0; i < mods.Count; i++)
         {
             var m = mods[i];
-            if (m.Engine is "kiln" or "emf")
-                _facts.TryAdd(m.Id, (i, author(m), m.Imported));
+            foreach (var part in m.Parts())  // a pair's settings are listed by their own id, at the pair's place
+                if (part.Engine is "kiln" or "emf")
+                    _facts.TryAdd(part.Id, (i, author(m), m.Imported));
         }
         _version++;
     }
