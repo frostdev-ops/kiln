@@ -260,6 +260,53 @@ public static unsafe class Gate
     // KILN_ERR_NOT_FOUND: the Gate holds it no more; KILN_ERR_REVOKED: its mod is gone, and the hold goes with it
     internal static bool HoldOver(ulong maker, ulong handle) => Backend?.HoldStatus(maker, handle) is 2 or 6;
 
+    /// <summary>Whether a hold of this field can apply inside the game's own step (<see cref="GateCadence.Inline"/>), so the game
+    /// never reads another value between two turns. False for every other field, for a field this game build has no place
+    /// for, and without kiln.gate. Since 1.0.</summary>
+    [AnyThread]
+    public static bool CanHoldInStep<T>(GateField<T> field, GateKey key)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return Backend is { } b && b.Resolve(field.RefOf(key), out var info, out _, out _) == GateNative.Ok && info != null &&
+            (info.Flags & GateNative.FInStep) != 0;
+    }
+
+    /// <summary>Says once that the calling mod's own code writes a field inside the game's own step (a hook of its own, a
+    /// native system). Nothing is applied and nothing is put back: <see cref="Report"/> names the mod among the field's
+    /// writers (in place), and another mod's write or hold of the field says so (<see cref="GateResult.InPlace"/>).
+    /// <paramref name="reference"/> is a field with a key (<c>playerState[c:...].attributes.stamina</c>) or with the key left
+    /// open (<c>playerState[*].attributes.stamina</c>). It ends when the mod unloads. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateDeclaration DeclareInPlace(string reference)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reference);
+        return DeclareIn(OwnerFor("Gate.DeclareInPlace", Assembly.GetCallingAssembly()), reference);
+    }
+
+    /// <summary><see cref="DeclareInPlace(string)"/> for one field of every key: the calling mod's own code writes it inside
+    /// the game's step, whoever it is for. Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateDeclaration DeclareInPlace<T>(GateField<T> field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return DeclareIn(OwnerFor("Gate.DeclareInPlace", Assembly.GetCallingAssembly()), $"{field.Registry}[*].{field.Name}");
+    }
+
+    private static GateDeclaration DeclareIn(ulong owner, string reference)
+    {
+        if (owner == 0) return new GateDeclaration(false, "gate:revoked: a declaration needs a mod (it is called outside mod code)");
+        var b = Backend;
+        if (b == null) return new GateDeclaration(false, Unavailable);
+        return b.DeclareInPlace(owner, reference) switch
+        {
+            GateNative.Ok => new GateDeclaration(true, null),
+            1 => new GateDeclaration(false, $"gate:range: {reference} is not a field with a value per key: only such a field is written in the step"),
+            2 => new GateDeclaration(false, $"gate:unmapped: {reference} is not a field of this Kiln"),
+            5 => new GateDeclaration(false, "gate:queue_full: the mod has declared as many fields as one mod may"),
+            var rc => new GateDeclaration(false, Refusal("declaration", rc)),
+        };
+    }
+
     /// <summary>An action at the Gate's next turn: a call into the game's own code (give, take, damage, spawn, teleport, ...).</summary>
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GateTicket Act(GateAction action) => ActAs(OwnerFor("Gate.Act", Assembly.GetCallingAssembly()), action);
@@ -339,6 +386,7 @@ public static unsafe class Gate
         Shown(new((GateOutcome)r->Outcome, r->Ticket, r->Step, GateValues.Public(r->Before), GateValues.Public(r->After), GateNative.Text(r->Reason, 160))
         {
             SameTurn = (r->Flags & GateNative.ResultSameTurn) != 0,
+            InPlace = (r->Flags & GateNative.ResultInPlace) != 0,
         });
 
     // review of G2 (the review of G1a): UNCERTAIN is a PENDING write whose binder never answered within the results' keep time

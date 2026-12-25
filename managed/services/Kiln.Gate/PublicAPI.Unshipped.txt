@@ -1336,3 +1336,28 @@ static readonly Kiln.WorldState.Weather.Layer9 -> Kiln.GateField<int>!
 ~override Kiln.GateRawRef.Equals(object obj) -> bool
 *REMOVED*~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
 ~override Kiln.GateValue.Equals(object obj) -> bool
+Kiln.GateDeclaration
+Kiln.GateDeclaration.Deconstruct(out bool Ok, out string? Reason) -> void
+Kiln.GateDeclaration.Equals(Kiln.GateDeclaration other) -> bool
+Kiln.GateDeclaration.GateDeclaration() -> void
+Kiln.GateDeclaration.GateDeclaration(bool Ok, string? Reason) -> void
+Kiln.GateDeclaration.Ok.get -> bool
+Kiln.GateDeclaration.Ok.init -> void
+Kiln.GateDeclaration.Reason.get -> string?
+Kiln.GateDeclaration.Reason.init -> void
+Kiln.GateResult.InPlace.get -> bool
+Kiln.GateResult.InPlace.init -> void
+override Kiln.GateDeclaration.GetHashCode() -> int
+~override Kiln.GateDeclaration.ToString() -> string
+~override Kiln.GateDeclaration.Equals(object obj) -> bool
+static Kiln.Gate.CanHoldInStep<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> bool
+static Kiln.Gate.DeclareInPlace(string! reference) -> Kiln.GateDeclaration
+static Kiln.Gate.DeclareInPlace<T>(Kiln.GateField<T>! field) -> Kiln.GateDeclaration
+static Kiln.GateDeclaration.operator !=(Kiln.GateDeclaration left, Kiln.GateDeclaration right) -> bool
+static Kiln.GateDeclaration.operator ==(Kiln.GateDeclaration left, Kiln.GateDeclaration right) -> bool
+Kiln.CharacterState.Velocity
+static readonly Kiln.CharacterState.OutsideCountdown -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.PendingFallDamage -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Velocity.X -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Velocity.Y -> Kiln.GateField<double>!
+static readonly Kiln.CharacterState.Velocity.Z -> Kiln.GateField<double>!

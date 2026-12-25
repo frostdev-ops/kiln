@@ -180,6 +180,62 @@ answer Q3). The game's own changes between two checks become one coalesced journ
 never one per hit. The operator's switch `"gate": {"holds": false}` turns re-application off, and the report says so
 (`holdsEnabled`).
 
+### Holds inside the game's own step (since 1.0)
+
+A write and an ordinary hold are applied at the Gate's turn, once a step. A few values the game changes and reads again
+inside the same step: one action takes stamina and the next looks at what is left, movement makes the velocity anew. For
+those, a hold with cadence **inline** is applied inside the game's step, where the game itself reads or writes them.
+`Gate.CanHoldInStep(field, key)` says whether a field can (`KILN_GATE_F_IN_STEP` in the field's flags); every other field
+refuses an inline hold, and so does one this game build has no place for.
+
+| `playerState` field | where in the step | on a player's own game without Kiln 1.0 |
+|---|---|---|
+| `attributes.stamina`, `attributes.mana` | between the player's actions, and also written at the turn | the server holds them; that game's bar may flicker |
+| `velocity.x`, `velocity.y`, `velocity.z` | before and after the game moves the character | the server holds them; that player's body may be pulled back |
+| `outsideCountdown` | just before the game counts it down, only while the character is already outside | the server decides; the seconds that game shows may differ |
+| `pendingFallDamage` | where the game checks a fall that is about to hurt | the server decides the damage |
+
+The last three rows are the game's own values of one step, so they take **holds only**: a write is refused
+(`gate:read_only`), and so is a hold at cadence step. Reading them gives the value the character has now.
+
+A server with Kiln 1.0 tells each player's game what it holds on that player (`kiln:player-step`), and their game applies
+the same, so that what it predicts agrees with the server. A player on Kiln 33.x or without Kiln gets no message: the
+table says what they see.
+
+As with every hold: the newest of two mods counts and the older comes back when it ends; a released hold or an unloaded
+mod gives the game's own value back; a character that is away keeps its holds for when it plays again; on a dead character
+nothing is held until it lives again. While nobody holds one of these fields, nothing is added to the game's step.
+
+```csharp
+// while the mod's effect is on: stamina never under 20, and no fall faster than 4 m/s, inside the game's own step
+var key = PlayerKeys.Of(player);
+GateHold? stamina = null, falling = null;
+if (Gate.CanHoldInStep(CharacterState.Attributes.Stamina, key))
+    stamina = Gate.Hold(CharacterState.Attributes.Stamina, key, GateHoldKind.Min, 20, cadence: GateCadence.Inline);
+if (Gate.CanHoldInStep(CharacterState.Velocity.Y, key))
+    falling = Gate.Hold(CharacterState.Velocity.Y, key, GateHoldKind.Min, -4, cadence: GateCadence.Inline);
+
+// when the effect ends: the game's own values again
+stamina?.Dispose();
+falling?.Dispose();
+
+// the mod's own code writes the countdown inside the step: it says so, once
+GateDeclaration said = Gate.DeclareInPlace(CharacterState.OutsideCountdown);
+if (!said.Ok) throw new InvalidOperationException(said.Reason);
+```
+
+Not yet seen in a running game: every one of these places is read from the game's code and tested against a stand-in.
+
+### A mod's own code in the step: `declare_in_place` (since 1.0)
+
+A mod that writes a field with its own code inside the game's step (a hook of its own, a native system) does not go
+through a write or a hold, so the Gate cannot see it. It says so once: `declare_in_place(owner, ref)`, in C#
+`Gate.DeclareInPlace("playerState[*].attributes.stamina")`. The ref is a field with a key, or with the key left open
+(`playerState[*]...`). Nothing is applied and nothing is put back. The report names the mod among the field's writers
+(kind `inPlace`), the launcher's Conflicts page shows it, and a write or hold of the field by another mod carries
+`KILN_GATE_RESULT_IN_PLACE` (`GateResult.InPlace`) with a reason that names the mod. It ends when the mod does. It is a
+declaration, never a call per write; one mod may declare 256 fields.
+
 ## The journal
 
 A record for a (field, key) exists only once a mod has written or held it (D10). It holds the value before the first touch
@@ -583,7 +639,8 @@ journal, journalDropped, applied, clamped, refused, dropped, turnUsLast, turnUsM
 gameChanges, frameReads, frameOver}}, "holdsEnabled", "owners": [...], "instance": [{registry, field, keys, gameChanges,
 holdLag, sample, writers: [{who, kind, generation, keys, removal, cadence, removed}]}], "raw": [...], "events": [...], "actions": [...],
 "sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. A writer with `"removed": true` (since 1.0) is
-a mod that was removed and of which nothing is in the value any more: Conflicts leaves it out. Lane G14 turns these into registry.json's
+a mod that was removed and of which nothing is in the value any more: Conflicts leaves it out. A writer of kind
+`"inPlace"` (since 1.0) declared that its own code writes the field (`declare_in_place`): it has no keys and nothing to put back. Lane G14 turns these into registry.json's
 `instance`, `raw`, `events`, `loaders` and `gate` sections, kilnctl `gate` and the launcher's Conflicts page. Each distinct
 (mod, refusal token, space) is written to kiln.log once per world.
 

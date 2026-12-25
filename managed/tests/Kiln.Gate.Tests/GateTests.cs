@@ -36,7 +36,7 @@ internal sealed unsafe class FakeGate : IGateBackend
         var dot = text.LastIndexOf('.');
         var bra = text.IndexOf('[');
         var handle = (uint)(text[(dot + 1)..].GetHashCode() & 0xffff) | 1;
-        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, Layered ? GateNative.FLayered : 0, GateKeyKind.Entity, "");
+        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, (Layered ? GateNative.FLayered : 0) | ExtraFlags, GateKeyKind.Entity, "");
         // a definitions id gets the Gate's number for it
         if (text[(bra + 1)..].StartsWith("game:", StringComparison.Ordinal))
             key = new GateNative.Key { Size = 24, Kind = (uint)GateKeyKind.Id, A = 77, B = 0 };
@@ -98,6 +98,16 @@ internal sealed unsafe class FakeGate : IGateBackend
     public readonly HashSet<ulong> Dropped = [];  // holds the Gate has ended itself (its thing gone, replaced, ...)
     public readonly HashSet<ulong> Gone = [];     // owners whose mod unloaded
     public Action? OnStatus;                      // what another thread does while the question is on its way
+    public uint ExtraFlags;
+    public readonly List<(ulong Owner, string Reference)> Declared = [];
+    public int DeclareRc;
+    public int DeclareInPlace(ulong owner, string reference)
+    {
+        LastOwner = owner;
+        Declared.Add((owner, reference));
+        return DeclareRc;
+    }
+
     public int HoldStatus(ulong owner, ulong handle)
     {
         LastOwner = owner;
@@ -172,7 +182,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(272, sizeof(GateNative.Result));
         Assert.Equal(40, sizeof(GateNative.Frame));
         Assert.Equal(88, sizeof(GateNative.Status));
-        Assert.Equal(208, sizeof(GateNative.Api));
+        Assert.Equal(216, sizeof(GateNative.Api));
         var w = default(GateNative.Write);
         byte* b = (byte*)&w;
         Assert.Equal(16, (int)((byte*)&w.Ref - b));
@@ -202,6 +212,7 @@ public sealed class GateTests : IDisposable
         Assert.Equal(48, (int)((byte*)&a.Hold - ab));
         Assert.Equal(160, (int)((byte*)&a.Subscribe - ab));
         Assert.Equal(192, (int)((byte*)&a.BindForeign - ab));
+        Assert.Equal(208, (int)((byte*)&a.DeclareInPlace - ab));
     }
 
     [Fact]
@@ -273,6 +284,35 @@ public sealed class GateTests : IDisposable
         Assert.Equal(spawn, GateKey.Of(new EntityRef(new EntityId(5000), spawn)).B);
         Assert.Equal(3ul, GateKey.Of(new EntityRef(new EntityId(5000), 3)).B);
         Assert.Equal(4ul << 60, GateKey.Of(new EntityRef(new EntityId(5000), 4ul << 60)).B);  // no incarnation: not one of its stamps
+    }
+
+    [Fact]
+    public void AModDeclaresWhatItsOwnCodeWritesInTheStep()
+    {
+        var every = Gate.DeclareInPlace(Stamina);
+        var one = Gate.DeclareInPlace("playerState[c:1.2].attributes.mana");
+        Assert.True(every.Ok && one.Ok, every.Reason ?? one.Reason);
+        Assert.Equal(new[] { (0x501ul, "creatureState[*].attributes.stamina"), (0x501ul, "playerState[c:1.2].attributes.mana") },
+            _fake.Declared);
+        _fake.DeclareRc = 2;
+        Assert.StartsWith("gate:unmapped:", Gate.DeclareInPlace("nope").Reason);
+        Gate.TestOwner = 0;
+        Assert.StartsWith("gate:revoked:", Gate.DeclareInPlace(Stamina).Reason);
+        Assert.Equal(3, _fake.Declared.Count);
+    }
+
+    [Fact]
+    public unsafe void AFieldSaysWhetherItCanBeHeldInTheStepAndAResultWhetherAnotherModWritesInPlace()
+    {
+        Assert.False(Gate.CanHoldInStep(Stamina, GateKey.Of(new EntityId(1))));
+        _fake.ExtraFlags = GateNative.FInStep;
+        Assert.True(Gate.CanHoldInStep(Stamina, GateKey.Of(new EntityId(1))));
+        var native = default(GateNative.Result);
+        native.Outcome = (uint)GateOutcome.Applied;
+        Assert.False(Gate.FromNative(&native).InPlace);
+        native.Flags = GateNative.ResultInPlace;
+        var result = Gate.FromNative(&native);
+        Assert.True(result is { InPlace: true, Ok: true, SameTurn: false });
     }
 
     [Fact]

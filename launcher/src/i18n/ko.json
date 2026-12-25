@@ -10116,6 +10116,7 @@
       "liveRow": "키: {keys} · 게임이 바꾼 횟수: {changes}",
       "writer": "{kind} · {generation} · 키: {keys} · 제거 시: {removal}",
       "writerRemoved": "모드가 제거되어 더 이상 적용되지 않음",
+      "writerInPlace": "게임 처리 안에서 자체 코드가 씀 · {generation}",
       "once": "1회 쓰기",
       "action": "액션",
       "list": "목록 변경",

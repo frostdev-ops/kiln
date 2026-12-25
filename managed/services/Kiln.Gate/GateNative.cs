@@ -14,9 +14,9 @@ internal static unsafe class GateNative
     public const uint Version = 1;
     // kiln_gate.h
     public const uint Once = 1, Action = 2, RawWrite = 3, RawPatch = 4;
-    public const uint FReadOnly = 1u << 0, FList = 1u << 5, FAction = 1u << 6, FLayered = 1u << 7;
+    public const uint FReadOnly = 1u << 0, FList = 1u << 5, FAction = 1u << 6, FLayered = 1u << 7, FInStep = 1u << 9;
     public const uint CvNone = 0, CvBool = 1, CvInt = 2, CvFloat = 3, CvTime = 4;
-    public const uint ResultSameTurn = 1u << 0;
+    public const uint ResultSameTurn = 1u << 0, ResultInPlace = 1u << 4;
     public const uint NoticeAllOwners = 1u << 31;
     // kiln_api.h KilnResult
     public const int Ok = 0;
@@ -104,7 +104,7 @@ internal static unsafe class GateNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct Api  // KilnGateApi (208)
+    public struct Api  // KilnGateApi (216)
     {
         public uint Size, Version;
         public delegate* unmanaged[Cdecl]<Status*, int> Status;
@@ -132,6 +132,7 @@ internal static unsafe class GateNative
         public delegate* unmanaged[Cdecl]<ulong, uint, int> DeclareGeneration;
         public delegate* unmanaged[Cdecl]<ulong, Str, Str, ulong*, int> BindForeign;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> HoldStatus;
+        public delegate* unmanaged[Cdecl]<ulong, Str, int> DeclareInPlace;
     }
 
     public static string Text(byte* p, int cap)
@@ -153,6 +154,7 @@ internal interface IGateBackend
     int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket);
     int Release(ulong owner, ulong handle, uint removal);
     int HoldStatus(ulong owner, ulong handle);  // 0: held; 2 (KILN_ERR_NOT_FOUND) or 6 (KILN_ERR_REVOKED): over
+    int DeclareInPlace(ulong owner, string reference);
     int Result(ulong ticket, out GateResult? result);
     int TxnBegin(ulong owner, out ulong txn);
     int TxnCommit(ulong owner, ulong txn, out ulong ticket);
@@ -273,6 +275,13 @@ internal sealed unsafe class NativeGateBackend(GateNative.Api* t) : IGateBackend
 
     public int Release(ulong owner, ulong handle, uint removal) => _t->Release(owner, handle, removal);
     public int HoldStatus(ulong owner, ulong handle) => _t->HoldStatus(owner, handle);
+
+    public int DeclareInPlace(ulong owner, string reference)
+    {
+        if (_t->Size < (uint)sizeof(GateNative.Api) || _t->DeclareInPlace == null) return 3;  // KILN_ERR_UNAVAILABLE
+        var b = U8(reference);
+        fixed (byte* p = b) return _t->DeclareInPlace(owner, S(p, b));
+    }
 
     public int Result(ulong ticket, out GateResult? result)
     {

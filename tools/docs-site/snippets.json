@@ -230,7 +230,8 @@
       "3": { "wrap": "method" }
     } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
-      "1": { "wrap": "method", "stubs": ["EntityId wolf"] }
+      "1": { "wrap": "method", "stubs": ["EntityId wolf"] },
+      "2": { "wrap": "method", "stubs": ["PlayerRef player"] }
     } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },

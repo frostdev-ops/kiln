@@ -10342,6 +10342,7 @@
       "liveRow": "Chaves: {keys} · mudanças feitas pelo jogo: {changes}",
       "writer": "{kind} · {generation} · chaves: {keys} · ao remover: {removal}",
       "writerRemoved": "mod removido, não está mais ativo",
+      "writerInPlace": "no passo do jogo, pelo próprio código · {generation}",
       "once": "gravação única",
       "action": "ação",
       "list": "mudança de lista",

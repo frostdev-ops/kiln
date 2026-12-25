@@ -10273,6 +10273,7 @@
       "liveRow": "Keys: {keys} · changes the game made: {changes}",
       "writer": "{kind} · {generation} · keys: {keys} · when removed: {removal}",
       "writerRemoved": "mod removed, no longer in effect",
+      "writerInPlace": "in place, by its own code · {generation}",
       "once": "one-time write",
       "action": "action",
       "list": "list change",

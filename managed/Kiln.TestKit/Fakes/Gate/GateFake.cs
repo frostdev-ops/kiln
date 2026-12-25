@@ -24,7 +24,7 @@ internal sealed class GateFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Kiln.Gate (KilnHarness.Gate)", CoverageKind.RecordingFake,
         ["kiln.gate"],
-        "writes applied at the next step in order (set, add, mul), holds (pin, min, max, range) at every step (one per mod per field and key, Applied at the first; given back on a release or an unload), results and reads over the test's values; no actions, transactions, raw memory, frames, report or journal (refused), no revert of one-time writes at an unload"));
+        "writes applied at the next step in order (set, add, mul), holds (pin, min, max, range) at every step (one per mod per field and key, Applied at the first; given back on a release or an unload), results and reads over the test's values; declarations (DeclareInPlace) accepted; no actions, transactions, raw memory, frames, report or journal (refused), no revert of one-time writes at an unload"));
 }
 
 /// <summary>kiln.gate in memory: one value per (field, key), the writes waiting for the next step, the holds.</summary>
@@ -397,6 +397,10 @@ internal sealed class KitGate : IGateBackend
     {
         lock (_lock) return _holds.Any(h => h.Handle == handle && h.Owner == owner) ? Ok : NotFound;
     }
+
+    // Gate.DeclareInPlace: a field ref with its key, with the key left open, or without brackets is taken; no report names it here
+    public int DeclareInPlace(ulong owner, string reference) =>
+        Split(reference) != null || System.Text.RegularExpressions.Regex.IsMatch(reference, @"^\w+\.[\w.]+$") ? Ok : NotFound;
 
     public int Result(ulong ticket, out GateResult? result) =>
         _results.TryGetValue(ticket, out result) ? Ok : NotFound;

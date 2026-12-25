@@ -309,7 +309,16 @@ public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, G
 
     /// <summary>Another mod wrote the same field in the same turn (both applied, in order; the report names both).</summary>
     public bool SameTurn { get; init; }
+
+    /// <summary>Another mod declared (<see cref="Gate.DeclareInPlace(string)"/>) that its own code writes this field inside the
+    /// game's step, so the value may not stay as written; <see cref="Reason"/> names that mod. Since 1.0.</summary>
+    public bool InPlace { get; init; }
 }
+
+/// <summary>What became of <see cref="Gate.DeclareInPlace(string)"/>. Since 1.0.</summary>
+/// <param name="Ok">The Gate knows the calling mod's code writes the field.</param>
+/// <param name="Reason">Why not (a stable <c>gate:</c> token first); null when <paramref name="Ok"/>.</param>
+public readonly record struct GateDeclaration(bool Ok, string? Reason) : IKilnResult;
 
 /// <summary>A write's receipt: refused at once (<see cref="Ok"/> false, <see cref="Reason"/>), or queued for the Gate's next turn,
 /// whose outcome <see cref="Result"/> gives.</summary>

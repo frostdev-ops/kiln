@@ -224,6 +224,10 @@ describe("untrusted registry report", () => {
       who: "oldpin",
       text: "hold: pinned, every step · new SDK · keys: 1 · when removed: put back · mod removed, no longer in effect",
     });
+    // a mod that declared its own code writes the field (declare_in_place): no keys, nothing to put back
+    const declared = gateRegistryFixture();
+    (declared.instance[0].writers as Record<string, unknown>[]).push({ who: "stepper", kind: "inPlace", generation: 1, keys: 0, removal: "keep" });
+    expect(parse(declared).gate!.live[0].writers[1]).toEqual({ who: "stepper", text: "in place, by its own code · new SDK" });
     expect(g.removals.map(x => x.text)).toEqual(["gone · creatureState[e:3.1].health: put back",
       "gone · creatureState[e:3.1].attributes.stamina: left as it is: the game or another writer changed it", "failed · creatureState.health: set aside: the mod did not load"]);
     expect(g.removals[1].who).toBe("Changed by the game");

@@ -10342,6 +10342,7 @@
       "liveRow": "Schlüssel: {keys} · Änderungen durch das Spiel: {changes}",
       "writer": "{kind} · {generation} · Schlüssel: {keys} · beim Entfernen: {removal}",
       "writerRemoved": "Mod entfernt, nicht mehr aktiv",
+      "writerInPlace": "im Spielschritt, durch eigenen Code · {generation}",
       "once": "einmaliger Schreibvorgang",
       "action": "Aktion",
       "list": "Listenänderung",

@@ -10116,6 +10116,7 @@
       "liveRow": "キー: {keys} · ゲームによる変更: {changes}",
       "writer": "{kind} · {generation} · キー: {keys} · 外したとき: {removal}",
       "writerRemoved": "モッドを外したため現在は無効",
+      "writerInPlace": "ゲームの処理の中で、独自のコードが書き込み · {generation}",
       "once": "一度きりの書き込み",
       "action": "アクション",
       "list": "リストの変更",

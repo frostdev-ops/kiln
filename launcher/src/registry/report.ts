@@ -398,9 +398,11 @@ function gateSection(r: ObjectRow): RegistryGate {
     return { key: `${place}|${i}`, place, detail: t("registry.gate.liveRow", { keys: num(row.keys), changes: num(row.gameChanges) }),
       writers: array(row.writers).slice(0, REPORT_LIMITS.writers).map(y => {
         const w = object(y);
-        return { who: text(w.who), text: t("registry.gate.writer", { kind: writerKindText(text(w.kind), w.cadence), generation: generationLabel(w.generation), keys: num(w.keys),
-          removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) })
-          + (w.removed === true ? ` · ${t("registry.gate.writerRemoved")}` : "") };
+        // a mod that declared its own code writes the field (declare_in_place): no keys, nothing to put back
+        const said = w.kind === "inPlace" ? t("registry.gate.writerInPlace", { generation: generationLabel(w.generation) })
+          : t("registry.gate.writer", { kind: writerKindText(text(w.kind), w.cadence), generation: generationLabel(w.generation), keys: num(w.keys),
+            removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) });
+        return { who: text(w.who), text: said + (w.removed === true ? ` · ${t("registry.gate.writerRemoved")}` : "") };
       }) };
   });
   const outcomes = ["reverted", "kept", "drifted", "parked", "dropped", "released", "pending", "uncertain", "restored", "unpatched", "other"];
