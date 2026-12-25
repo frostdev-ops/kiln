@@ -108,11 +108,13 @@ internal static unsafe class NightLightRelay
         if (o.Fade < TimeSpan.Zero) throw new ArgumentOutOfRangeException("options", o.Fade, "Fade is 0 or more");
     }
 
-    public static void HoldServer(EntityId player, NightLightOptions options)
+    // The mod comes from the public call (NightLight.cs), which asks for the calling code on a mod's own thread: CurrentMod is
+    // empty there, and a hold without its mod would outlive it and be shared with every other such mod.
+    public static void HoldServer(ModContext? owner, EntityId player, NightLightOptions options)
     {
         Check(options);
         Start();
-        var owner = Owner();
+        Watch(owner);
         lock (Lock)
         {
             Server.Set(owner, player, options);
@@ -126,9 +128,8 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static void ReleaseServer(EntityId player)
+    public static void ReleaseServer(ModContext? owner, EntityId player)
     {
-        var owner = ModContext.CurrentMod;
         lock (Lock)
         {
             if (Server.Release(owner, player) is not { } gone) return;
@@ -138,10 +139,10 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static void HoldLocal(NightLightOptions options)
+    public static void HoldLocal(ModContext? owner, NightLightOptions options)
     {
         Check(options);
-        var owner = Owner();
+        Watch(owner);
         lock (Lock)
         {
             Local.Set(owner, EntityId.None, options);
@@ -150,9 +151,8 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static void ReleaseLocal()
+    public static void ReleaseLocal(ModContext? owner)
     {
-        var owner = ModContext.CurrentMod;
         lock (Lock)
         {
             if (Local.Release(owner, EntityId.None) is not { } gone) return;
@@ -161,9 +161,8 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static NightLightState ServerState(EntityId player)
+    public static NightLightState ServerState(ModContext? owner, EntityId player)
     {
-        var owner = ModContext.CurrentMod;
         lock (Lock)
         {
             var state = State(Server.Winner(player) is { } h ? Message(h) : null, fromServer: true);
@@ -171,9 +170,8 @@ internal static unsafe class NightLightRelay
         }
     }
 
-    public static NightLightState LocalScreenState()
+    public static NightLightState LocalScreenState(ModContext? owner)
     {
-        var owner = ModContext.CurrentMod;
         var (value, fromServer) = InForce();
         lock (Lock) return State(value, fromServer) with { OwnHold = Local.Own(owner, EntityId.None)?.Options };
     }
@@ -186,16 +184,14 @@ internal static unsafe class NightLightRelay
             HeldBy = m.Id, DisplayName = m.Name.Length > 0 ? m.Name : "Kiln", FromServer = fromServer,
         };
 
-    /// <summary>The calling mod, watched so that its holds end when it unloads.</summary>
-    private static ModContext? Owner()
+    /// <summary>The calling mod is watched so that its holds end when it unloads.</summary>
+    private static void Watch(ModContext? mod)
     {
-        var mod = ModContext.CurrentMod;
-        if (mod is null) return null;
+        if (mod is null) return;
         if (!mod.Alive) throw new InvalidOperationException("the mod is unloading");
         lock (Lock)
             if (Watched.Add(mod))
                 mod.Retiring += () => Retire(mod);
-        return mod;
     }
 
     internal static void Retire(ModContext mod)
