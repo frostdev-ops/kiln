@@ -28,7 +28,7 @@ TMPDIR=$room/tmp "${calm[@]}" "$by" "$room/src/$1" 2>&1 | tee "$TMPDIR/said"
 rc=${PIPESTATUS[0]}
 python3 - "$TMPDIR/said" "$rc" "$(compiler_facts)" >"$PIPE_REPORT" <<'PY'
 import json, re, sys
-LEFT = re.compile(r"SKIP(PED)?\b|\S+: SKIP\b|(?!PASS|FAIL|ok\b|--|\[).*(: skipped\b|\(skipped |\bskipped\)?\.?$|\b(is|are|was|were) not (checked|run)\b|: not checked\b)")
+LEFT = re.compile(r"SKIP(PED)?\b|\S+: SKIP\b|(?!PASS|FAIL|ok\b|--|\[|(.*\D)?0 skipped$).*(: skipped\b|\(skipped |\bskipped\)?\.?$|\b(is|are|was|were) not (checked|run)\b|: not checked\b)")
 said = [x.strip() for x in open(sys.argv[1], encoding="utf-8", errors="replace") if x.strip()]
 report = {"facts": {"compiler": json.loads(sys.argv[3])}}
 left = [x.removeprefix("SKIP").lstrip(" :")[:300] for x in said if LEFT.match(x)]

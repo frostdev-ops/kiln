@@ -150,9 +150,9 @@ class NativeSuites(MadeUp):
                "hover sigdb: no client exe: skipped", "view sigdb: 12 passed; no client exe, resolve checks skipped", "sight: skipped, no capstone here",
                "NOTE no exe here for client 1: skipped", "glow: spirv-val not on PATH (skipped validator step)", "(no screenshot tool: skipped)",
                "style: no TTF found: the atlas part is skipped", "note: not checked, no copy here: 1", "tags: DIR not set, the game's own data is not checked",
-               "note: no ajv found; the schema check was not run"]
+               "note: no ajv found; the schema check was not run", "3 passed, 0 failed, 10 skipped"]
         kept = ["PASS the nearest node wins; node 0 is skipped", "ok the writer: skipped", "-- 18: skipped puts", "FAIL the row is not checked",
-                "[ OK ] one is skipped", "fold: 3 sets (2 observations with skipped writes), the same trace", "all 12 checks passed"]
+                "[ OK ] one is skipped", "fold: 3 sets (2 observations with skipped writes), the same trace", "all 12 checks passed", "0 skipped", "3 passed, 0 failed, 0 skipped"]
         self.suite("a", "#!/bin/bash\ncat <<'END'\n" + "\n".join(out + kept) + "\nEND\n")
         self.check()
         self.assertEqual(out, [x if x in out else "SKIP" + x for x in self.result(self.step())["facts"]["left_out"]])
