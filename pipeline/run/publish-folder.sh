@@ -6,6 +6,7 @@ from=$(hidden) to=$P_host_root/downloads/$V
 look() {
   web "downloads/$V/receipt.json" >"$TMPDIR/back" || not_yet "downloads/$V is not there"
   [[ $(sha <"$TMPDIR/back") == "$RECEIPT" ]] || refuse "downloads/$V is another build: a version never gets other files. Build the next version"
+  remote "test ! -e $(q "$from.ok")" || not_yet "the mark of the hidden folder is still there"   # killed right after the rename
   echo "downloads/$V is there, its receipt read back"
 }
 act() {

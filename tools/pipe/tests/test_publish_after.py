@@ -40,6 +40,7 @@ class After(Prepared):
         image, latest = w.image("dev"), w.image("latest")
         r = w.go()
         self.assertIn("FINISHED", r.out)
+        self.assertEqual(["latest.json"], os.listdir(f"{w.web}/updates/dev"))
         self.assertEqual({"web-dev": NEWER, "github-dev": NEWER, "web-beta": V, "github-beta": V}, w.manifests())
         now = json.loads(read(f"{w.web}/status/feed.json"))["latest"]
         self.assertEqual((feed, V), (now["dev"], now["beta"]["version"]))
@@ -106,6 +107,11 @@ class After(Prepared):
     def test_undo_says_when_the_build_from_before_is_gone(self):
         w = self.world(self.ready)
         w.go()
+        mark = f"{w.web}/downloads/.new-{w.receipt}.ok"
+        self.assertFalse(os.path.exists(mark))
+        put(mark)   # go was killed right after the rename of the hidden folder
+        w.go()
+        self.assertFalse(os.path.exists(mark), "it stays there for ever")
         shutil.rmtree(f"{w.web}/downloads/{OLD}")
         r = w.pipe("undo", V)
         self.assertEqual(2, r.code, r.out)

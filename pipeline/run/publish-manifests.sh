@@ -36,7 +36,7 @@ act() {
     f=$(q "$P_host_root/updates/$ch")
     channel "$ch" >"$TMPDIR/$ch.json"
     there=$(rel ahead "$TMPDIR/$ch.json")
-    [[ -z $there ]] || { echo "the channel $ch names $there, which is newer: it stays"; continue; }
+    [[ -z $there ]] || { echo "the channel $ch names $there, which is newer: it stays"; remote "rm -f $f/.latest.json.new"; continue; }
     why=$(rel public) || no_answer "$why"   # written down before, not after: when the connection breaks in the middle, nobody is told that it is not public
     remote "mv -f $f/.latest.json.new $f/latest.json"
   done
