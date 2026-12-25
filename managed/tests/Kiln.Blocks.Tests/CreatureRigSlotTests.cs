@@ -12,10 +12,12 @@ public sealed class CreatureRigSlotTests : IDisposable
     private readonly Func<Slot, uint?> _slot = CreatureRigSlots.GameSlot;
     private readonly Func<long> _session = CreatureRigSlots.Session;
     private readonly Action<string> _say = CreatureRigSlots.Say;
+    private readonly Func<Guid, nuint> _served = CreatureRigSlots.Served;
     private readonly List<Guid> _asked = [];
     private readonly List<string> _said = [];
     private CreatureRigSlots.Graph? _graph;
     private long _world = 1;
+    private nuint _copy = 0x1000;
 
     public CreatureRigSlotTests()
     {
@@ -32,6 +34,7 @@ public sealed class CreatureRigSlotTests : IDisposable
         };
         CreatureRigSlots.Session = () => _world;
         CreatureRigSlots.Say = _said.Add;
+        CreatureRigSlots.Served = _ => _copy;
     }
 
     public void Dispose()
@@ -40,6 +43,7 @@ public sealed class CreatureRigSlotTests : IDisposable
         CreatureRigSlots.GameSlot = _slot;
         CreatureRigSlots.Session = _session;
         CreatureRigSlots.Say = _say;
+        CreatureRigSlots.Served = _served;
         CreatureRigSlots.Reset();
     }
 
@@ -121,5 +125,33 @@ public sealed class CreatureRigSlotTests : IDisposable
         _world = 2;
         Assert.Equal(["Chest", "Root"], Sorted(CreatureVisuals.Names(copy, ulong.MaxValue, null)));
         Assert.Equal(2, _asked.Count);
+    }
+
+    [Fact]
+    public void ACopyRegisteredAgainWithOtherJointsIsReadAgain()
+    {
+        var copy = Guid.NewGuid();
+        _graph = Rig(96, (5, 17));
+        Assert.Equal(["Head", "Root"], Sorted(CreatureVisuals.Names(copy, ulong.MaxValue, null)));
+        (_graph, _copy) = (Rig(96, (6, 15)), 0x2000);  // its mod was reloaded with a changed graph
+        Assert.Equal(["Chest", "Root"], Sorted(CreatureVisuals.Names(copy, ulong.MaxValue, null)));
+        Assert.Equal(["Chest", "Root"], Sorted(CreatureVisuals.Names(copy, ulong.MaxValue, null)));
+        Assert.Equal(2, _asked.Count);
+        // its mod is gone: a creature in the world keeps the graph it was loaded with
+        (_graph, _copy) = (null, 0);
+        Assert.Equal(["Chest", "Root"], Sorted(CreatureVisuals.Names(copy, ulong.MaxValue, null)));
+        Assert.Equal(2, _asked.Count);
+        Assert.Empty(_said);
+    }
+
+    [Fact]
+    public void AGraphThatDidNotDecodeIsReadAgainOnceItIsRepaired()
+    {
+        var copy = Guid.NewGuid();
+        _graph = new([], 0, "its bytes end too soon");
+        Assert.Empty(CreatureVisuals.Names(copy, ulong.MaxValue, null));
+        (_graph, _copy) = (Rig(96, (5, 17)), 0x2000);
+        Assert.Equal(["Head", "Root"], Sorted(CreatureVisuals.Names(copy, ulong.MaxValue, null)));
+        Assert.Single(_said);
     }
 }
