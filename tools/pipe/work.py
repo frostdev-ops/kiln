@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """`pipe work`: this machine takes steps of a run whose engine is somewhere else, and may vanish at any time (far.py)."""
+import dataclasses
 import os
 import threading
 import time
@@ -64,6 +65,8 @@ class Worker:
         n, name = do["n"], do["step"]
         try:
             step = self.steps.get(name)
+            if step and step.shard:   # split as at home, or two shards run the same class
+                step = dataclasses.replace(step, times=tuple(sorted(formats.check_times(do.get("times")).items())))
             why = self._refuse(step, do) if step else f"no step {name} here"
             if why:
                 self.line.post.send(refused={"n": n, "why": why})
@@ -105,7 +108,7 @@ class Worker:
             deps[d] = Task(self.steps[d])
             deps[d].result = {"digest": r["digest"], "outputs": r["outputs"]}
         e.tasks.update(deps)
-        material = keys.material(step, e.tree, e.folders, {d: r["digest"] for d, r in do["deps"].items()}, image=e.image(step))
+        material = keys.material(step, e.tree, e.folders, keys.digests_for(step, do["deps"]), image=e.image(step))
         if keys.key_of(material) != do["key"]:
             return f"its key is {keys.key_of(material)[:12]} here and {do['key'][:12]} there: other files, another image ({e.image(step)}), or other values of " \
                    f"{', '.join(step.env) or 'the commit'}"

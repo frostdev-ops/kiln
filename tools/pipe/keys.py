@@ -284,6 +284,14 @@ def taken(step, dep, result):
     return [by_path[p] for p in sorted({p for hits in found.values() for p in hits})]
 
 
+def part(step, dep, result):
+    """The dependency's result with only what the step takes of it, for a machine that has nothing of it yet."""
+    if dep not in dict(step.takes):
+        return result
+    outputs = taken(step, dep, result)
+    return {**result, "outputs": outputs, "digest": outputs_digest(outputs)}
+
+
 def digests_for(step, results):
     """{dep: digest of what the step takes of it}. results: {dep: its result}"""
     part = dict(step.takes)

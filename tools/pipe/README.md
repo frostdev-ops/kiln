@@ -129,7 +129,8 @@ engine or one of the step's two watcher processes lives.
 `split = "class"` with `shards = 4` makes of each project the steps `ENTRY/NAME@1of4` to `@4of4`, and `ENTRY/NAME`, which starts nothing:
 the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
 own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
-`.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME`; the times are in the shard's key.
+`.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME` in the store of the machine with the engine; the times are in
+the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` never goes to a helper.
 A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
 `ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
 
