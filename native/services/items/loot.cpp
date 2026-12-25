@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (kiln.items loot: one player's loot pass steered and read, a marked container's stacks copied; no component written)
 // gate: raw-function items/AreaLootBoxSite, items/AreaLootRadiusSite and items/AreaLootPullSite are places inside the area
 // loot system, not functions: three mid hooks
 // kiln.items loot (1.0; docs/kiln/services/items.md "Loot"). The methods are Greeneye0's Auto Loot's (MIT, Copyright (c)

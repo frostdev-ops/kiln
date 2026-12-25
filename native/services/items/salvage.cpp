@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (Items.Salvage: the game's own Trash request in one player's input around one run; the game does the change)
 // kiln.items salvage (1.0; docs/kiln/services/items.md "Salvage"): one piece of gear salvaged as the game does it. The
 // game's own Trash request is put into the player's input around one run of inventory_actions and taken out again, so the
 // game works out what comes out and swaps the piece for it in its own transaction (no room: nothing happens). It goes in
