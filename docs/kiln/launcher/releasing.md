@@ -406,7 +406,7 @@ launcher executable; plugin panic-path strings are an additional absence check, 
 optimized direct build. The deb's control fields and files (both builds); the rpm's files;
 `kilnctl bundle verify`; the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
-(the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine (`kilnctl` and every `--selftest` report must
+(the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine (both, and every `--selftest` report, must
 name this release: the version is linked into each program's main, so a stale one shows here); every Linux ELF file (the
 AppImage unpacked with unsquashfs, the deb's and rpm's files, kilnctl, kiln, and nested zip/tar/compressed archives) needing no
 glibc requirement above 2.35 (`objdump -p` version references, including ABI markers; definitions do not count;
