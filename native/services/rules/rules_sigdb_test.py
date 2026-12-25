@@ -407,7 +407,7 @@ def check_air_jumps(side, image, doc, symbols, constants, baseline):
     check(impulse["ok"] and 0 < impulse["value"] < 0x80, f"{side} the jump impulse's upward part is on the stack")
 
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
-    wanted = {"rules/AirJumpOffer": ("call", None), "rules/AirJumpGlideOffer": ("cmp", "byte ptr [rdi + 0x155], 0"),
+    wanted = {"rules/AirJumpOffer": ("mov", "qword ptr [rsp + 0x20], rax"), "rules/AirJumpGlideOffer": ("cmp", "byte ptr [rdi + 0x155], 0"),
               "rules/AirJumpSkill": ("test", "al, al"), "rules/AirJumpCommit": ("inc", "byte ptr [rdi + 0x155]")}
     for name, (mnemonic, operands) in wanted.items():
         site = symbols[name]["rva"]
@@ -415,10 +415,11 @@ def check_air_jumps(side, image, doc, symbols, constants, baseline):
         found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
         check(found is not None and found.mnemonic == mnemonic and (operands is None or found.op_str == operands),
               f"{side} {name}: the hook is on '{mnemonic}' at an instruction boundary ({site:#x})")
-    # The offer is the call to players/JumpStep itself, so its arguments are set up
-    site = symbols["rules/AirJumpOffer"]["rva"]
-    target = site + 5 + int.from_bytes(image.img[site + 1:site + 5], "little", signed=True)
-    check(target == symbols["players/JumpStep"]["rva"], side + " the offer site is the call to players/JumpStep")
+    # The offer is the last argument's store, right before the call to players/JumpStep: its arguments are set up
+    call = symbols["rules/AirJumpOffer"]["rva"] + 5
+    target = call + 5 + int.from_bytes(image.img[call + 1:call + 5], "little", signed=True)
+    check(image.img[call] == 0xE8 and target == symbols["players/JumpStep"]["rva"],
+          side + " the offer site is right before the call to players/JumpStep")
 
     def only_off(edits, why):
         _, _, features = Resolver(changed(image, edits), doc).run()
