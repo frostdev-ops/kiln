@@ -193,8 +193,8 @@ class TheClosingCommit(unittest.TestCase):
     API = "managed/services/Kiln.Things"
     FORM = "- This copy is the release form for mod API 0.2.79 (`x`): y.\n"
 
-    def shipping(self, later=()):
-        """main as it is after the release that was built with these files, when main got `later` ({path: text}) in the meantime."""
+    def shipping(self, later=(), built=()):
+        """main as it is after the release that was built with these files (and `built`), when main got `later` ({path: text}) in the meantime."""
         with tempfile.TemporaryDirectory(prefix="pipe-test-") as d:
             def commit(files):
                 for path, text in files.items():
@@ -206,7 +206,7 @@ class TheClosingCommit(unittest.TestCase):
             top = commit({f"{self.API}/PublicAPI.Shipped.txt": "#nullable enable\nKiln.B -> int\n[KILNX001]Kiln.D -> int\n",
                           f"{self.API}/PublicAPI.Unshipped.txt": "#nullable enable\n*REMOVED*[KILNX001]Kiln.D -> int\nKiln.C -> int\nKiln.A -> int\n",
                           "managed/Kiln.Api/Mods.cs": 'public const string ApiVersion = "0.2.79";\n', "managed/api-history.tsv": "kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Things\tKiln.B -> int\t<=0.2.0-dev.26\t<=0.2.1\n", publish_git.INDEX: f"# Index\n{self.FORM}- Kiln.A 0.2.79\n",
-                          "native/core/abi/services/kiln_x.h": "typedef struct KilnXApi {\n  void (KILN_CALL* go)(void);\n} KilnXApi;\n"})
+                          "native/core/abi/services/kiln_x.h": "typedef struct KilnXApi {\n  void (KILN_CALL* go)(void);\n} KilnXApi;\n", **dict(built)})
             base = commit(dict(later)) if later else top
             git = publish_git.Git(d, "A <a@example.invalid>", "2026-12-25T00:00:00Z")
             new = publish_git.ship_api(git, top, base, V)
@@ -222,6 +222,16 @@ class TheClosingCommit(unittest.TestCase):
         self.assertEqual("# Index\n- Kiln.A 0.2.79", at(publish_git.INDEX))
         self.assertEqual([f"managed\tKiln.Things\tKiln.A -> int\t{V}\t0.2.79", f"managed\tKiln.Things\tKiln.C -> int\t{V}\t0.2.79",
                           f"native\tservices/kiln_x.h\tservices/kiln_x.h:KilnXApi:go\t{V}\t0.2.79"], [x for x in at("managed/api-history.tsv").splitlines() if V in x])
+
+    def test_a_new_native_row_of_a_release_without_a_new_number(self):
+        """api_index.py marks it "upcoming" as long as the ledger lacks it; shipped, it has the number. What main got since is still upcoming."""
+        page = publish_git.INDEX.replace("INDEX.md", "native-3.md")
+        legend, old, new, later = ("The mod API that added it (`upcoming`: in no stable release yet).", "- kiln_x.h `KilnXApi.old` @8 `0.2.60` — Old.",
+                                   "- kiln_x.h `KilnXApi.go` @16{} — Not `upcoming` — any more.", "- kiln_x.h `KilnXApi.later` @24 `upcoming`")
+        built = "\n".join((legend, old, new.format(" `upcoming`"))) + "\n"
+        at = self.shipping({page: built + later + "\n"}, built={page: built, publish_git.INDEX: "# Index (mod API 0.2.79)\n"})
+        self.assertEqual("\n".join((legend, old, new.format(" `0.2.79`"), later)), at(page))
+        self.assertEqual("# Index (mod API 0.2.79)", at(publish_git.INDEX))
 
     def test_what_main_got_after_the_build_is_in_no_release(self):
         at = self.shipping({f"{self.API}/PublicAPI.Unshipped.txt": "#nullable enable\n*REMOVED*[KILNX001]Kiln.D -> int\nKiln.C -> int\nKiln.A -> int\nKiln.Later -> int\n",

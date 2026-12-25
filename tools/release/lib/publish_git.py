@@ -27,6 +27,7 @@ ROADMAP, API, LAST = "tools/release/roadmap/roadmap.json", "pipeline/checks/api.
 SHIPPED, UNSHIPPED, LEDGER, MODS = "PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt", "managed/api-history.tsv", "managed/Kiln.Api/Mods.cs"
 INDEX = "agent/skills/kiln-modding/references/api-index/INDEX.md"
 RELEASE_FORM = re.compile(rb"^- This copy is the release form for mod API .*\n", re.M)  # RELEASE_LINE of tools/docs-site/api_index.py
+UPCOMING = re.compile(rb"^(- .*? )`upcoming`(?= \xe2\x80\x94 |$)")   # a native row's mark there
 
 
 class Fail(Exception):
@@ -110,7 +111,8 @@ def onto(repo, tip, commit, version, made, author):
 def ship_api(git, top, base, version):
     """`base` with this release's API as shipped, by `api-gate.sh promote`: the lines that Unshipped.txt has at `top`, the commit that was built,
     go into Shipped.txt and into the ledger. A line that main got since then is in no release and stays where it is. The index says for each
-    entry since which mod API it is there, and that is the same before and after: only its line about the release's form goes."""
+    entry since which mod API it is there, and that is the same before and after: only its line about the release's form goes. A release that keeps
+    the number of the one before has no such line, and its new native rows (new managed API needs a new number) are "upcoming" until now."""
     built, files = git.files(top), git.files(base)
     blob = lambda commit, p: git("cat-file", "blob", f"{commit}:{p}", raw=True)  # noqa: E731
     record = lambda p, name: p.startswith("managed/") and p.endswith(f"/{name}")  # noqa: E731
@@ -128,6 +130,9 @@ def ship_api(git, top, base, version):
         if r.returncode:
             raise Fail(f"api-gate.sh promote: {(r.stderr or r.stdout).strip()}")
         print(r.stdout.strip())
+        native = INDEX.replace("INDEX.md", "native")
+        came = {x for p in built if p.startswith(native) for x in blob(top, p).splitlines() if UPCOMING.match(x)}
+        api = re.search(rb'ApiVersion = "([^"]+)"', blob(top, MODS))[1] if came else b""
         for p in files:
             old = new = None
             if record(p, SHIPPED) or p == LEDGER:
@@ -140,6 +145,9 @@ def ship_api(git, top, base, version):
             elif p == INDEX:
                 old = blob(base, p)
                 new = RELEASE_FORM.sub(b"", old)
+            elif p.startswith(native) and came:
+                old = blob(base, p)
+                new = b"".join(UPCOMING.sub(rb"\1`" + api + b"`", x) if x.rstrip(b"\r\n") in came else x for x in old.splitlines(keepends=True))
             if new != old:
                 changes[p] = (files[p][0], git("hash-object", "-w", "--stdin", data=new))
     return git.commit(base, changes, f"api: ship the API of {version}\n")
