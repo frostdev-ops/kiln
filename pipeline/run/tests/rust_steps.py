@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -96,8 +97,8 @@ PLANTS = {
     "launcher/bun.lock": {"fetch-launcher-bun", "launcher-web"} | STAMPED,
     "branding/logo/kiln.svg": {"launcher-web"} | STAMPED,
     "CREDITS.md": {"launcher-web"} | STAMPED,
-    # how Windows programs are linked: also the sound helper, which the libraries for Linux wait for (the same bytes there: then nothing more runs)
-    "pipeline/run/rust-link.py": {"cook-helper", "rust-deps-windows"} | both("rust") | STAMPED,
+    # how Windows programs are linked. The sound helper is not: CMake takes its own linker (cook-helper.sh)
+    "pipeline/run/rust-link.py": {f"{n}-windows" for n in ("rust-deps", "rust", "rust-stamped", "check-programs")},
 }
 # what no program holds: nothing runs again
 NOTHING = ("crates/kiln-manage/tests/a.rs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
@@ -334,6 +335,24 @@ class SharedLines(unittest.TestCase):
             self.assertEqual((0, f"{deps}/rust-windows-signed/target.tar.zst"), ask())
             bring("rust-windows")
             self.assertEqual((1, ""), ask())
+
+    def test_the_step_with_the_commit_has_the_same_settings_as_those_before_it(self):
+        """cargo compiles a crate again when a setting changed that its build script asks for. The programs' step is the only one with a commit:
+        what that sets besides must be read by the programs alone."""
+        def settings(system, **stamp):
+            with tempfile.TemporaryDirectory() as t:
+                for f in ("tools/launcher/shipped-runtime.sh", "launcher/src-tauri/Cargo.toml", "pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh"):
+                    os.makedirs(os.path.dirname(f"{t}/src/{f}"), exist_ok=True)
+                    shutil.copy(f"{KILN}/{f}", f"{t}/src/{f}")
+                r = subprocess.run(["bash", "-c", ". pipeline/run/rust-env.sh " + system + "; env -0"], cwd=f"{t}/src", capture_output=True, text=True,
+                                   env={"PATH": os.environ["PATH"], "HOME": f"{t}/home", "TMPDIR": f"{t}/tmp", "PIPE_SRC": f"{t}/src", "PIPE_DEP": f"{t}/dep", **stamp})
+                self.assertEqual((0, ""), (r.returncode, r.stderr))
+                return dict(x.replace(t, "").split("=", 1) for x in r.stdout.split("\0") if "=" in x)
+        for system in SYSTEMS:
+            with self.subTest(system):
+                before, now = settings(system), settings(system, PIPE_COMMIT="c" * 40, PIPE_DATE="1766600000")
+                self.assertIn("CARGO_TARGET_DIR", before)
+                self.assertEqual({"PIPE_COMMIT", "PIPE_DATE", "KILN_GIT"}, {k for k in before.keys() | now.keys() if before.get(k) != now.get(k)})
 
     def test_the_check_of_the_programs_wants_exactly_one_set_of_them(self):
         """Of none, or of the signed and the unsigned ones together, it must not look at some and say PASS."""

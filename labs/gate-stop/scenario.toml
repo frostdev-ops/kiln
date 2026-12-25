@@ -15,6 +15,10 @@ rows = ["kiln.labbot", "labbot.join", "saves.player_storage", "saves.request"]
 name = "Ada"
 kind = "bot"
 
+[[step]]
+who = "Ada"
+do  = "own_game"
+
 # What comes after the save is in no save when the server is killed. One command for all of it: with a player in the world the game saves by itself
 # every half a minute, and what it saved in between would be there again, rightly
 [[step]]
@@ -28,6 +32,10 @@ as       = "saved"
 [[step]]
 do  = "restart"
 end = "kill"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
 
 [[step]]
 who      = "Ada"
@@ -45,11 +53,26 @@ mod      = "gate-keeper"
 within_s = 60
 as       = "changed"
 
-# the save that the server makes while it stops is the only one with these changes. A fact asks how the stop ended
+# The save that the server makes while it stops is the only one with this change of the chest. Ada logs out first, and what they changed goes with
+# that: the bot client drops a bot at a stop, before the game's last save, where a player would still be there. So what a player puts away right
+# before a stop is not seen here
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# a fact asks how the stop ended
 [[step]]
 do     = "restart"
 end    = "stop"
 anyway = true
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
 
 [[step]]
 who      = "Ada"
@@ -76,7 +99,7 @@ id     = "after a stop the chest is as it was"
 expect = "stopped.LOOK.chest == changed.LOOK.chest"
 
 [[fact]]
-id     = "after a stop the extra storage is as it was"
+id     = "after a logout and a stop the extra storage is as it was"
 expect = "stopped.LOOK.storage == changed.LOOK.storage"
 
 [[fact]]

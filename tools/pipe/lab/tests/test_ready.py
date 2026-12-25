@@ -59,7 +59,7 @@ class Fresh(world.Running):
         out = self.tmp / "net" / tag / f"{tag}.tar.gz"
         out.parent.mkdir(parents=True, exist_ok=True)
         with tarfile.open(out, "w:gz") as t:
-            t.add(tree, tree.name)
+            t.add(tree, tree.name, filter=lambda x: x.replace(mtime=1_600_000_000, deep=False))   # packed long ago, as the real one is
         sha = hashlib.sha512(out.read_bytes()).hexdigest()
         world.put(self.repo / ready.PIN, f"FROM x\nARG GE_PROTON_TAG={tag}\nARG GE_PROTON_ARCHIVE={tag}.tar.gz\nARG GE_PROTON_SHA512={'0' * 128 if wrong else sha}\n")
         return out

@@ -6,7 +6,7 @@ import re
 
 import formats
 import keys
-from execute import NO_TEST, RED_BEFORE
+from execute import LEFT_OUT, NO_TEST, RED_BEFORE
 from formats import PipeError
 
 WIDTH = 118
@@ -75,7 +75,7 @@ def checks(p, asked, graph, machine, tree):
     for name, e in all_.items():
         if name not in by_entry:
             tier = e.get("tier")
-            rest.setdefault("only nightly" if tier == "nightly" else "only on a finished release: pipe check --release --input release=DIR" if tier == "release"
+            rest.setdefault("only nightly" if tier == "nightly" else "only when a change touches them, and nightly" if tier == "touched" else "only on a finished release: pipe check --release --input release=DIR" if tier == "release"
                             else "no tier: only by name" if tier is None else "of the full check, not run now", []).append(name)
     for title, names in rest.items():
         lines.append(title)
@@ -200,6 +200,10 @@ def status(run):
     if empty:
         lines.append(cut(f"{NO_TEST}: " + ", ".join(f"{s['step']} {s['message'].removeprefix(NO_TEST + ' ')}" for s in empty[:3]) +
                          (f" and {len(empty) - 3} more" if empty[3:] else "")))
+    part = [s for s in ended if s["verdict"] == "PASS" and s["message"].startswith(LEFT_OUT)]
+    if part:
+        lines.append(cut(f"{len(part)} left something out: " + "; ".join(f"{s['step']} ({s['message'].removeprefix(LEFT_OUT + ': ')})" for s in part[:3]) +
+                         (f" and {len(part) - 3} more" if part[3:] else "")))
     second = [s for s in ended if s["verdict"] == "PASS" and s.get("again") and s not in before]
     if second:
         lines.append(cut("needed another try: " + ", ".join(f"{s['step']} ({s['again'][-1]})" for s in second[:3]) +

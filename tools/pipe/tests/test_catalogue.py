@@ -113,6 +113,23 @@ class Checks(SmallBuild):
         self.assertNotIn("slow", self.ran())
         self.assertIn("only in the nightly tier: slow", r.stdout)
 
+    def test_a_check_that_runs_only_when_it_is_touched(self):
+        self.write("pipeline/checks/a.toml", CHECKS.replace('tier = "nightly"', 'tier = "touched"'))
+        self.commit("the tier")
+        self.git("branch", "-f", "main", "HEAD")
+        self.write("src/value.txt", "42\n\n")
+        self.pipe("check", want=0)
+        self.assertIn("slow", self.ran())
+        r = self.pipe("check", "--full", want=0).stdout
+        self.assertNotIn("slow", self.ran())
+        self.assertIn("not part of this: 1 checks of the tier touched (pipe check runs those that a change touches): slow", r)
+        self.assertRegex(self.pipe("check", "--full", "--plan", want=0).stdout, r"only when a change touches them, and nightly\n +slow")
+        self.pipe("check", "--tier", "nightly", want=0)
+        self.assertIn("slow", self.ran())
+        self.git("checkout", "-q", "--", "src/value.txt")
+        self.write("docs/x.md", "nothing reads this\n")
+        self.assertNotIn("slow  ", self.pipe("check", "--plan", want=2).stdout.split("only when a change")[0])
+
     def test_a_changed_entry_and_a_file_that_went(self):
         text = CHECKS.replace('why = "a long one"', 'why = "a long one"\nlimit_s = 9').replace('run/says.sh 42', 'run/says.sh  42 ')
         self.write("pipeline/checks/a.toml", text)
@@ -370,7 +387,7 @@ class Fix(Checks):
         self.write("gen/old.txt", "from a value that is gone\n")
         self.write("gen/42.txt", "somebody typed here\n")
 
-    test_only_what_the_change_touches = test_nightly_checks_are_named_and_not_run = test_a_changed_entry_and_a_file_that_went = None
+    test_only_what_the_change_touches = test_nightly_checks_are_named_and_not_run = test_a_changed_entry_and_a_file_that_went = test_a_check_that_runs_only_when_it_is_touched = None
     test_what_a_change_is_compared_with = test_named_checks_and_tiers = test_the_plan_lists_every_check = None
     test_a_machine_that_cannot_is_no_red_check = None
 
@@ -473,6 +490,15 @@ class Forgotten(MadeUp):
         self.assertEqual([], self.found())
         r = subprocess.run([sys.executable, f"{PIPE}/complete.py", self.repo], capture_output=True, text=True, env={**os.environ, **GIT})
         self.assertEqual((0, "2 files look like a check; 2 belong to an entry, 0 have a reason not to; 0 findings\n"), (r.returncode, r.stdout))
+
+    def test_a_test_that_python_never_comes_to(self):
+        start, one = 'if __name__ == "__main__":\n    unittest.main()\n', "class A(unittest.TestCase):\n    def test_a(self):\n        pass\n"
+        for text, name in ((f"{one}\n\n{start}", None), (f"{one}\n\n{start}\n\nDONE = 1\n", None), (f"{start}\n\n{one}", "A"),
+                           (f"{one}\n\n{start}\n    def test_b(self):\n        pass\n", "test_b"), (f"{one}\n\n{start}\n\n{one.replace('A(', 'B(')}", "B")):
+            with self.subTest(text):
+                self.write("a/test_one.py", text)
+                self.assertEqual([f"a/test_one.py: {name} stands below the line that starts the tests, so it never runs: move that line to the end of the file"]
+                                 if name else [], self.found())
 
     def test_a_new_file_without_an_entry(self):
         for path, text in (("c/test_new.py", ""), ("c/new_test.py", ""), ("native/x/tests/new_test.sh", ""), ("native/x/test-new.sh", ""), ("native/x/test-new.py", ""), ("c/new-test.mjs", ""),

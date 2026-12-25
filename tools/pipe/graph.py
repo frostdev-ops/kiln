@@ -17,7 +17,8 @@ from shards import SPLITS
 
 STEPS_FILE = "pipeline/steps.toml"
 CHECKS = re.compile(r"pipeline/checks/[^/]+\.toml")
-NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like files that are no check; not a catalogue file
+# not catalogue files: the list of test-like files that are no check (complete.py), and of checks whose red blocks nobody for a while (quarantine.py)
+NOT_ENTRIES = ("pipeline/checks/not-a-check.toml", "pipeline/checks/quarantine.toml")
 
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {
@@ -28,9 +29,9 @@ FIELDS = {
 }
 CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
-    "tier": ("edit", "merge", "full", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
+    "tier": ("edit", "merge", "full", "touched", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
 }
-SETTINGS = {"unnamed_paths": ("fail", "off"), "stamped": TEXTS, "shared_caches": TEXTS}
+SETTINGS = {"unnamed_paths": ("fail", "off"), "stamped": TEXTS, "shared_caches": TEXTS, "unsealed_caches": TEXTS}
 PLAIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -95,6 +96,7 @@ class Declared:
     unnamed_paths: str = "fail"
     stamped: tuple = ()
     shared_caches: tuple = ()
+    unsealed_caches: tuple = ()
     target_files: dict = dataclasses.field(default_factory=dict)   # name -> its file
 
 
@@ -109,6 +111,7 @@ class Graph:
     absent: dict = dataclasses.field(default_factory=dict)  # entry -> input folder that was not given
     tables: dict = dataclasses.field(default_factory=dict)  # entry -> (file, its table), the absent ones too
     shared_caches: tuple = ()   # names of caches that travel to other machines
+    unsealed_caches: tuple = ()   # and of those that also do so from steps outside the build image
 
     def wanted(self, target):
         """The steps of a target and everything they need, dependencies first."""
@@ -523,7 +526,7 @@ def expand(d, tree, inputs, read=None):
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
     unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p) and tree[p] != "pin"]
-    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries), d.shared_caches)
+    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries), d.shared_caches, d.unsealed_caches)
 
 
 def _with(paths, more):
