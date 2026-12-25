@@ -22,6 +22,7 @@
 #include "prop_bounds.h"
 #include "prop_bounds_core.h"
 #include "prop_colliders.h"
+#include "prop_loot.h"
 #include "prop_scale.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
@@ -49,7 +50,9 @@ constexpr uint32_t kCurrentTransform = ecs_hash_ct("CurrentTransform"), kUsedIte
                    kLifeTime = ecs_hash_ct("LifeTime"), kDespawnLink = ecs_hash_ct("DespawnLink"),
                    kSlotAttachment = ecs_hash_ct("SlotAttachment"),
                    kServerSlotAttachment = ecs_hash_ct("ServerSlotAttachment"),
-                   kEntityAttachment = ecs_hash_ct("EntityAttachment");
+                   kEntityAttachment = ecs_hash_ct("EntityAttachment"),
+                   kRandomLootContainer = ecs_hash_ct("RandomLootContainer"),
+                   kDefaultInventory = ecs_hash_ct("DefaultInventory");
 static_assert(kCurrentTransform == 0x027ac564u && kUsedItem == 0x0b02361du && kDisableLoot == 0x72462ce1u &&
               kBaseId == 0x4927f4e2u && kIsTame == 0x1399e0bau && kDynamicWildlife == 0x7c2144bau &&
               kAnimalSaved == 0x8360521eu && kAnimal == 0x8fb61d93u && kWildlife == 0x5409de31u &&
@@ -57,7 +60,7 @@ static_assert(kCurrentTransform == 0x027ac564u && kUsedItem == 0x0b02361du && kD
               kNewCharacterSetup == 0xaf17b8abu && kProjectile == 0x47c27a9cu && kFoodBait == 0xfb877d0fu &&
               kDoNotSave == 0x41e678eau && kLifeTime == 0xf22c253cu && kDespawnLink == 0x7a10128fu &&
               kSlotAttachment == 0x09561436u && kServerSlotAttachment == 0x430f162du &&
-              kEntityAttachment == 0x73d5ab7du);
+              kEntityAttachment == 0x73d5ab7du && kRandomLootContainer == 0x061dda01u && kDefaultInventory == 0x33f68834u);
 
 #ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #pragma pack(push, 1)
@@ -90,6 +93,7 @@ uint32_t g_tpl_map_items = 0;  // how many items the map was built from: new ite
 PropScaleView g_scale_view;
 enum class ScaleRow { Unreported, Pending, Decided } g_scale_row = ScaleRow::Unreported;
 uint32_t g_scale_hash = 0;  // keen::ecs::ScaleComponent's component hash (by its name)
+PropLootView g_loot_view;    // since 1.0, read at the first request that chooses a container's loot (prop_loot.h)
 
 bool guid_zero(const KilnGuid& g) {
     for (uint8_t b : g.b)
@@ -546,6 +550,24 @@ KilnResult item_template(uint32_t item, KilnGuid* out) {
     return guid_zero(*out) ? KILN_ERR_NOT_FOUND : KILN_OK;
 }
 
+// The loot choice (since 1.0, prop_loot.h) on a new prop's components, before any game program ran on the entity: false
+// when a component it has is not this build's size or cannot be written. A prop with neither component holds no loot.
+static bool set_loot(uint32_t id, uint32_t loot, uint32_t node) {
+    const auto write = [id](uint32_t hash, uint32_t want, auto&& change) {
+        uint32_t size = 0;
+        const void* c = g_world->component(id, hash, &size);
+        if (!c) return true;
+        uint8_t copy[kMaxLootComponent];
+        if (size != want || !seh_copy(copy, c, size)) return false;
+        change(copy);
+        return seh_copy(static_cast<uint8_t*>(const_cast<void*>(c)), copy, size);
+    };
+    return write(kRandomLootContainer, g_loot_view.container_size,
+                 [&](uint8_t* b) { prop_loot_container(g_loot_view, loot, node, b); }) &&
+           write(kDefaultInventory, g_loot_view.defaults_size,
+                 [&](uint8_t* b) { prop_loot_defaults(g_loot_view, loot, b); });
+}
+
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     if (out) *out = 0;
     // the older record (no scale) is offsetof(KilnBuildProp, scale) bytes
@@ -555,6 +577,15 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
     float scale = 0.f;  // 0: the template's own, untouched
     if (prop_scale_arg(p, &scale) != KILN_OK) return KILN_ERR_INVALID_ARGUMENT;
     if (scale != 0.f && !g_scale_view.ok) return KILN_ERR_UNAVAILABLE;
+    uint32_t loot = KILN_BUILD_LOOT_TEMPLATE, loot_node = 0;
+    if (prop_loot_arg(p, &loot, &loot_node) != KILN_OK) return KILN_ERR_INVALID_ARGUMENT;
+    if (loot != KILN_BUILD_LOOT_TEMPLATE && !g_loot_view.ok) {
+        g_loot_view = prop_loot_view(kiln::game_enum::types(g_api));
+        if (!g_loot_view.ok) {
+            KB_W("props: a loot choice is off: %s", g_loot_view.why.c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
+    }
     const uintptr_t w = server_world();
     if (!w || !world_running()) return KILN_ERR_UNAVAILABLE;
     if (!std::isfinite(p->position.x) || !std::isfinite(p->position.y) || !std::isfinite(p->position.z))
@@ -656,6 +687,20 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
                 KB_W("prop %s: its ScaleComponent (%u bytes) could not take the scale; not placed", ti.name, csz);
                 return KILN_ERR_INTERNAL;
             }
+        }
+    }
+    if (loot != KILN_BUILD_LOOT_TEMPLATE) {
+        // fresh loot without a node of the caller's: the one kiln.spawn would give a creature here
+        if (loot == KILN_BUILD_LOOT_FRESH && !loot_node &&
+            g_spawn->header.size >= offsetof(KilnSpawnApi, loot_node_at) + sizeof g_spawn->loot_node_at &&
+            g_spawn->loot_node_at) {
+            if (g_spawn->loot_node_at(&p->position, &loot_node) != KILN_OK) loot_node = 0;
+            if (!loot_node) KB_I("prop %s: no loot node near; its container may give nothing", ti.name);
+        }
+        if (!set_loot(id, loot, loot_node)) {
+            g_spawn->destroy(id);
+            KB_W("prop %s: its loot components could not take the choice; not placed", ti.name);
+            return KILN_ERR_INTERNAL;
         }
     }
     S.props_placed.fetch_add(1, std::memory_order_relaxed);

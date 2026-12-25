@@ -453,7 +453,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Write(box, cells, options, mask)` / `await WriteAsync` | exact cells; mask: false = keep the world's cell |
 | `WriteIfUnchanged(box, cells, expected, options, mask)` | compare-and-write (since dev.28): writes only if the cells it sets still hold `expected` when it commits, else `BuildRefusal.Changed` and nothing is written ([below](#compare-and-write-since-dev28)) |
 | `await Dig / Add / Flatten / Smooth / Paint / Replace(shape, …)`, `ShapeBox(op, shape)` | `BuildShape.Box/Sphere/Cylinder` in metres; a one-cell smooth edge like the game's brushes |
-| `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: placed building props with `UsedItem`, excluding living animals/pets/NPCs, projectiles, bait, pickups and `DoNotSave`/`LifeTime` entities), `Saved`, `Static` (also exclude pickups and `LifeTime` entities), `All`. Living entities, active projectiles, animal bait and player attachments are never returned by `Props` or accepted by `PlaceProp`/`RemoveProp`; legitimate props — including props placed by a player in the current session and animal feeders (`TemplateFamily.Container`) — stay included. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
+| `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: placed building props with `UsedItem`, excluding living animals/pets/NPCs, projectiles, bait, pickups and `DoNotSave`/`LifeTime` entities), `Saved`, `Static` (also exclude pickups and `LifeTime` entities), `All`. Living entities, active projectiles, animal bait and player attachments are never returned by `Props` or accepted by `PlaceProp`/`RemoveProp`; legitimate props — including props placed by a player in the current session and animal feeders (`TemplateFamily.Container`) — stay included. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)); `BuildOptions.Loot` says what a container gives, `LootOf(e)` reads it ([below](#a-containers-loot-since-10)) |
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
 | `PropBounds(e)`, `PropColliderBounds(e)`, `PropsOverlapping(min, max, extent, filter)` | world model or authored collider boxes across loaded parts, matching by overlapping bounds rather than origin ([below](#find-props-by-their-bounds), [prop geometry](prop-geometry-and-attachments.md)) |
 | `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
@@ -584,6 +584,35 @@ and above 0, else `ArgumentOutOfRangeException` and nothing is placed. Kiln sets
   collision once, and nothing moves it later ([RE notes](../../re/build.md) §15). Moving a prop is `RemoveProp` +
   `PlaceProp` (a new entity, without the old one's Kiln state).
 - Not yet seen in a running game with a player: how a joined client draws and collides with a scaled prop.
+
+### A container's loot (since 1.0)
+A loot chest you place (`PlaceProp`, or a schematic paste) has no place of its own in the world's loot tables, as a
+chest of the world has. `BuildOptions.Loot` (and `PasteOptions.Loot`) says what a container prop gives:
+
+| `PropLoot` | What the container gives |
+|---|---|
+| `Template` (default) | The template's own, untouched. A placed loot chest may give nothing, or only the template's fixed stacks. |
+| `None` | Nothing, ever: its random loot counts as rolled and its fixed stacks as handed out. |
+| `Fresh` | New random loot at the first open, from `BuildOptions.LootNode`. 0 = the node a creature spawned there would get: that of the nearest loaded spawner, within 256 m. |
+
+```csharp
+// A pasted chest stays empty unless the server owner turns fresh loot on.
+var loot = freshLoot ? PropLoot.Fresh : PropLoot.None;
+var chest = Build.PlaceProp("LootChest_Random_wood", at, options: new BuildOptions { Loot = loot });
+if (freshLoot && Build.LootOf(chest) is { Node: 0 })
+    Warn("no loot area near: this chest may give nothing");
+```
+
+- A prop that holds no loot container is placed as usual, whatever the value.
+- `LootNode` with any other value than `Fresh` is an `ArgumentException`. On a game build whose layout Kiln does not
+  have, anything but `Template` is a `BuildException` and nothing is placed.
+- `Build.LootOf(entity)` reads it back, for chests of the world too: the node, and whether the loot has rolled.
+- **Undo and redo** put an emptied chest back emptied. Other containers come back as their template's own, as before.
+- Kiln writes the choice before the game has looked at the new chest. The game skips a container whose rolled mark
+  matches its node's loot version, and node 0 never changes ([RE notes](../../re/content.md)).
+- Server side only: clients of any Kiln version see what the server's chest holds.
+- Not yet seen in a running game: that the game's save keeps the choice over a restart, what the "Loot" prompt does on
+  an emptied chest, and a `Fresh` chest rolling.
 
 ### Journal and undo
 Every edit through Kiln.Build is recorded for the session under its owner (the calling mod, or `player:<entity>` when

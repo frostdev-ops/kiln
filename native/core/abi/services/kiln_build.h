@@ -176,7 +176,19 @@ typedef struct KilnBuildProp {
      * the prop loads at its template's own after a restart. */
     float scale;
     uint32_t reserved;      /* 0, else KILN_ERR_INVALID_ARGUMENT */
+    /* Since 1.0, read when size covers it. The loot a container prop gives: KILN_BUILD_LOOT_*. A prop that holds no loot
+     * container is placed as usual, whatever the value. A value other than KILN_BUILD_LOOT_TEMPLATE on a game build whose
+     * layout Kiln does not have: KILN_ERR_UNAVAILABLE, nothing placed. */
+    uint32_t loot;
+    /* KILN_BUILD_LOOT_FRESH only (else 0): the loot node it rolls from; 0 = the node kiln.spawn would give a creature
+     * spawned there (KilnSpawnApi.loot_node_at; none near: the template's own node, and the container may give nothing). */
+    uint32_t loot_node;
 } KilnBuildProp;
+
+/* KilnBuildProp.loot */
+#define KILN_BUILD_LOOT_TEMPLATE 0u /* the template's own, untouched */
+#define KILN_BUILD_LOOT_NONE 1u     /* never gives loot: its random loot counts as rolled, its default stacks as applied */
+#define KILN_BUILD_LOOT_FRESH 2u    /* not rolled yet, from loot_node: the game rolls it at the first open */
 
 typedef struct KilnBuildPropInfo {
     uint32_t size;          /* in: sizeof(KilnBuildPropInfo) */
@@ -700,7 +712,8 @@ static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite,
 static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, no_build_min) == 8 &&
                   offsetof(KilnBuildZoneQuery, bounds_min) == 56,
               "KilnBuildZoneQuery layout");
-static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
+static_assert(offsetof(KilnBuildProp, scale) == 104 && offsetof(KilnBuildProp, loot) == 112 &&
+              offsetof(KilnBuildProp, loot_node) == 116 && sizeof(KilnBuildProp) == 120,
               "KilnBuildProp: the scale appends at 104 (the older record is 104 bytes, x64)");
 static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, id) == 8 &&
                   offsetof(KilnBuildGridSpec, origin) == 24 && offsetof(KilnBuildGridSpec, cell_size) == 48 &&
@@ -731,7 +744,8 @@ _Static_assert(sizeof(KilnBuildBlockWrite) == 88 && offsetof(KilnBuildBlockWrite
                "KilnBuildBlockWrite / KilnBuildBlockResult layout (x64)");
 _Static_assert(sizeof(KilnBuildZoneQuery) == 104 && offsetof(KilnBuildZoneQuery, bounds_min) == 56, "KilnBuildZoneQuery layout");
 _Static_assert(sizeof(KilnBuildGridSpec) == 96 && offsetof(KilnBuildGridSpec, maximum) == 72, "KilnBuildGridSpec layout");
-_Static_assert(offsetof(KilnBuildProp, scale) == 104 && sizeof(KilnBuildProp) == 112,
-               "KilnBuildProp: the scale appends at 104");
+_Static_assert(offsetof(KilnBuildProp, scale) == 104 && offsetof(KilnBuildProp, loot) == 112 &&
+                   offsetof(KilnBuildProp, loot_node) == 116 && sizeof(KilnBuildProp) == 120,
+               "KilnBuildProp: the scale appends at 104, the loot choice at 112");
 #endif
 #endif

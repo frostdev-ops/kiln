@@ -729,6 +729,10 @@ public static partial class Build
         BuildOptions o, JournalEntry? into)
     {
         var t = Require("Build.PlaceProp");
+        if (!Enum.IsDefined(o.Loot))
+            throw new ArgumentOutOfRangeException(nameof(o), o.Loot, "BuildOptions.Loot is not a PropLoot value");
+        if (o.LootNode != 0 && o.Loot != PropLoot.Fresh)
+            throw new ArgumentException("BuildOptions.LootNode goes with PropLoot.Fresh only", nameof(o));
         var scale = o.Scale;
         if (scale is { } v)
         {
@@ -786,6 +790,8 @@ public static partial class Build
             ItemId = itemId,
             Actor = o.Actor.Value,
             Scale = o.Scale ?? 0f,  // 0: the template's own scale, untouched
+            Loot = (uint)o.Loot,
+            LootNode = o.LootNode,
         };
         p.Rotation[0] = rotation.X; p.Rotation[1] = rotation.Y; p.Rotation[2] = rotation.Z; p.Rotation[3] = rotation.W;
         if (template != Guid.Empty) BuildNative.WriteGuid(template, &p.Template);
@@ -823,16 +829,17 @@ public static partial class Build
         // 0.2.0-dev.32.18), read before the game destroys it, so undo puts them back on the prop it recreates.
         var states = into is null ? null : JournalStates.Removing(info.Entity);
         var items = into is null ? null : JournalItems.Snapshot(info);
+        var emptied = into is not null && GivesNothing(info.Entity);  // since 1.0: it comes back giving nothing
         // A reversal's inverse records it before the removal (since 1.0), so an exception after the game destroyed the prop
         // (out of memory included) never loses it; taken back when the prop is still there.
         var first = into is { Literal: true };
         var mark = first ? into!.States.Count : 0;
-        if (first) into!.AddRemoved(info, states, items);
+        if (first) into!.AddRemoved(info, states, items, emptied);
         var rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (first && rc != BuildNative.Ok && (rc == BuildNative.NotFound || Prop(info.Entity) is not null)) into!.DropRemoved(info, mark);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        if (!first) into?.AddRemoved(info, states, items);
+        if (!first) into?.AddRemoved(info, states, items, emptied);
         return true;
     }
 

@@ -97,6 +97,8 @@ internal static unsafe class BuildNative
         // since 0.2.0-dev.32.17 (KilnBuildProp is 112 bytes; the older record 104): the absolute uniform scale, 0 = the template's own
         public float Scale;
         public uint Reserved;
+        // since 1.0 (120 bytes): the loot a container prop gives (PropLoot) and, for Fresh, its node
+        public uint Loot, LootNode;
     }
 
     [StructLayout(LayoutKind.Sequential)]

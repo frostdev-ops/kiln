@@ -99,6 +99,8 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     // Since 0.2.0-dev.32.18 (JournalItems.cs): the items each removed container held, by the id it had; and for a container
     // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
     public readonly Dictionary<EntityId, JournalInventory> RemovedItems = new();
+    // Removed containers that gave nothing for good (Build.GivesNothing): put back as PropLoot.None. Since 1.0.
+    public HashSet<EntityId>? Emptied;
     public readonly Dictionary<EntityId, string?> PlacedItems = new();
     // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
     // with it, so nothing is written or put back twice and its inverse stays whole.
@@ -218,17 +220,19 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         _boundsStale = true;
         Removed.RemoveAt(Removed.Count - 1);
         RemovedItems.Remove(p.Entity);
+        Emptied?.Remove(p.Entity);
         States.RemoveRange(states, States.Count - states);
     }
 
     // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
     // recorded with its removal.
-    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null)
+    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null, bool emptied = false)
     {
         // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
         if (ForgetPlaced(p.Entity)) return;
         if (states is not null) States.AddRange(states);
         if (items is not null) RemovedItems[p.Entity] = items;
+        if (emptied) (Emptied ??= new()).Add(p.Entity);
         Removed.Add(p);
         BoundCell(Build.CellOf(p.Position));
     }
@@ -247,7 +251,8 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
             if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
         }
         States.AddRange(other.States);
-        foreach (var p in other.Removed) AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity));
+        foreach (var p in other.Removed)
+            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.Emptied?.Contains(p.Entity) == true);
     }
 }
 
@@ -653,11 +658,12 @@ internal sealed partial class JournalReversal
                 // hiding the loss.
                 var (scale, lost) = Build.PutBackScale(p);
                 var recorded = Inverse.Placed.Count;
+                var loot = entry.Emptied?.Contains(p.Entity) == true ? PropLoot.None : PropLoot.Template;
                 EntityId id;
                 try
                 {
                     id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
-                        new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
+                        new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale, Loot = loot }, Inverse);
                 }
                 finally
                 {

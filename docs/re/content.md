@@ -490,6 +490,15 @@ Lane research-loot-rolls (12-07), the disassembly of `0x1ab520`, `0x16ccb0`, `0x
   `InventorySetup.availableSlotCount` (read-only; a creature template has none, so it reads null there). Kiln refuses nothing about a
   minimum above the cap (mechanism, not policy); `kiln lint` KL409 points at an absolute minimum or floor above 8.
 
+**Emptying or refreshing a placed container (server 27410843, static).** `random_loot_on_interaction` 0x1ae7c0 asks
+0x16f460 for the loot version of the container's node (`SceneLootNodeId.id`, else `RandomLootContainer.parentNodeId`): one
+byte; node 0 answers version 1 without a lookup, an unknown node or a system not ready refuses. It goes on only when that
+version differs from `RandomLootContainer.spawnedLootVersion` (0x1aea73..0x1aea7a); the important items, the kept default
+stacks (`DefaultInventory.keepOnRandomLoot`, 0x19f040) and the random roll (0x1700c0) all come after that test. So a
+container with node 0 and `spawnedLootVersion` 1 never fills from it, and `DefaultInventory.applied` 1 stops
+`default_inventory`. Kiln's `PropLoot.None` writes exactly these; `PropLoot.Fresh` writes version 0 and a node. Not yet
+watched in a game.
+
 ### 8.4c What a container's drop table fills with: level, node and tier groups **[dis] [data] [refl]** (server 41bef056, build 27235125)
 kiln#244 (a level 50 enemy's fixed drops came out tier 1 at item level 5). Static analysis of the server exe (capstone over
 `.pdata`) and kfc over its archive; not yet watched in a game (a fill on open needs a player).

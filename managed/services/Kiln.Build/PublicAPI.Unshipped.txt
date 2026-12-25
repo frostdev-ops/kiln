@@ -168,3 +168,31 @@ override Kiln.AltarPlacementCheck.ToString() -> string!
 static Kiln.AltarPlacementCheck.operator !=(Kiln.AltarPlacementCheck? left, Kiln.AltarPlacementCheck? right) -> bool
 static Kiln.AltarPlacementCheck.operator ==(Kiln.AltarPlacementCheck? left, Kiln.AltarPlacementCheck? right) -> bool
 static Kiln.Build.CheckAltarPlacement(Kiln.WorldPosition position, System.Numerics.Quaternion rotation = default(System.Numerics.Quaternion), string? item = null) -> Kiln.AltarPlacementCheck!
+Kiln.BuildOptions.Loot.get -> Kiln.PropLoot
+Kiln.BuildOptions.Loot.init -> void
+Kiln.BuildOptions.LootNode.get -> uint
+Kiln.BuildOptions.LootNode.init -> void
+Kiln.PasteOptions.Loot.get -> Kiln.PropLoot
+Kiln.PasteOptions.Loot.init -> void
+Kiln.PropLoot
+Kiln.PropLoot.Template = 0 -> Kiln.PropLoot
+Kiln.PropLoot.None = 1 -> Kiln.PropLoot
+Kiln.PropLoot.Fresh = 2 -> Kiln.PropLoot
+Kiln.PropLootState
+Kiln.PropLootState.PropLootState() -> void
+Kiln.PropLootState.PropLootState(Kiln.EntityId Container, uint Node, bool Rolled) -> void
+Kiln.PropLootState.Container.get -> Kiln.EntityId
+Kiln.PropLootState.Container.init -> void
+Kiln.PropLootState.Node.get -> uint
+Kiln.PropLootState.Node.init -> void
+Kiln.PropLootState.Rolled.get -> bool
+Kiln.PropLootState.Rolled.init -> void
+Kiln.PropLootState.Deconstruct(out Kiln.EntityId Container, out uint Node, out bool Rolled) -> void
+Kiln.PropLootState.DisplayName.get -> string!
+Kiln.PropLootState.Equals(Kiln.PropLootState other) -> bool
+override Kiln.PropLootState.Equals(object? obj) -> bool
+override Kiln.PropLootState.GetHashCode() -> int
+override Kiln.PropLootState.ToString() -> string!
+static Kiln.PropLootState.operator ==(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
+static Kiln.PropLootState.operator !=(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
+static Kiln.Build.LootOf(Kiln.EntityId entity) -> Kiln.PropLootState?

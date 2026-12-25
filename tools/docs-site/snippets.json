@@ -43,6 +43,14 @@
         "5": {
           "wrap": "method",
           "stubs": [
+            "bool freshLoot",
+            "WorldPosition at",
+            "void Warn(string why) { }"
+          ]
+        },
+        "6": {
+          "wrap": "method",
+          "stubs": [
             "CellBox walls",
             "Voxel[] wallCells",
             "CellBox roof",
@@ -50,7 +58,7 @@
             "void Warn(string why) { }"
           ]
         },
-        "10": {
+        "11": {
           "wrap": "method",
           "stubs": [
             "WorldPosition at"
