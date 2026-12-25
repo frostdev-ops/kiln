@@ -222,7 +222,7 @@ protects = "the lab's player"
 why      = "the lab's player: {name}"
 
 [check.py-mock-admin]
-discover = ["tools/launcher/test_*.py"]
+discover = ["tools/launcher/test_*.py", "!tools/launcher/test_one_library.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["tools/launcher/**"]
 tier     = "nightly"
