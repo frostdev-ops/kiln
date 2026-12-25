@@ -40,7 +40,9 @@ class SchemaTests(unittest.TestCase):
     def test_scoped_sample_and_test_blocks(self):
         validator = Draft202012Validator(DOC)
         for directory in ('mods/tests/npcai-test/blocks', 'mods/samples/CreatureAi/blocks'):
-            for path in (ROOT / directory).glob('*.json'):
+            files = list((ROOT / directory).glob('*.json'))
+            self.assertTrue(files, f'no blocks in {directory}')
+            for path in files:
                 errors = list(validator.iter_errors(json.loads(path.read_text())))
                 self.assertEqual([], errors, str(path))
 

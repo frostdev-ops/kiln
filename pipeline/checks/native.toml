@@ -159,7 +159,8 @@ discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/s
 name     = "path"
 run      = "pipeline/run/with-compilers.sh pipeline/run/script-test.sh {path}"
 src      = ["native/**", "schema/**", "sigdb/**", "tools/**", "crates/sfi/kiln-sfi/**", "pipeline/run/script-test.sh", "pipeline/run/python-test.py",
-            "pipeline/run/host-compilers.sh"]
+            "pipeline/run/host-compilers.sh", "mods/samples/ShaderSample/shaders/**", "mods/samples/CreatureAi/blocks/**", "mods/tests/npcai-test/blocks/**",
+            "docs/kiln/modding/shaders.md"]
 needs    = ["g++-16", "clang", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
