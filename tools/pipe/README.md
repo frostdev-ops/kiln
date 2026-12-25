@@ -12,6 +12,7 @@ pipe status [RUN] [--json]      the answer in the first line; red steps, what ru
 pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
 pipe log    STEP [RUN]
 pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
+pipe lab    check | run | judge | list | part | words        server labs: labs/README.md
 
 pipe plan   release:VERSION     is the release's data in order? What would run
 pipe run    release:VERSION --input release=DIR --input image=DIR --input symbols=DIR     checks, receipt, everything before "go"
@@ -30,7 +31,7 @@ the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says 
 share of the job it runs in: `PIPE_CORES`, else `CMAKE_BUILD_PARALLEL_LEVEL`, and never more than its control group allows; else the whole
 machine. `--anew STEP` takes that step's result from no store. `--ahead` leaves only what is built without version, commit and date: what can be
 made before the release's commit exists. `run --cold --post DIR` is the proof from nothing, `plan --machines N --json` the forecast for 1 to N
-machines. `check`, `lab` and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
+machines. `check` and `get` answer "not built yet" (exit 4). Releases have their own part below: "A release".
 
 Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
 `PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
@@ -119,6 +120,7 @@ other steps read the same file. The files of an input folder are copies, so the 
 | `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
 | `PIPE_OUT` | empty, for its outputs (`/k/out`): files, and links that stay inside it |
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
+| `PIPE_PARTS` | only for `kind = "lab"`: the store's `part/` under its own path (a lab step is not sealed), writable: the game, Wine and Kiln that `pipe lab` puts a server together from. They are not in the key, since a lab always runs; its result names each with its hash (`parts`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
 | `PIPE_MARK` | different for every try; everything the step starts can be found by it. Not in a sealed step: its container has the label `kiln.run` |
@@ -177,6 +179,7 @@ only steps see, with the commit and a line end; for it the submodule need not be
 `exit` is null when the step never started or did not end by itself. `seal` is `docker` or `none`. `tests` may be null. A finding always has `message`.
 `tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log}`.
 `digest` is the SHA-256 of the outputs' `[path, mode, sha256]` lines as canonical JSON. Labs add `facts controls parts health evidence`.
+A lab step talks to its server over 127.0.0.1 and needs no network: a container without one (`--network none`) has a loopback of its own.
 
 | Verdict | Exit | Meaning | |
 |---|---|---|---|
@@ -406,6 +409,6 @@ formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r
 execute.run_step(step, view, out, limits) -> Ended      # starts a step that is not sealed
 seal.Seal(tree.files).run_step(step, view, out, limits) -> Ended      # starts one that is, in the build image
 ```
-`seal.Seal` refuses `limits.net`: only a `fetch` has a network, and it is never sealed. `view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
+`seal.Seal` refuses `limits.net`: only a `fetch` has a network, and it is never sealed. `view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive parts`; `Ended` says how it
 ended and what it used. Whatever starts the step holds a shared `flock` on the file `limits.alive` (if there is one) until nothing of the step lives.
 See `execute.py`.

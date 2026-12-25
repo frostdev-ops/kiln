@@ -343,6 +343,10 @@ BAD_NAMES = [
     (re.compile(r"(?i)(^|[/!])devbridge-(pipe|plugin)-test\.(exe|pdb)$"), "a kiln-devbridge test program (a developer tool, never shipped)"),
     (re.compile(r"(?i)(^|[/!])labbot-test/"), "the labbot-test mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])LabBotTest\.(dll|pdb)$"), "the labbot-test mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])lab-agent/"), "the lab-agent mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])LabAgent\.(dll|pdb)$"), "the lab-agent mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])hit-listener/"), "the hit-listener mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])HitListener\.(dll|pdb)$"), "the hit-listener mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])tools-test/"), "the tools-test mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])ToolsTest\.(dll|pdb)$"), "the tools-test mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])aitarget-lab/"), "the aitarget-lab mod (lab servers only)"),
@@ -358,7 +362,8 @@ BAD_NAMES = [
 # source folders like every other test mod: source nobody runs, so the folder rules do not apply inside it. Built
 # parts (kiln-labbot.dll/.pdb, LabBotTest.dll/.pdb, ToolsTest.dll/.pdb) are refused there too.
 SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
-SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
+SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the lab-agent mod (lab servers only)", "the hit-listener mod (lab servers only)",
+                  "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
                   "the damage-lab mod (lab servers only)",
                   "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)"}
 # Test fixtures that carry a refused name on purpose, each allowed by its exact bytes only: repository path -> (size,
