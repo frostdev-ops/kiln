@@ -51,12 +51,21 @@ def state(run):
     alive = done is None and run.alive()
     began = next((i for i in reversed(range(len(events))) if events[i]["ev"] == "begin"), 0)
     steps = {s["step"]: {**s, "state": "waiting"} for s in p["steps"]}
+    helpers, differ = {}, []
     for i, e in enumerate(events):
+        if e["ev"] == "helper" and i > began:
+            helpers[e["name"]] = {k: e[k] for k in ("name", "state", "cores", "ram_gb", "message")}
+        if e["ev"] == "cold" and i > began and e["answer"] != "same":
+            differ.append({k: e[k] for k in ("step", "answer", "message")})
         s = steps.get(e.get("step"))
         if s is None:
             continue
         if e["ev"] == "start":
-            s.update(state="running" if alive and i > began else "waiting", since=e["t"], try_=e["try"])
+            s.update(state="running" if alive and i > began else "waiting", since=e["t"], try_=e["try"], on=None)
+        elif e["ev"] == "send":
+            s["on"] = e["to"]
+        elif e["ev"] == "wait" and alive and i > began:
+            s.update(state="waiting", since=e["t"], waits_for=e["for"])
         elif e["ev"] == "again":
             s.update(state="again", verdict=e["verdict"], message=e["message"], again=[*s.get("again", []), e["message"]])
         elif e["ev"] == "end":
@@ -67,6 +76,8 @@ def state(run):
         if s["state"] == "ended" and s["verdict"] == "UNSURE" and run.accepted(name, s["key"]):
             s["accepted"] = run.accepted(name, s["key"])
         s.pop("try_", None)
+        if s["state"] != "waiting":
+            s.pop("waits_for", None)
     ended = [s for s in steps.values() if s["state"] == "ended"]
     verdicts = ["PASS" if "accepted" in s else s["verdict"] for s in ended]
     if alive:
@@ -81,7 +92,7 @@ def state(run):
     spent = done["wall_s"] if done else (_seconds(formats.now(), first["t"]) if alive else _seconds(events[-1]["t"], first["t"]) if events else 0)
     return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "only": p["only"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
             "machine": first.get("machine", "?"), "answer": answer, "alive": alive, "exit": done["exit"] if done else None, "wall_s": round(spent, 1),
-            "forecast_s": p["forecast_s"], "steps": list(steps.values())}
+            "forecast_s": p["forecast_s"], "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values())}
 
 
 def _seconds(a, b):
@@ -120,8 +131,18 @@ def status(run):
         lines.append(cut(f"accepted  {s['step']}: {s['accepted']['reason']} ({s['accepted']['by']})"))
     running = [s for s in steps if s["state"] == "running"]
     if running:
-        lines.append(cut("runs: " + ", ".join(f"{s['step']} {span(_seconds(formats.now(), s['since']))}" for s in running[:5]) +
+        lines.append(cut("runs: " + ", ".join(f"{s['step']} {span(_seconds(formats.now(), s['since']))}" + (f" on {s['on']}" if s.get("on") else "") for s in running[:5]) +
                          (f" and {len(running) - 5} more" if running[5:] else "")))
+    for s in [s for s in steps if s.get("waits_for") and d["alive"]][:3]:
+        lines.append(cut(f"waits for the {s['waits_for']}: {s['step']}, since {span(_seconds(formats.now(), s['since']))}"))
+    here = [h["name"] for h in d["helpers"] if h["state"] == "joined"]
+    if here and d["alive"]:
+        lines.append(cut("helpers: " + ", ".join(here)))
+    for c in [c for c in d["cold"] if c["answer"] == "different"][:SHOWN]:
+        lines.append(cut(f"not as in the release: {c['step']}  {c['message']}"))
+    others = {a: sum(c["answer"] == a for c in d["cold"]) for a in ("different", "alike", "unknown")}
+    if any(others.values()):
+        lines.append("against the release: " + ", ".join(f"{n} {a}" for a, n in others.items() if n))
     twice = [s for s in steps if s["state"] == "again"]
     if twice:
         lines.append(cut("red once, runs once more: " + ", ".join(f"{s['step']} ({s['message']})" for s in twice[:3])))
