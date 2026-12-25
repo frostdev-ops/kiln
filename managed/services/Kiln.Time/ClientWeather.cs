@@ -52,6 +52,15 @@ public readonly record struct LocalWeather(float Clear, float Rain, float Snow, 
         _ => Clear,
     };
 
+    /// <summary><see cref="Kind"/> in words, to show: "Clear", "Rain", "Snow" or "Blizzard"; never null.</summary>
+    public string DisplayName => Kind switch
+    {
+        LocalWeatherKind.Rain => "Rain",
+        LocalWeatherKind.Snow => "Snow",
+        LocalWeatherKind.Blizzard => "Blizzard",
+        _ => "Clear",
+    };
+
     /// <summary>A one-line description.</summary>
     public override string ToString() => $"{Kind} {Strength:P0} (rain {Rain:P0}, snow {Snow:P0}, blizzard {Blizzard:P0})";
 }

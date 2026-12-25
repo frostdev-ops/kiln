@@ -13,7 +13,11 @@ namespace Kiln;
 /// <param name="Name">Its name as the game's character list shows it (not the platform's user name); "" when the game has
 /// none.</param>
 /// <param name="ClientWorldSession">The world it is playing (<see cref="Client.ClientWorldSession"/>).</param>
-public readonly record struct LocalCharacter(Guid Id, string Name, uint ClientWorldSession);
+public readonly record struct LocalCharacter(Guid Id, string Name, uint ClientWorldSession)
+{
+    /// <summary>What to show: <see cref="Name"/>, or "Character" when there is none; never null.</summary>
+    public string DisplayName => string.IsNullOrEmpty(Name) ? "Character" : Name;
+}
 
 public static unsafe partial class Client
 {

@@ -4,6 +4,7 @@ Kiln.LocalWeather
 Kiln.LocalWeather.Blizzard.get -> float
 Kiln.LocalWeather.Blizzard.init -> void
 Kiln.LocalWeather.Clear.get -> float
+Kiln.LocalWeather.DisplayName.get -> string!
 Kiln.LocalWeather.Clear.init -> void
 Kiln.LocalWeather.Deconstruct(out float Clear, out float Rain, out float Snow, out float Blizzard, out uint Revision) -> void
 Kiln.LocalWeather.Equals(Kiln.LocalWeather other) -> bool

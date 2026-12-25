@@ -201,6 +201,7 @@ public sealed unsafe class ClientTimeTests : FakeTableTest
         Assert.True(ClientWeather.TryGetState(out var w));
         Assert.Equal(new LocalWeather(0.25f, 0.75f, 0, 0, 3), w);
         Assert.Equal((LocalWeatherKind.Rain, 0.75f), (w.Kind, w.Strength));
+        Assert.Equal("Rain", w.DisplayName);
         Assert.Equal(w, ClientWeather.State);
         Assert.Null(ClientWeather.WhyNot());
         StartRows(typeof(Time).Assembly);

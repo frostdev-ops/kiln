@@ -4,6 +4,7 @@ Kiln.LocalCharacter
 Kiln.LocalCharacter.ClientWorldSession.get -> uint
 Kiln.LocalCharacter.ClientWorldSession.init -> void
 Kiln.LocalCharacter.Deconstruct(out System.Guid Id, out string! Name, out uint ClientWorldSession) -> void
+Kiln.LocalCharacter.DisplayName.get -> string!
 Kiln.LocalCharacter.Equals(Kiln.LocalCharacter other) -> bool
 Kiln.LocalCharacter.Id.get -> System.Guid
 Kiln.LocalCharacter.Id.init -> void

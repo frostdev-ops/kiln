@@ -47,6 +47,8 @@ public sealed unsafe class LocalCharacterContractTests : FakeTableTest
         Serve(withLocal: true);
         Assert.True(Client.TryGetCharacter(out var me));
         Assert.Equal(new LocalCharacter(Id, "Br\u00e9n", 3), me);
+        Assert.Equal("Br\u00e9n", me.DisplayName);
+        Assert.Equal("Character", default(LocalCharacter).DisplayName);
         _rc = 4;  // in the main menu, or not read
         Assert.False(Client.TryGetCharacter(out me));
         Assert.Equal(default, me);
