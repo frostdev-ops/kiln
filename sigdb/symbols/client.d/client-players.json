@@ -1,4 +1,5 @@
 {
+  "format": 1,
   "side": "client",
   "comment": "The players a game client knows of (kiln.characters client_players, 1.0; docs/re/characters.md): the UI's player list in G38UiPlayData and the client world's BasicPlayerInfos. Read only, nothing is hooked.",
   "symbols": {
