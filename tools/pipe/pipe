@@ -223,17 +223,17 @@ def cmd_why(a):
         steps = l.graph.wanted(a.step)
         plans.hash_inputs(steps, l.folders, min(8, machine.cores))
         named = set(l.graph.entries.get(a.step, [a.step]))
-        digests = {}
+        made = {}
         for s in steps:
-            lacks = [d for d in s.deps if d not in digests]
+            lacks = [d for d in s.deps if d not in made]
             if s.problem or lacks:
                 if s.name in named:
                     print(f"{s.name}: " + (s.problem or f"its key is known once {', '.join(lacks)} is made: pipe run {s.name}"))
                 continue
-            material = keys.material(s, l.tree, l.folders, digests, image=keys.image_of(s, machine.name))
+            material = keys.material(s, l.tree, l.folders, keys.digests_for(s, made), image=keys.image_of(s, machine.name))
             old = store.result(s.name, keys.key_of(material))
             if old and old["verdict"] == "PASS":
-                digests[s.name] = old["digest"]
+                made[s.name] = old
             if s.name in named:
                 print(report.why(s, material, store))
     return 0

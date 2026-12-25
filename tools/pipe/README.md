@@ -35,11 +35,11 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
 | `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME | `[]` |
-| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
+| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps). `STEP:bin/{name}/**` takes only the outputs that match: only they are laid out and count in the key; a pattern without a file is `BROKEN` | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
 | `discover` | patterns; one step `ENTRY/NAME` per file found. The file counts as read | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
-| `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
+| `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]`, and `deps = […]` if the hit needs more than the entry names | |
 | `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
 | `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect` | `[]` |
 | `env` | names of environment values it may see; they are in the key | `[]` |
@@ -89,7 +89,7 @@ SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself 
  "src":[["path","mode","<git blob id>"]],"inputs":{"release":[["path","mode","<sha256>"]]},"deps":{"native":"<output digest>"},
  "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
 ```
-A dependency counts with the digest of its **output**. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
+A dependency counts with the digest of its **output**, or of the part the step takes. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
 A step that runs outside the image has `image = "unsealed"`; a build or pack step also names its machine there, so its
 result is never taken on another one. A dirty tree counts with its new files; `.gitignore` holds.
 

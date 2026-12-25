@@ -127,6 +127,49 @@ class ASmallBuild(SmallBuild):
         self.assertEqual((["header"], ["cc"]), (got["deps"], got["caches"]))
 
 
+class APartOfADependency(SmallBuild):
+    def setUp(self):
+        super().setUp()
+        self.one('cat "$PIPE_SRC/src/value.txt" >"$PIPE_OUT/a.txt"; cp src/word.h "$PIPE_OUT/b.txt"', 'src = ["src/value.txt", "src/word.h"]\nout = ["*"]',
+                 kind="build", more="""
+                 [step.a]
+                 run = "run/see.sh a.txt"
+                 why = "only a"
+                 kind = "check"
+                 deps = ["x:a.*"]
+                 [step.packed]
+                 run = "run/see.sh a.txt"
+                 why = "a, packed"
+                 kind = "build"
+                 deps = ["x:a.*"]
+                 [target.both]
+                 why = "both"
+                 steps = ["a", "packed"]
+                 """)
+        self.write("run/see.sh", '#!/bin/sh -e\ngot=$(ls "$PIPE_DEP/x")\necho "sees $got"\n[ "$got" = "$1" ]\n')
+        self.commit()
+
+    def test_it_sees_that_part_and_a_change_elsewhere_does_not_reach_it(self):
+        self.pipe("run", "both", want=0)
+        self.assertEqual("sees a.txt", self.pipe("log", "a", want=0).stdout.strip())
+        key = self.result("a")["key"]
+        self.write("src/word.h", "another\n")
+        self.pipe("run", "both", want=0)
+        self.assertEqual({"x", "a"}, {e["step"] for e in events(self) if e["ev"] == "start"}, "packed takes only a.txt, which did not change")
+        self.assertEqual(key, self.result("a")["key"])
+        self.write("src/value.txt", "43\n")
+        self.assertRegex(self.pipe("run", "both", want=0).stdout, "PASS +packed +0")
+        self.assertRegex(self.pipe("why", "packed", want=0).stdout, "output of x: ")
+
+    def test_a_file_that_the_dependency_did_not_make(self):
+        text = open(f"{self.repo}/pipeline/steps.toml", encoding="utf-8").read()
+        self.write("pipeline/steps.toml", text.replace('deps = ["x:a.*"]', 'deps = ["x:c.*"]', 1))
+        needle = "x made no file 'c.*', which its deps names"
+        self.assertIn(needle, self.pipe("run", "both", want=4).stdout)
+        self.assertEqual(("BROKEN", "PASS"), (self.result("a")["verdict"], self.result("packed")["verdict"]))
+        self.assertIn(f"MISSING  a: a: {needle}", self.pipe("plan", "both", want=4).stdout)
+
+
 class WhatThePersonSees(SmallBuild):
     def test_status_fits_one_screen_and_begins_with_the_answer(self):
         many = "".join(f'[step.t{i}]\nrun = "run/red.sh {i}"\nwhy = "number {i}"\nkind = "check"\n' for i in range(40))

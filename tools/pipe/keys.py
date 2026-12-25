@@ -8,7 +8,8 @@ import stat
 import subprocess
 import tempfile
 
-from formats import KEY_SCHEMA, PipeError, canonical, infra
+import graph as graphs
+from formats import KEY_SCHEMA, PipeError, canonical, infra, outputs_digest
 
 
 class Tree:
@@ -150,6 +151,30 @@ def file_hash(path, mode="644"):
 def image_of(step, machine):
     """The digest of the build image. Until steps run in it: a build made on this machine counts only here."""
     return f"unsealed:{machine}" if step.kind in ("build", "pack") else "unsealed"
+
+
+_listed = {}   # digest of a result's outputs -> (graph.Files, {path: output}): many steps ask about the same build
+
+
+def taken(step, dep, result):
+    """The outputs of a dependency that the step takes: all of them, or those that its deps name behind the colon."""
+    patterns = dict(step.takes).get(dep)
+    if patterns is None:
+        return result["outputs"]
+    if result["digest"] not in _listed:
+        _listed[result["digest"]] = graphs.Files(o["path"] for o in result["outputs"]), {o["path"]: o for o in result["outputs"]}
+    files, by_path = _listed[result["digest"]]
+    found = {p: files.match(p) for p in patterns}
+    empty = [p for p, hits in found.items() if not hits]
+    if empty:
+        raise PipeError(f"{step.name}: {dep} made no file {empty[0]!r}, which its deps names")
+    return [by_path[p] for p in sorted({p for hits in found.values() for p in hits})]
+
+
+def digests_for(step, results):
+    """{dep: digest of what the step takes of it}. results: {dep: its result}"""
+    part = dict(step.takes)
+    return {d: outputs_digest(taken(step, d, results[d])) if d in part else results[d]["digest"] for d in step.deps}
 
 
 def material(step, tree, folders, dep_digests, *, image, env=os.environ):

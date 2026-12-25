@@ -343,8 +343,11 @@ class Engine:
         before = {e["step"]: e for e in formats.Journal.read(self.run.journal_path) if e["ev"] == "end"}
         for t in self.tasks.values():
             e = before.get(t.step.name)
-            if not e or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
-                continue
+            try:
+                if not e or e["verdict"] in ("INFRA", "STOPPED") or not self._make_key(t) or t.key != e["key"]:
+                    continue
+            except PipeError:
+                continue  # it is said when the step's turn comes
             r = self.run.result(t.step.name)
             if r and r["key"] == t.key and r["verdict"] == e["verdict"] and all(self.store.get(o["sha256"]) for o in r["outputs"]):
                 t.state, t.result = "done", r
@@ -362,8 +365,8 @@ class Engine:
             deps = [self.tasks[d] for d in t.step.deps]
             if not all(self._passed(d) for d in deps):
                 return False
-            t.material = keys.material(t.step, self.tree, self.folders, {d.step.name: d.result["digest"] for d in deps},
-                                       image=keys.image_of(t.step, self.machine.name))
+            digests = keys.digests_for(t.step, {d.step.name: d.result for d in deps})
+            t.material = keys.material(t.step, self.tree, self.folders, digests, image=keys.image_of(t.step, self.machine.name))
             t.key = self.store.put_bytes(t.material)
         return True
 
@@ -381,8 +384,12 @@ class Engine:
                         continue  # a person may still accept it
                     t.state = "skipped"
                     self.run.journal.write("skip", step=t.step.name, because=bad)
-                elif self._make_key(t):
-                    ready.append(t)
+                    continue
+                try:
+                    if self._make_key(t):
+                        ready.append(t)
+                except PipeError as e:  # a dependency did not make what this step takes of it
+                    self._finish(t, e.verdict, str(e))
             ready.sort(key=lambda t: -t.way)
             again = [t for t in self.tasks.values() if t.state == "again"]
             alone = [t for t in again if not t.step.gate]
@@ -563,9 +570,11 @@ class Engine:
                 watched.update({f"{to}/in/{name}/{p}": None for p in paths})
         for d in s.deps:
             os.makedirs(f"{to}/dep/{d}", exist_ok=True)
-            if not self.store.lay_out(self.tasks[d].result, f"{to}/dep/{d}"):
+            result = self.tasks[d].result
+            outputs = keys.taken(s, d, result)
+            if not self.store.lay_out({**result, "outputs": outputs}, f"{to}/dep/{d}"):
                 raise infra(f"an output of {d} is gone from the store or damaged: start the same command again and it is made anew")
-            watched.update({f"{to}/dep/{d}/{o['path']}": None for o in self.tasks[d].result["outputs"]})
+            watched.update({f"{to}/dep/{d}/{o['path']}": None for o in outputs})
         if view != "whole":
             watched.update({f"{src}/{p}": None for p in s.src if self.tree.files[p][0] != "160000"})
         read_only(to)

@@ -45,6 +45,7 @@ class Step:
     src: tuple = ()       # repository files it reads, its script among them
     inputs: tuple = ()    # ((input name, (paths)), …)
     deps: tuple = ()      # step names
+    takes: tuple = ()     # ((step name, (patterns)), …): of these deps it takes only the outputs the patterns name
     out: tuple = ()       # patterns
     needs: tuple = ()
     env: tuple = ()
@@ -261,6 +262,10 @@ def _target(d, bad, path, name, t):
         d.targets[name] = (t["why"], t["steps"])
 
 
+def _inside(path):
+    return bool(path) and not {"", ".."} & set(path.split("/"))
+
+
 def _rules(d, bad):
     for name, (path, e) in d.entries.items():
         at, kind = f"{path}: [{name}]", e.get("kind")
@@ -300,11 +305,14 @@ def _rules(d, bad):
                 folder, _, rest = p.removeprefix("!").rpartition(":")
                 if folder and (folder not in d.inputs or k == "out"):
                     bad.append(f"{at}: {k} names the input folder {folder!r}, which {STEPS_FILE} does not have")
-                if not rest or rest.startswith("/") or ".." in rest.split("/") or "" in rest.split("/"):
+                if not _inside(rest):
                     bad.append(f"{at}: {k}: {p!r} is not a path inside the folder")
         for x in e.get("deps", []):
-            if x not in d.entries and x.split("/")[0] not in d.entries:
-                bad.append(f"{at}: deps names {x!r}, which is no step.{_near(x, d.entries)}")
+            dep, colon, what = x.partition(":")
+            if dep not in d.entries and dep.split("/")[0] not in d.entries:
+                bad.append(f"{at}: deps names {dep!r}, which is no step.{_near(dep, d.entries)}")
+            if colon and not _inside(what):
+                bad.append(f"{at}: deps: {what!r} is not a path among the outputs of {dep}")
     for name, (_, steps) in d.targets.items():
         for x in steps:
             if x not in d.entries and x.split("/")[0] not in d.entries:
@@ -429,17 +437,16 @@ def expand(d, tree, inputs, read=None):
             named.update(step.src)
 
     for n, s in steps.items():
-        deps = []
+        deps = {}  # step -> the patterns of its outputs; an empty list stands for all of them
         for x in s.deps:
-            if x in entries:
-                deps += entries[x]
-            elif x in steps:
-                deps.append(x)
-            elif x.split("/")[0] in absent:
-                deps.append(x)
-            else:
-                bad.append(f"{s.where}: [{s.entry}]: deps names {x!r}, which is no step.{_near(x, steps)}")
-        steps[n] = dataclasses.replace(s, deps=tuple(dict.fromkeys(deps)))
+            dep, _, what = x.partition(":")
+            if dep not in entries and dep not in steps and dep.split("/")[0] not in absent:
+                bad.append(f"{s.where}: [{s.entry}]: deps names {dep!r}, which is no step.{_near(dep, steps)}")
+                continue
+            for y in entries.get(dep, [dep]):
+                before = deps.get(y)
+                deps[y] = [] if not what or before == [] else [*(before or []), what]
+        steps[n] = dataclasses.replace(s, deps=tuple(deps), takes=tuple((k, tuple(v)) for k, v in deps.items() if v))
     for name, (_, asked) in d.targets.items():
         for x in asked:
             if x not in entries and x not in steps and x.split("/")[0] not in absent:
@@ -479,13 +486,14 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
             return safe(words[m[1]])
         return re.sub(r"\{([^{}]*)\}", one, text)
 
-    patterns = [] if problem else [fill(p, quoted) for p in e.get("src", [])]
+    patterns, deps = [] if problem else [fill(p, quoted) for p in e.get("src", [])], list(e.get("deps", []))
     if hit is not None:
         patterns.insert(0, (folder + ":" if folder else "") + quoted(hit))
         reads = e.get("reads", [])
         if isinstance(reads, str):
             beside = (words["dir"] + "/" if words["dir"] != "." else "") + reads
-            reads = _beside(beside, read(beside), bad) if beside in repo.known and read else []
+            reads, more = _beside(beside, read(beside), bad) if beside in repo.known and read else ([], [])
+            deps += more
             if beside in repo.known:
                 patterns.append(quoted(beside))
         patterns += [fill(p, quoted) for p in reads]
@@ -496,7 +504,7 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
     kind = e["kind"]
     return Step(
         name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"]), src=tuple(sorted(src)),
-        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(e.get("deps", ())),
+        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(fill(x, quoted) for x in deps),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
@@ -506,15 +514,17 @@ def _step(name, path, e, folder, hit, files, repo, read, bad, problem):
 
 
 def _beside(path, text, bad):
+    """(reads, deps) of the file beside a hit."""
     try:
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError as err:
         bad.append(f"{path}: not valid TOML: {err}")
-        return []
-    if doc.get("schema") != STEPS_SCHEMA or set(doc) - {"schema", "reads"} or not _is(doc.get("reads", []), TEXTS):
-        bad.append(f"{path}: must hold schema = {STEPS_SCHEMA} and reads = [patterns], nothing else")
-        return []
-    return doc.get("reads", [])
+        return [], []
+    reads, deps = doc.get("reads", []), doc.get("deps", [])
+    if doc.get("schema") != STEPS_SCHEMA or set(doc) - {"schema", "reads", "deps"} or not _is(reads, TEXTS) or not _is(deps, TEXTS):
+        bad.append(f"{path}: must hold schema = {STEPS_SCHEMA}, reads = [patterns] and deps = [steps], nothing else")
+        return [], []
+    return reads, deps
 
 
 def _cycle(steps):
