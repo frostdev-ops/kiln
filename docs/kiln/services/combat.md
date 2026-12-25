@@ -584,6 +584,9 @@ again: while it waits its step, kiln.combat answers the game's "already hit?" qu
 before, an attack that hits each target once but leaves that to its own filter, such as each tick of Ball Lightning, made
 it a second time and both landed).
 
+**Don't judge a hit handler by a test on 0.2.0-dev.33.31.** That version dropped most hits of players and creatures while any
+hurt, heal or knockback handler listened: no damage, no event. 0.2.0-dev.33.32 repairs it.
+
 **If your mod counts hits or damage** (since 0.2.0-dev.33.31; read from the game's code and tested on a stand-in, not yet seen
 in a running game):
 
@@ -617,6 +620,8 @@ Events.On<EntityHurtEvent>(e =>
   strikes from the same impact after a pause (90 ms and more in the game's programs) is a new blow each time.
 - A zone spell, or one of the few creature attacks that strike again on a timer, is offered in every step while you cancel it,
   so its later strikes are marked too. With `Amount = 0` they are not.
+- Ask `IsRepeat`, not the game's own function `combat.alreadyHit`: called in a hurt handler about the hit you were just given, that
+  one says yes, because Kiln already holds the hit.
 - A hit Kiln drops for another rule (a sheltered player, a civilian villager, a pet's target rule) is not marked. While the blow
   lasts it is offered every other step; before 0.2.0-dev.33.31 in every step.
 - `Combat.Damage` hits are never marked. A creature's ordinary swing is one blow per strike.

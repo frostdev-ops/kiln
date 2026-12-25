@@ -139,7 +139,7 @@ public sealed class OfferLifecycleTests : ContractTest
             Assert.NotNull(entry);
             _world.HostPosition = null;
             Assert.True(Offers.RejectRequest(7, entry));
-            _world.HostPosition = new(10.01, 0, 0);
+            _world.HostPosition = new(12.01, 0, 0);  // the range and the 2 m on top
             Assert.True(Offers.RejectRequest(7, entry));
             _world.HostPosition = new(0, 0, 4.4);
             Assert.False(Offers.RejectRequest(7, entry));
