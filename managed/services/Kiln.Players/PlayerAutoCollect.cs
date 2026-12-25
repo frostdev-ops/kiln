@@ -62,7 +62,8 @@ public static unsafe partial class PlayerStates
 
 internal static unsafe class PlayerAutoCollectRuntime
 {
-    internal const uint ModeOwn = 0, ModeOff = 1, ModeOn = 2;  // KILN_AUTO_COLLECT_MODE_*
+    // kiln-game-value: not a game value: Kiln's own modes, KILN_AUTO_COLLECT_MODE_* of kiln_playerstate.h
+    internal const uint ModeOwn = 0, ModeOff = 1, ModeOn = 2;
     private const uint StateOn = 1, StateHeld = 2;              // KILN_AUTO_COLLECT_ON, _HELD
 
     internal interface IBackend
