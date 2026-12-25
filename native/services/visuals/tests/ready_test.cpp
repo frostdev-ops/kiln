@@ -463,11 +463,6 @@ void fake_data() {
         if (n == "keen::RenderModelLod") return handle_of(&kLod);
         if (n == "keen::AxisAlignedBox") return handle_of(&kBox);
         if (n == "keen::Vector3") return handle_of(&kVector);
-        if (g_body_masks) {
-            if (n == "keen::VisualEquippedItems") return handle_of(&kVisualEqEnum);
-            if (n == "keen::ItemInfo") return handle_of(&kItemInfo);
-            if (n == "keen::BlendShapeFlags") return handle_of(&kBlendFlags);
-        }
         return nullptr;
     };
     g_types.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
