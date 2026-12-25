@@ -153,6 +153,9 @@ differently, a template your code adds, and any model of the game's) the particl
 flat picture facing the camera, `size` metres across, on the same path with the same colour and alpha, until Kiln has learned the model in a
 hosted or joined world: it shows it from the next start. So make the fallback look like your piece: with `size` 1 it is a metre wide.
 
+**When the model isn't there after all** (Kiln doesn't load its cooked file, or no mod has it any more) only that particle draws nothing in
+this session, and the rest of the effect plays. kiln.log names the model and the effects. The next start draws the fallback.
+
 ## Not in this release: a model chosen per play
 
 An effect that shows a model chosen when it plays, for example the sword a creature is holding right now, needs a source of
