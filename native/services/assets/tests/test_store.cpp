@@ -2344,6 +2344,75 @@ int main(int argc, char** argv) {
     streamed_sounds(manifest);
 #endif
 
+    // 18. The host's memory line (kiln_assets_internal.h memory, model_mods): the copies Kiln keeps, by mod and by kind.
+    std::puts("-- 18: the copies Kiln keeps, by mod");
+    {
+        set_owner_names([](KilnOwner o) {
+            OwnerNameRec r;
+            if (o == 301) r.mod = "alpha.mod", r.known = true;
+            if (o == 302) r.mod = r.label = "kiln.vfx.dll", r.known = true, r.service = true;
+            if (o == 303) r.mod = r.label = "kiln.content", r.known = true, r.service = true;
+            return r;
+        });
+        const auto held = [] { return nlohmann::json::parse(store_memory_json()); };
+        const auto of = [](const nlohmann::json& j, const std::string& mod) {
+            for (const auto& m : j.at("mods"))
+                if (m.at(0) == mod) return std::make_pair(m.at(1).get<uint64_t>(), m.at(2).get<uint64_t>());
+            return std::make_pair(uint64_t{0}, uint64_t{0});
+        };
+        const auto hash_for = [](uint32_t size, uint32_t n) { return KilnContentHash{size, 0x18181818u, n, 7u}; };
+        const auto before = held();
+        const std::string mine(1000, 'a'), picture(2000, 'b'), stock(300, 'c');
+        KilnContentHash added{};
+        check(op_blob_add(301, mine.data(), mine.size(), &added) == KILN_OK, "memory: a mod's blob");
+        const KilnContentHash ph = hash_for(2000, 1), sh = hash_for(300, 2);
+        check(op_blob_override(302, &ph, picture.data(), picture.size()) == KILN_OK, "memory: an effect picture kiln.vfx serves");
+        store_blob_for(302, "beta.mod", ph);
+        check(op_blob_override(302, &sh, stock.data(), stock.size()) == KILN_OK, "memory: effect data of kiln.vfx's own");
+        auto now = held();
+        check(now.at("cooked").get<uint64_t>() - before.at("cooked").get<uint64_t>() == 1000 &&
+                  now.at("effects").get<uint64_t>() - before.at("effects").get<uint64_t>() == 2300,
+              "memory: cooked files and effects apart: " + now.dump());
+        check(of(now, "alpha.mod") == std::make_pair(uint64_t{1000}, uint64_t{0}) && of(now, "beta.mod") == std::make_pair(uint64_t{0}, uint64_t{2000}),
+              "memory: each mod's own, effect data of no mod counted for none: " + now.dump());
+        for (const auto& m : now.at("mods"))
+            check(m.at(0).get<std::string>().rfind("kiln.", 0) != 0, "memory: a Kiln service is no mod: " + m.dump());
+        // A model: its name is the game's (keen::RenderModel: debugName, a BlobString, at offset 0).
+        const auto model = [](const std::string& name) {
+            std::string b(8, 0);
+            const int32_t rel = 8;
+            const uint32_t len = static_cast<uint32_t>(name.size());
+            std::memcpy(b.data(), &rel, 4);
+            std::memcpy(b.data() + 4, &len, 4);
+            return b + name;
+        };
+        const Key body = key("a1800000-0000-4000-8000-000000000001", 0x177394c7u), other = key("a1800000-0000-4000-8000-000000000002", 0x177394c7u),
+                  twin = key("a1800000-0000-4000-8000-000000000003", 0x177394c7u), plain = key("a1800000-0000-4000-8000-000000000004", 0x11112222u),
+                  bad = key("a1800000-0000-4000-8000-000000000005", 0x177394c7u);
+        const std::string body_bytes = model("cave_wyrm_body");
+        check(put(301, body, body_bytes, KILN_ASSET_PUT_NEW) == KILN_OK && put(303, other, model("lantern"), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                  put(301, plain, model("cave_wyrm_wing"), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                  put(301, bad, std::string("\xff\xff\xff\x7f\x10\x00\x00\x00", 8), KILN_ASSET_PUT_NEW) == KILN_OK,
+              "memory: models are put");
+        {
+            RegCtx c;
+            c.mod = "gamma.mod";
+            RegScope scope(c);
+            check(put(304, twin, model("cave_wyrm_body"), KILN_ASSET_PUT_NEW) == KILN_OK, "memory: a second mod's model of the same name");
+        }
+        check(store_model_mods("cave_wyrm_body") == "alpha.mod, gamma.mod", "memory: the mods of a model: " + store_model_mods("cave_wyrm_body"));
+        check(store_model_mods("cave_wyrm_wing").empty(), "memory: a resource that is no model names nobody");
+        check(store_model_mods("lantern").empty() && store_model_mods("cave_wyrm").empty() && store_model_mods("").empty(),
+              "memory: Kiln's own model, a part of a name and no name name nobody");
+        now = held();
+        check(of(now, "alpha.mod").first == 1000 + body_bytes.size() + model("cave_wyrm_wing").size() + 8, "memory: resources count: " + now.dump());
+        op_revert_owner(301);
+        now = held();
+        check(of(now, "alpha.mod").first == 0 && store_model_mods("cave_wyrm_body") == "gamma.mod", "memory: a removed mod's copies are not listed");
+        for (const KilnOwner o : {302, 303, 304}) op_revert_owner(o);
+        set_owner_names(nullptr);
+    }
+
     run_fast_path_and_ebr_tests();
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);

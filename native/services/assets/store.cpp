@@ -464,6 +464,7 @@ struct BlobItem {
     // along when removed; and what Kiln says and knows about the game's reads of it.
     HashK alias_of{};
     SoundNote* note = nullptr;
+    std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for store_memory_json only
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -2765,6 +2766,75 @@ std::string store_status_json() {
     std::snprintf(b, sizeof b, "\"resources\":%zu,\"resourcesNew\":%zu,\"resourcesOverride\":%zu,\"blobs\":%zu,\"icons\":%zu",
                   g_items.size(), new_res, over_res, g_blobs.size(), g_iconv.size());
     return std::string(b) + "," + catalog_status_json() + "," + carry_status_json();
+}
+
+void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash) {
+    HashK h;
+    std::memcpy(&h, &hash, 16);
+    StoreLock lock;
+    for (BlobItem& b : g_blobs)
+        if (b.owner == owner && b.hash == h) b.for_mod.assign(mod);
+}
+
+// The copies Kiln keeps of what it serves, by kind and by mod. kiln.vfx's are effect files, everything else cooked files. A
+// copy that two entries share counts once. A copy a later registration replaced is still allocated (the game may hold its
+// pointer) and is not in this account.
+std::string store_memory_json() {
+    struct Held {
+        uint64_t cooked = 0, effects = 0;
+    };
+    std::map<std::string, Held> mods;
+    uint64_t cooked = 0, effects = 0;
+    {
+        StoreLock lock;
+        std::unordered_set<const uint8_t*> seen;
+        std::map<KilnOwner, std::pair<std::string, bool>> owners;  // the owner's mod ("": Kiln's own), and kiln.vfx's
+        const auto add = [&](const uint8_t* bytes, size_t size, KilnOwner owner, const std::string& named, const std::string& for_mod) {
+            if (!bytes || !size || !seen.insert(bytes).second) return;
+            auto at = owners.find(owner);
+            if (at == owners.end()) {
+                std::string label;
+                std::string mod = owner_mod(owner, &label);
+                at = owners.emplace(owner, std::make_pair(std::move(mod), label.rfind("kiln.vfx", 0) == 0)).first;
+            }
+            const bool effect = !for_mod.empty() || at->second.second;
+            (effect ? effects : cooked) += size;
+            const std::string& mod = !for_mod.empty() ? for_mod : !named.empty() ? named : at->second.first;
+            if (!mod.empty()) (effect ? mods[mod].effects : mods[mod].cooked) += size;
+        };
+        for (const BlobItem& b : g_blobs) add(b.bytes, b.size, b.owner, b.ctx.mod, b.for_mod);
+        for (const ResItem& it : g_items) add(it.bytes, it.size, it.owner, !it.mod.empty() ? it.mod : it.ctx.mod, {});
+    }
+    nlohmann::json list = nlohmann::json::array();
+    for (const auto& [mod, held] : mods) list.push_back(nlohmann::json::array({mod, held.cooked, held.effects}));
+    return nlohmann::json{{"cooked", cooked}, {"effects", effects}, {"mods", std::move(list)}}.dump(
+        -1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+// The mods that registered a RenderModel whose debugName (a BlobString {i32 rel, u32 length} at offset 0, what the game's
+// log calls the model) is `name`, ", " between them; "" when none did (a game model, Kiln's own, no such name).
+std::string store_model_mods(std::string_view name) {
+    constexpr uint32_t kRenderModel = 0x177394c7u;  // FNV-1a of "keen::RenderModel" (registry.cpp asserts it)
+    std::set<std::string> mods;
+    if (name.empty()) return {};
+    {
+        StoreLock lock;
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kRenderModel || it.skipped || !it.bytes || it.size < 8) continue;
+            int32_t rel = 0;
+            uint32_t length = 0;
+            std::memcpy(&rel, it.bytes, 4);
+            std::memcpy(&length, it.bytes + 4, 4);
+            if (rel < 0 || length != name.size() || static_cast<size_t>(rel) > it.size || length > it.size - static_cast<size_t>(rel)) continue;
+            if (std::memcmp(it.bytes + rel, name.data(), length) != 0) continue;
+            std::string label;
+            const std::string mod = !it.mod.empty() ? it.mod : !it.ctx.mod.empty() ? it.ctx.mod : owner_mod(it.owner, &label);
+            if (!mod.empty()) mods.insert(mod);
+        }
+    }
+    std::string out;
+    for (const std::string& mod : mods) out += (out.empty() ? "" : ", ") + mod;
+    return out;
 }
 
 }  // namespace ka

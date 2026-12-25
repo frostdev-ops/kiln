@@ -460,6 +460,8 @@ constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model
 constexpr std::string_view kBoneLayerService = "kiln.internal.bone_layer";
 // kiln-visuals makes, fills and draws the extra poses of mods' own bones (abi/services/kiln_own_bones.h, since 0.2.0-dev.33.34).
 constexpr std::string_view kOwnBonesService = "kiln.internal.own_bones";
+// kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
+constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -471,7 +473,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kCreatureVisualsHostService || sv(name) == kBodyPhysicsService || sv(name) == kZoneBoxService ||
         sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService ||
         sv(name) == kDrawnSlotsService || sv(name) == kCreatureModelService || sv(name) == kBoneLayerService ||
-        sv(name) == kOwnBonesService)
+        sv(name) == kOwnBonesService || sv(name) == kUiMemoryService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

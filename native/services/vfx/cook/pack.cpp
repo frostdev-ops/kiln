@@ -77,9 +77,10 @@ struct Shared {
     bool model_module = false;  // kiln_model: served with the first VFX that has a model particle, never for quads alone
 };
 
-void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what) {
+void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what,
+              const std::string& mod = {}) {
     if (!sh.blobs.insert(content_hash_text(h)).second) return;
-    r.blobs.push_back({h, Bytes(data, data + size), what});
+    r.blobs.push_back({h, Bytes(data, data + size), what, mod});
 }
 void add_resource(CookResult& r, Shared& sh, const Guid& g, uint32_t type, Bytes data, const std::string& what, bool override = false,
                   const std::string& mod = {}) {
@@ -558,10 +559,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (MaterialBuilt& m : built_materials) {
             for (const MaterialMap& map : m.maps) {
                 const ContentHash chain = content_hash(map.chain.data.data(), map.chain.data.size());
-                add_blob(out, shared, chain, map.chain.data.data(), map.chain.data.size(), mod.id + " material " + m.info.name + " " + map.what);
+                add_blob(out, shared, chain, map.chain.data.data(), map.chain.data.size(), mod.id + " material " + m.info.name + " " + map.what, mod.id);
                 const size_t tail_size = map.chain.data.size() - map.chain.tail_start;
                 const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
-                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, mod.id + " material " + m.info.name + " " + map.what + " mip tail");
+                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, mod.id + " material " + m.info.name + " " + map.what + " mip tail", mod.id);
             }
             if (m.info.replaces && shared.resources.count(m.built.guid))
                 diag.warnings.push_back(mod.id + ": material " + m.info.name + ": another mod earlier in the load order replaces " + guid_text(m.built.guid) +
@@ -587,7 +588,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             add_blob(out, shared, info.hash, info.data, info.size, info.name);
         }
         for (const auto& [path, code] : mod_modules) {
-            add_blob(out, shared, content_hash(code.data(), code.size()), code.data(), code.size(), mod.id + " particle shader " + path);
+            add_blob(out, shared, content_hash(code.data(), code.size()), code.data(), code.size(), mod.id + " particle shader " + path, mod.id);
             ++out.mod_modules;
         }
         for (const std::string& name : used_meshes) {
@@ -596,7 +597,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             add_resource(out, shared, m.guid, kTypeMesh, m.resource, "kiln mesh " + name);
         }
         for (auto& [key, t] : textures) {
-            add_blob(out, shared, t.hash, t.blob.data(), t.blob.size(), mod.id + " texture " + key);
+            add_blob(out, shared, t.hash, t.blob.data(), t.blob.size(), mod.id + " texture " + key, mod.id);
             add_resource(out, shared, t.guid, kTypeTexture, std::move(t.resource), mod.id + " texture " + key);
             out.effect_textures.push_back({mod.name.empty() ? mod.id : mod.name, guid_text(t.guid), t.width, t.height, t.levels, t.ranges, 16});
         }

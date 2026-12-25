@@ -16,6 +16,7 @@
 #include <type_traits>
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
+#include "../../assets/kiln_assets_internal.h"
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
 #define KV_E(...) ((void)0)
@@ -45,6 +46,13 @@ static KilnResult KILN_CALL put(KilnOwner o, const KilnAssetKey* k, const void*,
 }
 static KilnResult KILN_CALL blob(KilnOwner o, const KilnContentHash*, const void*, size_t) { blobs.insert(o); return KILN_OK; }
 static kvb::Bytes payload{1, 2, 3};
+// kiln.internal.assets, as far as serving asks it: whose effect each served blob is
+static std::vector<std::string> accounted;
+static void KILN_CALL blob_for(KilnOwner, KilnStr mod, const KilnContentHash*) { accounted.emplace_back(mod.ptr, mod.len); }
+static KilnAssetsInternalApi inside{};
+static const void* KILN_CALL service(KilnStr name, uint32_t) {
+    return std::string(name.ptr, name.len) == KILN_ASSETS_INTERNAL_SERVICE ? &inside : nullptr;
+}
 static KilnResult KILN_CALL read(const KilnContentHash*, void* out, size_t, size_t* n) { std::memcpy(out, payload.data(), payload.size()); *n = payload.size(); return KILN_OK; }
 static void KILN_CALL revert(KilnOwner o) { resources.erase(o); blobs.erase(o); }
 static KilnOwner KILN_CALL owner(KilnStr) { return 2; }
@@ -83,9 +91,11 @@ int main() {
     KilnApi api{}; api.owner_create = owner; api.post = post; api.subscribe_tick = subscribe;
     KilnAssetsApi assets{}; assets.resource_put = put; assets.resource_remove = remove;
     assets.blob_override = blob; assets.blob_read = read; assets.revert_owner = revert;
+    inside.header = {sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}; inside.blob_for = blob_for; api.service = service;
     g_api = &api; g_assets = &assets; g_self = 1;
     kvb::CookResult r;
     kvb::ServedBlob b; b.data = payload; b.hash = kvb::content_hash(payload.data(), payload.size()); r.blobs.push_back(b);
+    b.mod = "required-vfx"; r.blobs.push_back(b);
     kvb::ServedResource res; res.type = kvb::kTypeVfx; res.data = payload; res.mod = "required-vfx"; r.resources.push_back(res);
     kiln::boot::Input required; required.required.insert("reskin");
     fail_type = kvb::kTypeVfx;
@@ -93,6 +103,7 @@ int main() {
     std::vector<BuildFailure> serving_failures;
     check(serve(r, nullptr, &serving_failures) && serving_failures.size() == 1 &&
           serving_failures.front().mod == "required-vfx", "ordinary serving retains the originating mod for its required prepare");
+    check(accounted == std::vector<std::string>(2, "required-vfx"), "each serve counts the mod's blob for it, and Kiln's own for none");
     build_serve(r, &required);
     check(refusals == 1, "failed serving reaches the required-participant refusal check");
     check(resources.empty() && blobs.empty(), "failed serving rolls back before returning");

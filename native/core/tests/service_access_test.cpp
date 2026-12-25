@@ -596,6 +596,21 @@ void hud_panel_host_view() {
     check(!api_service_managed_host(name, 1), "a revoked HUD bridge is unavailable");
 }
 
+// kiln.internal.ui.memory: kiln.ui publishes it, the managed host reads it, plugins never.
+void ui_memory_host_view() {
+    using namespace kiln;
+    constexpr char key[] = "kiln.internal.ui.memory";
+    const KilnStr name{key, sizeof(key) - 1};
+    const KilnServiceHeader table{16, 1};
+    alive.insert(13);
+    service_owner_add(13);
+    check(api_register_service_services(13, name, &table) == KILN_OK, "a Kiln service publishes the card-memory table");
+    check(api_service_managed_host(name, 1) == &table, "the host reads the card-memory table");
+    check(!api_service(name, 1), "plugins cannot bind the card-memory table");
+    alive.erase(13);
+    check(!api_service_managed_host(name, 1), "a revoked card-memory table is unavailable");
+}
+
 // kiln.internal.tickstats (since 0.2.0-dev.32.9): the services' view only. kiln.internal.tickstats.host (since
 // 0.2.0-dev.32.17): the managed host's view (Kiln.Host names its slowest handler of a step for worst.hostSlow) and, since
 // 0.2.0-dev.32.25, the services' (kiln.content names a slow part of its Pre); never the plugins'. Nobody publishes either name.
@@ -660,6 +675,7 @@ int main() {
     internal_gate_views();
     registry_host_view();
     hud_panel_host_view();
+    ui_memory_host_view();
     managed_host_view();
     body_physics_host_view();
     managed_names_resolve();

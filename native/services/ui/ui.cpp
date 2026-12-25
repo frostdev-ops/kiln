@@ -49,6 +49,7 @@
 #include "imgui_errors_setting.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): the id of the owner whose drawing erred
 #include "ui_text.h"
+#include "ui_memory_internal.h"
 #include "theme.h"
 #include "window_skin.h"
 #include "widgets.h"
@@ -982,6 +983,15 @@ imerr::Mode read_imgui_errors() {
     return imgui_errors_setting(text, n > 0 && n < sizeof env ? env : nullptr);
 }
 
+// kiln.internal.ui.memory (ui_memory_internal.h): the card's memory, for the host's memory line.
+uint32_t KILN_CALL memory_video(uint64_t* used, uint64_t* budget) {
+    try {
+        return vk_video_memory(used, budget) ? 1u : 0u;
+    } catch (...) {
+        return 0u;
+    }
+}
+const KilnUiMemoryApi kMemoryTable = {{sizeof(KilnUiMemoryApi), 1}, &memory_video};
 }  // namespace
 
 namespace kui {
@@ -1005,7 +1015,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.memory\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1130,6 +1140,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_WIDGETS_SERVICE, sizeof(KILN_UI_WIDGETS_SERVICE) - 1}, widgets_table());
     // Kiln-owned native game images for kiln.map's layers (kiln#184; Kiln-internal, kiln_native_image.h, native_images.cpp)
     api->register_service(owner, KilnStr{KILN_NATIVE_IMAGE_SERVICE, sizeof(KILN_NATIVE_IMAGE_SERVICE) - 1}, native_images::table());
+    // the card's memory for the host's memory line (Kiln-internal, ui_memory_internal.h)
+    api->register_service(owner, KilnStr{"kiln.internal.ui.memory", sizeof("kiln.internal.ui.memory") - 1}, &kMemoryTable);
     const auto result = api->register_service(owner, KilnStr{KILN_UI_SERVICE, sizeof(KILN_UI_SERVICE) - 1}, &kTable);
     // Only a matching kiln-ui can publish the private provider endpoint. Early panel calls stay unavailable
     // until the process-lifetime Kiln.Ui service has loaded the profile and attached its managed registry.
