@@ -10,7 +10,7 @@
 //     the watch.
 // A skipped mod stays skipped until its file changes or somebody clears it. The words say which of the two it was.
 //
-// A mod whose things a world would lose without it is never skipped (Env::kept_by): it is started all the same, and the
+// A mod whose things a world could lose without it is never skipped (Env::kept_by): it is started all the same, and the
 // log and the list say why.
 //
 // Layout, under <kiln>/state/start-guard/<client|server>/ (each side reads only its own):
@@ -97,8 +97,8 @@ struct Env {
     std::function<std::string()> now;  // RFC 3339 UTC
     // Before the first mark: makes `file` ready to take this process's crash note. May be empty.
     std::function<void(const std::filesystem::path& file)> arm;
-    // A world that would lose things of these mods if they were not there, and what ("3ad85aea: Big Forge"); "" when none
-    // would. May be empty.
+    // A world that could lose things of these mods if they were not there, and what ("3ad85aea: Big Forge"); "" when none
+    // could. May be empty.
     std::function<std::string(const std::string& kind, const std::vector<std::string>& ids)> kept_by;
     std::function<void(bool warning, const std::string& text)> log;
 };
@@ -259,7 +259,7 @@ public:
                 lists.watched.push_back(std::move(watched));
                 env_.log(true, shown + ": " + (was.why == Why::Crashed ? "the game crashed while it was starting"
                                                                        : "its start was cut off twice") +
-                               ", but it is started again, because a world would lose things of it (" + world + "). Update "
+                               ", but it is started again, because a world could lose things of it (" + world + "). Update "
                                "the mod, or switch it off (Kiln then copies the world first)");
             }
             save(lists);

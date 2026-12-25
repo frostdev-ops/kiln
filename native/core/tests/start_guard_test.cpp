@@ -320,7 +320,7 @@ void kept_by_a_world() {
     const auto list = b->watched();
     const Skipped* kept = in(list, "forge");
     check(kept && kept->kept_by == g_world && kept->why == Why::Crashed && !listed(*b, "forge"), "and is listed with the world");
-    check(said("because a world would lose things of it (3ad85aea: Big Forge)"), "the log says why");
+    check(said("because a world could lose things of it (3ad85aea: Big Forge)"), "the log says why");
     crash(b, 11);
     g_world.clear();  // the player took the things out, or went to another world
     auto c = process(12);

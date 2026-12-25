@@ -11,7 +11,7 @@
  *
  * Rules: a crash on the thread of a start is that start's; on one thread only the innermost start is blamed; else starts
  * running on two threads at once are all blamed; a host that wrote no start down is not skipped. A mod whose placed things
- * a world would lose without it is not skipped. Each side has its own list (kiln/state/start-guard/<client|server>/), and
+ * a world could lose without it is not skipped. Each side has its own list (kiln/state/start-guard/<client|server>/), and
  * a process only reads marks left by processes that are gone. This service answers in safe idle too. Any thread.
  */
 #ifndef KILN_START_GUARD_H
