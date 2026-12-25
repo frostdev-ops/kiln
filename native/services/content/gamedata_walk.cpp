@@ -1190,6 +1190,8 @@ std::string types_holding(const uint8_t g[16], uint32_t but) {
 void say_not_there(const std::string& type_name, uint32_t target, const uint8_t g[16], const std::string& shown, bool is_guid,
                    const char* when, RefSay* say) {
     static const uint32_t kUiTexture = fnv1a(std::string("keen::UiTextureResource"));
+    static const uint32_t kToolGraph = fnv1a(std::string("keen::anim_graph::tool_graph::AnimationGraph2_0"));
+    if (target == kToolGraph) target = fnv1a(std::string("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"));  // what is loaded
     const TType* wanted = type_hash(target);
     const std::string want = wanted ? wanted->name : type_name;
     // Many references name a type of the game's editor that no resource of the game's data has (a loca tag, a workshop, a knowledge
@@ -1387,6 +1389,7 @@ bool parse_leaf(const Field& f, const gjson& j, const uint8_t* original, uint8_t
                         : std::string();
                 RefSay* say = ref_say();
                 if (!say) return *err = !listed.empty() ? listed : guid_text(g) + " is not a loaded " + f.type_name, false;
+                say->needed = target == kToolGraph;  // the game never animates a creature whose graph is not there (docs/re/models.md)
                 static const uint32_t kItem = fnv1a(std::string("keen::ItemInfo"));
                 if (!listed.empty()) say->warning = listed;
                 else if (target == kItem && reg(KILN_CONTENT_ITEMS).lookup(guid_text(g))) {}  // an item a mod adds: no resource, and there
@@ -1673,7 +1676,7 @@ BootRef boot_reference(const Field& f, const std::string& s, BootNames* names) {
     }
     static const uint32_t kToolGraph = fnv1a(std::string("keen::anim_graph::tool_graph::AnimationGraph2_0")),
                           kGraph = fnv1a(std::string("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"));
-    if (res_data(g, target) || (res_exists && res_exists(g, target)) || (target == kToolGraph && res_data(g, kGraph))) return r;
+    if (res_data(g, target) || (res_exists && res_exists(g, target)) || (target == kToolGraph && (res_data(g, kGraph) || (res_exists && res_exists(g, kGraph))))) return r;
     RefSay say;
     say_not_there(f.type_name, target, g, shown, is_guid, "the patches are written", &say);
     r.warning = say.warning + say.then, r.note = say.note;

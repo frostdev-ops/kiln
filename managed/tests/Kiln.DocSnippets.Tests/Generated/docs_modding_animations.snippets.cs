@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_animations_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 423 "docs/kiln/modding/animations.md"
+#line 426 "docs/kiln/modding/animations.md"
 public static LayerBlock Legs { get; } = new()
 {
     Name = "legs", Mode = "override", Bones = ["leg_r"],
@@ -22,7 +22,7 @@ public static LayerBlock Legs { get; } = new()
 
 namespace DocSnippets.docs_modding_animations_2
 {
-#line 600 "docs/kiln/modding/animations.md"
+#line 603 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -68,7 +68,7 @@ public sealed class Leaning : Mod
 
 namespace DocSnippets.docs_modding_animations_3
 {
-#line 675 "docs/kiln/modding/animations.md"
+#line 678 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -147,7 +147,7 @@ public sealed class Watching : Mod
 
 namespace DocSnippets.docs_modding_animations_4
 {
-#line 766 "docs/kiln/modding/animations.md"
+#line 769 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -158,7 +158,7 @@ public static class Beats
 
 namespace DocSnippets.docs_modding_animations_5
 {
-#line 795 "docs/kiln/modding/animations.md"
+#line 798 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.
@@ -181,7 +181,32 @@ public static class Shivers
 
 namespace DocSnippets.docs_modding_animations_6
 {
-#line 956 "docs/kiln/modding/animations.md"
+    public sealed partial class Snippet : Mod
+    {
+#line 878 "docs/kiln/modding/animations.md"
+// The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
+private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
+
+public override void OnBoot(BootContext boot)
+{
+    if (!ActorAnimations.DefineSequence(boot, "rock-throw", RockThrowState, TimeSpan.FromSeconds(1.4)))
+        Log.Warn("Could not declare the throw");
+}
+
+// On the server tick. The lease says how the sequence is doing.
+public AnimationLease? Throw(EntityId creature)
+{
+    var request = ActorAnimations.Play(creature, "rock-throw");
+    if (!request.Ok) Log.Warn($"The throw was refused: {request.Reason}");
+    return request.Lease;
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_animations_7
+{
+#line 1117 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";
