@@ -136,7 +136,7 @@ Shroud time and what a player is doing are read with the members a server uses, 
 ```csharp
 var me = PlayerStates.Read(Client.LocalPlayer);
 if (me?.ShroudTimeLeft is { } left)
-    ShowShroud(left, me.ShroudResistance, me.ShroudResistanceMax);
+    ShowShroud(left, me.ShroudResistanceMax); // the full time, in seconds
 if (Client.TryGetOtherPlayers(out var others))
     foreach (var other in others)
         if (PlayerStates.Check(other.Entity, PlayerStateId.Gliding) == true)
