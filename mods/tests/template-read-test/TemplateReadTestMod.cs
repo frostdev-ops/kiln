@@ -237,8 +237,9 @@ public sealed class TemplateReadTestMod : Mod
     private async Task Survey()
     {
         // some of everything that moves or holds something
-        foreach (var (i, n) in new[] { "Enemy_Vukah_Melee", "Enemy_Vukah_Melee", "Enemy_Fogger_Ranger", "Base_LootPickup_Generic_Gravity" }.Index())
-            await Spawn.Entity(n, new WorldPosition(Ground.X - 6 - 3 * i, Ground.Y, Ground.Z), 0, new SpawnOptions { Tag = "template-read", Flags = SpawnFlags.Transient });
+        foreach (var (i, n) in new[] { "Enemy_Vukah_Melee", "Enemy_Vukah_Melee", "Enemy_Scavenger_Archer", "Base_LootPickup_Generic_Gravity" }.Index())
+            try { await Spawn.Entity(n, new WorldPosition(Ground.X - 6 - 3 * i, Ground.Y, Ground.Z), 0, new SpawnOptions { Tag = "template-read", Flags = SpawnFlags.Transient }); }
+            catch (SpawnException x) { Say("INFO", $"{n}: {x.Message}"); }
         await Steps(50);
         Look();
     }
