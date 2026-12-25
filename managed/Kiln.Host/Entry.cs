@@ -389,6 +389,8 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         {
             host.Log(LogLevel.Warn, $"kiln.pacing is not available: {e.Message}");
         }
+        // before any mod code runs: the crash guard hears of an exception that ends the process in a mod's start
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => host.Unhandled(e.ExceptionObject as Exception, e.IsTerminating);
         // Mod.OnBoot's generation (kiln.boot, chapter 08): in a boot profile Kiln.Host commits it here, on the boot thread, before the tick
         // subscriptions and the game's entry point (BootPhase.cs)
         host._mods.PrepareGameplayHooks();
@@ -402,7 +404,6 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         // the files the first mod load and the first service tick read on the game's thread, read now on another one (a
         // hard disk the game loads from made them slow there: ModPrefetch.cs)
         ModPrefetch.Start(host._mods.PrefetchFiles, host.Log);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => host.Unhandled(e.ExceptionObject as Exception, e.IsTerminating);
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             host._mods.ReportUnobserved(e.Exception);
@@ -1293,6 +1294,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
 
     private void Unhandled(Exception? e, bool terminating)
     {
+        if (terminating) _mods.Crashing(unchecked((uint)(e?.HResult ?? 0)));  // first: the rest may not get its turn
         var who = e is null ? null : ModOf(e);
         Log(LogLevel.Error, $"unhandled exception{(who is null ? "" : $" from mod {who}")} on thread '{Thread.CurrentThread.Name}'" +
                             $"{(terminating ? "; the process is going down" : "")}: {e}");

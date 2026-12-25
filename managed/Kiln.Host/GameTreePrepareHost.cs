@@ -125,10 +125,10 @@ internal static unsafe class GameTreePrepareHost
         ulong startMark = 0;
         try
         {
-            // the crash guard: a mod whose last start never returned gets no OnGameTree either
-            if (!mods.BeginStart(manifest, src.InstalledDirectory, src.Package, out startMark))
+            // the crash guard: a mod it skips gets no OnGameTree either
+            if (mods.BeginStart(manifest, src.InstalledDirectory, src.Package, out startMark) is { } skipped)
             {
-                log(LogLevel.Warn, $"skills: {manifest.Id}.OnGameTree did not run: the mod is {NativeStartGuard.Reason}");
+                log(LogLevel.Warn, $"skills: {manifest.Id}.OnGameTree did not run: the mod is {skipped}");
                 return;
             }
             alc = new ModLoadContext(manifest.Id + ":gametree", src.InstalledDirectory, package: src.Package);

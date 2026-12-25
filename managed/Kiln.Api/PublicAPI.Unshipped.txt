@@ -309,6 +309,7 @@ Kiln.GameTreeContext.Open.get -> bool
 Kiln.GameTreeContext.Side.get -> Kiln.ModSide
 virtual Kiln.Mod.OnGameTree(Kiln.GameTreeContext! context) -> void
 Kiln.SkippedStart
+Kiln.SkippedStart.CrashSeen.get -> bool
 Kiln.SkippedStart.Id.get -> string!
 Kiln.SkippedStart.Kind.get -> string!
 Kiln.SkippedStart.Loader.get -> Kiln.ModLoader
