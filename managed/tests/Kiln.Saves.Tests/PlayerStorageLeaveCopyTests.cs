@@ -219,4 +219,53 @@ public sealed partial class PlayerStorageStoreTests
         p.Enter("A", server: true);
         Assert.Equal("2", Learned(p));
     }
+
+    // ---- what was taken out just before leaving (not repaired) ----
+
+    /// <summary>A server A visit whose last act is to take item 3 out of the storage, and whose leave copy is lost.</summary>
+    private static void VisitTakingOut(Traveller p)
+    {
+        p.Enter("A", server: true);
+        p.Backpack = "a1";
+        p.Put("mod:bag", 1, 3);
+        p.Save();
+        p.Backpack = "a1 and 3";
+        p.Put("mod:bag", 1);
+        p.LeaveServer(arrives: false);
+    }
+
+    [Fact]
+    public void Taken_out_just_before_leaving_is_there_once_when_they_come_straight_back()
+    {
+        using var p = new Traveller();
+        VisitTakingOut(p);
+        p.Enter("A", server: true);
+        Assert.Equal<Stack>([1], All(p));  // and 3 in the backpack
+    }
+
+    // Two ways to one player's copy, and the server cannot tell them apart: their game got the character of the leave save (3 is in
+    // the backpack too: there twice), or it did not (a crash: this is the only one). So the server neither takes it nor holds it.
+    [Theory]
+    [InlineData("a1 and 3")]
+    [InlineData("a1")]
+    public void Taken_out_just_before_leaving_stays_in_the_copy_they_bring_back_from_elsewhere(string backpack)
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        VisitTakingOut(p);
+        p.Backpack = backpack;
+        p.Enter("home");
+        Assert.Equal<Stack>([1, 3], All(p));
+        // the world where it is there twice says so at once
+        Assert.Equal(backpack == "a1" ? 0 : 1, heard.Log.With("unpaired: newest revision").Count);
+        p.Backpack = "h1";
+        p.Save();
+        p.Backpack = "h2";
+        p.Save();
+        p.Leave();
+        p.Enter("A", server: true);
+        Assert.Equal<Stack>([1, 3], StacksOf(p.Live));
+        Assert.Empty(p.Held);
+        Assert.Equal(1, heard.Missed);
+    }
 }
