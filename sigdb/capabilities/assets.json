@@ -53,12 +53,12 @@
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW / CreateIoCompletionPort / ReadFile (patch_iat)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1351-1353"
+          "at": "native/services/assets/hooks.cpp:1353-1355"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll GetProcAddress (I/O ring gate)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1388"
+          "at": "native/services/assets/hooks.cpp:1390"
         }
       ],
       "writes": [
@@ -90,7 +90,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:116",
-        "native/services/assets/hooks.cpp:1290-1377",
+        "native/services/assets/hooks.cpp:1292-1379",
         "native/services/assets/hooks.cpp:269-301",
         "native/services/assets/hooks.cpp:458-526"
       ],
@@ -124,7 +124,7 @@
       "writes": [
         {
           "what": "Kiln's own file in kiln/data/assets (kiln-content-<pid>-<stamp>.dat, created CREATE_NEW, unbuffered, write-through): each blob at its own never-reused 16 KiB extent, zero-padded, written and read back before the game's content map lists it; the next client start attempts to delete stale generations and leaves open files alone",
-          "at": "native/services/assets/container_disk.h:176-197"
+          "at": "native/services/assets/container_disk.h:200-221"
         }
       ],
       "api": [
@@ -135,8 +135,8 @@
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:2173-2192",
-        "native/services/assets/store.cpp:1227-1244",
+        "native/services/assets/store.cpp:2225-2244",
+        "native/services/assets/store.cpp:1258-1272",
         "native/services/assets/assets.cpp:1427-1454",
         "native/services/assets/hooks.cpp:487-571"
       ],
@@ -291,7 +291,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:101",
-        "native/services/assets/hooks.cpp:1256-1271",
+        "native/services/assets/hooks.cpp:1258-1273",
         "native/services/assets/hooks.cpp:120-185",
         "native/services/assets/assets.h:100-119",
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:55"
@@ -366,7 +366,7 @@
         {
           "symbol": "assets/UiTexturePopulate",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:939-974"
+          "at": "native/services/assets/hooks.cpp:941-976"
         }
       ],
       "writes": [
@@ -379,11 +379,11 @@
             "assets/uitex.populated",
             "assets/uitex.free_count"
           ],
-          "at": "native/services/assets/hooks.cpp:949-955"
+          "at": "native/services/assets/hooks.cpp:951-957"
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:2349-2402",
+          "at": "native/services/assets/store.cpp:2420-2473",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -409,9 +409,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/assets.json:52",
-        "native/services/assets/hooks.cpp:1417-1434",
-        "native/services/assets/hooks.cpp:939-974",
-        "native/services/assets/store.cpp:2349-2374"
+        "native/services/assets/hooks.cpp:1419-1436",
+        "native/services/assets/hooks.cpp:941-976",
+        "native/services/assets/store.cpp:2420-2445"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1289); the client sigdb declares no such feature, the client build record carries the resource symbols."
@@ -474,13 +474,13 @@
             "native/services/assets/vfx_preflight.h:13 0xe64ee036 (VFX resource type)",
             "native/services/assets/assets.h:107 TypeList layout"
           ],
-          "at": "native/services/assets/store.cpp:1964-1968"
+          "at": "native/services/assets/store.cpp:2000-2004"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
         "native/services/assets/assets.cpp:1224-1226",
-        "native/services/assets/store.cpp:1964-1968",
+        "native/services/assets/store.cpp:2000-2004",
         "native/services/assets/hooks.cpp:191-207"
       ],
       "confidence": "checked",
