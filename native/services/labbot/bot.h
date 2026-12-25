@@ -61,11 +61,12 @@ bool valid_name(std::string_view name, std::string* why);
 // quests) carries over between joins. A version-5-shaped GUID from two FNV-1a 64 hashes; never an id the game made.
 void derive_character(std::string_view name, uint8_t out[16]);
 uint64_t derive_account(std::string_view name);
-// Handles: the game's form (index | generation << 7 for machines, slot | generation << 6 for players), with a
-// generation no session hands out early (real handles count up from 1).
+// Handles: the game's form (index | generation << 7 for machines, slot | generation << 6 for players). Real handles count
+// up from generation 1; a bot's start at kGeneration, which no session hands out early, and each join takes the next one
+// (Visits), as a real login does: what knows a player by the handle takes the same handle for the same visit.
 constexpr uint32_t kGeneration = 0x55;
-inline uint32_t machine_handle(uint32_t index) { return kGeneration << 7 | (index & 0x7f); }
-inline uint32_t player_handle(uint32_t slot) { return kGeneration << 6 | (slot & 0x3f); }
+inline uint32_t machine_handle(uint32_t index, uint32_t generation = kGeneration) { return generation << 7 | (index & 0x7f); }
+inline uint32_t player_handle(uint32_t slot, uint32_t generation = kGeneration) { return generation << 6 | (slot & 0x3f); }
 
 // ------------------------------------------------------------------------------- the session snapshot ----------------
 // One buffer of the session's published double buffer (what the GameServer reads its machines and players from).
@@ -84,6 +85,18 @@ struct SnapEntry {
     uint32_t machine = 0, player = 0;  // handles
     uint32_t group = 0;                // the user group id the GameServer looks its rights up by
     uint64_t account = 0;
+};
+// The handles of each join, from its slot and machine index.
+class Visits {
+public:
+    void number(SnapEntry& e) {
+        e.player = player_handle(e.slot, next_);
+        e.machine = machine_handle(e.machine_index, next_);
+        ++next_;
+    }
+
+private:
+    uint32_t next_ = kGeneration;
 };
 enum class Put { Ok, NeedCapacity, Taken, Bad };
 // Writes the bot's player and machine entries into `buf` (the back buffer, before it is published). NeedCapacity: the
