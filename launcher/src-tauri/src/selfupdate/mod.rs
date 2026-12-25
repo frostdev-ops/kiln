@@ -293,10 +293,10 @@ fn launcher() -> &'static program::Program {
     #[cfg(test)]
     {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| program::set(program::Program {
-            commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: Some(&DirectUpdate),
+        SAID.call_once(|| { program::set(program::Program {
+            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: Some(&DirectUpdate),
             context: program::no_context,
-        }));
+        }); });
     }
     program::get()
 }

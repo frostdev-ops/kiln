@@ -927,8 +927,9 @@ fn data_use(cmd: &Cmd) -> lock::Use {
     }
 }
 
-/// The command line; main.rs calls it with Kiln's version set.
-pub fn main() -> ExitCode {
+/// The command line. `version`: Kiln's, `kiln_stamp::version!()` of the program (main.rs).
+pub fn main(version: &'static str) -> ExitCode {
+    kiln_manage::buildinfo::set(version);
     let cli = Cli::parse();
     // (feature sfi: kiln-mode activations run the archive inspector the Kiln installed in each game
     // folder brought, its version and SHA-256 from that install: kiln_manage::sfi_inspection::Installed)

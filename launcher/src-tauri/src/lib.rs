@@ -91,7 +91,8 @@ fn context() -> tauri::Context {
     (program::get().context)()
 }
 
-pub fn run() {
+/// The window. `program`: what [`program::set`] gave back, so a program that did not say what it is does not compile.
+pub fn run(program: &'static program::Program) {
     panic_to_log();
     kiln_manage::logs::use_launcher_log(commands::app::launcher_log);
     // (feature sfi: kiln-mode activations run the archive inspector the Kiln installed in each game
@@ -100,7 +101,7 @@ pub fn run() {
     kiln_manage::profile::sfi::use_installed_inspector();
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // the direct build's updater plugin (crate::program)
-    let builder = match program::get().self_update {
+    let builder = match program.self_update {
         Some(update) => update.plugin(builder),
         None => builder,
     };

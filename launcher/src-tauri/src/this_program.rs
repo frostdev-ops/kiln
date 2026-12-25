@@ -17,6 +17,7 @@ const SELF_UPDATE: Option<&dyn SelfUpdate> = None;
 
 pub fn this_program() -> Program {
     Program {
+        version: kiln_stamp::version!(),
         commit: env!("KILN_GIT_COMMIT"),
         channel: env!("KILN_LAUNCHER_BUILD_CHANNEL"),
         beta: env!("KILN_LAUNCHER_BUILD_BETA"),

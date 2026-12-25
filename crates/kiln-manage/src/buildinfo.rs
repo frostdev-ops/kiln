@@ -2,9 +2,10 @@
 //! This Kiln's version: a release's own (0.2.0-dev.31.1), a local build's `<current release>.local`, never the tree's
 //! placeholder (0.2.0-dev). Mod and modpack `kiln` ranges are checked against it.
 //!
-//! The library does not hold it: each program (`kiln`, `kilnctl`, the launcher) carries it in its main and hands it over
-//! first thing, `buildinfo::set(kiln_stamp::version!())`. So a new version number compiles the programs' main files and
-//! no library. Everything else reads [`version`].
+//! The library does not hold it: each program (`kiln`, `kilnctl`, the launcher) carries it in its main,
+//! `kiln_stamp::version!()`, and hands it to its own library's first call, which passes it to [`set`]. So a new version
+//! number compiles the programs' main files and no library, and a main that leaves it out does not compile. Everything else
+//! reads [`version`].
 //!
 //! A read before that is a mistake in the program and stops it with a message: a version that is missing or empty must
 //! never reach a player, a file or a server. A test executable has no such main; there (feature `test-version`, which
@@ -17,7 +18,8 @@ pub(crate) mod build_version;
 
 static PROGRAM: Stamp = Stamp(OnceLock::new());
 
-/// Hands over the version this program was built with: once, before anything else in its `main`.
+/// Hands over the version this program was built with: once, before anything else. For the first call a program's main makes
+/// (`kiln_cli::main`, `kilnctl_lib::main`, the launcher's `program::set`), which takes the version as an argument.
 pub fn set(version: &'static str) {
     PROGRAM.set(version);
 }
@@ -35,9 +37,9 @@ struct Stamp(OnceLock<&'static str>);
 impl Stamp {
     fn set(&self, version: &'static str) {
         assert!(!version.is_empty() && !version.contains(char::is_whitespace),
-            "Kiln's version: this program was built with {version:?}, which is no version. Its main must pass kiln_stamp::version!() to kiln_manage::buildinfo::set");
+            "Kiln's version: this program was built with {version:?}, which is no version. Its main must hand over kiln_stamp::version!()");
         if self.0.set(version).is_err() {
-            panic!("Kiln's version: kiln_manage::buildinfo::set was called twice. Only a program's main calls it, once");
+            panic!("Kiln's version: kiln_manage::buildinfo::set was called twice. A program hands it over once, first thing in its main");
         }
     }
 
@@ -74,7 +76,7 @@ fn in_test_executable(exe: Option<&std::path::Path>) -> bool {
 
 #[cold]
 fn too_early() -> ! {
-    panic!("Kiln's version was read before this program set it: kiln_manage::buildinfo::set(kiln_stamp::version!()) must be the first line of its main")
+    panic!("Kiln's version was read before this program handed it over: kiln_stamp::version!() goes into the first call of its main (kiln_manage::buildinfo)")
 }
 
 #[cfg(test)]
@@ -108,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_read_before_the_program_set_it_stops_it() {
-        assert!(message(|| { too_early(); }).contains("must be the first line of its main"));
+        assert!(message(|| { too_early(); }).contains("the first call of its main"));
     }
 
     /// Only the executables `cargo test` makes read the tree's VERSION; a program a test starts must have set its own.

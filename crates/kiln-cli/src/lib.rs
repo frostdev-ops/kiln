@@ -166,9 +166,10 @@ pub enum CatalogCmd {
     },
 }
 
-/// The command line; main.rs calls it with Kiln's version set. `sdk_version`: the MDK packages this kiln came with
-/// (tools.rs), a release's.
-pub fn main(sdk_version: Option<&'static str>) {
+/// The command line. `version`: Kiln's, `kiln_stamp::version!()` of the program (main.rs); `sdk_version`: the MDK packages
+/// this kiln came with (tools.rs), a release's.
+pub fn main(version: &'static str, sdk_version: Option<&'static str>) {
+    kiln_manage::buildinfo::set(version);
     tools::set_sdk_version(sdk_version);
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if kiln_manage::cookclips::is_cli_arg_os(&raw_args) {

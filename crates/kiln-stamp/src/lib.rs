@@ -2,7 +2,7 @@
 //! `kiln_stamp::version!()`: the version a program says, as a text in the program's own main file.
 //!
 //! The libraries never hold the version: `kiln_manage::version()` gives what the program handed over at its start
-//! (`kiln_manage::buildinfo::set`). So a new version number compiles the few lines of each program's main.rs and links
+//! (`kiln_manage::buildinfo`). So a new version number compiles the few lines of each program's main.rs and links
 //! it, and no library is compiled again. A build script cannot do that: when it runs again, cargo compiles its package's
 //! library and all that depends on it.
 use std::path::Path;

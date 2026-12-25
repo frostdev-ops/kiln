@@ -53,10 +53,8 @@ fn mcp_argument(args: &[String]) -> bool {
 }
 
 fn main() {
-    // Kiln's version and what this program is, before anything can ask for them (kiln_manage::buildinfo,
-    // kiln_launcher_lib::program)
-    kiln_manage::buildinfo::set(kiln_stamp::version!());
-    kiln_launcher_lib::program::set(this_program::this_program());
+    // What this program is, Kiln's version with it, before anything can ask (kiln_launcher_lib::program)
+    let program = kiln_launcher_lib::program::set(this_program::this_program());
     // `<launcher> --cook-clips`: hidden compiled skeletal clip cooker for animcook. Checked on raw OS strings before
     // `args()` (never panics on non-UTF-8 argv[0]), before single-instance locking, update checks, or any window.
     let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -155,12 +153,20 @@ fn main() {
     kiln_launcher_lib::sandbox::prepare(&args);
     #[cfg(target_os = "linux")]
     kiln_launcher_lib::render::watch();
-    kiln_launcher_lib::run()
+    kiln_launcher_lib::run(program)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every way in (a window, a link, `--mcp`, `--selftest`, a helper) starts here, so nothing may come before it.
+    #[test]
+    fn main_says_what_this_program_is_before_anything_else() {
+        let main = include_str!("main.rs").split("\nfn main() {\n").nth(1).unwrap();
+        let first = main.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//")).unwrap();
+        assert_eq!(first, "let program = kiln_launcher_lib::program::set(this_program::this_program());");
+    }
 
     #[test]
     fn the_feature_is_the_distribution() {

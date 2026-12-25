@@ -1,8 +1,8 @@
 //! What a launcher program brings to this library. The library is one build for every program and every release: it holds
 //! no version and nothing that belongs to one kind of launcher only. The program (launcher/src-tauri/src/main.rs, a few
 //! lines) says those things once, first thing in its `main` ([`set`]):
-//! - what it was built as: the commit, the channel, a test build's beta number, its distribution marker, Tauri's embedded
-//!   config with the version;
+//! - what it was built as: Kiln's version, the commit, the channel, a test build's beta number, its distribution marker,
+//!   Tauri's embedded config;
 //! - the capabilities that only some programs have. Each one is a trait here, a crate of its own that implements it, and
 //!   an `Option` in [`Program`]. Only a program that links the crate can fill it in, so the program without it (the
 //!   Nexus Mods build) holds neither its code nor its addresses: the linker never sees them. There is one now, the
@@ -21,6 +21,9 @@ use std::time::Duration;
 use tauri::{AppHandle, Builder, Wry};
 
 pub struct Program {
+    /// Kiln's version: `kiln_stamp::version!()`. [`set`] hands it to kiln-manage, everything reads it there
+    /// (`kiln_manage::version`).
+    pub version: &'static str,
     /// The commit it was built from (7 digits; empty when the build could not know it).
     pub commit: &'static str,
     /// The channel it was made for (`KILN_LAUNCHER_CHANNEL`): `stable`, `dev`, `beta`, or empty: the version decides.
@@ -52,16 +55,20 @@ impl Program {
 
 static PROGRAM: OnceLock<Program> = OnceLock::new();
 
-/// Says what this program is. Once, before anything else of the library runs.
-pub fn set(program: Program) {
+/// Says what this program is, Kiln's version with it. Once, before anything else of the library runs. [`crate::run`] takes
+/// what it gives back, so a launcher that forgets this does not compile.
+pub fn set(program: Program) -> &'static Program {
+    let version = program.version;
     assert!(PROGRAM.set(program).is_ok(), "the launcher said twice what it is: only its main may call program::set, once");
+    kiln_manage::buildinfo::set(version);
+    get()
 }
 
 /// This program.
 pub fn get() -> &'static Program {
     #[cfg(test)]
     return PROGRAM.get_or_init(|| Program {
-        commit: "", channel: "", beta: "", base_release: "",
+        version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "",
         distribution_marker: "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0",
         self_update: None,
         context: no_context,
@@ -125,7 +132,7 @@ mod tests {
 
     #[test]
     fn a_beta_number_is_a_number_above_zero() {
-        let beta = |beta| Program { commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", self_update: None, context: no_context }.beta();
+        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", self_update: None, context: no_context }.beta();
         assert_eq!([beta("3"), beta("12"), beta(""), beta("0"), beta("x")], [Some(3), Some(12), None, None, None]);
     }
 
@@ -133,7 +140,7 @@ mod tests {
     #[should_panic(expected = "said twice")]
     fn a_second_program_is_refused() {
         get();
-        set(Program { commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: None, context: no_context });
+        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", self_update: None, context: no_context });
     }
 
     #[test]
