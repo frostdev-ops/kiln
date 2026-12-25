@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 namespace Kiln;
 
 /// <summary>A hair style: a <see cref="WornLook"/> on the head. A morph target named <c>Female</c> is its shape on a female head, <c>Hat</c> and <c>Hood</c> the cut the game
-/// raises under a hat or a hood, and (since 1.0) <c>Jaw01</c>..<c>Jaw16</c> its shape on each of the game's jaw shapes; <see cref="WornLook.Variants"/> take the same flags for whole models.
+/// raises under a hat or a hood, and (since 0.2.0-dev.33.34) <c>Jaw01</c>..<c>Jaw16</c> its shape on each of the game's jaw shapes; <see cref="WornLook.Variants"/> take the same flags for whole models.
 /// It is worn through <see cref="Barber.Wear(EntityId, BlockHandle)"/>.</summary>
 public sealed record HairBlock : IBlock, ITweakable
 {
@@ -116,7 +116,7 @@ internal static partial class Compiler
 
     private const Fit Jaws = Fit.Jaw01 | Fit.Jaw02 | Fit.Jaw03 | Fit.Jaw04 | Fit.Jaw05 | Fit.Jaw06 | Fit.Jaw07 | Fit.Jaw08 | Fit.Jaw09 | Fit.Jaw10 | Fit.Jaw11 | Fit.Jaw12 | Fit.Jaw13 | Fit.Jaw14 | Fit.Jaw15 | Fit.Jaw16;
 
-    // The flags a hair or a beard model is chosen by (docs/re/building.md 3.2; visuals.body_masks since 1.0):
+    // The flags a hair or a beard model is chosen by (docs/re/building.md 3.2; visuals.body_masks since 0.2.0-dev.33.34):
     // hair Female|Hat|Hood|Jaw01..16, a beard Female|Jaw01..16.
     private static Fit FitsOf(BodyLook kind) => kind == BodyLook.Hair ? Fit.Female | Fit.Hat | Fit.Hood | Jaws : Fit.Female | Jaws;
 

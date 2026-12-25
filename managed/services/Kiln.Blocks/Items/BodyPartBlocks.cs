@@ -114,7 +114,7 @@ internal static partial class Compiler
         _ => "VC_Body_Chest_01",
     };
 
-    // The flags the client looks at when choosing a body slot's visual model (docs/re/building.md 3.2; visuals.body_masks since 1.0):
+    // The flags the client looks at when choosing a body slot's visual model (docs/re/building.md 3.2; visuals.body_masks since 0.2.0-dev.33.34):
     // Hair: Female|Hat|Hood|Jaw01..16; all other body slots (Head, EyeBrow, Beard, Neck..Feet): Female|Jaw01..16.
     private static Fit FitsOfBodyPart(BodyPartSlot part) => part switch
     {
