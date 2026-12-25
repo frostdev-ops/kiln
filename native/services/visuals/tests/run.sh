@@ -94,6 +94,11 @@ done
     -I"$abi" -I"$here/.." "$here/body_masks_test.cpp" -o "$out/body-masks-asan"
 "$out/body-masks-asan"
 
+# Bone clips (bone_clip_core.h): the .kbclip reader against cut and lying files, sampling and blending
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/bone_clip_test.cpp" -o "$out/bone-clip-asan"
+"$out/bone-clip-asan"
+
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"
 
