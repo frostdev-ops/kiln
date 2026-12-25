@@ -89,6 +89,20 @@ class SetupSign(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("nexus/", text)
 
+    def test_an_uninstaller_that_both_setups_have(self):
+        """One signature under two names: each setup misses it under its own."""
+        self.step("sign-setup-files", {"direct/uninstall.exe": b"gone", "nexus/uninstall.exe": b"gone"})
+        for kind in ("direct", "nexus"):
+            with self.subTest(kind):
+                self.put("log", b"")
+                for name, data in (("kiln-launcher.exe", kind.encode()), ("python.exe", b"python"), ("System.dll", b"system")):
+                    self.sign("setup", name, program(data))
+                code, text = self.run_("all", kind)
+                self.assertEqual(1, code, text)
+                self.assertIn(f"/signed/{kind}/uninstall.exe", text)
+                self.sign("setup", "makensisAb12xZ", program(b"gone"))
+                self.assertEqual((0, f"4 signed files are in the {kind} setup\n"), self.run_("all", kind))
+
     def test_unknown_bytes_end_the_build(self):
         for word, name in (("setup", "makensisAb12xZ"), ("setup", "kiln-launcher.exe"), ("setup", "new.dll"), ("uninstaller", "new.dll")):
             for data in (b"other bytes", program(b"other bytes")):

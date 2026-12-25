@@ -407,6 +407,8 @@ class InputMap(unittest.TestCase):
         carries: such a file listed for a later stage (or none) would leave a reused kilnctl, kiln or launcher stale."""
         lit = re.compile(r'include_(?:str|bytes)!\s*\(\s*(concat!\s*\(\s*env!\s*\(\s*"([A-Z_]+)"\s*\)\s*,\s*)?"([^"]+)"', re.S)
         rerun = re.compile(r'cargo:rerun-if-changed=([^"{}]+)"')
+        # a test module inside a source file is in no program either. It ends at the first brace in column 0: a text in it that has one ends it too early, and what follows is looked at
+        tests = re.compile(r'^#\[cfg\(test\)\]\n(?:#\[[^\n]*\]\n)*mod \w+ \{\n.*?^\}', re.S | re.M)
         checked, bad = 0, []
         for top in ("crates", "runner", "launcher/src-tauri", "gpl"):
             for f in sorted((REPO / top).rglob("*.rs")):
@@ -419,7 +421,7 @@ class InputMap(unittest.TestCase):
                 # a crate's integration tests, benches and examples are never in its binary (cargo builds them on their own)
                 if f.relative_to(manifest).parts[0] in ("tests", "benches", "examples"):
                     continue
-                text = f.read_text(encoding="utf-8", errors="replace")
+                text = tests.sub("", f.read_text(encoding="utf-8", errors="replace"))
                 targets = []
                 for m in lit.finditer(text):
                     if m.group(1) and m.group(2) != "CARGO_MANIFEST_DIR":

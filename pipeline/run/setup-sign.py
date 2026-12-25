@@ -49,12 +49,12 @@ def bare(data):
 
 
 def signed():
-    """{SHA-256 without signature: (the signed file, its SHA-256)} of all signing steps before this one"""
-    out, dep = {}, os.environ["KILN_SETUP_SIGNED"]
+    """[(SHA-256 without signature, the signed file, its SHA-256)] of all signing steps before this one"""
+    out, dep = [], os.environ["KILN_SETUP_SIGNED"]
     for step in glob.glob(f"{glob.escape(dep)}/sign-setup-*"):
         for path in sorted(f"{d}/{n}" for d, _, names in os.walk(f"{step}/signed") for n in names):
             data = read(path)
-            out[bare(data) or stop(f"{path} is not a program")] = (path, sha(data))
+            out.append((bare(data) or stop(f"{path} is not a program"), path, sha(data)))
     return out or stop(f"no signing step before this one: there is no sign-setup-*/signed in {dep}")
 
 
@@ -66,7 +66,7 @@ def mark(program, to):
 
 
 def sign(word, path):
-    data, known = read(path), signed()
+    data, known = read(path), {b: (p, out) for b, p, out in signed()}
     name = os.path.basename(path)
     if sha(data) in {out for _, out in known.values()}:   # a file of Python, when setup.sh packs a second time
         said = sha(data)
@@ -93,8 +93,8 @@ def all_of(kind):
     """Nothing that was signed for this setup is missing in it."""
     done = set(re.findall(r"(?m)^[0-9a-f]{64}(?= )", read(os.environ["KILN_SETUP_LOG"]).decode()))
     other = {"direct": "nexus", "nexus": "direct"}[kind]
-    # (the two setups may have an uninstaller in common: one signature, two names)
-    missing = sorted(path for path, out in signed().values() if out not in done and f"/signed/{other}/" not in path)
+    # every file by its name: the two setups may have an uninstaller in common, and then the other setup's must not stand for this one's
+    missing = sorted(path for _, path, out in signed() if out not in done and f"/signed/{other}/" not in path)
     if missing:
         stop("Tauri did not ask for these signed files, so they are in the setup without a signature or not at all: " + ", ".join(missing))
     print(f"{len(done)} signed files are in the {kind} setup")
