@@ -109,7 +109,7 @@ internal static class WorldIndex
         }
     }
 
-    private static void Problem(string s)
+    internal static void Problem(string s)
     {
         lock (ProblemList)
             if (ProblemList.Count < 32) ProblemList.Add(s);
@@ -310,6 +310,18 @@ internal static class WorldIndex
         }
     }
 
+    /// <summary>The world scene, once the places are listed (PlacedIndex).</summary>
+    internal static SceneInfo? Scene => _scene;
+
+    /// <summary>Every placed entity of a chunk, its loot ids included, with its templates read in one batch (PlacedIndex, on
+    /// its own thread).</summary>
+    internal static List<ScenePlacement> EveryPlacement(int part)
+    {
+        var placements = Chunk(part, all: true, want: null, withLoot: true).Placements;
+        Prefetch(placements.Select(p => p.Template));
+        return placements;
+    }
+
     private static (Guid[] Templates, List<ScenePlacement> Placements) Chunk(int part, bool all, Func<Guid, bool>? want, bool withLoot = false)
     {
         var scene = _scene ?? throw new InvalidOperationException("no scene yet");
@@ -483,6 +495,7 @@ internal static class WorldIndex
     /// <summary>Tests: ends the index's thread and forgets everything it read. No lookup may be running.</summary>
     internal static void Reset()
     {
+        PlacedIndex.Reset();   // it reads through this index's route: ended first
         _thread?.Join();
         _thread = null;
         _places = null;

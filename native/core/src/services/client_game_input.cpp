@@ -1383,6 +1383,7 @@ void observe(const Observation& o, const Game& g) {
         std::memcpy(f.stick_xy, &w, sizeof f.stick_xy);
         f.stick = true;
     }
+    uint64_t sent = written;  // the action word the game goes on with (held_in_game)
     if (f.stick) {
         float game_stick[2] = {};
         if (!g.read(game_stick, o.record + l.stick, sizeof game_stick) ||
@@ -1414,6 +1415,7 @@ void observe(const Observation& o, const Game& g) {
         if (!g.write(o.record + l.digital, &written, sizeof written)) {
             fault = true;
             guard.written = guard.synthetic = 0;
+            sent = digital;  // the game's own sample stays
         } else {
             g_writes.fetch_add(1, std::memory_order_relaxed);
         }
@@ -1437,8 +1439,6 @@ void observe(const Observation& o, const Game& g) {
         g_pending_n = pending_from;
         if (f.down) g_play_gap = KILN_GAME_REFUSED_FAULT;
     }
-    // the word the game goes on with: Kiln's where its write went through, else the game's own sample
-    const uint64_t sent = fault ? digital : written;
     const uint32_t sent_actions = decode(base, sent) | decode(l, sent);
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
         if (sent_actions & (1u << a)) g_down_at[a] = now_ms;

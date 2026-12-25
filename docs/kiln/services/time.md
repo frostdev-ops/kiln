@@ -269,16 +269,18 @@ void Watch()
   stops. Compare the revision instead of waiting for an event.
 - **What the game knows.** Its weather sample at a place has these four and nothing else: clouds and fog are not in it,
   and cold places turn rain into snow. It is taken a few times a second at the local player, from the weather the server
-  sends and the client's own place (docs/re/time.md "The weather at a place").
+  sends and the client's own place (docs/re/time.md "The weather at a place"). Only while a mod that uses `ClientWeather`
+  is installed: without one Kiln samples nothing.
 - **When.** A joined client and a game that hosts its own world, while the local player is in the world. Not in the main
   menu, not while loading, never on a dedicated server. A mod on the server sees nothing new, and a server with 1.0 and a
   client with an older Kiln work as before.
 - **Capability** `time.client_weather`: available while there is a read; pending on a game client without one (the reason
-  says why); unavailable on a dedicated server, with a kiln.time older than v6 and on a game build without the features
+  says why, "no mod reads it yet" too); unavailable on a dedicated server, with a kiln.time older than v6 and on a game build without the features
   `time.weather`, `weather.sample` and `world.lifecycle`. `ClientWeather.State` throws `KilnUnavailableException` then;
   `TryGetState` and `WhyNot()` never throw.
 - C: `KilnTimeApi.client_weather(KilnTimeClientWeather*)` (v6: check `header.size >= offsetof(KilnTimeApi,
-  client_weather) + sizeof(void*)`; set `out->size = sizeof *out` first).
+  client_weather) + sizeof(void*)`; zero the record and set `out->size = sizeof *out` first). A native mod calls it once at
+  its start: that begins the sampling. `look_only = 1` asks how it stands without beginning it.
 
 ## The contract (dev.27)
 

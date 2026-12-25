@@ -1332,7 +1332,9 @@ ui.Text("Light the beacon");
 Every line drawn inside gets a bar through the middle of its small letters, in the text's own colour (a shadow or outline
 gets one too), wrapped lines too, in every font, size and game style: `Text`, `TextWrapped`, `TextDisabled`, `DrawText`,
 `StyledText` and `UiKit.Text`, and on the HUD `using (draw.Strikethrough())` around `RenderDraw.Text` and `GameText`.
-Widgets' own labels (buttons, tabs, window titles) are not struck, and measuring a text gives the same size. Scopes nest;
+Widgets' own labels (buttons, checkboxes, tabs, window titles) are not struck: for a done task give the box a hidden label
+and write the text beside it, `ui.Checkbox("##wood", ref done); ui.SameLine();` and then the struck `Text`. Measuring a
+text gives the same size. Scopes nest;
 one a callback leaves open ends with it. The chat's struck words are drawn the same way.
 
 ### Layout for full screens

@@ -210,3 +210,43 @@ The lab compared three actual ItemInfo name references against `Items.DisplayNam
 Superior Health Potion all matched. A scan using the item registry compared 3,998 pairs and found 3,966 equal. The
 remaining shipped names are not all current English (for example, old Ashwind Strider names versus the current Sky
 Specter names); one goat name also has trailing whitespace in loca. `Texts.Get` preserves the current catalog text.
+
+## 13. Shipped world finds: pearl clams, fishing spots, lore notes, secret doors, water and caves (server 27410843 / client 27410447, KFC 1326332) **[refl] [data] [dis]**
+
+Research for unified placed-thing lookups and shipped water/cave queries (`Kiln.WorldFinds`). All layouts below were checked on both server `27410843` (`8fbc801b…`) and client `27410447` (`189a2b13…`) and are identical on both sides; all data resides in the shipped KFC archive on both server and client and can be read without loading any world area.
+
+### Placed entities (main scene `509feadb-4c60-425f-9c7c-deeefd9b6920`, 1,601 `SceneEntityChunkResource` parts, layout `0x6d579599`)
+Total placed entities: **1,617,511** across **6,108** distinct templates (12,454 templates in archive).
+
+| Category | Selector / components | Shipped count | Templates | Live state when area is loaded (server) |
+|---|---|---:|---:|---|
+| Chests | `RandomLootContainer` + `InventoryEmptyState`, `SceneLootNodeId != 0` | 3,364 | 74 | `RandomLootContainer.spawnedLootVersion != 0` (`Opened`), `InventoryEmptyState.isEmpty != 0` (`Looted`) |
+| **Pearl clams** | `RandomLootContainer` + `InventoryEmptyState`, **`SceneLootNodeId == 0`** (`LootChest_Random_shell`, GUID `2bad27bd-78b3-4bc3-8f19-beaa84e40483`) | **99** | **1** | Same `RandomLootContainer` + `InventoryEmptyState` components as chests (`Opened`, `Looted`) |
+| Fishing spots | `keen::ecs::FishingSpot` (20 B, `0x686434f4`) | 38 | 5 | None beyond existence (`_FishingLocation_Generic_MoreTreasure` 16, `_MoreFish` 10, `_FewFish_Treasure_and_Trash` 9, `_FewFish_Mostly_Treasure` 2, `_FewFish_Mostly_Trash` 1; all 38 have `SceneLootNodeId`) |
+| Lore notes | `keen::ecs::LoreReading` (80 B, `0x08632d14`: `description +0x00`, `entryName +0x10` LocaTag GUID) | 589 | 574 `LoreText_*`, 14 `prop_ancient_obelisk_*`, 1 `Prop_NPC_Ancients_HolyFlame_01_Range_AwakeningChamber` | None on entity (unlock state is per-character knowledge) |
+| Secret doors | `keen::ecs::InteractionToggle` (64 B) + `keen::ecs::ServerToggleState` (24 B: `state: bool +0x00`, `lastChange +0x08`, `isExtinguished +0x10`) + `"Secret"` in template name | 257 | 17 (`Door_Secret_*` ×13, `Shelf_Secret_01..03`, `Floor_Secret_Wood01`) | `ServerToggleState.state != 0` (`Opened` / `Toggled`). Fake shelves (`Base_Shelf_Secret_01/02_Fake`, 6 placements) lack `InteractionToggle` and `ServerToggleState`. |
+
+**Why pearl clams were missing from `WorldProgress.Chests`:** `LootChest_Random_shell` drops 100% `Material_T6_Pearl` (`0x5fa72420`, count 1) via `DefaultInventoryResource` `630af7a1-b1f7-45e4-954f-3f38a47e65b3`. It is the only `RandomLootContainer + InventoryEmptyState` template in the game placed with empty `spawnData` (`LootId == 0`). `WorldIndex.ReadChunk` filtered `p.LootId != 0`, dropping all 99 placements. `WorldProgress.Chest`/`Chests` keeps returning the 3,364 `LootId != 0` chests unchanged; `WorldFinds` exposes both `WorldFindKind.Chests` (3,364) and `WorldFindKind.PearlClams` (99).
+
+### Shipped water (`WaterWorldResource` + `WaterChunkResource` + `WaterChunkData`)
+Identical reflected layouts on server `27410843` and client `27410447`:
+- `keen::WaterWorldResource` (276 B, layout `0x5c8b44f2`, part 0 of `509feadb-…`): `tileCount = (40, 40)` at `+0`, `origin = (0, 0, 0)` at `+8`, `waterBehaviourTypes[256]` at `+20`.
+- `keen::WaterChunkResource` (48 B, layout `0xe15fc0ea`, parts `0..1599`, `part = cz * 40 + cx` for 256 m chunks): `waterData: ResourceContentReference` at `+0` (first 16 B = `ContentHash`), `containsWater: bool` at `+32`, `waterTileNotEmptyMask: BlobArray<u64>` at `+36` (16 × `u64` = 1,024 bits, one per 8 m × 8 m sub-tile).
+- `keen::WaterChunkData` (40 B, layout `0xbe9c26ac`, content blob): `waterChunkOffsets: BlobArray<u32>` at `+0`, `displacingChunkOffsets` at `+8`, `waterData: BlobArray<u16>` at `+16`, `displacingData` at `+24`, `surfaceMasks: BlobArray<u64>` at `+32`.
+- Only **182 of 1,600** chunks have `containsWater == true` (8.31 MB total across 18,862 non-empty sub-tiles). `SceneWaterEntityResource` has 0 non-empty chunks in the main world.
+- **Exact cell decoding** (verified with 0 mismatches across all 18,862 sub-tiles, cross-checked against `WaterInside` `0x8b90f0` and all 38 `FishingSpot` placements, 38/38 hitting water within 0.08–0.95 m of the water surface):
+  - 0.5 m grid inside each 256 m chunk: `cellX = floor((x - cx * 256) * 2)`, `cellZ = floor((z - cz * 256) * 2)` (`0..511`).
+  - Sub-tile (`16 × 16` cells = 8 m × 8 m): `tx = cellX >> 4`, `tz = cellZ >> 4` (`0..31`), `subIdx = tz * 32 + tx`. If bit `subIdx` is set in `waterTileNotEmptyMask`, its dense index in `waterChunkOffsets` is the popcount of set bits strictly below `subIdx`.
+  - At `waterData[waterChunkOffsets[denseIdx]]`: first `u16` is `mode` in `0..4`, giving grid width `W = 1 << mode` (`1, 2, 4, 8, 16`), local coordinates `gx = (cellX & 15) >> (4 - mode)`, `gz = (cellZ & 15) >> (4 - mode)`, `idx = gz * W + gx`:
+    - `mode 0` (16,684 sub-tiles): 1 column (`count`, then `count` pairs of `(bottom_u16, depth_u16)`).
+    - `mode 1` (53 sub-tiles): 4 dense columns (`2×2`).
+    - `mode 2` (34 sub-tiles): 16 dense columns (`4×4`).
+    - `mode 3` (24 sub-tiles): 4 `u16` bitmask (64 bits), followed by dense columns for set bits.
+    - `mode 4` (2,067 sub-tiles): 16 `u16` bitmask (256 bits), followed by dense columns for set bits.
+  - Each span `(bottom_u16, depth_u16)` (up to 6 vertical layers per column): `bottomY = bottom_u16 * 0.5` m, `depth = (depth_u16 / 256.0) * 0.5` m (8.8 fixed-point cells), `surfaceY = bottomY + depth`.
+
+### Shipped caves / terrain roofs (`VoxelWorldResource` Solid)
+- `keen::VoxelWorldResource` Solid (part 0 of `509feadb-…`, layout `0xce3a352f` identical on server `27410843` and client `27410447`): `size = (10240, 2508, 10240)`, `origin = (0, 0, 0)`, 7 LOD levels from L0 (32 m, 3×3 tiles, 0.59 MB) through L4 (2 m, 40×40 tiles, 206 MB), L5 (1 m, 40×40 tiles, 835 MB), and L6 (0.5 m, 80×80 tiles, 3.3 GB).
+- Tile codec is documented in `tools/kfc/kfc/voxeltile.py` and `voxelworld.py`. Each cell is a `u16` (`material = cell & 0xff`, `fill = cell >> 8`); solid terrain has `material != 0 && fill >= 128`.
+- Point queries and bounded 2D area masks decode only the intersecting tiles on demand through `kiln.assets` with a bounded LRU tile cache, selecting the LOD level matching the requested resolution automatically.
+- `SceneResource.environmentHintBoxes` additionally contains 323 designer hint boxes (`NightTemple` 102, `AncientStructure` 47, `AncientDungeon` 31, `HollowDungeon` 26, `FogWell` 20, `FogNest` 19, `Mine` 3, etc.), whereas baked voxels detect true terrain roofs and overhangs anywhere in the world.

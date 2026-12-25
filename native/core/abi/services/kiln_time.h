@@ -210,7 +210,8 @@ typedef struct KilnTimeClientWeather {
     float snow;
     float blizzard;
     uint8_t game_client; /* 1: this process is a game client; 0: a dedicated server, which never has a local player */
-    uint8_t reserved[3];
+    uint8_t look_only;   /* in: 1 asks how it stands without using it (a status row): it starts no sampling */
+    uint8_t reserved[2];
     char detail[96];     /* why there is no read (KILN_ERR_UNAVAILABLE), NUL-terminated; "" with one */
 } KilnTimeClientWeather;
 
@@ -306,10 +307,12 @@ typedef struct KilnTimeApi {
 
     /* ---- v6, since 1.0: the local player's weather on a game client (check header.size) ---- */
 
-    /* The last sample (at most a few tenths of a second old). Any thread; reads only. Set out->size first. Works on a
-     * client that joined a server, a vanilla one too, and on a host. KILN_ERR_UNAVAILABLE: none now, out->detail says
-     * why (not a game client; no client world; no local player yet; this game build lacks feature weather.sample or
-     * time.weather). out->revision and out->game_client are set then too, the weights are zero.
+    /* The last sample (at most a few tenths of a second old). Any thread; reads only. Set out->size first, the rest zero.
+     * Works on a client that joined a server, a vanilla one too, and on a host. Kiln samples only for who uses it: from the
+     * first call without look_only on (Kiln.Host makes it at the start for a C# mod that uses ClientWeather), so call it
+     * once at your start; the first sample is there a client step or two later. KILN_ERR_UNAVAILABLE: none now, out->detail
+     * says why (not a game client; no client world; no local player yet; nobody uses it yet; this game build lacks feature
+     * weather.sample or time.weather). out->revision and out->game_client are set then too, the weights are zero.
      * KILN_ERR_INVALID_ARGUMENT: out is null or out->size is too small. */
     KilnResult(KILN_CALL* client_weather)(KilnTimeClientWeather* out);
 } KilnTimeApi;

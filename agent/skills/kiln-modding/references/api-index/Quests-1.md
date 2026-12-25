@@ -519,3 +519,50 @@ enum: Shared, Player, Personal
 - `IsQuery { get; init; } -> bool` — The name is a named query (evaluate with `Knowledge.Query`; it cannot be granted).
 - `Requirement { get; init; } -> KnowledgeQuery` — The full requirement behind the name: an NPC's unlock requirement, a quest step's query; a plain knowledge name: "is...
 - `Text { get; init; } -> string` — The name as it was asked for.
+
+## KnowledgeNpc — An NPC of the game's roster (NpcCollection) with the NPC registry's unlock state.
+- `KnowledgeNpc(int Index, string DebugName, uint NpcId, uint NameTag, uint Workshop, uint SummonItem, KnowledgeQuery Unlock, bool? Unlocked, bool CraftingAssistant)`
+- `CraftingAssistant { get; init; } -> bool` — Whether the NPC is a crafting assistant.
+- `DebugName { get; init; } -> string` — The NPC's debug name, such as `NPC_Workshop_Bard01`.
+- `DisplayName { get; } -> string` `0.2.32` — The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of `KnowledgeNpc.NameTag` (in the...
+- `DisplayNameIn(string? language) -> string` `0.2.32` — The name in `language` ("de-de"; null or "" for the game's text language), as `KnowledgeNpc.DisplayName`.
+- `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `KnowledgeNpc.DisplayName` comes from.
+- `Index { get; init; } -> int` — The NPC's index in the roster.
+- `Name { get; } -> string` — "npc:\<debugName>".
+- `NameTag { get; init; } -> uint` — The loca tag of the NPC's name.
+- `NpcId { get; init; } -> uint` — The game's NPC id (FNV-1a of the NPC template's GUID).
+- `SummonItem { get; init; } -> uint` — The item id of the NPC's summon tool.
+- `Unlock { get; init; } -> KnowledgeQuery` — The requirement that unlocks the NPC.
+- `Unlocked { get; init; } -> bool?` — Whether the game's NPC registry says the NPC is unlocked; null when it is not known.
+- `Workshop { get; init; } -> uint` — The NPC's workshop id; 0 for none.
+- `WorkshopLabel { get; } -> string?` `1.0.0` — The NPC's profession / workshop label players see (such as `"Blacksmith"` or `"Baker"`), never empty when...
+- `WorkshopLabelIn(string? language) -> string?` `1.0.0` — The profession / workshop label in `language` (`"de-de"`; null or `""` for the game's text language), as...
+- `WorkshopLabelSource { get; } -> DisplayNameSource` `1.0.0` — Where `KnowledgeNpc.WorkshopLabel` comes from; `DisplayNameSource.Derived` when `KnowledgeNpc.WorkshopLabelTag` is 0...
+- `WorkshopLabelTag { get; init; } -> uint` `1.0.0` — The loca tag of the NPC's profession / workshop label (`NpcResource.workshopLabel`); 0 for none (or on an older...
+
+## KnowledgeObjectFlags — What GameKnowledgeResource says about an id.
+enum: None, World, Player, Twin, Analytics, Experience, SkillPoints
+
+## KnowledgeObjectInfo `0.2.41` — One static knowledge object of a list (`Knowledge.Objects`).
+- `KnowledgeObjectInfo(uint Id, KnowledgeObjectKind Kind, KnowledgeType Type, KnowledgeObjectFlags Flags, uint ExpectedFlags, uint ExperienceId, int SkillPoints, string? CatalogName)`
+- `CatalogName { get; init; } -> string?` — Kiln's catalog name when it has one: `quest:0x..` (a journal quest's "rewarded" knowledge)...
+- `Category { get; init; } -> KnowledgeCategory` — What the game's data uses the id for (flags, `Knowledge.Categories`): the categories of every source that names it.
+- `CategoryReason { get; init; } -> string` — Where `KnowledgeObjectInfo.Category` comes from (the first source that names the id...
+- `CategoryViaQuery { get; init; } -> KnowledgeCategory` — The part of `KnowledgeObjectInfo.Category` the id has only because a named query reads it (a quest step whose...
+- `DisplayName { get; } -> string` — A name to show: the journal quest's, step's or NPC's own text when the id is one of theirs, else made from the...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `KnowledgeObjectInfo.DisplayName` came from.
+- `ExpectedFlags { get; init; } -> uint` — For a Flags object: the bits that exist.
+- `ExperienceId { get; init; } -> uint` — For a player object that pays XP: the game's experience value id; 0 for none.
+- `Flags { get; init; } -> KnowledgeObjectFlags` — What GameKnowledgeResource says about the id (world, player, twin, experience, skill points).
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Is(KnowledgeCategory category) -> bool` — True when the id is in any of these categories; for `KnowledgeCategory.Unknown`: when it is in none.
+- `Kind { get; init; } -> KnowledgeObjectKind` — The list it is in.
+- `PaysExperience { get; } -> bool` — True when the player object pays XP when it is set.
+- `SkillPoints { get; init; } -> int` — For a player object that gives skill points: how many.
+- `Type { get; init; } -> KnowledgeType` — Its type in that list: Bool, Counter or Flags.
+
+## KnowledgeObjectKind `0.2.41` — Which static list of the game's knowledge objects (`Knowledge.Objects`).
+enum: World, Player
+
+## KnowledgeOp — A change to the game's knowledge.
+enum: Grant, Revoke, Set

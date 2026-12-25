@@ -6,9 +6,11 @@
 
 namespace client_players {
 
-// Client only (sigdb feature characters.client_players): copies the game's player list at each client step. A server does
-// nothing.
+// Client only (sigdb feature characters.client_players): gets ready to copy the game's player list. A server does nothing.
 void initialize(const KilnApi* api, KilnOwner owner);
+// A mod uses the read (client_reads_internal.h): follows the client world's steps, once. Any thread.
+void demand();
+// The same, then the answer.
 KilnResult KILN_CALL read(KilnClientPlayer* out, uint32_t capacity, uint32_t* count);
 
 }  // namespace client_players

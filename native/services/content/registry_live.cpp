@@ -45,6 +45,7 @@
 #include "services/kiln_registry_live.h"
 #include "services/kiln_toolwear.h"
 #include "services/kiln_world_relevance.h"  // 1.0: creatures.visibilityRange's back-end (kiln.world.relevance)
+#include "services/kiln_fishing.h"          // 1.0: fishing.catchCountFactor's back-end (kiln.fishing)
 #include "registry/gear_rows.g.h"  // attr-gear R1/R2: the tooltip row of each equipment config (a raw map key's added row)
 
 namespace kc {
@@ -399,6 +400,7 @@ uint32_t gd_section_of(const std::string& registry) {
     if (registry == "spawns") return KILN_GD_TEMPLATES;     // round 3 (the Gate, G11): a natural spawner's template (RandomSpawner)
     if (registry == "movement") return KILN_GD_TEMPLATES;   // 0.2.0-dev.32.1: a player template (step heights, fall damage, discovery range)
     if (registry == "balance") return KILN_GD_BALANCE;      // the world's resident BalancingTable, never an asset override
+    if (registry == "fishing") return KILN_GD_TEMPLATES;    // 1.0: a catch's or spot's template (spawn tables: the start only)
     return 0;
 }
 const char* entry_word(const std::string& registry) {
@@ -413,6 +415,7 @@ const char* entry_word(const std::string& registry) {
     if (registry == "spawns") return "spawner";  // round 3 (G11)
     if (registry == "movement") return "player template";  // 0.2.0-dev.32.1
     if (registry == "balance") return "balance table";
+    if (registry == "fishing") return "fishing entry";
     return "entry";
 }
 // the entries of a registry, said in a refusal ("only some <entries> have one"): its name, or the word for one entry in plural
@@ -991,6 +994,12 @@ void bind_ref_pair(const std::shared_ptr<Binding>& b, const GdValueSlot& id, con
     if (!put_at(b, id.kind, id.id, id.field, -1, id.addr, 4, std::move(follow))) return (void)fail(b, "the field's id is not readable");
     fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{ref.addr, 16}, {id.addr, 4}},
         [reg](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> { return ref_kiln(reg, bytes[0].data()); }});
+}
+// fishing.spawnTable: the registry's entries are catches, spots and tables, and only a table can be rolled
+bool spawn_table_check(const std::string& id, std::string* why) {
+    if (id.rfind("game:table_", 0) == 0) return true;
+    *why = id + " is not a spawn table (the game:table_* entries of fishing)";
+    return false;
 }
 // creatures.favoriteBait: a wild animal senses only a placed bait entity of exactly this template; the game's baits are its
 // FoodBait_* templates (docs/re/taming.md 2). A mod's own template (another namespace) is the mod's to make a bait.
@@ -3144,6 +3153,7 @@ void bind_base_stock(const std::shared_ptr<Binding>& b, const std::vector<const 
 bool base_stock_overlay_only(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section,
                              const std::string& path);
 void bind_visibility_range(const std::shared_ptr<Binding>& b, const std::string& guid_str);
+void bind_catch_count(const std::shared_ptr<Binding>& b, const std::string& guid_str);
 void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr, const registry::FieldOutcome& fo,
              const std::vector<const ChainRow*>& rows, bool raw, uint32_t section) {
     // by its GUID; an element entry without one (a skill node of the skill tree's array) by its 32-bit id
@@ -3170,6 +3180,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     if (rmap::is_live_overlay(rw)) return bind_base_stock(b, rows, section);  // cstock-live step 2: storage.craftingStock after the start
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
     if (rw.conv == "visibilityRange" && section == KILN_GD_TEMPLATES) return bind_visibility_range(b, guid);
+    if (rw.conv == "fishingCatchCount" && section == KILN_GD_TEMPLATES) return bind_catch_count(b, guid);
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
     if (rw.conv == "nodeLinks") return bind_links(b, fr);  // G6b: skills.links
@@ -3221,7 +3232,10 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (s.f.bytes != 16 || !(s.f.ref || s.f.vt == KILN_CV_GUID))
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not a 16-byte reference on this game build") + kMappingUpdate, member0);
         if (!s.f.writable && (!g.reading || g.initializing_entry)) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
-        return bind_ref(b, s.kind, s.id, s.field, s.addr, s.f, fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check : nullptr);
+        return bind_ref(b, s.kind, s.id, s.field, s.addr, s.f,
+                        fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check
+                        : fr.registry == "fishing" && fr.field == "spawnTable"   ? &spawn_table_check
+                                                                                 : nullptr);
     }
     if (rw.conv == "int" || rw.conv == "float" || rw.conv == "bool" || rw.conv == "time" || rw.conv == "enum") {
         if (base_stock_overlay_only(b, rows, section, rw.paths[0])) return;  // cstock-live step 2: storage.areaDeposit
@@ -3832,6 +3846,120 @@ void visibility_range_world_stop() {
             if (t->set_registry(guid.data(), -1.0f, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
         } else {
             g_vis_range_due = true;
+        }
+    }
+}
+
+// ---- fishing.catchCountFactor (1.0): Kiln's own value, held by kiln.fishing ----
+// The game hands out one item per catch, a fixed number in its code; kiln.fishing multiplies it at the handout, hooked lazily
+// on the first factor that is not 1. Each catch template gets one Kiln-memory double cell (-1 when no registry layer is on it).
+struct CatchCountCell {
+    double* cell = nullptr;
+    double sent = -1;
+    KilnOwner sent_owner = 0;
+    registry::FieldRef ref;
+};
+std::map<std::array<uint8_t, 16>, CatchCountCell> g_catch_count;  // template GUID -> its cell (store_mutex)
+bool g_catch_count_due = false;  // a hand-over waits for the tick thread (registry_live_publish)
+double* heap_catch_count_cell() {
+    static std::deque<double> cells;
+    cells.push_back(-1);
+    return &cells.back();
+}
+double* (*g_catch_count_cell)() = &heap_catch_count_cell;  // host tests: cells in their arena
+const KilnFishingApi* catch_count_service() {
+    if (!g_api) return nullptr;
+    const auto* t = static_cast<const KilnFishingApi*>(
+        g_api->service(KilnStr{KILN_FISHING_SERVICE, sizeof KILN_FISHING_SERVICE - 1}, KILN_FISHING_VERSION));
+    return t && t->header.version == KILN_FISHING_VERSION && t->header.size >= sizeof(KilnFishingApi) && t->available &&
+                   t->set_registry_factor && t->get_registry_factor
+               ? t
+               : nullptr;
+}
+const KilnFishingApi* (*g_catch_count_api)() = &catch_count_service;
+
+void bind_catch_count(const std::shared_ptr<Binding>& b, const std::string& guid_str) {
+    std::array<uint8_t, 16> guid{};
+    if (guid_str.size() != 36 || !guid_parse(guid_str, guid.data()))
+        std::memcpy(guid.data(), b->entry.guid, 16);
+    if ((!g.reading || g.initializing_entry) &&
+        (g.world_kind == KILN_WORLD_SERVER || g.world_kind >= KILN_WORLD_KINDS)) {
+        const auto* t = g_catch_count_api();
+        if (!t || !t->available())
+            return void(fail(b, "the catch count is not available here (fishing.catch_count is off on this build)"));
+    }
+    CatchCountCell& c = g_catch_count[guid];
+    if (!c.cell) c.cell = g_catch_count_cell();
+    if (!c.cell) return void(fail(b, "Kiln has no memory left for the value"));
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+    if (!store_has(addr)) *c.cell = -1;
+    c.ref = b->ref;
+    LayerEval ev = [b](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        double v = -1;
+        std::memcpy(&v, below, 8);
+        Value r;
+        if (!evaluate_binding(b, Value::number(v < 0 ? 1.0 : v), &r, why)) return false;  // the game's own count: one
+        if (!r.numeric()) return fail(b, *why = "the result is not a number");
+        if (!in_range(b->spec, r, why)) return fail(b, *why);
+        const double x = r.as_double();
+        std::memcpy(out, &x, 8);
+        return true;
+    };
+    if (!put(b, -1, -1, addr, 8, std::move(ev))) return void(fail(b, "the field is not readable"));
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{addr, 8}}, [](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        double v = -1;
+        std::memcpy(&v, bytes[0].data(), 8);
+        return std::optional<Value>(Value::number(v >= 0.0 ? v : 1.0));
+    }});
+}
+
+void catch_count_written() {
+    if (g_catch_count.empty()) return;
+    if (g.world_kind != KILN_WORLD_SERVER && g.world_kind < KILN_WORLD_KINDS) return;
+    const auto* t = g_catch_count_api();
+    if (!t) return;
+    if (g_api && g_api->on_tick_thread && !g_api->on_tick_thread()) return void(g_catch_count_due = true);
+    g_catch_count_due = false;
+    for (auto& [guid, c] : g_catch_count) {
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+        if (!store_has(addr)) *c.cell = -1;
+        double v = *c.cell;
+        if (!(v >= 0.0)) v = -1;
+        KilnOwner owner = 0;
+        if (v >= 0.0) {
+            Slot slot;
+            std::string mod;
+            if (store_slot_copy(addr, &slot))
+                for (const Layer& l : slot.layers)
+                    if (is_registry_layer_seq(l.seq)) mod = l.mod;
+            owner = tool_wear_owner(mod);
+        }
+        if (v == c.sent && owner == c.sent_owner) continue;
+        const KilnResult rc = t->set_registry_factor(guid.data(), v < 0.0 ? -1.0f : static_cast<float>(v), owner);
+        if (rc == KILN_OK) {
+            c.sent = v, c.sent_owner = owner;
+            continue;
+        }
+        if (rc == KILN_ERR_WRONG_THREAD) {
+            g_catch_count_due = true;
+            continue;
+        }
+        const std::string why = rc == KILN_ERR_UNAVAILABLE ? "the catch count is off on this build (fishing.catch_count)"
+                                                           : "kiln.fishing did not take the value (" + std::to_string(rc) + ")";
+        if (g.in)
+            if (const auto fo = g.in->result.fields.find(c.ref); fo != g.in->result.fields.end())
+                refuse(c.ref, registry_rows(fo->second), why);
+    }
+}
+
+void catch_count_world_stop() {
+    const auto* t = g_catch_count_api();
+    for (auto& [guid, c] : g_catch_count) {
+        if (c.sent < 0.0) continue;
+        if (t && (!g_api || !g_api->on_tick_thread || g_api->on_tick_thread())) {
+            if (t->set_registry_factor(guid.data(), -1.0f, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
+        } else {
+            g_catch_count_due = true;
         }
     }
 }
@@ -5795,6 +5923,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
         visibility_range_written();  // 1.0: creatures.visibilityRange's cells to kiln.world.relevance
+        catch_count_written();       // 1.0: fishing.catchCountFactor's cells to kiln.fishing
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
         unwritten = {missed.begin(), missed.end()};
@@ -6715,6 +6844,7 @@ void registry_live_publish() {
         if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (g_action_speed_due) action_speed_written();  // attr-gear: a hand-over to kiln.combat that waited for the tick thread
         if (g_vis_range_due) visibility_range_written();  // 1.0: a hand-over to kiln.world.relevance that waited for the tick thread
+        if (g_catch_count_due) catch_count_written();     // 1.0: the same for kiln.fishing
         if (g_mod_bonus_due) mod_bonus_written();        // lane modattr-equip: the same for mod attribute bonuses
 
         if (async_reports && !g.bg_report_running && !g.pending_set) {
@@ -8116,6 +8246,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     base_stock_written();  // storage.craftingStock's cells must reach kiln-items on prepared turns too
     action_speed_written();  // attr-gear: items.attackSpeed's cells, as above
     visibility_range_written();  // 1.0: creatures.visibilityRange's cells, as above
+    catch_count_written();       // 1.0: fishing.catchCountFactor's cells, as above
     mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items, as above
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
@@ -8258,6 +8389,7 @@ void registry_live_world_stop() {
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
     visibility_range_world_stop();  // 1.0: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
+    catch_count_world_stop();       // 1.0: kiln.fishing forgets the ended world's fishing.catchCountFactor values
     mod_bonus_world_stop();     // lane modattr-equip: kiln.combat forgets the ended world's mod attribute bonuses
     base_stock_world_stop();  // cstock-live step 2: kiln-items' crafting stock overlay forgets the ended world's values
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });

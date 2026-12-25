@@ -146,7 +146,8 @@ pub struct KilnTimeClientWeather {
     pub snow: f32,
     pub blizzard: f32,
     pub game_client: u8,
-    pub reserved: [u8; 3],
+    pub look_only: u8,
+    pub reserved: [u8; 2],
     pub detail: [core::ffi::c_char; 96],
 }
 

@@ -577,6 +577,8 @@ internal static partial class KilnApis
         "M:Kiln.FieldAccess.Reset``1(Kiln.GameDataEntry,Kiln.Field{``0})", // FieldAccess.Reset<T>(GameDataEntry, Field<T>): via GameDataEntry.Reset(string)
         "M:Kiln.FieldAccess.Set``1(Kiln.ContentEntry,Kiln.Field{``0},Kiln.FieldValue{``0})", // FieldAccess.Set<T>(ContentEntry, Field<T>, FieldValue<T>): via FieldAccess.Flat(ContentEntry, string, bool)
         "M:Kiln.FieldAccess.Set``1(Kiln.GameDataEntry,Kiln.Field{``0},Kiln.FieldValue{``0})", // FieldAccess.Set<T>(GameDataEntry, Field<T>, FieldValue<T>): via GameDataEntry.SetJson(string, string)
+        "M:Kiln.Fishing.SetCatchRule(Kiln.FishingRule)", // Fishing.SetCatchRule(FishingRule): Services.RequireTickThread
+        "M:Kiln.FishingCatchRule.Dispose", // FishingCatchRule.Dispose(): via Fishing.Remove(FishingCatchRule, bool)
         "M:Kiln.FlameShrine.FoundBy(Kiln.Player)", // FlameShrine.FoundBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.FoeSight.Of(Kiln.EntityId)", // FoeSight.Of(EntityId): Game.AssertTickThread
         "M:Kiln.FoeSight.Reset(Kiln.EntityId)", // FoeSight.Reset(EntityId): Game.AssertTickThread
@@ -1363,6 +1365,7 @@ internal static partial class KilnApis
         "M:Kiln.WorldData.Set``1(System.String,``0)", // WorldData.Set<T>(string, T): via WorldData.Bundle(string, bool)
         "M:Kiln.WorldData.TryGet``1(System.String,``0@)", // WorldData.TryGet<T>(string, out T?): via WorldData.Bundle(string, bool)
         "M:Kiln.WorldData.get_Keys", // WorldData.Keys.get: via WorldData.Bundle(string, bool)
+        "M:Kiln.WorldFinds.RefreshState(Kiln.WorldFind)", // WorldFinds.RefreshState(WorldFind): Services.RequireTickThread
         "M:Kiln.WorldProgress.Chest(Kiln.WorldPosition,System.Double)", // WorldProgress.Chest(WorldPosition, double): Services.RequireTickThread
         "M:Kiln.WorldProgress.Chest(System.UInt32,Kiln.WorldPosition)", // WorldProgress.Chest(uint, WorldPosition): Services.RequireTickThread
         "M:Kiln.WorldProgress.ChestOf(Kiln.EntityId)", // WorldProgress.ChestOf(EntityId): Services.RequireTickThread
@@ -1461,6 +1464,7 @@ internal static partial class KilnApis
         "P:Kiln.EcsPrograms.SupportsOtherWrites=kiln.world", // Table != null: Services.Get("kiln.world")
         "P:Kiln.EntityData.Available=kiln.saves,kiln.spawn", // via Kiln.Saves.Available; via Kiln.SpawnLink.Available
         "P:Kiln.Example.Available=kiln.example", // T != null: Services.Get("kiln.example")
+        "P:Kiln.Fishing.Available=fishing.catch_count", // Is("fishing.catch_count")
         "P:Kiln.FoeSight.Available=npcai.sight", // [CapabilityGuard("npcai.sight")]
         "P:Kiln.GameInput.Available=client.game_input,kiln.client.game_input", // GameInputNative.Members != null: Services.Get("kiln.client.game_input"); Is("client.game_input")
         "P:Kiln.GameSystems.Available=kiln.types", // t != null: Services.Get("kiln.types")

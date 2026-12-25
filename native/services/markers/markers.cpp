@@ -642,15 +642,18 @@ KilnResult KILN_CALL t_subscribe(KilnOwner owner, KilnMarkerChangedFn changed, K
 }
 KilnResult KILN_CALL t_unsubscribe(KilnHandle handle) { return g_subs.unsubscribe(handle); }
 
-// MapScale (kiln#330): a value that is no size is drawn at the game's, any other as given. Said once per owner.
+// MapScale (kiln#330): a value that is no size is drawn at the game's, any other as given. Said once per owner and in its
+// name, here for every way in (Kiln.Markers leaves the untried sizes to this line).
 void check_map_scale(KilnOwner owner, const KilnMarkerSpecEx& spec) {
     if (!(spec.appearance & KILN_MARKER_APPEAR_MAP_SCALE) || spec.base.size < sizeof spec) return;
     const float v = spec.map_scale;
     const bool size = std::isfinite(v) && v > 0.0f;
     if (size && v >= kmk::kMinMarkerScale && v <= kmk::kMaxMarkerScale) return;
-    if (!kmk::compass_control().note_scale_warn(owner, size ? 0 : 3)) return;
-    logf(KILN_LOG_WARN, "markers: map scale %.6g %s (further warnings for this owner suppressed)", static_cast<double>(v),
-         size ? "is far from the game's sizes and has not been tried: drawn as asked" : "is no size: the game's size is used");
+    if (!kmk::compass_control().note_scale_warn(owner, kmk::kWarnMapScale)) return;
+    char text[192];
+    std::snprintf(text, sizeof text, "markers: map scale %.6g %s (further ones of this mod are not reported)", static_cast<double>(v),
+                  size ? "is far from the game's sizes and has not been tried: drawn as asked" : "is no size: the game's size is used");
+    if (g.api) g.api->log(owner, KILN_LOG_WARN, KilnStr{text, std::strlen(text)});
 }
 // The appearance tail is 128 bytes up to scale and 136 with map_scale.
 constexpr size_t kSpecExMin = offsetof(KilnMarkerSpecEx, scale) + sizeof(float);
@@ -660,7 +663,7 @@ KilnResult KILN_CALL t_set_local_ex(KilnOwner owner, const KilnMarkerSpecEx* spe
     if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
         bool adjusted = false;
         const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
-        if (adjusted) warn_scale_once(owner, 1, "marker scale", spec->scale, applied);
+        if (adjusted) warn_scale_once(owner, kmk::kWarnMarkerScale, "marker scale", spec->scale, applied);
     }
     return t_set_local(owner, &spec->base, r);
 }
@@ -670,7 +673,7 @@ KilnResult KILN_CALL t_send_ex(KilnOwner owner, KilnEntity to, const KilnMarkerS
     if (spec->appearance & KILN_MARKER_APPEAR_SCALE) {
         bool adjusted = false;
         const float applied = kmk::normalize_scale_f(spec->scale, &adjusted);
-        if (adjusted) warn_scale_once(owner, 2, "sent marker scale", spec->scale, applied);
+        if (adjusted) warn_scale_once(owner, kmk::kWarnSentScale, "sent marker scale", spec->scale, applied);
     }
     return t_send(owner, to, &spec->base, r);
 }
@@ -773,7 +776,7 @@ KilnResult KILN_CALL t_set_compass_scale(KilnOwner owner, double scale) {
     bool adjusted = false;
     double applied = 0.0;
     const KilnResult rc = kmk::compass_control().set_scale(owner, scale, &adjusted, &applied);
-    if (rc == KILN_OK && adjusted) warn_scale_once(owner, 3, "compass strip scale", scale, applied);
+    if (rc == KILN_OK && adjusted) warn_scale_once(owner, kmk::kWarnStripScale, "compass strip scale", scale, applied);
     return rc;
 }
 

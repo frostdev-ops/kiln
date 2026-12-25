@@ -38,6 +38,17 @@ static const std::pair<const char*, const char*> kSpellsRows[] = {
     {"items", "placedTemplate"}, {"items", "ability"}, {"items", "debuff"}, {"items", "debuffDuration"}, {"items", "bonus.shroudTime"},
     {"creatures", "visibilityRange"}};
 
+// kiln#331 (world finds and fishing): the fishing registry's rows and the rod and bait fields that go with it, unproven on every
+// build until a lab proves them
+static bool fishing_row(const std::string& reg, const std::string& field) {
+    if (reg == "fishing") return true;
+    if (reg != "items") return false;
+    for (const char* f : {"fishingRod.shoeWeightFactor", "fishingRod.trashWeightFactor", "fishingBait.boosts", "fishingBait.boosts[].item",
+                          "fishingBait.boosts[].weightFactor"})
+        if (field == f) return true;
+    return false;
+}
+
 static bool attr_gear_row(const std::string& q) {
     for (const auto& [reg, field] : kAttrGearRows)
         if (q == std::string(reg) + "." + field) return true;
@@ -1024,11 +1035,21 @@ int main(int argc, char** argv) {
                 CHECK(ok);
                 attr_gear_unproven += ok;
             }
+            int fishing_unproven = 0;
+            for (const gen::Field& f : gen::kFields) {
+                if (!fishing_row(f.registry, f.path) || (f.side == gen::Side::Client && std::string(side) == "server") ||
+                    (f.side == gen::Side::Server && std::string(side) == "client"))
+                    continue;
+                const bool ok = one.mapping(f.registry, f.path, &why) == Mapping::Unproven && why.find("no lab round trip") != std::string::npos;
+                if (!ok) std::printf("  %s: %s.%s: %s\n", side, f.registry, f.path, why.c_str());
+                CHECK(ok);
+                fishing_unproven += ok;
+            }
             bool spells_ok = true;
             const int spells_unproven = spells_rows_unproven(one, side, &spells_ok);
             CHECK(spells_ok);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
-                  unproven == 12 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - fishing_unproven - unavailable &&
+                  unproven == 12 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven + fishing_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not

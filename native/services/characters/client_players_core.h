@@ -89,10 +89,12 @@ bool collect(const Layout& l, uintptr_t ui, uintptr_t infos, Read read, Snapshot
     return true;
 }
 
-// The names seen since the client's world started, by account key: a player out of range keeps the name this client saw.
+// The names seen since the client's world started: a player out of range keeps the name this client saw. By account key,
+// and only for the entity it was seen on: the same account can come back with another character.
 struct Names {
     struct Entry {
         uint64_t account = 0;
+        uint32_t entity = 0;
         uint32_t len = 0;
         char name[kNameCap] = {};
     };
@@ -117,9 +119,10 @@ struct Names {
                     e = &entry[count < kKept ? count++ : next++ % kKept];
                     e->account = p.account;
                 }
+                e->entity = p.entity;
                 e->len = p.name_len;
                 std::memcpy(e->name, p.name, p.name_len);
-            } else if (e) {
+            } else if (e && e->entity == p.entity) {
                 p.name_len = e->len;
                 std::memcpy(p.name, e->name, e->len);
             }

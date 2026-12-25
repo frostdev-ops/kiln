@@ -110,7 +110,8 @@ int main() {
         // refused by the registries below, and limits are Kiln's hooks (no raw game path)
         CHECK(r.version == "1.0.0" &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
-                        n != "terrainMaterials" && n != "lore"));  // lore: no fields, texts alone
+                        n != "terrainMaterials" && n != "lore" &&  // lore: no fields, texts alone
+                        n != "fishing"));  // fishing: its entries are two kinds of resource, a raw path would not say which
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
     for (const gen::Field& f : gen::kFields) {

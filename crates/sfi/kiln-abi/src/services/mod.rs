@@ -43,6 +43,7 @@ pub mod kiln_eml_startup;
 pub mod kiln_eml_values;
 pub mod kiln_engine;
 pub mod kiln_example;
+pub mod kiln_fishing;
 pub mod kiln_gamedata;
 pub mod kiln_gameplay;
 pub mod kiln_gameplay_hammer;

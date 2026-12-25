@@ -442,6 +442,11 @@ constexpr std::string_view kHudPanelsHostService = "kiln.internal.ui.hudpanels";
 // kiln-ui takes Kiln.Host's word that an installed mod uses character overlays (GameplayBuildDemand.DemandOverlays), before
 // the game makes its shaders (since 1.0). Without it here the host gets null and no overlay is ever drawn.
 constexpr std::string_view kOverlayHostService = "kiln.internal.ui.overlay";
+// kiln-characters and kiln-time take Kiln.Host's word which reads of the game client an installed mod uses
+// (services/client_reads_internal.h, GameplayBuildDemand.DemandClientReads, since 1.0): without them those reads start with
+// a mod's first call, too late for the character picked in the main menu.
+constexpr std::string_view kClientReadsCharactersService = "kiln.internal.client_reads.characters";
+constexpr std::string_view kClientReadsTimeService = "kiln.internal.client_reads.time";
 // kiln-players links remote action holds to Kiln.Network's PlayerHoldProjection (services/players/action_holds_link.h).
 constexpr std::string_view kPlayerHoldsLinkService = "kiln.internal.player_action_holds_link_v2";
 // kiln-creature-control's petState binder hands Kiln.Taming the held refunds its world's load brought (1.0, R2-4 F3;
@@ -486,6 +491,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kOverlayHostService || sv(name) == kPlayerHoldsLinkService ||
+        sv(name) == kClientReadsCharactersService || sv(name) == kClientReadsTimeService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||

@@ -296,13 +296,14 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
 - **Rumble repeat delay** (`ui.rumble_quiet_ms`) sets the required gap since the last request. It defaults to 300 ms.
   The picker offers 50 to 1,000 ms. The file accepts whole milliseconds with a minimum of 50. Changes apply immediately.
 - **Rumble strength** (`ui.rumble_strength`) offers 25% to 200% in the picker and 0 to 2 in the file.
-- A pulse follows the sound container's `Intensity`. At 1, which most sounds use, the low motor gets 60% and the high
-  motor 35%; below 1 both fall in step with it; above 1 both rise evenly and are full from 4.5 (since 1.0; before, the
-  low motor was already full at about 1.7, so heavier sounds felt the same). Kiln multiplies that by the strength and by
-  distance attenuation, and clamps it to 0–1: a positional sound has full strength inside `MinDistance` of `Listener`,
-  falling linearly to zero at `MaxDistance`. Other sounds and requests without a known listener have full strength.
-- Kiln skips pulses whose motors are both below 0.02 (out-of-range or below-floor requests do not start or extend a
-  container's repeat delay). Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
+  Kiln multiplies the container's `Intensity` by this strength and by distance attenuation. A positional sound has
+  full strength inside `MinDistance` of `Listener`, falling linearly to zero at `MaxDistance`. Other sounds and
+  requests without a known listener have full strength.
+- The low and high motors get 60% and 35% of this value respectively, clamped to 0–1. At 100% strength a sound of
+  intensity 1, which most have, gives 0.6 and 0.35; the low motor is full from about 1.7 and the high one from about 2.9.
+  A lower strength leaves more room between the heaviest sounds. Kiln skips pulses when
+  both values are below 0.02 (out-of-range or below-floor requests do not start or extend a container's repeat delay).
+  Pulses fade over the clip length clamped to 150–250 ms, or 200 ms for an unknown length.
   Each accepted effect writes a debug line containing `rumble pulse` (container token, clip, intensity, motor levels,
   and duration) to kiln.log.
 

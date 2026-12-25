@@ -3,13 +3,17 @@
 // kiln.characters on a game client: the character the player plays. The game keeps the selection in the main menu's
 // save system (Pregame -> SaveSystem: selected slot, one CharacterRecord per slot); Start Play can free the pregame inside
 // its own call, so it is read before each pregameState call and kept: the last read before a world is the character that
-// entered it. Read only (docs/re/characters.md "The character on a client"; sigdb feature characters.local).
+// entered it. The function is hooked only once somebody reads the character: Kiln.Host says at the start that an installed
+// mod does (client_reads_internal.h), a native mod's first call counts too. Read only (docs/re/characters.md "The character
+// on a client"; sigdb feature characters.local).
 #include <windows.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
 
+#include "../start_once.h"
 #include "game_functions/emf.g.h"
 #include "local_character.h"
 #include "local_character_core.h"
@@ -22,7 +26,8 @@ namespace gf = kiln::gate::functions;
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 Layout g_layout;
-bool g_on = false;
+bool g_known = false;  // this build's selection can be read; set once at the start
+kiln::StartOnce g_watch;
 std::mutex g_mutex;
 Pick g_pick;
 bool g_have = false;
@@ -53,11 +58,28 @@ void note(void* pregame) {
 }
 
 const KilnClientApi* client_api() {
-    static const KilnClientApi* client = nullptr;
-    if (!client && g_api && g_api->service)
-        client = static_cast<const KilnClientApi*>(
+    static std::atomic<const KilnClientApi*> client{nullptr};  // any thread
+    const KilnClientApi* found = client.load(std::memory_order_acquire);
+    if (!found && g_api && g_api->service) {
+        found = static_cast<const KilnClientApi*>(
             g_api->service(KilnStr{KILN_CLIENT_SERVICE, sizeof(KILN_CLIENT_SERVICE) - 1}, KILN_CLIENT_VERSION));
-    return client;
+        client.store(found, std::memory_order_release);
+    }
+    return found;
+}
+
+bool watch() {
+    return g_known && g_watch.run([] {
+        static gf::Subscription selection;
+        selection = gf::emf::pregameState::before(
+            gf::bound(), g_owner, [](gf::emf::pregameState::BeforeEvent& e) { note(e.stateMachine); }, /*priority=*/0,
+            /*flags=*/0, "characters/selection");
+        if (selection)
+            logf(KILN_LOG_INFO, "characters: a mod reads the character this player plays: the main menu's selection is followed");
+        else
+            logf(KILN_LOG_WARN, "characters: the main menu's hook failed; a mod reads no local character");
+        return static_cast<bool>(selection);
+    });
 }
 
 }  // namespace
@@ -77,23 +99,21 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         return;
     }
     g_layout = l;
-    static gf::Subscription selection;
-    selection = gf::emf::pregameState::before(
-        gates, owner, [](gf::emf::pregameState::BeforeEvent& e) { note(e.stateMachine); }, /*priority=*/0, /*flags=*/0,
-        "characters/selection");
-    g_on = static_cast<bool>(selection);
-    if (!g_on) logf(KILN_LOG_WARN, "characters: the main menu's hook failed; a mod reads no local character");
+    g_known = true;
 }
+
+void demand() { watch(); }
 
 static_assert(sizeof(KilnCharacterLocal) == 160 && offsetof(KilnCharactersApi, local) == 56, "KilnCharacterLocal / local (Client.Character.cs)");
 static_assert(sizeof(KilnCharacterLocal::name) == kNameCap && sizeof(KilnCharacterLocal::id) == sizeof(Pick::id));
 
 KilnResult KILN_CALL local(KilnCharacterLocal* out) {
     if (!out || out->size < sizeof(KilnCharacterLocal)) return KILN_ERR_INVALID_ARGUMENT;
+    const bool on = watch();
     const KilnClientApi* client = client_api();
     KilnClientState state{};
     state.size = sizeof state;
-    if (!g_on || !client || client->state(&state) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    if (!on || !client || client->state(&state) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     if (state.session == KILN_SESSION_NONE) return KILN_ERR_NOT_FOUND;  // the main menu or loading
     const std::lock_guard lock(g_mutex);
     if (!g_have) return KILN_ERR_NOT_FOUND;

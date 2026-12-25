@@ -497,8 +497,8 @@ newest-wins precedence across mods (when the newest hold ends, the previous mod'
 `MarkerSpec.MapScale` (nullable float, JSON `"mapScale"`) is the size of this marker's icon on the game's map, as a
 multiple of the size the game draws that icon: 0.5 is half, null is the game's size. Give all your markers the same value
 for one size for the whole mod. Set the marker again with another value and the icon changes at once; `Markers.Get`,
-`All` and `Sent` read it back. Any positive number is used as given (below 0.1 or above 8 logs a warning: untried); 0,
-negative, NaN and infinity log a warning and use 1. It does not touch the compass or world sizes (`Scale`), the player's
+`All` and `Sent` read it back. Any positive number is used as given (below 0.1 or above 8 logs one warning per mod: untried);
+0, negative, NaN and infinity log a warning and use 1. It does not touch the compass or world sizes (`Scale`), the player's
 own pins (`Kiln.Map`'s `MapPinSize`) or the game's markers. The icon's hover and click area keep the game's size.
 
 ```csharp

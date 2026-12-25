@@ -108,6 +108,8 @@ public sealed class RegistryStage
     /// <summary>The game's lore notes, by Kiln id: replace a note's title and text with SetTexts. <see cref="LoreNotes"/> lists
     /// them with their titles and texts. Since 0.2.0-dev.33.30.</summary>
     public RegistryEntries<LoreEntry> Lore { get { Context.Ensure(); return new(this, "lore", static (id, cells) => new(id, cells)); } }
+    /// <summary>Fishing: the game's catches, fishing spots and spawn tables, by Kiln id. Since 1.0.0.</summary>
+    public RegistryEntries<FishingEntry> Fishing { get { Context.Ensure(); return new(this, "fishing", static (id, cells) => new(id, cells)); } }
     /// <summary>Character knowledge rewards, by flag id. Skill-point amounts apply at the next game start.</summary>
     public RegistryEntries<KnowledgeRewardEntry> Knowledge { get { Context.Ensure(); return new(this, "knowledge", static (id, cells) => new(id, cells)); } }
     /// <summary>The crafting stations, by Kiln id (the id of the item that builds each one). Read-only; a recipe names its

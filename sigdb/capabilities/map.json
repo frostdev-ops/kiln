@@ -184,7 +184,7 @@
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:922"
+          "at": "native/core/src/services/ui_map_canvas.cpp:1007"
         }
       ],
       "writes": [

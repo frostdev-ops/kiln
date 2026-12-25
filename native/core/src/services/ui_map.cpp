@@ -1827,6 +1827,7 @@ void on_map_tick(uint64_t, void*) {
     // v3, at every tick once installed or refused: the explored map's header, the reveals' ends (ui_map_native.cpp)
     const int s = g_inst.load(std::memory_order_acquire);
     if (s == 2 || s == -1) map_native_tick(s == 2);
+    if (s == 2) map_canvas_turn_tick();  // a turned canvas's mids, once one is asked for
 }
 
 void install_tick() {
