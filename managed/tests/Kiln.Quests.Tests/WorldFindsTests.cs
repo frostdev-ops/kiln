@@ -20,7 +20,7 @@ public sealed class WorldFindsTests : IDisposable
 
     // ---- Placed things: unified lookup, presets, custom selectors, non-blocking index ----
 
-    internal sealed class FakeFindsWorld : IWorldData
+    private sealed class FakeFindsWorld : IWorldData
     {
         public const int Width = 4, Global = Width * Width;
         public readonly Guid Chest = Guid.NewGuid();
@@ -99,7 +99,7 @@ public sealed class WorldFindsTests : IDisposable
         }
     }
 
-    internal static FakeFindsWorld SetupFindsWorld()
+    private FakeFindsWorld SetupFindsWorld()
     {
         WorldIndex.Reset();
         var fake = new FakeFindsWorld();

@@ -4,15 +4,52 @@
 using Kiln.TestKit;
 using Xunit;
 
-namespace Kiln.QuestTests;
+namespace Kiln.WorldTests;
 
-// the kit is one server for the process: nothing else of this project runs beside it
-[CollectionDefinition("Kiln harness", DisableParallelization = true)]
-public sealed class HarnessCollection;
-
-[Collection("Kiln harness")]
+[Collection("kiln.world backend")]
 public sealed class WorldFindsLiveTests : IDisposable
 {
+    // The shipped world as the index reads it: two pearl clams and two secret doors, one of each near and one far away.
+    private sealed class ShippedWorld : IWorldData
+    {
+        public readonly Guid PearlClam = Guid.NewGuid(), SecretDoor = Guid.NewGuid();
+
+        public string Route => "fake";
+        public List<QueryRecord> Queries() => [];
+        public WorldIndex.SceneInfo? Scene() => new(Guid.Empty, 4, 16, "fake");
+        public IEnumerable<Guid> Templates() => [PearlClam, SecretDoor];
+
+        public TemplateData? Template(Guid g) =>
+            g == PearlClam ? new(g, "LootChest_Random_shell", [Fnv.Component("RandomLootContainer"), Fnv.Component("InventoryEmptyState")], [], 0, 0, null, false)
+            : g == SecretDoor ? new(g, "Door_Secret_Stone01", [Fnv.Component("InteractionToggle"), Fnv.Component("ServerToggleState")], [], 0, 0, null, false)
+            : null;
+
+        public (Guid[] Templates, List<ScenePlacement> Placements) Chunk(WorldIndex.SceneInfo scene, int part, bool all, Func<Guid, bool>? want, bool withLoot) =>
+            part switch
+            {
+                0 => ([PearlClam, SecretDoor], [new(0, 0, PearlClam, new(60, 5, 55), [], null, 0), new(0, 1, SecretDoor, new(90, 15, 70), [], null, 0)]),
+                5 => ([PearlClam, SecretDoor], [new(5, 0, PearlClam, new(300, 4, 310), [], null, 0), new(5, 1, SecretDoor, new(320, 8, 330), [], null, 0)]),
+                _ => ([], []),
+            };
+    }
+
+    private sealed class NoResources : IGameResources
+    {
+        public bool Available => true;
+        public AssetKey[] List(uint type) => [];
+        public byte[]? Read(AssetKey key) => null;
+    }
+
+    // The kit's type table turns rows on that stay on in this process: the next class starts from none again.
+    public void Dispose()
+    {
+        WorldIndex.Reset();
+        WorldNative.Reset();
+        WorldWrites.Reset();
+        WorldCapabilities.Reset();
+        Capabilities.Reset();
+    }
+
     private static readonly WorldBox Everything = new(0, 0, 1024, 1024);
 
     public void Dispose() => WorldIndex.Reset();
@@ -33,7 +70,11 @@ public sealed class WorldFindsLiveTests : IDisposable
     {
         using var kiln = new KilnHarness();
         kiln.Step(2);
-        var world = WorldFindsTests.SetupFindsWorld();
+        WorldIndex.Reset();
+        var world = new ShippedWorld();
+        WorldIndex.Source = new NoResources();
+        WorldIndex.Data = world;
+        Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(30)));
         Assert.True(WorldFinds.WhenReady(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
         kiln.Spawned.AddTemplate("LootChest_Random_shell", TemplateKind.Prop, id: world.PearlClam);
         kiln.Spawned.AddTemplate("Door_Secret_Stone01", TemplateKind.Prop, id: world.SecretDoor);
