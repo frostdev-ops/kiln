@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1499,
+    "symbols": 1501,
     "constants": 1559,
-    "features": 355
+    "features": 356
   },
   "features": {
     "abilities.attributes": true,
@@ -315,6 +315,7 @@
     "rules.glide_stick": true,
     "rules.glide_view": true,
     "rules.landing": true,
+    "rules.landing_roll": true,
     "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
@@ -1105,6 +1106,8 @@
     "rules/GliderAllowed": "0xc93e5",
     "rules/InputStickRead": "0xcf279",
     "rules/InventoryPay": "0x19d040",
+    "rules/LandingRoll": "0xcf746",
+    "rules/LandingRollOther": "0xd04a9",
     "rules/LocoNextState": "0x1c8370",
     "rules/LocoStateWrite": "0x1e31ff",
     "rules/QuatRotate": "0x3c900",
@@ -6409,6 +6412,19 @@
       },
       "features": {
         "rules.base_count": "static"
+      }
+    },
+    "rules-roll": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/LandingRoll": "static",
+        "rules/LandingRollOther": "static"
+      },
+      "constants": {},
+      "features": {
+        "rules.landing_roll": "static"
       }
     },
     "rules-updraft": {

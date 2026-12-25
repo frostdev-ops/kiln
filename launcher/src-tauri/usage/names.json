@@ -867,6 +867,8 @@
 "rules/GliderAllowed",
 "rules/InputStickRead",
 "rules/InventoryPay",
+"rules/LandingRoll",
+"rules/LandingRollOther",
 "rules/LocoNextState",
 "rules/LocoStateWrite",
 "rules/QuatRotate",
