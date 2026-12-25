@@ -9040,7 +9040,7 @@
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
-      "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, deaktiviere oder entferne einen der Mods, die am meisten belegen, und starte neu.",
+      "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, aktualisiere Kiln und deine Mods und starte neu. Bleibt es so, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {

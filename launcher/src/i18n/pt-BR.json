@@ -9040,7 +9040,7 @@
         "shroudforgeOffServer": "Remova a pasta colocada manualmente de {mods} de mods/ no servidor.\nAdicione o mod por “Adicionar mods” para que o Kiln coloque sua própria cópia ativada e reinicie o servidor."
       },
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
-      "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, desative ou remova um dos mods que mais usam e inicie de novo.",
+      "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, atualize o Kiln e seus mods e inicie de novo. Se continuar, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "effect-textures": "Feche o jogo e abra de novo. O que não coube é carregado outra vez.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "effect-data": "Feche o jogo e abra de novo.\nAtualize o Kiln e seus mods.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
