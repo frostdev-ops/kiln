@@ -6,7 +6,9 @@ run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' 
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**", "launcher/src/data/**",
             "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**", "mods/Kiln.Admin/**",
             "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**", "native/services/content/tests/**",
-            "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "pipeline/run/cargo.sh"]
+            "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",
+            "native/core/src/profile.h", "launcher/src/api/commands.ts", "launcher/src/assets/mod-icons/default-*.png",
+            "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "pipeline/run/cargo.sh"]
 needs    = ["cargo"]
 cache    = ["cargo"]
 cores    = 8
@@ -124,7 +126,9 @@ run      = "pipeline/run/relay-reports.sh"
 src      = ["relay:relay/zipcheck.mjs", "Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**",
             "launcher/src/data/**", "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**",
             "mods/Kiln.Admin/**", "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**",
-            "native/services/content/tests/**", "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**",
+            "native/services/content/tests/**", "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",
+            "native/core/src/profile.h", "launcher/src/api/commands.ts", "launcher/src/assets/mod-icons/default-*.png",
+            "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs",
             "pipeline/run/cargo.sh"]
 needs    = ["cargo", "node"]
 cache    = ["cargo"]

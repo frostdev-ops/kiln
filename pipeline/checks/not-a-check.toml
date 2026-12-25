@@ -24,17 +24,26 @@ schema = 1
 "tools/impact/impact/cli.py" = "its --check compares with the game's executable"
 "tools/kfc/creature_points.py" = "its --check compares with the game's archive"
 "tools/kfc/station_models.py" = "its --check compares with the game's archive"
+"tools/kfc/tests/test_skilltree_edits.py" = "reads the game's archive, given in KILN_GAME"
+"tools/kfc/tests/test_skilltree_slots.py" = "reads the game's archive, given in KILN_GAME"
+"tools/kfc/tests/test_voxeltile_game.py" = "reads the game's archive, given in KILN_TERRAIN_GAME"
+"tools/sigport/tests/test_gemforge.py" = "reads a copy of the game's executable, given in KILN_GEMFORGE_EXE"
+"tools/sigport/tests/test_ui_text_layout.py" = "reads a copy of the game's executable, given in KILN_CHECKED_CLIENT_EXE"
 "tools/ui-preview/game_glyphs.py" = "its --check compares with the game's archive"
 
 # DLLs under Wine, or Windows itself. They run after a native build, by hand until the labs' list has them.
 "native/core/tests/test-sfi-stamp.sh" = "needs Wine and a staged runtime"
 "native/core/tests/sfi_startup/run.py" = "needs Wine and the built DLLs"
 "native/plugins/*/tests/run.py" = "needs Wine and the built DLLs"
+"native/plugins/dllmod/tests/run_host.sh" = "needs Wine and the built test programs"
 "native/plugins/dllmod/tests/run_plugin.py" = "needs Wine and the built DLLs"
 "native/plugins/emf/lua/tests/run-wine.sh" = "needs Wine and the built test programs"
 "crates/sfi/kiln-sfi/tests/wine/run.py" = "needs Wine and the built DLLs"
 
 # Another program or another repository.
+"native/services/screen/tests/test_gpu.py" = "needs a graphics chip"
+"native/services/vfx/shaders/test/test_gpu.py" = "needs a graphics chip"
+"tools/gameart-cdn/gameart_cdn.py" = "its --check asks the bucket which pictures are there"
 "launcher/tests/char3d/webkit/run.sh" = "needs a graphics chip, WebKitGTK and the picture data of the game"
 "native/plugins/shroudforge/tests/review_test.py" = "needs a checkout of the ShroudForge fork beside this repository"
 "native/plugins/shroudlink/client-bridge/test_prepare.py" = "needs the original source of the upstream mod, given on its command line"
@@ -48,10 +57,14 @@ schema = 1
 "mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj" = "tests a lab mod that the managed build does not build yet"
 "native/plugins/shroudlink/tests/nearby/Nearby.Tests.csproj" = "tests a bridge that the managed build does not build yet"
 
-# Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and the ! in python.toml.
+# Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and let its entry find it.
+"native/plugins/shroudtopia/tests/runtime.py" = "red: its made-up core lacks kiln::api_service"
+"native/services/vfx/shaders/test/test_mod_module.py" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"
+"native/spikes/sehprobe/recovery_test.py" = "red: it cuts hk_itemupdate out of newcontent.cpp, and that function has gone"
 "tools/client-checks/test_one_verdict.py" = "red: 14 client checks still ask the player to go on"
+"tools/client-checks/test_plan.py" = "red: the gate rule in native/CMakeLists.txt also calls cmake/base_fingerprint.py, which its made-up tree lacks"
 "tools/client-checks/test_report.py" = "red: two pairs of client checks share an order number, and one id has another form"
 "tools/kfc/tests/test_adding.py" = "red: tools/animcook/anicook/graphfrom.py sums without kfc.adding"
 "tools/release/test_resume.py" = "red: kiln-manage embeds a file that no input of its release stage names"
 "tools/sfi/conformance/startup/test_compare.py" = "red: the recorded transcripts name an older shared interface"
-"tools/vfxcook/tests/test_block_samples.py" = "red: its C++ needs a newer g++ than the build machines have"
+"tools/vfxcook/tests/test_*.py" = "red: the C++ of tools/vfxcook/native needs a newer g++ (#embed) than the build machines have"

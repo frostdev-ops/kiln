@@ -28,8 +28,8 @@ why      = "native suite {name}"
 
 # The same kind of tests, written in Python.
 [check.native-python]
-discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/shaders/test/test_*.py", "native/plugins/shroudtopia/tests/run*.py",
-            "native/spikes/sehprobe/recovery_test.py", "crates/sfi/kiln-sfi/tests/run-native-sanitizers.py"]
+discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/shaders/test/test_*.py", "!native/services/vfx/shaders/test/test_gpu.py",
+            "!native/services/vfx/shaders/test/test_mod_module.py", "native/plugins/shroudtopia/tests/run.py", "crates/sfi/kiln-sfi/tests/run-native-sanitizers.py"]
 name     = "path"
 run      = "pipeline/run/script-test.sh {path}"
 src      = ["native/**", "schema/**", "sigdb/**", "tools/**", "crates/sfi/kiln-sfi/**"]

@@ -4,7 +4,7 @@ schema = 1
 
 [check.launcher-unit]
 run      = "pipeline/run/launcher.sh test ./unit ./unit-tests ./scripts"
-src      = ["launcher/**", "!launcher/tests/**", "agent/**", "crates/**", "docs/**", "managed/**", "mods/**", "native/services/**",
+src      = ["launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "agent/**", "crates/**", "docs/**", "managed/**", "mods/**", "native/services/**",
             "regmap/**", "schema/**", "sigdb/types/**", "templates/**", "tools/launcher/**", "tools/release/**", "VERSION"]
 covers   = ["launcher/unit/**/*.test.ts", "launcher/unit/**/*.test.tsx", "launcher/unit-tests/*.test.ts", "launcher/scripts/*.test.ts",
             "launcher/scripts/*.test.tsx"]
@@ -23,23 +23,22 @@ why      = "the launcher's unit tests"
 [check.launcher-specs]
 discover = ["launcher/tests/**/*.spec.ts"]
 run      = "pipeline/run/launcher-spec.sh {path}"
-src      = ["pipeline/run/launcher.sh", "launcher/**", "!launcher/tests/**/*.spec.ts", "schema/**", "managed/services/Kiln.Visuals/Data/**", "agent/**", "templates/**", "VERSION"]
-split    = "spec"
+src      = ["pipeline/run/launcher.sh", "launcher/**", "!launcher/tests/**/*.spec.ts", "branding/logo/**", "schema/**", "managed/services/Kiln.Visuals/Data/**", "agent/**", "templates/**", "VERSION"]
 needs    = ["bun", "node", "browser"]
-cache    = ["bun"]
+cache    = ["bun", "playwright"]
 cores    = 2
 ram_gb   = 4
 limit_s  = 900
 est_s    = 40
 tier     = "nightly"
-class    = "timing"
+class    = "pure"
 owner    = "launcher"
 protects = "what a player clicks"
 why      = "launcher pages in a browser: {name}"
 
 [check.launcher-types]
 run      = "pipeline/run/launcher.sh run typecheck"
-src      = ["launcher/**", "schema/**", "managed/services/Kiln.Visuals/Data/**"]
+src      = ["launcher/**", "branding/logo/**", "schema/**", "managed/services/Kiln.Visuals/Data/**"]
 needs    = ["bun", "node"]
 cache    = ["bun"]
 ram_gb   = 6
@@ -52,7 +51,7 @@ why      = "the launcher's types hold"
 
 [check.launcher-schemas]
 run      = "pipeline/run/launcher.sh run check:schemas"
-src      = ["launcher/**", "schema/**"]
+src      = ["launcher/**", "schema/**", "mods/**/kiln.mod.json"]
 needs    = ["bun"]
 cache    = ["bun"]
 est_s    = 20
@@ -78,8 +77,8 @@ why      = "no text of the launcher is missing in a language"
 discover = ["schema/tests/*.mjs", "tools/animcook/tests/npc_motion_schema.mjs"]
 run      = "pipeline/run/launcher.sh --node {path}"
 src      = ["launcher/package.json", "launcher/bun.lock", "schema/**", "mods/**", "templates/**", "docs/**", "crates/**", "managed/**", "native/**",
-            "tools/animcook/**"]
-needs    = ["bun", "node"]
+            "tools/animcook/**", "gpl/**", "tools/sfi/**"]
+needs    = ["bun", "node", "git"]
 cache    = ["bun"]
 est_s    = 15
 tier     = "nightly"
@@ -101,7 +100,7 @@ why      = "the search palette finds what it should"
 
 [check.asset-api]
 run      = "pipeline/run/bun-tests.sh services/asset-api ./test"
-src      = ["services/asset-api/**"]
+src      = ["services/asset-api/**", "licenses/Enshrouded-Interactive-Map-LICENSE.txt"]
 covers   = ["services/asset-api/test/*.test.ts"]
 needs    = ["bun"]
 cache    = ["bun"]
@@ -114,7 +113,8 @@ why      = "the asset service's tests"
 
 [check.vscode-unit]
 run      = "pipeline/run/vscode.sh"
-src      = ["tools/vscode/**", "schema/**", "agent/**", "managed/services/Kiln.Abilities/**", "tools/impact/**"]
+src      = ["tools/vscode/**", "branding/logo/**", "crates/kiln-manage/src/catalog/testdata/**", "mods/samples/**", "managed/Kiln.Sdk/**", "native/services/vfx/*.h",
+            "native/services/vfx/cook/*.h", "tools/launcher/**", "schema/**", "agent/**", "managed/services/Kiln.Abilities/**", "tools/impact/**"]
 covers   = ["tools/vscode/test/unit/*.test.ts"]
 needs    = ["node", "npm"]
 cache    = ["npm"]

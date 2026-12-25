@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 """One Python test file, started as a person starts it (python3 FILE), with its counts, skips and red tests in the report.
 
-python-test.py [--python PROGRAM] [--git] FILE
+python-test.py [--python PROGRAM] [--git] [--short-tmp] FILE
 
 --python: another interpreter (python3.14 for what packs with zstd). --git: in a copy of the sources that is a git checkout
-with one commit, for tests that ask git which files there are.
+with one commit, for tests that ask git which files there are. --short-tmp: a short name for TMPDIR, for tests that make a
+socket there: its path may have 107 bytes at most.
 """
 import collections
 import json
@@ -86,18 +87,24 @@ def checkout():
 
 
 def main(argv):
-    python, git = None, False
+    python, words = None, []
     while argv and argv[0].startswith("--"):
-        if argv[0] == "--git":
-            git, argv = True, argv[1:]
-        else:
+        if argv[0] == "--python":
             python, argv = argv[1], argv[2:]
+        elif argv[0] in ("--git", "--short-tmp"):
+            words, argv = [*words, argv[0]], argv[1:]
+        else:
+            sys.exit(f"python-test.py: {argv[0]} is no option of it")
     if python:
-        os.execvp(python, [python, "-B", os.path.abspath(__file__), *(["--git"] if git else []), *argv])
+        os.execvp(python, [python, "-B", os.path.abspath(__file__), *words, *argv])
     sys.dont_write_bytecode = True
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    if git:
+    if os.environ.get("TMPDIR"):  # where a test's own CMake build goes, which is else a folder of the repository
+        os.environ.setdefault("KILN_OUT", f"{os.environ['TMPDIR']}/out")
+    if "--git" in words:
         checkout()
+    if "--short-tmp" in words:  # it goes when this program ends, whatever ends it
+        os.environ["TMPDIR"] = f"/proc/{os.getpid()}/fd/{os.open(os.environ.get('TMPDIR', '/tmp'), os.O_RDONLY | os.O_DIRECTORY)}"
     file = argv[0]
     full = os.path.abspath(file)
     sys.argv = [full, *argv[1:]]
