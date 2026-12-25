@@ -10,7 +10,7 @@
       ]
     },
     "@chat/client.HiddenType": {
-      "comment": "The function that queues a typed line builds the send-chat UI command: mov byte [rsi], <command id> (0x74 on 27410447, the number Quick Deposit uses).",
+      "comment": "The function that queues a typed line builds the send-chat UI command: mov byte [rsi], <command id> (0x78 since the game build of 2026-12-01 and 0x74 before it, by Radiance's hidden_chat.h; read from the code, so Kiln does not depend on either number).",
       "find": [
         {"scope": {"symbol": "emf/QueueChatMessage", "size": 512}, "pattern": "C6 06 {chat/cmd.send_chat:d8} 8D 87 ?? ?? ?? ?? 89 45 40 48 8B 55 10 48 FF C2 48 89 54 24 50"}
       ]

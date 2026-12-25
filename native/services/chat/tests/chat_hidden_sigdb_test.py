@@ -6,8 +6,9 @@ game process.
 1. Every sigdb name hidden.cpp must have is listed by chat.hidden (the roster's three constants are optional there: a
    sender's entity is not known without them), and every name the feature lists is declared or captured.
 2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run; never the Steam folder): the
-   feature resolves; on 27410447 (189a2b13) the captures have the values read in that image; the chat command's text
-   length sits behind 1024 bytes of text at +2; and a broken capture turns off only chat.hidden.
+   feature resolves; on 27410447 (189a2b13) the captures have the values Greeneye's Radiance uses since the game build
+   of 2026-12-01 (hidden_chat.h: command 0x78, before that 0x74); the chat command's text length sits behind 1024 bytes
+   of text at +2; and a broken capture turns off only chat.hidden.
 """
 import copy
 import hashlib
@@ -50,7 +51,7 @@ if not exes:
     print('chat_hidden_sigdb: names gated; no client exe given (KILN_CLIENT_EXES), resolve checks skipped')
     sys.exit(0)
 
-MEASURED = {'189a2b13': {'chat/cmd.send_chat': 0x74, 'chat/cmd.tail': 0x404, 'chat/client.local_handle': 0x46a154}}
+MEASURED = {'189a2b13': {'chat/cmd.send_chat': 0x78, 'chat/cmd.tail': 0x404, 'chat/client.local_handle': 0x46a154}}
 
 
 def signed(v):
