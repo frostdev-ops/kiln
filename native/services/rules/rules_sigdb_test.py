@@ -394,6 +394,42 @@ def check_falls(side, image, doc, symbols, constants, baseline):
         only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
 
 
+def check_air_jumps(side, image, doc, symbols, constants, baseline):
+    # AirJumps and AirJumpSpeed (air.cpp; rules-air.json): four mid hooks on the game's double jump. The offsets are
+    # DynamicLocomotion's on both builds; a changed pattern or an anchor that moved turns only rules.air_jumps off.
+    feature = "rules.air_jumps"
+    check(baseline.get(feature) is True, side + " " + feature + " resolves")
+    expected = {"players/motion.jumpCount": 0x155, "players/motion.jumpType": 0x154, "players/motion.airJumpFrom": 0xB0,
+                "players/motion.jumpTime": 0xB8, "players/motion.state": 0x59}
+    for name, value in expected.items():
+        check(constants[name]["ok"] and constants[name]["value"] == value, f"{side} {name} = {value:#x}")
+    impulse = constants["players/jump.impulseY"]
+    check(impulse["ok"] and 0 < impulse["value"] < 0x80, f"{side} the jump impulse's upward part is on the stack")
+
+    decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+    wanted = {"rules/AirJumpOffer": ("call", None), "rules/AirJumpGlideOffer": ("cmp", "byte ptr [rdi + 0x155], 0"),
+              "rules/AirJumpSkill": ("test", "al, al"), "rules/AirJumpCommit": ("inc", "byte ptr [rdi + 0x155]")}
+    for name, (mnemonic, operands) in wanted.items():
+        site = symbols[name]["rva"]
+        _, start, _ = strategy(image, doc, symbols, name)
+        found = next((i for i in decoder.disasm(image.img[start:site + 16], start) if i.address == site), None)
+        check(found is not None and found.mnemonic == mnemonic and (operands is None or found.op_str == operands),
+              f"{side} {name}: the hook is on '{mnemonic}' at an instruction boundary ({site:#x})")
+    # The offer is the call to players/JumpStep itself, so its arguments are set up
+    site = symbols["rules/AirJumpOffer"]["rva"]
+    target = site + 5 + int.from_bytes(image.img[site + 1:site + 5], "little", signed=True)
+    check(target == symbols["players/JumpStep"]["rva"], side + " the offer site is the call to players/JumpStep")
+
+    def only_off(edits, why):
+        _, _, features = Resolver(changed(image, edits), doc).run()
+        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+              side + " " + why + " turns only " + feature + " off")
+
+    for name in ("rules/AirJumpOffer", "rules/AirJumpGlideOffer", "rules/AirJumpSkill", "rules/AirJumpCommit",
+                 "rules/AirJumpImpulse", "rules/AirJumpTime", "rules/AirJumpStamp", "rules/AirJumpState"):
+        only_off(missing(image, doc, symbols, name), "a missing " + name)
+
+
 def check_tuning(side, image, doc, symbols, constants, baseline):
     # Tool tuning (tuning.cpp; docs/re/rules.md 4.1, since 0.2.0-dev.32.16): rules.tool_radius links on gameplay/TerraformImpact
     # and reads the Terraforming native's argument places (static constants); rules.mine_any rides rules.dig's TerrainDamage
@@ -1210,6 +1246,8 @@ def run(side, path):
         check_glide_steer(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.no_glider", "rules.fall_speed"):
         check_falls(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.air_jumps"):
+        check_air_jumps(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.mine_any", "rules.dig"):
         check_tuning(side, image, tree.doc, symbols, constants, features)
     check_view_ranges(side, path, image, record, off)
