@@ -11,6 +11,10 @@ when the slot changes, writes data.actionbarSelectionAction (index, then the ver
 observation point sits after the sample and before the message, so a zero written there is the game's own "no selection
 input" for every binding.
 
+The page swap (sigdb feature client.actionbar_page, docs/re/game-input.md "The action bar's page") is not that field: the
+same update asks its action list for ActionbarSwapPage before it reads the selection. kiln.client.game_input answers that
+question while a hold asks, and reads where the input mapper keeps "a binding is down".
+
     KILN_ACTIONBAR_CLIENT_EXES=<26430625 copy>:...:<27234833 copy>:<27410447 copy> \\
         python3 -I -m unittest tools/sigport/tests/test_client_actionbar_input.py
 (any subset, in any order; each is matched to its build by its sha256)
@@ -51,6 +55,12 @@ BUILDS = {
     27410447: ("189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478", 0x5AC, 0x3B4200, 0x3B43E8,
                (0x3B4481, 0x3B448E), 0x249570, (0x8810C1, 0x88115A, 0x88129B)),
 }
+
+
+# what client.actionbar_page captures: the update's action list and input mapper, ActionbarSwapPage's number, and the
+# mapper's action records
+PAGE = {"client/swap.list": 0x28, "client/swap.mapper": 0x18, "client/action.swap_page": 0x52, "client/action.first": 8,
+        "client/action.stride": 0x118, "client/action.count": 0x8E, "client/action.down": 8, "client/action.pad": 0x88}
 
 
 def reflection(sha):
@@ -117,6 +127,16 @@ class ActionbarDefinitions(unittest.TestCase):
     def test_the_server_composition_has_no_actionbar_input(self):
         doc = merged(ROOT / "sigdb/symbols/server.json")
         self.assertNotIn("client.actionbar_input", doc.get("features", {}))
+        self.assertNotIn("client.actionbar_page", doc.get("features", {}))
+
+    def test_the_page_swap_is_a_feature_of_its_own(self):
+        features = self.doc["features"]
+        self.assertFalse(set(features["client.actionbar_page"]["symbols"]) & set(features["client.actionbar_input"]["symbols"]))
+        self.assertEqual(set(PAGE), set(features["client.actionbar_page"]["constants"]))
+        src = SERVICE.read_text()
+        for name in [*PAGE, "client.actionbar_page", "client/ActionbarPageQuery"]:
+            if name != "client/swap.list":  # read by no code: the two captures of it must only agree
+                self.assertIn(f'"{name}"', src)
 
 
 class ActionbarSignatures(unittest.TestCase):
@@ -174,6 +194,49 @@ class ActionbarSignatures(unittest.TestCase):
             self.assertEqual(0xE8, img[store_version - 5], build)  # the version: the client world's step getter
             # the fill zeroes the selection first (xor eax, eax ... mov [rcx], eax): zero is the game's own "no input"
             self.assertEqual(bytes.fromhex("33 C0 4D 8B F9 89 01"), bytes(img[fill + 28:fill + 35]), build)
+
+    def test_the_page_swap_question_is_in_the_update_before_the_read(self):
+        for build, image, resolver in self.each():
+            sha, offset, writer, read, *_rest = BUILDS[build]
+            img = image.img
+            syms, consts, features = resolver.run()
+            self.assertTrue(features["client.actionbar_page"], build)
+            self.assertEqual(PAGE, {name: consts[name]["value"] for name in PAGE}, build)
+            site = syms["client/ActionbarPageQuery"]["rva"]
+            self.assertTrue(writer < site < read, (build, hex(site)))
+            # test al, al; je past the swap: the instruction the hook sits on, answered through al
+            self.assertEqual(bytes.fromhex("84 C0 74"), bytes(img[site:site + 3]), build)
+            # the game's own name table numbers ActionbarSwapPage as captured: {name, length, number}
+            name = bytes(img).find(b"ActionbarSwapPage\0")
+            self.assertGreater(name, 0, build)
+            self.assertIn((17, PAGE["client/action.swap_page"]), self.records(image, name), build)
+            # and local action 0 of the update's list is that number: the list's jump table starts at the captured `mov al`
+            at = syms["client/ActionbarSwapId"]["rva"]
+            self.assertEqual(bytes.fromhex("8B 84 82"), bytes(img[at - 12:at - 9]), build)
+            table = struct.unpack_from("<I", img, at - 9)[0]
+            self.assertEqual(at, struct.unpack_from("<I", img, table)[0], build)
+
+    @staticmethod
+    def records(image, name):
+        """(second, third) qword of every place that points at the string at rva `name`."""
+        img = bytes(image.img)
+        pe = struct.unpack_from("<I", img, 0x3C)[0]
+        pointer = struct.pack("<Q", struct.unpack_from("<Q", img, pe + 24 + 24)[0] + name)
+        found, at = [], img.find(pointer)
+        while at >= 0:
+            found.append(struct.unpack_from("<QQ", img, at + 8))
+            at = img.find(pointer, at + 8)
+        return found
+
+    def test_a_moved_question_turns_only_the_page_swap_off(self):
+        for build, image, resolver in self.each():
+            syms, _, _ = resolver.run()
+            img = bytearray(image.img)
+            img[syms["client/ActionbarPageQuery"]["rva"] - 8] ^= 0x08  # the question's list is another field
+            image.img = img
+            _, _, features = Resolver(image, merged(ROOT / "sigdb/symbols/client.json")).run()
+            self.assertFalse(features["client.actionbar_page"], build)
+            self.assertTrue(features["client.actionbar_input"], build)
 
     def test_a_moved_read_turns_only_this_feature_off(self):
         for build, image, resolver in self.each():

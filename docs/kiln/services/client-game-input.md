@@ -192,6 +192,13 @@ table member is `hold` (below). What a hold can keep:
   and from the update's read; 0x5a4 on client 26430625, 0x5ac on 27054636 and later) and is checked against the build's
   reflection at the first use. Without it, or when the check fails, only this hold is refused (row
   `client.actionbar_hold`); game input itself stays on.
+- **The action bar's page** (since 1.0.0, same flag). The game's swap to the other bar (Alt by default) does not go
+  through that field. From the first action-bar hold on, Kiln answers the action-bar update's question about the swap with
+  "no" while a hold asks, whatever the binding. A swap key that was down during the hold stays without effect until it is
+  let go, so letting go after the hold's end does not swap; the next press is the player's. Sigdb
+  `client.actionbar_page`, row `client.actionbar_page_hold`. Where that row is off the hold still keeps the selected
+  slot and only the page can change. `GameAction` has no entry for the swap: the game keeps it outside the input bits a
+  mod reads ([docs/re](../../re/game-input.md#the-action-bars-page-since-100)).
 
 Holds count toward the 64 subscriptions. On a closed gate (a game menu, Kiln's UI, no focus) nothing is held. **Not checked
 in a real game yet** (read-only sigdb tests on the four clients and host tests cover it).
@@ -443,5 +450,7 @@ hold_ms, tap_gap_ms}; 0 `hold_ms` is 250, both at most 10000; `decided` gets `KI
 | `client.game_input` | a game client with kiln.client.game_input and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side`, `policy` (safe idle), `service-missing`, `symbol-missing` (the reason names what is missing), `faulted` (the first use's install failed) |
 | `client.actionbar_input` | sigdb feature (since 0.2.0-dev.32.16): the action bar's selection input in `ClientPlayerInput`, captured from the input sample's fill and the action-bar update's read (both must agree) |
 | `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then. Since 0.2.0-dev.33.18 a play's `SelectSlot` / `StepSlot` needs it too (`Unsupported` where it is off) |
+| `client.actionbar_page` | sigdb feature (since 1.0.0): the action-bar update's question about the page swap, and where the input mapper keeps whether the swap's binding is down |
+| `client.actionbar_page_hold` | `client.actionbar_hold` and `client.actionbar_page` (since 1.0.0): "proven on this build; it is hooked at the first action-bar hold", then "is hooked". Off: an action-bar hold still keeps the selected slot and the text says that the page can still change |
 | `client.movement_input` | sigdb feature (since 0.2.0-dev.33.18): the movement stick in `ClientPlayerInputData`, captured from the input sample's two stores (clients 27054636 and later; not 26430625) |
 | `client.game_input_stick` | `client.game_input` and `client.movement_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.33.18): "proven ... checked against the reflection at the first use", then "checked and written by plays". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only a play's direction is refused then (`Unsupported`) |

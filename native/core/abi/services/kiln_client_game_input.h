@@ -89,6 +89,10 @@
  *    next slot, the mouse wheel by default, as a relative step; a slot key as an absolute slot); after the input message
  *    the client frame's input action writer turns it into the slot change it sends. Kiln writes the game's own zero there at
  *    the sample, so the selected slot does not change from the wheel, the slot keys or a pad, whatever the player bound.
+ *    Since 1.0.0 the hold also covers the bar's page: the game's swap to the other bar does not go through that field, so
+ *    the action-bar update's question about it is answered "no" while a hold asks, and a swap key held past the hold's end
+ *    stays without effect until it is let go. That part is the row client.actionbar_page_hold (sigdb
+ *    client.actionbar_page); off, only the page can still change.
  *    Its row is client.actionbar_hold: client.game_input, sigdb client.actionbar_input (the field captured from the fill's
  *    call and the writer's read), and the capture equal to the build's reflection (checked at the first use).
  * Holds count toward the 64 subscriptions. On a closed gate nothing is held (the game's menus, Kiln's UI, focus).

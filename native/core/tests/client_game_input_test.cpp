@@ -1019,6 +1019,267 @@ std::string result_text(const KilnGameInputResult& r) {
 
 constexpr uint64_t kPrimaryDown = B(0) | B(51) | B(52);  // MainhandAction, RangedCombatShoot, RangedCombatShoot_Tap
 
+// ---- the action bar's page swap (swap_query): the game asks whether the swap's action fired, a hold answers ----
+// client 27410447: the update's context holds the input mapper at +0x18; its records start at +8, 0x118 each, the keyboard
+// and mouse's block first and the controller's at +0x88; a block's byte +8 says a binding is down; ActionbarSwapPage 0x52
+constexpr gi::SwapLayout kSwap{0x18, 8, 0x118, 0x88, 8, 0x52};
+struct FakeSwap {
+    std::vector<uint8_t> context = std::vector<uint8_t>(0x40);
+    std::vector<uint8_t> mapper = std::vector<uint8_t>(8 + 0x8e * 0x118);
+    FakeSwap() {
+        const uintptr_t m = reinterpret_cast<uintptr_t>(mapper.data());
+        std::memcpy(context.data() + 0x18, &m, sizeof m);
+    }
+    uintptr_t ctx() const { return reinterpret_cast<uintptr_t>(context.data()); }
+    void keys(bool down) { mapper[8 + 0x52 * 0x118 + 8] = down; }
+    void pad(bool down) { mapper[8 + 0x52 * 0x118 + 0x88 + 8] = down; }
+    bool ask(bool fired) const { return gi::swap_query(ctx(), fired, kGame); }
+};
+int g_swap_installs = 0;
+gi::Install g_swap_result = gi::Install::Bound;
+gi::Install swap_installer(const char** why) {
+    ++g_swap_installs;
+    if (g_swap_result == gi::Install::Failed) *why = "the swap hook was refused (a test)";
+    return g_swap_result;
+}
+void swap_bound(FakeSwap& s) {
+    bound();
+    gi::actionbar_unbound(nullptr);
+    gi::set_swap_layout(kSwap);
+    gi::swap_unbound(nullptr);
+    g_swap_installs = 0;
+    g_swap_result = gi::Install::Bound;
+    gi::set_swap_installer(&swap_installer);
+    (void)s;
+    visit();
+}
+KilnHandle take_bar() {
+    KilnHandle h = 0;
+    const KilnGameInputHold bar = hold_of(KILN_GAME_HOLD_ACTIONBAR, 0);
+    check(gi::hold(client(), kOwner, &bar, &h) == KILN_OK && h, "swap: the action-bar hold");
+    visit();  // the sample that applies it
+    return h;
+}
+void drop(KilnHandle h) {
+    gi::unsubscribe(h);
+    visit();
+}
+
+void test_swap_nothing_held() {
+    FakeSwap s;
+    swap_bound(s);
+    g_watch_read = s.ctx() + 0x18;
+    g_watched_reads = 0;
+    g_writes = 0;
+    s.keys(true);
+    check(s.ask(true) && !s.ask(false), "swap: nothing held: the game's own answer");
+    KilnHandle rel = 0;
+    const KilnGameInputHold release = hold_of(0, A(S));
+    check(gi::hold(client(), kOwner, &release, &rel) == KILN_OK, "swap: a hold that does not ask for the action bar");
+    visit();
+    check(s.ask(true), "swap: it leaves the swap alone");
+    check(g_swap_installs == 0 && g_watched_reads == 0, "swap: no action-bar hold: no hook, nothing of the game's read");
+    gi::unsubscribe(rel);
+    g_watch_read = 0;
+}
+
+void test_swap_held() {
+    FakeSwap s;
+    swap_bound(s);
+    const KilnHandle h = take_bar();
+    check(g_swap_installs == 1, "swap: the first action-bar hold hooks it");
+    g_writes = 0;
+    s.keys(true);
+    check(!s.ask(true) && !s.ask(true), "swap: a held action bar keeps its page (a binding that fires at the press)");
+    s.keys(false);
+    check(!s.ask(false) && !s.ask(true), "swap: and one that fires at the release");
+    check(g_writes == 0, "swap: the game's memory is not written");
+    // a second hold hooks nothing again
+    KilnHandle other = 0;
+    const KilnGameInputHold bar = hold_of(KILN_GAME_HOLD_ACTIONBAR, 0);
+    check(gi::hold(client(), kOther, &bar, &other) == KILN_OK && g_swap_installs == 1, "swap: hooked once");
+    gi::unsubscribe(h);
+    visit();
+    check(!s.ask(true), "swap: another hold still keeps the page");
+    gi::unsubscribe(other);
+    visit();
+    s.ask(false);  // up and quiet: the press from the hold is over
+    check(s.ask(true), "swap: every hold gone: the swap works again");
+}
+
+void test_swap_release_after_hold() {
+    FakeSwap s;
+    swap_bound(s);
+    KilnHandle h = take_bar();
+    s.keys(true);  // the swap's key goes down during the hold; its action fires at the release
+    check(!s.ask(false), "swap: down during the hold");
+    drop(h);
+    check(!s.ask(false), "swap: the hold has ended, the key is still down");
+    s.keys(false);
+    check(!s.ask(true) && !s.ask(true), "swap: the release after the hold's end does not swap (it fires for 250 ms)");
+    check(!s.ask(false), "swap: the action stops firing");
+    s.keys(true);
+    check(!s.ask(false), "swap: the next press is the player's own");
+    s.keys(false);
+    check(s.ask(true), "swap: and its release swaps");
+    // released just before the hold ended, the action still firing
+    h = take_bar();
+    s.keys(true);
+    s.ask(false);
+    s.keys(false);
+    check(!s.ask(true), "swap: released inside the hold");
+    drop(h);
+    check(!s.ask(true), "swap: still firing after the hold's end: no swap");
+    check(!s.ask(false) && s.ask(true), "swap: then the game's own again");
+}
+
+void test_swap_press_across_hold() {
+    FakeSwap s;
+    swap_bound(s);
+    s.keys(true);  // down before the hold begins
+    check(!s.ask(false), "swap: no hold yet: the game's own");
+    KilnHandle h = take_bar();
+    check(!s.ask(false), "swap: held");
+    drop(h);
+    s.keys(false);
+    check(!s.ask(true), "swap: the press that was down during the hold does not swap");
+    s.ask(false);
+    // a binding that fires at the press: held down past the hold's end, it must not fire then
+    h = take_bar();
+    s.keys(true);
+    check(!s.ask(true), "swap: pressed during the hold");
+    drop(h);
+    check(!s.ask(true) && !s.ask(true), "swap: still down and not consumed after the hold: no swap");
+    s.keys(false);
+    check(!s.ask(false), "swap: up");
+    s.keys(true);
+    check(s.ask(true), "swap: a new press swaps");
+    s.keys(false);
+    s.ask(false);
+    // pressed again while the old release still fires: the new press counts
+    h = take_bar();
+    s.keys(true);
+    s.ask(false);
+    drop(h);
+    s.keys(false);
+    check(!s.ask(true), "swap: the hold's press released");
+    s.keys(true);
+    check(s.ask(true), "swap: a press that starts after the hold is the player's own, even while the action still fires");
+}
+
+void test_swap_pad_and_quiet() {
+    FakeSwap s;
+    swap_bound(s);
+    KilnHandle h = take_bar();
+    s.pad(true);
+    check(!s.ask(false), "swap: a controller's binding");
+    drop(h);
+    s.pad(false);
+    check(!s.ask(true), "swap: its release after the hold does not swap");
+    s.ask(false);
+    // a hold with no press leaves nothing behind
+    h = take_bar();
+    check(!s.ask(false), "swap: held, nothing pressed");
+    drop(h);
+    s.keys(true);
+    check(s.ask(true), "swap: the first press after it swaps at once");
+    s.keys(false);
+    // a menu: the game's gate closes, holds apply nothing, the page is the game's own (as the slot keys are)
+    h = take_bar();
+    gi::GateFacts menu = kOpen;
+    menu.playing = false;
+    gi::publish_gate(menu);
+    visit();
+    s.ask(false);
+    check(s.ask(true), "swap: a closed gate holds nothing");
+    gi::publish_gate(kOpen);
+    visit();
+    s.keys(true);
+    check(!s.ask(true), "swap: held again when the gate opens");
+    // the world ends: nothing is kept for the next one
+    gi::session_ended(3);
+    check(s.ask(true), "swap: a session's end forgets the hold and its press");
+    gi::unsubscribe(h);
+}
+
+void test_swap_unreadable_and_layout() {
+    FakeSwap s;
+    swap_bound(s);
+    const KilnHandle h = take_bar();
+    g_read_fault = true;
+    const uint64_t faults = gi::stats().faults;
+    check(!s.ask(true) && gi::stats().faults > faults, "swap: an unreadable mapper: held all the same, counted");
+    g_read_fault = false;
+    drop(h);
+
+    gi::SwapLayout l{};
+    const char* why = nullptr;
+    check(gi::swap_layout(0x18, 8, 0x118, 0x88, 8, 0x52, 0x8e, &l, &why) && l.mapper == 0x18 && l.first == 8 &&
+              l.stride == 0x118 && l.pad == 0x88 && l.down == 8 && l.action == 0x52,
+          "swap layout: client 27410447's captures");
+    struct Case { const char* text; int64_t mapper, first, stride, pad, down, action, count; };
+    const Case cases[] = {
+        {"a mapper outside its context", -1, 8, 0x118, 0x88, 8, 0x52, 0x8e},
+        {"no stride", 0x18, 8, 0, 0x88, 8, 0x52, 0x8e},
+        {"a controller block past the record", 0x18, 8, 0x118, 0x118, 8, 0x52, 0x8e},
+        {"a down byte past its block", 0x18, 8, 0x118, 0x88, 0x88, 0x52, 0x8e},
+        {"a controller's down byte past the record", 0x18, 8, 0x118, 0x110, 8, 0x52, 0x8e},
+        {"an action the mapper does not walk", 0x18, 8, 0x118, 0x88, 8, 0x8e, 0x8e},
+    };
+    for (const Case& c : cases) {
+        why = nullptr;
+        check(!gi::swap_layout(c.mapper, c.first, c.stride, c.pad, c.down, c.action, c.count, &l, &why) && why,
+              (std::string("swap layout refused: ") + c.text).c_str());
+    }
+}
+
+void test_swap_install() {
+    FakeSwap s;
+    bound();
+    gi::actionbar_unbound(nullptr);
+    const char* why = nullptr;
+    bool hooked = true;
+    check(!gi::swap_usable(&why, &hooked) && !hooked && why && std::string(why).find("client.actionbar_page") != std::string::npos,
+          "swap: a build without it says so", why ? why : "");
+    gi::set_swap_installer(&swap_installer);
+    g_swap_installs = 0;
+    KilnHandle h = take_bar();
+    check(g_swap_installs == 0, "swap: a build without it: the hold goes in, nothing is hooked");
+    drop(h);
+    gi::swap_unbound(nullptr);
+    check(gi::swap_usable(&why, &hooked) && !hooked, "swap: ready, not hooked before a hold");
+    g_swap_result = gi::Install::Again;
+    uint64_t gen = gi::generation();
+    h = take_bar();
+    check(g_swap_installs == 1 && gi::swap_usable(&why, &hooked) && !hooked, "swap: threads not checked: the hold goes in");
+    drop(h);
+    h = take_bar();
+    check(g_swap_installs == 1, "swap: not tried again within a second");
+    drop(h);
+    advance_ms(1001);
+    g_swap_result = gi::Install::Bound;
+    h = take_bar();
+    check(g_swap_installs == 2 && gi::swap_usable(&why, &hooked) && hooked && gi::generation() != gen,
+          "swap: a later hold hooks it (rows rebuilt)");
+    drop(h);
+    s.ask(false);
+
+    bound();
+    gi::actionbar_unbound(nullptr);
+    gi::swap_unbound(nullptr);
+    gi::set_swap_installer(&swap_installer);
+    g_swap_installs = 0;
+    g_swap_result = gi::Install::Failed;
+    h = take_bar();
+    check(!gi::swap_usable(&why, &hooked) && why && std::string(why) == "the swap hook was refused (a test)",
+          "swap: a failed install is final, with its reason", why ? why : "");
+    drop(h);
+    advance_ms(5000);
+    h = take_bar();
+    check(g_swap_installs == 1, "swap: not tried again");
+    drop(h);
+}
+
 void test_play_layout() {
     gi::Layout l{};
     check(gi::make_layout(play_bits(), &l) && l.down[SP] == B(9) && l.family[SP] == (B(9) | B(10) | B(11)) &&
@@ -3210,6 +3471,13 @@ int main() {
     test_hold_refusals();
     test_actionbar_install_check();
     test_holds();
+    test_swap_nothing_held();
+    test_swap_held();
+    test_swap_release_after_hold();
+    test_swap_press_across_hold();
+    test_swap_pad_and_quiet();
+    test_swap_unreadable_and_layout();
+    test_swap_install();
     test_play_layout();
     test_stick_layout();
     test_play_refusals();

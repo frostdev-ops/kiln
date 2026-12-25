@@ -288,6 +288,39 @@ void stick_refused(const char* why);  // static string: the first use's check fa
 bool install_failed();
 uint64_t generation();  // grows at every change of usable()'s answer (kiln.caps' row client.game_input)
 
+// ---- the action bar's page swap (sigdb client.actionbar_page; docs/re/game-input.md "The action bar's page") ----
+// The swap is not a selection input, so the zero above does not reach it: before it reads the selection, the game's
+// action-bar update asks its own action list for the swap's action and, when that fired, submits the other page's slot.
+// A binding fires at the press or up to 250 ms after the release, by its own rule. So a hold answers that question:
+// while a hold asks for the action bar the swap does not happen, and a binding that was down during the hold stays
+// without effect until it is up again and its action has stopped firing. A press that starts after the hold is the
+// player's own. No game memory is written.
+
+// Where a build keeps "a binding of the swap's action is down": the update's context holds the input mapper, whose
+// record of each action has a keyboard and mouse block and then a controller block.
+struct SwapLayout {
+    uint32_t mapper;  // the update's context: the input mapper
+    uint32_t first;   // the mapper: the first action's record
+    uint32_t stride;  // one record
+    uint32_t pad;     // a record: the controller's block (the keyboard and mouse's is at 0)
+    uint32_t down;    // a block: the "a binding is down" byte
+    uint32_t action;  // the game's number of ActionbarSwapPage
+};
+// The sigdb captures (client.actionbar_page) checked against each other; false with *why (a static string) set.
+bool swap_layout(int64_t mapper, int64_t first, int64_t stride, int64_t pad, int64_t down, int64_t action, int64_t count,
+                 SwapLayout* out, const char** why);
+void set_swap_layout(const SwapLayout& l);  // before the hook goes in
+// The game's question about the swap's action, `fired` its own answer: what the game goes on with. `context` is the
+// update's. The game client's thread; reads the game only while a hold asks or a press from one is not over.
+bool swap_query(uintptr_t context, bool fired, const Game& g);
+// The hook's installer, as the producer's: the first action-bar hold calls it (and again after Again). Without one, or
+// where it fails, a hold still holds the selection; the page can change.
+using SwapInstaller = Install (*)(const char** why);
+void set_swap_installer(SwapInstaller install);  // nullptr: none
+void swap_unbound(const char* why);              // static string; nullptr: the sigdb part is ready
+// The row client.actionbar_page_hold: ready (hooked at the first action-bar hold) or hooked; else *why.
+bool swap_usable(const char** why, bool* hooked);
+
 struct Stats {
     uint64_t samples;     // samples published
     uint64_t writes;      // samples whose digitalInput Kiln changed
