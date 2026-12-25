@@ -543,8 +543,6 @@
     "native/services/markers/surfaces.cpp:653-684": "void step_end(uintptr_t",
     "native/services/markers/surfaces.cpp:686-705": "// surfaces_ready, once",
     "native/services/markers/surfaces.cpp:697": "auto sub = gf::core::",
-    "native/services/players/playerstate.cpp:1533-1538": "// Client actions can",
-    "native/services/players/playerstate.cpp:1535": "auto sub = gf::gameplay",
     "native/services/players/playerstate.cpp:1587-1592": "// Client actions can",
     "native/services/players/playerstate.cpp:1589": "auto sub = gf::gameplay",
     "native/services/rules/creative.cpp:225-250": "bool read_operator(void",
