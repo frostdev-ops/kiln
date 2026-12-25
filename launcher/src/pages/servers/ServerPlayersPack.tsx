@@ -13,14 +13,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import * as api from "../../api/commands";
-import type { CrucibleShareResult, LibraryEntry, PlayersPackPart, PlayersPackPick, PlayersPackPlan } from "../../api/commands";
+import type { CrucibleShareResult, PlayersPackPart, PlayersPackPick, PlayersPackPlan } from "../../api/commands";
 import { useLibrary } from "../../api/hooks";
 import { useT } from "../../i18n";
 import { ModIcon } from "../../shell/modIcons";
 import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, fmtTime, runTask, toast } from "../../ui";
 import { LinkRows, changeWords } from "../../crucible/Share";
 import { copyText, crucibleError, useCrucibleOn } from "../../crucible/state";
-import { clientOnly, partsOf, pickPairs, type PickRow } from "./playersPack";
+import { clientOnly, countPicks, partsOf, pickPairs, togglePick } from "./playersPack";
 
 export const ppk = {
   plan: (id: string) => ["server_players_pack", id] as const,
@@ -189,7 +189,8 @@ function ModTiles({ mods, parts, onRemove }: { mods: PlayersPackPart[]; parts: M
           <li key={m.kind + ":" + m.id} className="k-pp-tile" data-testid={"players-pack-mod-" + m.id} title={m.id}>
             <ModIcon kind={m.kind} entry={{ kind: m.kind, id: m.id, version: m.version, hash: m.hash }} />
             <span className="k-pp-name">{name} <span className="k-muted">{m.version}</span></span>
-            {own.length > 0 && <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>}
+            {own.map((x) => <span key={key(x)} className="k-mod-companion-pill" title={[t("companions.pairedVersion", { version: m.version, companionVersion: x.version }),
+              x.needs === m.needs ? "" : x.needs === "players" ? t("servers.playersPack.playersOnly") : x.needs === "server" ? t("servers.playersPack.serverOnly") : ""].filter(Boolean).join(" · ")}>{t("companions.pairedBadge")}</span>)}
             {m.needs === "server" && <span className="k-badge k-tone-idle">{t("servers.playersPack.serverOnly")}</span>}
             {m.needs === "players" && <span className="k-badge k-tone-info">{t("servers.playersPack.playersOnly")}</span>}
             {onRemove && <IconButton size="s" label={t("servers.playersPack.remove", { name })} icon={<X />} onClick={() => onRemove([m, ...own])} />}
@@ -205,17 +206,11 @@ function PickDialog({ server, onServer, picks, onClose, onSave }: { server: stri
   const t = useT();
   const lib = useLibrary(null);
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState<Set<string>>(() => new Set(picks.map((p) => p.kind + "/" + p.id)));
-  const rows = useMemo(() => pickPairs(lib.data ?? [], onServer, q), [lib.data, onServer, q]);
-  const keys = (r: PickRow) => [r.entry, r.part].flatMap((e) => (e ? [e.kind + "/" + e.id] : []));
-  const toggle = (r: PickRow) => setSel((s) => {
-    const n = new Set(s);
-    const on = keys(r).some((k) => n.has(k));
-    for (const k of keys(r)) { if (on) n.delete(k); else n.add(k); }
-    return n;
-  });
-  // a pair ticked is one mod in the button's count
-  const count = sel.size - pickPairs(lib.data ?? [], onServer).filter((r) => r.part && keys(r).every((k) => sel.has(k))).length;
+  const picked = useMemo(() => new Set(picks.map((p) => p.kind + "/" + p.id)), [picks]);
+  const [sel, setSel] = useState<ReadonlySet<string>>(picked);
+  const all = useMemo(() => pickPairs(lib.data ?? [], onServer, "", picked), [lib.data, onServer, picked]);
+  const rows = useMemo(() => pickPairs(lib.data ?? [], onServer, q, picked), [lib.data, onServer, q, picked]);
+  const count = countPicks(sel, all);
   const save = () => onSave([...sel].map((k) => { const [kind, ...rest] = k.split("/"); return { kind: kind as PlayersPackPick["kind"], id: rest.join("/") }; }));
   return (
     <Modal open onClose={onClose} width={640} title={t("servers.playersPack.pickTitle", { server })}
@@ -228,15 +223,20 @@ function PickDialog({ server, onServer, picks, onClose, onSave }: { server: stri
           const e = r.entry;
           const k = e.kind + "/" + e.id;
           const v = e.versions.find((x) => !x.kept) ?? e.versions[0];
-          const on = keys(r).some((x) => sel.has(x));
+          const on = sel.has(k);
+          // the mod is in without its settings part (an earlier pick, or this button): said, and put right here
+          const partKey = r.part ? r.part.kind + "/" + r.part.id : "";
+          const partOff = on && !!r.part && !sel.has(partKey);
           const name = r.settings ? t("companions.label", { name: e.name || e.id }) : e.name || e.id;
           return (
             <li key={k}>
               <label className={"k-pp-pick-row" + (on ? " on" : "")} data-testid={"players-pack-pick-" + e.id}>
-                <input type="checkbox" className="k-check" checked={on} onChange={() => toggle(r)} />
+                <input type="checkbox" className="k-check" checked={on} onChange={() => setSel((s) => togglePick(s, r))} />
                 <ModIcon kind={e.kind} entry={v ? { kind: e.kind, id: e.id, version: v.version, hash: v.hash } : null} />
                 <span className="k-pp-name">{name} <span className="k-muted">{v?.version}</span></span>
-                {r.part && <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>}
+                {r.part && (on ? <button type="button" className={"k-mod-companion-pill" + (partOff ? " off" : "")} aria-pressed={!partOff} data-testid={"players-pack-part-" + r.part.id}
+                  onClick={() => setSel((s) => { const n = new Set(s); if (partOff) n.add(partKey); else n.delete(partKey); return n; })}>{partOff ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}</button>
+                  : <span className="k-mod-companion-pill">{t("companions.pairedBadge")}</span>)}
                 {clientOnly(e) && <span className="k-badge k-tone-info">{t("servers.playersPack.clientOnly")}</span>}
               </label>
             </li>
