@@ -1,29 +1,38 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Starts a release's Linux files in a clean older distro, with the release mounted read-only.
-#   start-test.sh RELEASE_DIR [--distro ubuntu22|arch2024] [--distribution direct|nexus] [--out EMPTY_DIR] [--wait SECONDS]
+#   start-test.sh RELEASE_DIR [--distro ubuntu22|arch2024] [--distribution direct|nexus] [--kiln-version VERSION]
+#     [--out EMPTY_DIR] [--wait SECONDS]
+# The launcher must say VERSION; without the option, the version of the release's runtime/kiln-runtime-VERSION.zip.
 # Output (owned by the caller): run.log, selftest.json, launcher.log, windows.txt, xvfb.log,
 # screen.png (or screen.xwd without ImageMagick). The output directory must be empty and outside the release.
 # ubuntu22 uses the build's digest-pinned Ubuntu base; arch2024 uses the 2024-01-01 Arch archive.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/paths.sh"
-rel="" distro=ubuntu22 distribution=direct out="" wait=25
+rel="" distro=ubuntu22 distribution=direct version="" out="" wait=25
 while (($#)); do
   case $1 in
-    --distro|--distribution|--out|--wait)
+    --distro|--distribution|--kiln-version|--out|--wait)
       (($# >= 2)) || { echo "start-test: $1 needs a value" >&2; exit 2; }
-      case $1 in --distro) distro=$2 ;; --distribution) distribution=$2 ;; --out) out=$2 ;; --wait) wait=$2 ;; esac
+      case $1 in --distro) distro=$2 ;; --distribution) distribution=$2 ;; --kiln-version) version=$2 ;; --out) out=$2 ;; --wait) wait=$2 ;; esac
       shift 2 ;;
-    -h|--help) sed -n '3,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) [[ -z $rel ]] || { echo "start-test: one release directory only" >&2; exit 2; }; rel=$1; shift ;;
   esac
 done
-[[ -d $rel/linux && $wait =~ ^[0-9]+$ ]] || { echo "usage: $0 RELEASE_DIR [--distro ubuntu22|arch2024] [--distribution direct|nexus] [--out EMPTY_DIR] [--wait SECONDS]" >&2; exit 2; }
+[[ -d $rel/linux && $wait =~ ^[0-9]+$ ]] || { echo "usage: $0 RELEASE_DIR [--distro ubuntu22|arch2024] [--distribution direct|nexus] [--kiln-version VERSION] [--out EMPTY_DIR] [--wait SECONDS]" >&2; exit 2; }
 case $distribution in direct|nexus) ;; *) echo "--distribution direct|nexus" >&2; exit 2 ;; esac
 [[ $distribution == direct || -d $rel/nexus/linux ]] || { echo "start-test: no Nexus Linux build" >&2; exit 2; }
 rel=$(realpath -e -- "$rel")
+if [[ -z $version ]]; then
+  shopt -s nullglob
+  zips=("$rel"/runtime/kiln-runtime-*.zip)
+  shopt -u nullglob
+  ((${#zips[@]} == 1)) || { echo "start-test: --kiln-version VERSION (no single runtime/kiln-runtime-VERSION.zip to read it from)" >&2; exit 2; }
+  version=${zips[0]##*/kiln-runtime-} version=${version%.zip}
+fi
 default_out=start-test-$distro
 [[ $distribution == direct ]] || default_out+=-nexus
 out=$(realpath -m -- "${out:-$default_out}")
@@ -68,7 +77,7 @@ fi
 if ((code == 0)); then
   # Validate compiled metadata against the host release environment, just like AppImage and Wine checks.
   source "$here/../checks.sh"
-  ck_report "$out/selftest.json" "$distribution" || code=1
+  ck_report "$out/selftest.json" "$distribution" "$version" || code=1
 fi
 echo "start-test: $distro/$distribution: results in $out"
 exit "$code"

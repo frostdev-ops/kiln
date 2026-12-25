@@ -385,7 +385,8 @@ launcher executable; plugin panic-path strings are an additional absence check, 
 optimized direct build. The deb's control fields and files (both builds); the rpm's files;
 `kilnctl bundle verify`; the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
-(the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine; every Linux ELF file (the
+(the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine (`kilnctl` and every `--selftest` report must
+name this release: the version is linked into each program's main, so a stale one shows here); every Linux ELF file (the
 AppImage unpacked with unsquashfs, the deb's and rpm's files, kilnctl, kiln, and nested zip/tar/compressed archives) needing no
 glibc requirement above 2.35 (`objdump -p` version references, including ABI markers; definitions do not count;
 `release.py glibc`, see "Linux builds"); kilnctl, kiln and the
@@ -671,7 +672,8 @@ cannot be inspected or exceeds the nesting limit (32). Source, Windows and updat
   `--version` on the bare image, unpacks the AppImage with `--appimage-extract`, lists the libraries it expects from
   the system (X11, xcb, EGL/GLX, gbm, drm, wayland-client, fontconfig, freetype, harfbuzz, fribidi, expat: what every
   desktop has and AppImages leave out), installs a minimal desktop (Xvfb, Mesa, fontconfig, a font, dbus), runs
-  `--selftest` as a normal user (`--distribution nexus` selects the Nexus AppImage and checks its report), then the
+  `--selftest` as a normal user (`--distribution nexus` selects the Nexus AppImage and checks its report; the version the
+  report must name is the one of `runtime/kiln-runtime-<version>.zip`, or `--kiln-version`), then the
   launcher itself on the Xvfb display, and saves a screenshot (`screen.png`),
   the window tree and the launcher's log in `--out` (default `./start-test-<distro>`). The release is mounted read-only;
   `--out` must be empty and outside it and is never recursively deleted. All results belong to the caller (mode 700
