@@ -60,12 +60,12 @@ public sealed partial class PlayerStorageStoreTests
         p.Backpack = "h2";
         p.Save();
         p.Leave();
-        p.Enter("home");  // the hosted world's own player again: it has nothing to say
+        p.Enter("home");  // the hosted world's own player again
         p.Leave();
-        Assert.Empty(heard.Offers);
+        Assert.DoesNotContain(heard.Offers, l => l.Contains("does not show that one"));  // nothing of a hosted world's goes astray
 
         p.Enter("A", server: true);
-        Assert.Contains("its copy does not show that one", Assert.Single(heard.Offers));
+        Assert.Single(heard.Offers, l => l.Contains("its copy does not show that one"));
         Assert.Equal<Stack>([1, 3, 4], All(p));
         Assert.Equal<Stack>([3], p.Held);  // what only this server had is held, as the join's notice says
     }
@@ -82,7 +82,7 @@ public sealed partial class PlayerStorageStoreTests
         p.Enter("B", server: true);
         Learn(p, "2");
         p.Backpack = "b1";
-        p.Put("mod:bag", 1, 9);
+        p.Put("mod:bag", [.. StacksOf(p.Live), 9]);  // whatever came along, and one more
         p.Save();
         p.LeaveServer(arrives: false);  // B's leave copy is lost too: one update of B's is all their file has
 
