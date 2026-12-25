@@ -603,6 +603,17 @@
           "joinedClient": "serverOnly"
         }
       }
+    },
+    "airJumpsUsed": {
+      "type": "int",
+      "min": 0,
+      "max": 250,
+      "ops": "number",
+      "save": "session",
+      "replicates": "game",
+      "doc": "How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the ground does not count). Read any time. A write sets it: less gives jumps back, more takes them away (rules.airJumps says how many there are). The game clears it on the ground, and a write there changes nothing. New in 1.0, not yet seen in a running game.",
+      "state": "proven",
+      "joinedClient": "serverOnly"
     }
   },
   "actions": {

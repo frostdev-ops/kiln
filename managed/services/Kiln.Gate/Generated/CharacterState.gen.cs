@@ -100,6 +100,18 @@ public static class CharacterState
     public static readonly global::Kiln.GateField<double> OutsideCountdown = new("playerState", "outsideCountdown");
     /// <summary>What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it). A hold changes it only while such a fall is pending, inside the game's step, and never makes one; max 0 = no fall damage. It takes holds only. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
     public static readonly global::Kiln.GateField<double> PendingFallDamage = new("playerState", "pendingFallDamage");
+    /// <summary>The <c>rootMotionScale</c> fields.</summary>
+    public static class RootMotionScale
+    {
+        /// <summary>How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. Read without a hold: 1, or what the running animation asks for. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> X = new("playerState", "rootMotionScale.x");
+        /// <summary>How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at all. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Y = new("playerState", "rootMotionScale.y");
+        /// <summary>How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the animation was made, 0 = not at all, 2 = twice as far. A hold applies inside the game's animation step and the game's own number is put back right after, so it takes holds only and is never saved. New in 1.0, not yet seen in a running game. (holds pin, min, max, range (inline); held inside the game's step only)</summary>
+        public static readonly global::Kiln.GateField<double> Z = new("playerState", "rootMotionScale.z");
+    }
+    /// <summary>How many of the character's jumps in the air it has used since it last stood on the ground (0: none; a jump from the ground does not count). Read any time. A write sets it: less gives jumps back, more takes them away (rules.airJumps says how many there are). The game clears it on the ground, and a write there changes nothing. New in 1.0, not yet seen in a running game.</summary>
+    public static readonly global::Kiln.GateField<int> AirJumpsUsed = new("playerState", "airJumpsUsed");
     /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The receipt has only the values read after the change: none of them when the character left first. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction AddExperience(global::Kiln.GateKey key, long amount, long? source = null)
     {

@@ -9073,6 +9073,19 @@
           "inStep": true,
           "save": "session",
           "replicates": "kiln"
+        },
+        "airJumpsUsed": {
+          "id": 44,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 250,
+          "save": "session",
+          "replicates": "game"
         }
       },
       "retired": {},
@@ -42500,6 +42513,24 @@
             "ignoreWaterSourceLimit",
             "ignoreTameAnimalLimit"
           ]
+        },
+        "airJumpSpeed": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 1.7976931348623157e+308
+        },
+        "airJumps": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 2147483647
         },
         "buildCost": {
           "kind": "float",
