@@ -310,6 +310,8 @@ def run(pipe, a):
             with tempfile.TemporaryDirectory(prefix="pipe-known-") as scratch:
                 checked = known.find(l, built, pipe.Store(pipe.places()[0]), run_folders(pipe), scratch)
             pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")
+            if not any(known.made_it(r["steps"]) for r in checked):
+                pipe.say("NOTE     no run of pipe is known that made this folder: what is signed in it is as good as the machine that built it")
             before = full_check(pipe, l, built, version)
             mine = {}
             if data["build"]:
@@ -422,8 +424,12 @@ def holds(l):
     return ask
 
 
-def asks(pipe, l, target):
+def asks(pipe, l, target, steps):
     """What the engine asks while it builds a release. Stops before the first step when a place names another version: that costs the whole build later."""
+    effect = next((s.name for s in steps if s.kind == "effect"), "")
+    if l.tree.dirty and effect:
+        raise PipeError(f"the checkout has changes that are in no commit, and {effect} signs or delivers what is built here: commit them first. "
+                        f"What only builds goes without: pipe run {target} --ahead, or --only STEP")
     runs = runs_.Runs(pipe.places()[1])
     print("\n".join(before_build(l, runs)))
     faults = faults_of(l.tree, l.release["version"])

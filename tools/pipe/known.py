@@ -20,6 +20,11 @@ from formats import PipeError
 WHOLE = ("release-checks", "release-gate")   # what looks at a finished folder
 
 
+def made_it(steps):
+    """Did a run with these steps (its plan's, or its rows) make the folder that it looked at?"""
+    return any(s["kind"] in ("pack", "effect") for s in steps)
+
+
 def again(steps, tree, folders, rows, who):
     """Every key once more, by hashing alone. steps: dependencies first; rows: {step: its row in a receipt}; who: what has the rows, for the
     messages. -> (what is wrong, the steps whose key could not be worked out since a value of a machine is in it)"""
@@ -101,12 +106,19 @@ def stored(store, rows):
     return bad, read, absent
 
 
+def accepts(tree):
+    """The [[accept]] tables of the release that a commit is made for."""
+    version = release.newest(tree.files)
+    return release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version)["accept"] if version else []
+
+
 def find(l, built, store, places, scratch):
     """The newest whole green run of each of WHOLE on exactly the files of the release folder: [{"run", "target", "commit", "steps": [rows]}],
     one alone when one run has it all. Raises, with what the runs that came nearest lack. places: the folders with runs, of this machine and
     of the door."""
     folder, git, seen = l.folders["release"], ["git", "-C", l.tree.repo], {}
     folder.hash(sorted(folder.files))
+    here = accepts(l.tree)
 
     def within(old, new):
         return subprocess.run([*git, "merge-base", "--is-ancestor", old, new], capture_output=True, env=l.tree.env).returncode == 0
@@ -117,7 +129,7 @@ def find(l, built, store, places, scratch):
             tree = keys.Tree.at(l.tree.repo, commit, f"{scratch}/{commit[:12]}")
             version = release.newest(tree.files)
             data = release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version) if version else {"build": {}}
-            seen[commit] = tree, graphs.load(tree, {"release": folder}), release.build_values(data) if data["build"] else None
+            seen[commit] = tree, graphs.load(tree, {"release": folder}), release.build_values(data) if data["build"] else None, accepts(tree)
         return seen[commit]
 
     def lacks(run, p, target, now):
@@ -133,12 +145,17 @@ def find(l, built, store, places, scratch):
             return f"its answer is {answer}", None
         if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
             return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout", None
-        tree, graph, values = at(p["commit"])
+        tree, graph, values, then = at(p["commit"])
         whole = p["target"] in graph.targets and p["target"] != target   # a run that made the folder too: every step that made it counts
+        if whole and made_it(p["steps"]) and p.get("trust") != "release":
+            return "it made the folder with what any run on that machine may have left in its store, not in the lane of releases (PIPE_TRUST=release, as the door sets it)", None
         steps = graph.wanted(p["target"] if whole else target)
         rows = rows_of(run, store, steps, values)
         if not whole:
             rows = {s.name: rows[s.name] for s in steps if s.name in rows}
+        over = next((n for n, r in rows.items() if r["accepted"] and r["accepted"]["by"] == release.BY_DATA and any(x not in here for x in then if x["check"] == n)), None)
+        if over:
+            return f"{over} was accepted there by an [[accept]] that this checkout's data file has no more", None
         outside = next((n for n, r in rows.items() if r["image"] and r["image"].startswith("unsealed:")), None)
         if outside:
             return f"{outside} was built outside the build image", None

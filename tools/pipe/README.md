@@ -258,7 +258,8 @@ whole when no step used it for two weeks, or the one unused for longest while al
 `part/` belongs to the labs.
 
 `PIPE_TRUST=release`, set by the door for a release, uses `rec.release/` and `cache.release/`: a release takes only results that releases
-made. Every other run may read those too, and writes beside them. The blobs are one set, since each is checked by its hash.
+made. Every other run may read those too, and writes beside them. The blobs are one set, since each is checked by its hash. The run's plan says so
+(`trust`), and a folder that a run made outside this lane is not released.
 
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
 miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
@@ -324,7 +325,7 @@ ends the run (`BROKEN`). `pipe run release-checks --input release=DIR` looks at 
 What such a run builds is the release of the newest data file. Its `[build]` table and its version are all that the steps learn about it
 (`release.build_values`: `KILN_RELEASE_NAME`, `KILN_NEXUS_ENABLED`, …; a step names what it reads in `env`). The engine sets these and nothing of the machine's
 own, so every machine of the run has the same keys, and anyone with the commit can work them out again. Before the first step it wants the data file, the notes
-and every place that names the version in order; it asks for the hold before every step, and `[[accept]]` counts as when publishing. `pipe plan release` shows
+and every place that names the version in order; it signs and delivers nothing of a checkout with changes that are in no commit, asks for the hold before every step, and `[[accept]]` counts as when publishing. `pipe plan release` shows
 all that with the open sign-offs, and says `NOT A FRESH MACHINE` when a commit that is not in this release, or an uncommitted change, has run there before.
 
 ## Several machines
@@ -441,7 +442,8 @@ pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=D
 1. **`pipe run release:VERSION`** takes the folders from `build.to`/VERSION or, if they are not there, lets `build.start` build them: that is the target `release`, on
    this machine or, through a door, on others ("A run that makes the folder itself"). Then it asks whether a whole green run of `release-checks` and one of
    `release-gate` (the labs) saw exactly this content; a run of `release` is both (`known.py`): it works out the key of every step of that run again, from the run's commit
-   and the hashes of the files as they are now. One changed byte, one file more, a check that was left out, that came later, or that is red and not accepted: refused. The runs
+   and the hashes of the files as they are now. One changed byte, one file more, a check that was left out, that came later, or that is red and not accepted: refused.
+   So is a run whose `[[accept]]` this checkout's data file has no more. For a folder that no known run made it says so, and goes on. The runs
    of this machine count, and those in `build.runs`. By hand: `pipe run release-checks --input release=DIR`, and the same with `release-gate`. Then come `pc-checks` (what only the machine that signs can look at: that every signature is one of its own,
    and the search for its real secrets) and `publish-checks`, the receipt, and `publish-ready`: the closing commits (made, not pushed), the draft on
    GitHub, the download folder under a hidden name, the site staged, the Nexus texts and archives, and what was out before (for undo). HEAD must be the commit that was built
@@ -478,6 +480,7 @@ name this release. It says what it can't take back, and ends with 2 when the bui
 
 **Exceptions** name one check, one file, one finding in the check's own words, and a reason. Anything else that the check finds in that file is red as before, and so are the same words
 a second time. `pipe accept STEP --release VERSION --reason "…"` writes one for each thing that a red check found. Read them before you commit them.
+What one red try found and the next one did not has to be in a line too. A check that was cut off, crashed, or was red once without a finding is never accepted this way.
 
 **In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`

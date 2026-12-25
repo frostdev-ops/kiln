@@ -237,6 +237,26 @@ class Made(MadeUp):
         self.commit()
         self.assertIn("accepted zip: it is known", self.pipe("run", "release", want=0).stdout)
 
+    def test_nothing_is_signed_that_is_in_no_commit(self):
+        self.write("run/sign.sh", '#!/bin/sh\n[ "$1" ] || echo x >"$PIPE_OUT/signed"\n')
+        self.steps(STEPS.replace('"make-rest", "checks"]', '"make-rest", "checks", "sign"]') + """
+[step.sign]
+run = "run/sign.sh"
+verify = "run/sign.sh look"
+why = "signed"
+kind = "effect"
+deps = ["make-zip"]
+out = ["signed"]
+""")
+        self.commit()
+        self.write("src/setup.txt", "not committed\n")
+        out = self.pipe("run", "release", want=4).stdout
+        self.assertIn("the checkout has changes that are in no commit, and sign signs or delivers", out)
+        self.assertFalse(os.path.exists(self.runs), "nothing was begun")
+        self.pipe("run", "release", "--ahead", want=0)
+        self.commit()
+        self.pipe("run", "release", "--cores", "4", want=0)
+
     def test_the_plan_says_when_the_machine_is_not_fresh(self):
         self.assertIn("a fresh machine, as far as", self.pipe("plan", "release", want=0).stdout)
         self.git("checkout", "-q", "-b", "other")

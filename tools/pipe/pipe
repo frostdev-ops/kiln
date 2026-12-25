@@ -357,8 +357,9 @@ def cmd_run(a):
         return publish.run(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     with Loaded(a.input, a.stages, target=a.target) as l:
-        publish.by_hand(l.graph, pick(l, a.target, a.only, a.anew, a.ahead))
-        asks = publish.asks(sys.modules[__name__], l, a.target) if l.release and not a.cold else publish.accepted(sys.modules[__name__], l, a.target)
+        steps = pick(l, a.target, a.only, a.anew, a.ahead)
+        publish.by_hand(l.graph, steps)
+        asks = publish.asks(sys.modules[__name__], l, a.target, steps) if l.release and not a.cold else publish.accepted(sys.modules[__name__], l, a.target)
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post,
                      early_cores=a.early_cores, **asks)[0]
 
@@ -434,6 +435,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
         inputs = plans.hash_inputs(steps, l.folders, threads)
     identity = [target, sorted(only), fresh, l.tree.commit, l.tree.tree, inputs]
     identity += [w for w, there in (("cold", proof), ("ahead", ahead)) if there] + [f"anew {n}" for n in sorted(anew)] + ([more] if more is not None else [])
+    identity += [f"trust {store.trust}"] if store.trust else []   # what a release's lane made is no answer for the other one, nor the other way round
     fresh = fresh or proof
     looks = plans.make(l.graph, target, can, l.tree, l.folders, store, machine, fresh, anew=anew, shared=door and door.shared,
                        times=door and door.times(steps, machine.cls))
@@ -449,6 +451,8 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
             "began": formats.now(), "forecast_s": round(looks.seconds, 1), "steps": rows(steps)}
     if base:
         plan["base"] = list(base)
+    if store.trust:
+        plan["trust"] = store.trust
     if l.stages:
         plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False) for s in steps], machine)[0], 1))
 

@@ -90,6 +90,24 @@ class Hooks(SmallBuild):
         code, _, _ = self.start("x", excuse=lambda *_: None)
         self.assertEqual(1, code)
 
+    def test_what_only_one_of_two_red_tries_found(self):
+        """Nobody accepts what they were not asked about: a finding of the first try, a check that was cut off, a red try without a word."""
+        say = """echo '{"findings": [%s]}' >"$PIPE_REPORT"\n"""
+        a, b = ('{"file": "%s.so", "message": "too new"}' % x for x in "ab")
+        first = f'[ -e "{self.home}/first" ] || {{ touch "{self.home}/first"; %s }}\n'
+        for body, want, more in ((first % (say % f"{a}, {b}" + "exit 1;") + say % a + "exit 1\n", ["a.so", "b.so"], ""),
+                                 (first % "exit 1;" + say % a + "exit 1\n", [], ""),
+                                 (say % a + "sleep 30\n", [], "limit_s = 1"),
+                                 (say % a + "exit 139\n", [], "")):
+            with self.subTest(body):
+                if os.path.exists(f"{self.home}/first"):
+                    os.unlink(f"{self.home}/first")
+                self.one(body, more)
+                asked = []
+                self.start("x", excuse=lambda _, findings: asked.append(sorted(f["file"] for f in findings)))
+                self.assertEqual([want], asked)
+                self.assertIn("a.so", {f.get("file") for f in self.result("x")["findings"]})
+
     def test_two_runs_of_the_same_files_told_apart(self):
         names = {self.start("unit", more=m)[1].name for m in ("a", "b")}
         self.assertEqual(2, len({n.rpartition("-")[0] for n in names}))

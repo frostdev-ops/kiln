@@ -1102,8 +1102,12 @@ class Engine:
         if verdict == "PASS" and before and before["verdict"] in ("FAIL", "UNSURE"):  # a person started it again: not for this engine to judge, but to say
             message = f"{RED_BEFORE}: {before['verdict']}, {before['began']} on {before['machine']}"
         findings = list(report.get("findings", []))
-        if verdict == "UNSURE":  # the green try found nothing: what was red before it is what a person has to look at
-            findings += [f for x in t.tries if x is not tried and x["verdict"] == "FAIL" for f in x["report"].get("findings", []) if f not in findings]
+        red = [tried, *(x for x in t.tries if x is not tried and x["verdict"] == "FAIL")]
+        for f in [f for x in red[1:] for f in x["report"].get("findings", [])] if verdict in ("UNSURE", "FAIL") else ():
+            if f not in findings:   # what one red try found and another did not is there all the same, and a person has to look at it
+                findings.append(f)
+        # whoever accepted these findings accepts nothing that was cut off before it could tell all, and no red try that says nothing
+        told = list(findings) if all(x["why"] == "exit" and (x["exit"] or 0) < 128 and x["report"].get("findings") for x in red) else []
         if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) and not any(f["message"] == message for f in findings):
             findings = [{"message": message}, *findings]
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}
@@ -1127,7 +1131,7 @@ class Engine:
             self.run.forget_tries(s.name)
         self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) else "") +
                  (f"  (on {tried['machine']})" if "machine" in tried else ""))
-        why = self.excuse(r, report.get("findings", [])) if verdict in ("FAIL", "UNSURE") else None
+        why = self.excuse(r, told) if verdict in ("FAIL", "UNSURE") else None
         if why:
             self.run.note_accept(s.name, r["key"], why["reason"], why["by"])
             self.say(f"accepted {s.name}: {why['reason']} ({why['by']})")

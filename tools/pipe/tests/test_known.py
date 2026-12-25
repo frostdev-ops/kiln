@@ -73,6 +73,35 @@ class Refused(unittest.TestCase):
         self.w.check_whole(targets=("both",))
         self.assertRegex(self.asked("checked as a whole", 0), r"(?m)^checked as a whole: both-[0-9a-f]{8}-1$")
 
+    def test_a_folder_made_outside_the_lane_of_releases(self):
+        """What it took from the store there may have been left by a branch that nobody read."""
+        for path, more in (("pipeline/steps.toml", '[step.made]\nrun = "pipeline/run/check-cli.sh"\nwhy = "a part"\nkind = "pack"\n'),
+                           ("pipeline/checks/release.toml", '[target.both]\nwhy = "both"\nsteps = ["made", "release-checks", "release-gate"]\n')):
+            self.commit_after(path, read(f"{self.w.kiln}/{path}") + more)
+        names = set()
+        for lane, why in (("", "it made the folder with what any run on that machine may have left in its store, not in the lane of releases"),
+                          ("release", "made was built outside the build image")):   # that is the next question
+            r = self.w.pipe("run", "both", "--input", f"release={self.w.release}", PIPE_TRUST=lane, PIPE_SEAL="none")
+            self.assertEqual(0, r.code, r.out)
+            names.add(r.out.split("  run ", 1)[1].split()[0])
+            self.assertIn(why, self.asked(NONE))
+        self.assertEqual(2, len(names), "the answer of one lane is none in the other")
+
+    def test_an_accept_that_was_taken_back(self):
+        data = f"docs/kiln/release-notes/{V}.toml"
+        was = read(f"{self.w.kiln}/{data}")
+        self.commit_after("pipeline/run/check-cli.sh", """#!/bin/sh
+echo '{"findings": [{"file": "kiln", "message": "too new"}]}' >"$PIPE_REPORT"
+exit 1
+""")
+        lines = "".join(f'\n[[accept]]\ncheck = "{c}"\nfile = "kiln"\nfinding = "too new"\nreason = "known"\n'
+                        for c in ("check-cli", f"check-each/kiln-runtime-{V}", f"check-each/kiln-server-{V}"))
+        self.commit_after(data, was + lines)
+        self.w.check_whole()
+        self.asked("checked as a whole", 0)
+        self.commit_after(data, was)
+        self.assertIn("check-cli was accepted there by an [[accept]] that this checkout's data file has no more", self.asked(NONE))
+
     def test_a_file_more_and_a_mode(self):
         self.w.check_whole()
         more = f"{self.w.release}/sdk/more.txt"
