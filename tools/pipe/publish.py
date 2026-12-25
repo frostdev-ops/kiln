@@ -468,7 +468,7 @@ def write_receipt(pipe, l, checked, state, version, data, built):
     signed = {p for p, *_ in rows["release"]}
     notes = l.tree.read(release.notes_path(version))
     done = checked.pop(CHECKS)
-    here, steps = ([known.public(r) for r in known.rows_of(x, store).values()] for x in (checked.pop(HERE), done))
+    here, steps = ([known.public(r) for r in known.rows_of(x, store, l.graph.steps.values()).values()] for x in (checked.pop(HERE), done))
     ground = next(o for o in done.result("publish-ground")["outputs"] if o["path"] == "ground.json")
     new = {"schema": release.SCHEMA, "kind": "kiln-release-receipt", "version": version, "made": formats.now(), "day": release.new_york_day(),
            "commit": built, "top": l.tree.commit, "tree": l.tree.tree, "api": data["api"], "release": data,

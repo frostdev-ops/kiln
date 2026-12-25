@@ -28,12 +28,15 @@ def again(steps, tree, folders, rows, who):
             bad.append(f"{s.name}: the commit has this {'check' if s.kind == 'check' else 'step'}, {who} does not")
         elif [d for d in s.deps if d not in digests]:
             bad.append(f"{s.name}: what it depends on is not in {who}")
+        elif {d for d, _ in s.takes} - set(row["takes"]):
+            bad.append(f"{s.name}: {who} does not say what it took of {min({d for d, _ in s.takes} - set(row['takes']))}")
         else:
             digests[s.name] = row["digest"]
             if row["env"] is None:
                 untold.append(s.name)
             else:
-                key = keys.key_of(keys.material(s, tree, folders, digests, image=row["image"], env=row["env"]))
+                part = {d: row["takes"][d] for d, _ in s.takes}
+                key = keys.key_of(keys.material(s, tree, folders, {**digests, **part}, image=row["image"], env=row["env"]))
                 if key != row["key"]:
                     bad.append(f"{s.name}: its inputs give the key {key[:12]}, {who} says {row['key'][:12]}")
             if row["verdict"] != "PASS" and not row["accepted"]:
@@ -41,9 +44,9 @@ def again(steps, tree, folders, rows, who):
     return bad + [f"{name}: {who} has it, the commit does not" for name in rows], untold
 
 
-def row(r, kind, env, accepted):
-    """One step as a receipt lists it."""
-    return {"step": r["step"], "kind": kind, "key": r["key"], "digest": r["digest"], "verdict": r["verdict"], "class": r["class"], "image": r["image"],
+def row(r, kind, env, accepted, takes):
+    """One step as a receipt lists it. takes: {dep: digest} where it reads only a part of what that one left (deps = ["STEP:bin/*"])."""
+    return {"step": r["step"], "kind": kind, "key": r["key"], "digest": r["digest"], "takes": takes, "verdict": r["verdict"], "class": r["class"], "image": r["image"],
             "env": env, "began": r["began"], "wall_s": r["wall_s"],
             "built": r["reused_from"] is None, "reused_from": r["reused_from"] and {k: r["reused_from"][k] for k in ("commit", "began")},
             "accepted": accepted and {"reason": accepted["reason"], "by": accepted["by"]}}
@@ -64,16 +67,18 @@ def material(store, key):
 
 
 def rows_of(run, store, steps=(), values=None):
-    """{step: row} of a run that has ended. Its environment is what the store of this machine says, else what a release's data file gives these
+    """{step: row} of a run that has ended. steps: those of its commit's graph. Its environment is what the store of this machine says, else what a release's data file gives these
     steps (values: release.build_values), else None."""
-    out, of = {}, {s.name: s.env for s in steps}
+    out, of, takes = {}, {s.name: s.env for s in steps}, {s.name: s for s in steps if s.takes}
     accepted = {(e["step"], e["key"]): e for e in run.events() if e["ev"] == "accept"}   # the door brings the journal, not accept.jsonl
     for s in report.state(run)["steps"]:
         r = run.result(s["step"])
         if r:
             m = material(store, r["key"])
             env = m["env"] if m else {n: values.get(n) for n in of.get(s["step"], ())} if values is not None else {} if of.get(s["step"]) == () else None
-            out[s["step"]] = row(r, s["kind"], env, s.get("accepted") or accepted.get((s["step"], r["key"])))
+            left = {d: run.result(d) for d, _ in takes[s["step"]].takes} if s["step"] in takes else {}
+            part = {d: keys.part(takes[s["step"]], d, x)["digest"] for d, x in left.items() if x}
+            out[s["step"]] = row(r, s["kind"], env, s.get("accepted") or accepted.get((s["step"], r["key"])), part)
     return out
 
 

@@ -463,7 +463,8 @@ and only looks while a go runs. A new step also needs its line in a target of `p
 
 The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, pc-checks, files, inputs}`. `checked` is `{run, target, commit, steps}`:
 the run that saw the folder whole; if that run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
-the data file; `go` says who may say go; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`
+the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
+another's outputs), each row of `files` and `inputs.NAME`
 `path mode sha256 size`. No machine, folder, address or person is in it: it goes to GitHub and into the download folder. So a step whose environment holds a path of the machine has `env = null`.
 `pipe prove` works out every other key again from the two commits and the receipt, says how many it takes as said, and reads again what this store still has of the steps that made the folder. A reason given to `pipe accept` is in it, word for word.
 
