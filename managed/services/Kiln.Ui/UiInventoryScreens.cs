@@ -359,6 +359,17 @@ internal static unsafe class UiInventoryScreens
                 if (p.Owner == null && side == InventoryPanelSide.Left && strip >= c.Narrowest) w = Math.Min(w, strip);
                 used.TryGetValue(side, out u);
                 (x, y) = DockCharacter(side, focus.Y, w, u, ui.Width, ui.Height, scale, c.Left, c.Right, EquipmentPanel.Drawn);
+                if (side == InventoryPanelSide.Left && EquipmentBoxes.Current != null)
+                {
+                    // the slot boxes stand on that side too: the panel stays off them
+                    EquipmentBoxes.PanelBeside(ui.FrameNumber);
+                    if (EquipmentBoxes.Drawn is { } boxes)
+                    {
+                        (y, var room) = EquipmentBoxes.KeepOff(x, y, w, ui.Height, scale, boxes, ref u);
+                        var cap = UiNative.WindowConstraintsSlot;
+                        if (room > 0 && cap != null) cap(w, 0, w, room);
+                    }
+                }
             }
             else
             {

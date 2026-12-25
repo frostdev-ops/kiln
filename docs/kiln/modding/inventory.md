@@ -691,7 +691,8 @@ items themselves (`InstanceData`), and build a fresh set from what the player ha
 ## Extra equipment slots
 
 Use `Items.RegisterEquipmentSlot` for one item the player wears, such as a charm or a second ring. Kiln draws
-the slot on the Character tab and shows matching backpack items below it. The server mod declares the slot once
+the slot on the Character tab: in a panel with the matching backpack items below it, or, for a player who uses the
+full-screen Equipment Manager, as a box beside the game's own. The server mod declares the slot once
 during `OnLoad`. Here `charm` is the `ItemId` supplied by your mod's item definition.
 
 ```csharp
@@ -745,6 +746,12 @@ private void RegisterCharm(ItemId charm)
 - Players can choose the full-screen Equipment Manager instead of this panel ([the player's setting](../ui.md#the-players-setting),
   off by default). It shows the same slots in the same order and asks the server for the same moves, so your mod does
   nothing extra for it.
+- With the Equipment Manager on, the Character page has a box for each slot, the size of the game's own, on the game's
+  slot grid left of its tool and ring slots. A box shows what is worn, or your empty slot's icon. A click, or A on a
+  controller (press the right stick first), opens the full-screen page at that slot, and closing it comes back to the box.
+  A right-click takes the item off. Where the window has room for fewer boxes than there are slots, the last one says how
+  many more there are and opens the page. On a game UI drawn too large for any box, or whose size Kiln cannot read, there
+  is none, and the page's button and key still open it. A box makes way for the game's item tooltip.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
   `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 32 player storages and
   takes one 8-slot page of the 1024 slots all mods' storages share (128 pages; the Character sheet displays up to 32

@@ -1002,7 +1002,8 @@ EntityId target = Ui.Screens.Current.Target;           // the same entity on any
 **Which screens.** Backpack: the backpack screen, or the in-game menu while it draws the player's slots (not its crafting
 tab, map or journal). That includes the menu's Character tab when the menu was opened on another one: a left or right
 panel then stands beside the game's whole Character page (left of it, on a wide screen right of its stats box), so it does
-not cover the page's buttons and numbers, and under Kiln's extra-equipment panel where the strip holds only one. Chest: a storage chest (HUD StorageChest) and the commerce-product chest that uses the same screen.
+not cover the page's buttons and numbers, and under Kiln's extra-equipment panel where the strip holds only one (with the
+Full-screen Equipment Manager on, clear of its boxes for modded slots). Chest: a storage chest (HUD StorageChest) and the commerce-product chest that uses the same screen.
 Not: stations and factories (use `Ui.Crafting.AddPanel` with `AtFactories`), loot chests, the play view, any other screen.
 
 **The chest's entity.** `InventoryScreen.Container` is the entity the game's chest screen reads the other inventory from
@@ -1508,10 +1509,11 @@ changes (checked every 2 seconds), so a change in the launcher shows while the g
 - With `look: "theme"` and no such theme offered (its mod is not loaded, or not yet), the game look is used; the setting
   stays, and the theme shows once its mod offers it.
 - `equipment_manager` (**Settings > Kiln > Full-screen Equipment Manager**) opens the [extra equipment slots](modding/inventory.md#extra-equipment-slots)
-  of mods on a full-screen page: with the **Equipment** button in the game's menu or in Kiln's, or in play with F8 (change it
-  on the **Keys** page). Off, the slots stay on the Character page and F8 is free. It changes at once, without a restart. If
-  something it needs is missing on a game build, Kiln says so in kiln.log and on the Capabilities page
-  (`ui.equipment_manager`), and the Character page keeps the slots.
+  of mods on a full-screen page: with the **Equipment** button in the game's menu or in Kiln's, in play with F8 (change it
+  on the **Keys** page), or with a click on the box the Character page then has for each slot. Off, the slots are in a
+  panel on the Character page and F8 is free. It changes at once, without a restart. If something it needs is missing on a
+  game build, Kiln says so in kiln.log and on the Capabilities page (`ui.equipment_manager`), and the Character page keeps
+  the panel.
 - Only the top-level `ui` section is read (not a `client` section). A missing section or key is the default above; a value
   out of range is clamped, an unknown `look` is `game` (kiln.log says so).
 

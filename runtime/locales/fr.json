@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "Clic droit pour retirer.",
+    "more_slots": "Autres emplacements : {0}",
+    "reach_slots": "Cliquez avec le stick droit pour atteindre ces emplacements."
+  },
   "toolspage": {
     "community_functions": "Fonctions communautaires · hooks actifs",
     "function_off": "Indisponible",

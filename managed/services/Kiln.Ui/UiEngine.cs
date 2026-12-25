@@ -629,7 +629,7 @@ internal static unsafe partial class UiEngine
     {
         uint n;
         lock (Lock) n = (uint)(_windows.Count(w => w.Open && w.Options.Interactive) + _screens.Count(s => s.IsOpen && !s.Disposed));
-        return n + Ui.Crafting.FocusCapture + EquipmentPanel.Capture;  // a crafting panel given the keyboard and the controller (UiPanelFocus.cs)
+        return n + Ui.Crafting.FocusCapture + EquipmentPanel.Capture + EquipmentBoxes.Capture;  // a crafting panel given the keyboard and the controller (UiPanelFocus.cs)
     }
 
     /// <summary>Drops every toast (the UI preview between its plates).</summary>
@@ -787,8 +787,8 @@ internal static unsafe partial class UiEngine
         demand += ConfirmPanel.Demand;  // a question held by Kiln's confirmation: a frame answers it when its surface is gone
         if (CommandBrowser.Pending.Active) demand++;
         var overlay = EquipmentOverlayHost.Demand;
-        demand += overlay + EquipmentPanel.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
-        var hover = overlay + EquipmentPanel.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
+        demand += overlay + EquipmentPanel.Demand + EquipmentBoxes.Demand + (uint)(Ui.Crafting.VisiblePanels + UiInventoryScreens.VisiblePanels);
+        var hover = overlay + EquipmentPanel.Demand + EquipmentBoxes.Demand + (uint)(Ui.Crafting.InteractivePanels + UiInventoryScreens.InteractivePanels);
         if (hover != _lastHover && UiNative.HasGameUi)
         {
             _lastHover = hover;
@@ -881,6 +881,7 @@ internal static unsafe partial class UiEngine
         DrawWindows(ui, windows);
         Ui.Crafting.DrawPanels(ui);
         EquipmentPanel.Draw(ui);
+        EquipmentBoxes.Draw(ui);  // the same slots as boxes on the Character page, while the Equipment Manager is on
         EquipmentOverlay.Draw(ui);
         UiInventoryScreens.Draw(ui);  // panels beside the game's backpack and chest screens
         try

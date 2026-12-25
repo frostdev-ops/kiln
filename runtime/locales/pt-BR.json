@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "Clique com o botão direito para desequipar.",
+    "more_slots": "Mais espaços: {0}",
+    "reach_slots": "Aperte o analógico direito para alcançar esses espaços."
+  },
   "toolspage": {
     "community_functions": "Funções da comunidade · hooks ativos",
     "function_off": "Indisponível",

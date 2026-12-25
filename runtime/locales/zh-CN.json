@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "右键点击即可卸下。",
+    "more_slots": "更多装备格：{0}",
+    "reach_slots": "按下右摇杆即可操作这些装备格。"
+  },
   "toolspage": {
     "community_functions": "社区函数 · 生效的挂钩",
     "function_off": "不可用",

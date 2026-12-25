@@ -34,6 +34,9 @@ internal static unsafe class FakeConfirm
         BeforeRequestReturns = null;
     }
 
+    /// <summary>Kiln's own question, for tests in a Kiln namespace, where <c>Ui</c> is this project's namespace.</summary>
+    public static void Ask(CancellationToken ct) => _ = Ui.Confirm("Title", "Question", "Yes", "No", ct);
+
     public static void Free()
     {
         FakeUi.FakeUiTable.Other.Remove(UiConfirm.Service);

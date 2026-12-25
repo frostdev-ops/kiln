@@ -314,7 +314,7 @@ internal static unsafe class PlatesSettings
         }
     }
 
-    private static string RuntimeLocales([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
+    internal static string RuntimeLocales([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", "..", "runtime", "locales"));
 
     // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,

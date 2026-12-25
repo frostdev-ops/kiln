@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "Kliknij prawym przyciskiem, aby zdjąć.",
+    "more_slots": "Więcej miejsc: {0}",
+    "reach_slots": "Wciśnij prawy drążek, aby przejść do tych miejsc."
+  },
   "commands": {
     "mods": "Mody",
     "all": "Wszystkie",

@@ -1,4 +1,9 @@
 {
+  "equipment_manager": {
+    "right_click_to_unequip": "Щёлкните правой кнопкой, чтобы снять.",
+    "more_slots": "Ещё ячеек: {0}",
+    "reach_slots": "Нажмите правый стик, чтобы перейти к этим ячейкам."
+  },
   "toolspage": {
     "community_functions": "Функции сообщества · активные хуки",
     "function_off": "Недоступно",
