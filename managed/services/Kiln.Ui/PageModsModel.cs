@@ -304,8 +304,13 @@ internal static class ModsRules
     /// says which part: "Iona Vale · Kiln: Failed".</summary>
     public static string Subtitle(CatalogMod m, ModAbout? about)
     {
-        var engines = m.NeedsAttention && m.Pair.FirstOrDefault(p => p.NeedsAttention) is { } bad
-            ? EngineLabel(bad.Engine) + ": " + bad.Chip : EnginesLabel(m);
+        var bad = m.Pair.Where(p => p.NeedsAttention).ToArray();
+        var engines = bad.Length switch
+        {
+            0 => EnginesLabel(m),
+            1 => (ModPairs.PartName(m.Pair, bad[0]) ?? EngineLabel(bad[0].Engine)) + ": " + bad[0].Chip,
+            _ => EnginesLabel(m) + ": " + bad[0].Chip,
+        };
         return about is { Authors.Length: > 0 } a ? a.Authors + " · " + engines : engines;
     }
 
@@ -741,10 +746,13 @@ internal sealed record ModDetail
             if (EmfSwitch.Dependants(m, f.Snapshot) is { Count: > 0 } stop)
                 switchNotes.Add((KilnText.T("emf.switch.dependants", ("mods", string.Join(", ", stop))), UiTone.Warn));
         }
+        // the switch has the main action's place: the menu entries of the mod's Kiln settings are all in the list below it
+        if (entry is not null && primary != ModPrimaryAction.MenuEntry) (entry, more) = (null, f.Entries);
 
         var raw = new List<(string, string)> { (KilnText.T("modspage.detail.raw_id"), m.Id) };
-        var engineWord = m.Word.Length > 0 && !string.Equals(m.Word, m.Engine, StringComparison.OrdinalIgnoreCase)
-            ? ModCatalog.EngineName(m.Engine) + " · " + m.Word : ModCatalog.EngineName(m.Engine);
+        var word = m.Parts()[0].Word;  // (a pair's row has the worse part's)
+        var engineWord = word.Length > 0 && !string.Equals(word, m.Engine, StringComparison.OrdinalIgnoreCase)
+            ? ModCatalog.EngineName(m.Engine) + " · " + word : ModCatalog.EngineName(m.Engine);
         raw.Add((KilnText.T("modspage.detail.raw_engine"), engineWord));
         var path = m.Folder is { Length: > 0 } folder ? folder : null;
         var pathRow = path is null ? -1 : raw.Count;

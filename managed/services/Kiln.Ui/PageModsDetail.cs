@@ -344,7 +344,7 @@ internal sealed partial class PageMods
         {
             Gap(ui, 16);
             // its switch is this pane's Enable / Disable action: not a second on/off box
-            using (ui.FontSize(17 * k)) ShroudForgeUi.Draw(ui, m, _s, k, Caption, switchShown: d.Primary is not (ModPrimaryAction.Enable or ModPrimaryAction.Disable));
+            using (ui.FontSize(17 * k)) ShroudForgeUi.Draw(ui, m.Parts()[0], _s, k, Caption, switchShown: d.Primary is not (ModPrimaryAction.Enable or ModPrimaryAction.Disable));
         }
         if (d.SwitchNotes.Count > 0)
         {

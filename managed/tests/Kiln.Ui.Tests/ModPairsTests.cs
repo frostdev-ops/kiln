@@ -206,7 +206,7 @@ public sealed class ModPairsTests : IDisposable
         var m = Assert.Single(s.Mods);
         Assert.Equal((ModRunState.Failed, "greeneye", "2.1.0", "Kiln: Boom"), (m.State, m.Engine, m.Version, m.Reason));
         Assert.Equal(1, s.Problems);
-        Assert.Equal(1, s.Engines.Single(e => e.Kind == "kiln").Problems);
+        Assert.Equal((1, 0), (s.Engines.Single(e => e.Kind == "kiln").Problems, s.Engines.Single(e => e.Kind == "greeneye").Problems));
         var row = Assert.Single(Library(s).Rows);
         Assert.Equal(ModPackageState.Error, row.State);
         Assert.Contains("Kiln: Failed", row.Subtitle);
@@ -217,6 +217,57 @@ public sealed class ModPairsTests : IDisposable
         m = Assert.Single(s.Mods);
         Assert.Equal((ModRunState.Failed, "Greeneye: Needs a newer game"), (m.State, m.Reason));
         Assert.Contains("Greeneye: Failed", Assert.Single(Library(s).Rows).Subtitle);
+    }
+
+    [Fact]
+    public void What_both_halves_say_stays()
+    {
+        Profile(gameplayState: "rejected", reason: "needs a newer game");
+        var s = Read(Settings(ModState.Failed, "boom"));
+        Assert.Equal("Greeneye: Needs a newer game\nKiln: Boom", Assert.Single(s.Mods).Reason);
+        var row = Assert.Single(Library(s).Rows);
+        Assert.Contains("Greeneye + Kiln: Failed", row.Subtitle);
+        // the raw details give each part its own engine's word
+        var raw = ModDetail.For(row, null, new ModDetailFacts("client", s, [], true, null, true)).Raw.Select(p => p.Value).ToArray();
+        Assert.Contains("Greeneye · rejected", raw);
+        Assert.Contains("Kiln · failed", raw);
+
+        Profile();
+        raw = ModDetail.For(Assert.Single(Library(Read(Settings(ModState.Failed, "boom"))).Rows), null, new ModDetailFacts("client", s, [], true, null, true))
+            .Raw.Select(p => p.Value).ToArray();
+        Assert.Contains("Greeneye · loaded", raw);
+
+        // the mod did not start and its settings are off
+        Profile(gameplayState: "rejected", reason: "needs a newer game", settingsOn: false);
+        s = Read(Settings(ModState.Skipped, "disabled in profile"));
+        Assert.Equal("Greeneye: Needs a newer game\nKiln: Disabled in profile", Assert.Single(s.Mods).Reason);
+
+        // both off: once is enough
+        Profile(gameplayOn: false, settingsOn: false);
+        s = Read(Settings(ModState.Skipped, "disabled in profile"));
+        Assert.Equal("Switched off in the profile.", Assert.Single(s.Mods).Reason);
+    }
+
+    [Fact]
+    public void A_refused_package_of_the_settings_part_gives_its_reason_at_the_start()
+    {
+        Profile();
+        var s = Read(Settings(ModState.Failed, "invalid zip") with { Directory = "/mods/radiance-controls.kiln" });
+        Assert.Contains("Radiance — Invalid zip", Assert.Single(ModStartNotice.Texts(s.Mods)));
+    }
+
+    // An EMF mod's switch is the detail's main button, also when its Kiln settings have entries in the game's menu.
+    [Fact]
+    public void Menu_entries_of_the_settings_part_stay_beside_an_emf_mods_switch()
+    {
+        var emf = new CatalogMod { Engine = "emf", Id = "lamp", Name = "Lamp", State = ModRunState.Loaded, Emf = new EmfFacts("/config", true, false, []) };
+        var settings = new CatalogMod { Engine = "kiln", Id = "lamp-controls", Name = "Lamp", State = ModRunState.Loaded, SettingsFor = ("emf", "lamp") };
+        var snapshot = new CatalogSnapshot { Mods = [emf with { Pair = [emf, settings] }] };
+        var entries = new[] { new GameMenuRow(1, MenuLocation.PauseMenu, "First", "Lamp", true, false), new GameMenuRow(2, MenuLocation.PauseMenu, "Second", "Lamp", true, false) };
+        var d = ModDetail.For(Assert.Single(Library(snapshot).Rows), null, new ModDetailFacts("client", snapshot, entries, true, true, false));
+        Assert.Equal(ModPrimaryAction.Disable, d.Primary);
+        Assert.Null(d.PrimaryEntry);
+        Assert.Equal(entries, d.MoreEntries);
     }
 
     [Fact]
@@ -263,6 +314,14 @@ public sealed class ModPairsTests : IDisposable
         Assert.Equal(1, s.Engines.Single(e => e.Kind == "kiln").Count);
         var page = new PageMods { HasSettings = id => id == "glide-controls" };
         Assert.Equal("glide-controls", page.SettingsOf(Assert.Single(Library(s).Rows)));
+
+        // the engine's name would not say which of the two failed
+        s = Read(game, Settings(ModState.Failed, "boom", id: "glide-controls", name: "Glide", target: ("kiln", "glide")));
+        Assert.Equal("Settings: Boom", Assert.Single(s.Mods).Reason);
+        Assert.Contains("Settings: Failed", Assert.Single(Library(s).Rows).Subtitle);
+        s = Read(game with { State = ModState.Failed, Error = "bang" }, Settings(id: "glide-controls", name: "Glide", target: ("kiln", "glide")));
+        Assert.Equal("Bang", Assert.Single(s.Mods).Reason);
+        Assert.Contains("Kiln: Failed", Assert.Single(Library(s).Rows).Subtitle);
     }
 
     [Fact]

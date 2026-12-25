@@ -857,7 +857,8 @@ internal static class ModCatalog
             // a pair counts under both its engines: either one's filter lists it
             var rows = all.Where(m => m.Parts().Any(p => p.Engine == kind)).ToList();
             b.Engines.TryGetValue(kind, out var e);
-            var problems = rows.Count(m => m.NeedsAttention);
+            // (the trouble is the engine's of the part that has it)
+            var problems = rows.Count(m => m.Parts().Any(p => p.Engine == kind && p.NeedsAttention));
             if (rows.Count == 0 && e.Health != EngineHealth.Problem) continue;  // engines without mods are not listed
             var health = problems > 0 ? EngineHealth.Problem : e.Health;
             engines.Add(new CatalogEngine

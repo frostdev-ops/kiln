@@ -832,7 +832,7 @@ internal sealed class ModManagerPage
             using (ui.PushColor(UiColorSlot.Text, GameColors.Muted))
                 ui.TextWrapped(folder);
         }
-        if (m.Engine == "shroudforge") ShroudForgeUi.Draw(ui, m, s, _k, Label);
+        if (m.Engine == "shroudforge") ShroudForgeUi.Draw(ui, m.Parts()[0], s, _k, Label);
         foreach (var part in m.Parts())
         {
             if (part.Engine != "kiln") continue;

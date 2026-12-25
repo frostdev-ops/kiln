@@ -86,24 +86,35 @@ internal static class ModPairs
         : m.State == ModRunState.NotLoaded && !ModsRules.OwnLoaderRuns(m) ? 2
         : m.State == ModRunState.Waiting ? 1 : 0;
 
-    // The pair's row: the mod's name, version, folder and key, and the worse of the two states. A reason that is one
-    // part's names its engine, so a failed row says which part failed.
+    /// <summary>What the page calls one part of a pair where it says something of that part alone ("Kiln: Failed"): its
+    /// engine; for the settings of a mod of the same engine "Settings", and null for that mod.</summary>
+    internal static string? PartName(IReadOnlyList<CatalogMod> pair, CatalogMod part) =>
+        pair[0].Engine != pair[1].Engine ? ModsRules.EngineLabel(part.Engine)
+        : ReferenceEquals(part, pair[1]) ? KilnText.T("modspage.detail.settings") : null;
+
+    // The pair's row: the mod's name, version, folder and key, and the worse of the two states. What either part says
+    // stays, the worse part's words first, each under its part's name.
     private static CatalogMod Join(CatalogMod game, CatalogMod settings, bool gameOn, bool settingsOn)
     {
-        var worse = (settingsOn ? Severity(settings) : 0) > (gameOn ? Severity(game) : 0) ? settings : game;
-        static string Of(CatalogMod part, string what) => ModCatalog.EngineName(part.Engine) + ": " + what;
-        string? reason;
-        if (ReferenceEquals(worse, settings)) reason = Of(settings, settings.Reason ?? settings.Chip);
-        else if (game.NeedsAttention) reason = Of(game, game.Reason ?? game.Chip);
-        else if (game.Reason is { } own) reason = own;
-        else if (!settingsOn || settings.State == ModRunState.Disabled)
-            reason = Of(settings, settings.Reason ?? KilnText.T("catalog.profile.off"));
-        else reason = null;
+        CatalogMod[] pair = [game, settings];
+        var settingsWorse = (settingsOn ? Severity(settings) : 0) > (gameOn ? Severity(game) : 0);
+        var (worse, other) = settingsWorse ? (settings, game) : (game, settings);
+        var gameSays = game.Reason ?? (game.NeedsAttention ? game.Chip : null);
+        var settingsOff = !settingsOn || settings.State == ModRunState.Disabled;
+        var settingsSays = settingsOff && game.State == ModRunState.Disabled ? null  // both are off: the mod says so
+            : settings.Reason ?? (settingsWorse ? settings.Chip : settingsOff ? KilnText.T("catalog.profile.off") : null);
+        // the mod's own words need no name while nothing is wrong with it and its settings say nothing
+        var plain = settingsSays is null && !game.NeedsAttention;
+        string? Named(CatalogMod part, string? says) =>
+            says is null ? null : !plain && PartName(pair, part) is { } name ? name + ": " + says : says;
+        string?[] lines = [Named(game, gameSays), Named(settings, settingsSays)];
+        if (settingsWorse) Array.Reverse(lines);
+        var reason = string.Join("\n", lines.Where(line => line is not null));
         return game with
         {
-            Pair = [game, settings],
-            State = worse.State, Missing = worse.Missing, Word = worse.Word, Help = worse.Help, Reason = reason,
-            Warn = game.Warn || settings.Warn,
+            Pair = pair,
+            State = worse.State, Missing = worse.Missing, Word = worse.Word, Help = worse.Help ?? other.Help,
+            Reason = reason.Length > 0 ? reason : null, Warn = game.Warn || settings.Warn,
             SearchText = game.SearchText + " " + settings.SearchText,
         };
     }
