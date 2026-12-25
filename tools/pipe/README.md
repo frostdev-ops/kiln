@@ -2,7 +2,8 @@
 
 `pipe` runs a graph of steps on the machine it is started on. A step has declared inputs, a command, outputs and needs.
 Python 3.12, standard library only, Linux, git. No service, no database. This page is the contract that every script,
-catalogue file and later part of the pipeline builds on. Tests hold it: `python3 -m unittest discover -s tools/pipe/tests`.
+catalogue file and later part of the pipeline builds on. Tests hold it: `pipe run pipe-tests`, or in `tools/pipe`:
+`python3 -m unittest tests.test_graph` (one file; without a file name: all).
 
 ```
 pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
@@ -47,7 +48,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `verify` | reads the outside world back; every `effect` has one | |
 | `cache` | names of object caches, mounted writable; not in the key | `[]` |
 | `cores` | the most it can use: a hint | 1 |
-| `ram_gb` | hard limit | 2 |
+| `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
@@ -70,12 +71,15 @@ It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=U
 | `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
 | `PIPE_REPORT` | a file it may write, see below |
 | `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
+| `PIPE_MARK` | different for every try; everything the step starts can be found by it |
 | `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
 
 Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REPORT`, a JSON object with any of `verdict`,
 `message`, `tests`, `findings`, `facts`, `controls`, `parts`, `health`, `evidence`. A report can make an exit 0 worse and can turn a
 nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. Nothing is ever read out of a log.
-When a step ends, everything it started is ended too.
+When a step ends, everything it started is ended too: also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
+where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
+that orphans fall back to.
 
 ### The key
 
@@ -139,7 +143,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 
 ## The functions others call
 ```python
-graph.load(tree, inputs) -> Graph            # Graph.steps[name] is a Step; graph.parse/expand take plain texts and paths
+graph.load(tree, inputs) -> Graph            # inputs: {name: keys.Folder}. Graph.steps[name] is a Step; graph.parse/expand take plain texts and paths
 keys.Tree.of(repo) ; tree.read(path)         # commit, tree id, dirty, files {path: (mode, blob)}
 store.Store(root).put_file(path) .put_bytes(data) .get(sha) .read(sha) .put_result(r) .result(step, key) .last(step) .lay_out(result, folder)
 formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r) ; formats.Journal(path).write(ev, **fields)

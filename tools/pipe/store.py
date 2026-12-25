@@ -21,7 +21,8 @@ CAP_GB = 60
 
 class Store:
     def __init__(self, root, create=True):
-        """create=False: only looks (pipe plan); a store that is not there is empty."""
+        """create=False: only looks (pipe plan) and leaves everything as it is; a store that is not there is empty."""
+        self.looks = not create
         self.root = os.path.abspath(os.path.expanduser(root))
         self.damaged = []     # hashes whose blob was not what its name says
         self._checked = {}    # path -> stat of a blob whose hash this process has checked
@@ -117,12 +118,15 @@ class Store:
                 self.damaged.append(sha)
                 return None
             raise
-        _touch(path)
+        if not self.looks:
+            _touch(path)
         self._checked[path] = seen
         return path
 
     def _set_aside(self, sha, path):
         self.damaged.append(sha)
+        if self.looks:
+            return
         os.makedirs(f"{self.root}/damaged", exist_ok=True)
         try:
             os.replace(path, f"{self.root}/damaged/{sha}.{int(time.time())}")
