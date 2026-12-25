@@ -135,6 +135,7 @@ def state(run):
     first = events[began] if events else {"t": p["began"], "machine": "?"}
     spent = done["wall_s"] if done else (_seconds(formats.now(), first["t"]) if alive else _seconds(events[-1]["t"], first["t"]) if events else 0)
     return {"schema": formats.PLAN_SCHEMA, "run": run.name, "target": p["target"], "only": p["only"], "commit": p["commit"], "tree": p["tree"], "dirty": p["dirty"],
+            "version": p.get("version"),
             "machine": first.get("machine", "?"), "answer": answer, "alive": alive, "exit": done["exit"] if done else None, "wall_s": round(spent, 1),
             "forecast_s": p["forecast_s"], "stages": p.get("stages", []), "helpers": list(helpers.values()), "cold": differ, "steps": list(steps.values())}
 
