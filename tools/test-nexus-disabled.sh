@@ -6,7 +6,8 @@
 # KILN_NEXUS_ENABLED is read when the code is COMPILED (option_env!), so a plain `cargo test` builds Nexus ON and these
 # tests return at once or are not the ones that matter. This script builds the two test binaries with
 # KILN_NEXUS_ENABLED=0 in their own target folders (the normal build keeps its cache) and runs every test whose name
-# starts with `disabled_nexus`. It fails if the tripwire tests did not run, so they cannot pass by running nothing.
+# starts with `disabled_nexus`. It fails if the tripwire tests did not run, or if the build has Nexus on after all (then they
+# return at once), so they cannot pass by running nothing.
 #
 #   tools/test-nexus-disabled.sh            # both crates; with the word manage or launcher: only that one
 #   CARGO_TARGET_DIR=/path tools/test-nexus-disabled.sh   # the folders go under it (default: <repo>/target)
@@ -40,10 +41,10 @@ run() { # label, crate folder, target subfolder, must-run test names (space sepa
 }
 
 [[ $only == launcher ]] || run "kiln-manage" . nexus-off-manage \
-  "disabled_nexus_never_reaches_provider_credentials_or_handler_and_preserves_files disabled_nexus_retires_the_dev19_personal_key_file_and_keyring_entry disabled_nexus_gives_back_kilns_own_nxm_registration_and_only_that disabled_nexus_personal_key_keyring_is_checked_until_one_lookup_succeeds disabled_nexus_retired_slot_marker_needs_a_confirmed_empty_lookup disabled_nexus_never_restores_or_forwards_to_kiln_itself" \
+  "disabled_nexus_is_off_in_the_manage_build disabled_nexus_never_reaches_provider_credentials_or_handler_and_preserves_files disabled_nexus_retires_the_dev19_personal_key_file_and_keyring_entry disabled_nexus_gives_back_kilns_own_nxm_registration_and_only_that disabled_nexus_personal_key_keyring_is_checked_until_one_lookup_succeeds disabled_nexus_retired_slot_marker_needs_a_confirmed_empty_lookup disabled_nexus_never_restores_or_forwards_to_kiln_itself" \
   -p kiln-manage --features full --lib
 [[ $only == manage ]] || run "launcher" launcher/src-tauri nexus-off-launcher \
-  "disabled_nexus_commands_and_direct_links_do_not_initialize_auth_or_inbox disabled_nexus_link_goes_to_the_manager_before_kiln_or_shows_the_message disabled_nexus_start_removes_the_personal_key_and_gives_the_links_back_without_printing_either" \
+  "disabled_nexus_is_off_in_the_launcher_build disabled_nexus_commands_and_direct_links_do_not_initialize_auth_or_inbox disabled_nexus_link_goes_to_the_manager_before_kiln_or_shows_the_message disabled_nexus_start_removes_the_personal_key_and_gives_the_links_back_without_printing_either" \
   --lib
 if ((fail)); then echo "FAIL: the disabled-Nexus tests"; exit 1; fi
 echo "PASS: the disabled-Nexus tests ran and passed"
