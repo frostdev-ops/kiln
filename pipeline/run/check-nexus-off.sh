@@ -16,7 +16,7 @@ mkdir -p "$src/launcher/dist"
 [[ -n ${KILN_GLIBC_DIR:-} ]] || KILN_GLIBC_DIR=$(realpath "$PIPE_CACHE/linux-build")
 export KILN_GLIBC_DIR CARGO_TARGET_DIR=$KILN_GLIBC_DIR/cargo
 # the tests are small and nobody debugs them here: without debug information they compile in half the time
-export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 RUSTC_WORKSPACE_WRAPPER=$src/pipeline/run/rustc-threads.sh
 cd "$src"
 "$here/tools/release/linux-build/run.sh" --tied --mount "$src" --env KILN_NEXUS_ENABLED --env CARGO_TARGET_DIR --env CARGO_BUILD_JOBS \
-  --env CARGO_PROFILE_DEV_DEBUG --env CARGO_INCREMENTAL -- "$src/tools/test-nexus-disabled.sh" "$1"
+  --env CARGO_PROFILE_DEV_DEBUG --env CARGO_INCREMENTAL --env RUSTC_WORKSPACE_WRAPPER -- "$src/tools/test-nexus-disabled.sh" "$1"

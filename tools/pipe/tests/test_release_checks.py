@@ -360,5 +360,27 @@ class TheRustOfEveryProgram(OneCheck):
         self.assertIn("runtime/kiln/plugins/enshwick/enshwick.dll is not there", self.check("check-third-party-compiler.py", want=1))
 
 
+class RustWithThreads(OneCheck):
+    """rustc-threads.sh with a made-up rustc, which writes down how it was called."""
+    TOOLS = {"rustc": '#!/bin/sh\necho "$RUSTC_BOOTSTRAP: $*" >>"$HOME/calls"\ncase "$*" in *-Zthreads*) exit ${WITH:-0} ;; esac\nexit ${WITHOUT:-0}\n'}
+
+    def calls(self, crate, want, **env):
+        self.check("rustc-threads.sh", "rustc", "--crate-name", crate, "x.rs", want=want, CARGO_BUILD_JOBS="6", **env)
+        with open(f"{self.home}/calls", encoding="ascii") as f:
+            calls = f.read().splitlines()
+        os.unlink(f"{self.home}/calls")
+        return calls
+
+    def test_the_two_big_crates_get_threads_and_no_other_does(self):
+        for crate in ("kiln_manage", "kiln_launcher_lib"):
+            self.assertEqual([f"1: --crate-name {crate} x.rs -Zthreads=6"], self.calls(crate, 0))
+        self.assertEqual([": --crate-name kiln_manage_more x.rs"], self.calls("kiln_manage_more", 0))
+
+    def test_the_ordinary_compile_decides_when_the_one_with_threads_ends_badly(self):
+        both = ["1: --crate-name kiln_manage x.rs -Zthreads=6", ": --crate-name kiln_manage x.rs"]
+        self.assertEqual(both, self.calls("kiln_manage", 0, WITH="101"))
+        self.assertEqual(both, self.calls("kiln_manage", 1, WITH="1", WITHOUT="1"))
+
+
 if __name__ == "__main__":
     unittest.main()

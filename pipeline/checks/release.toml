@@ -261,8 +261,8 @@ why     = "Nexus AppImage starts on a clean Ubuntu 22.04 (distribution nexus; sc
 # A cargo test of the sources, not a look at the finished files: the longest of all. Both crates embed files from all over the repository. They compile in a container: ram_gb books that memory, it does not limit it.
 [check.check-nexus-off-launcher]
 run     = "pipeline/run/check-nexus-off.sh launcher"
-src     = ["Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**", "templates/**", "tools/**",
-           "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
+src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**",
+           "templates/**", "tools/**", "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
            "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/**",
            "native/core/**", "native/plugins/emf/tests/**", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
 needs   = ["docker"]
@@ -271,15 +271,15 @@ env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
 tier    = "release"
 class   = "network"
 cores   = 8
-ram_gb  = 5
+ram_gb  = 7
 limit_s = 900
-est_s   = 130
+est_s   = 90
 why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and pass (skipped when the release has Nexus on)"
 
 [check.check-nexus-off-manage]
 run     = "pipeline/run/check-nexus-off.sh manage"
-src     = ["Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**", "templates/**", "tools/**",
-           "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
+src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**",
+           "templates/**", "tools/**", "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
            "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/**",
            "native/core/**", "native/plugins/emf/tests/**", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
 needs   = ["docker"]
@@ -288,9 +288,9 @@ env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
 tier    = "release"
 class   = "network"
 cores   = 6
-ram_gb  = 4
+ram_gb  = 7
 limit_s = 900
-est_s   = 100
+est_s   = 65
 why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and pass (skipped when the release has Nexus on)"
 
 [check.check-template-mod]
