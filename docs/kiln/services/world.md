@@ -119,7 +119,7 @@ Events.On<TeleportCastEvent>(e =>                   // every travel, the game's 
 
 - **States:** `Waiting` (asked for), `Casting`, `Landing` (the game moves the player in its next step), then `Arrived`
   or `Canceled`. `End` says why: `Refused`, `ByMod`, `Hit` (broken off and the player lost health), `Moved`,
-  `Interrupted`, `Died`, `Left`, `Mounted`, `Stopped`, `Busy`.
+  `Interrupted`, `Died`, `Left`, `Mounted`, `Stopped`, `Busy`, `NotLoaded`.
 - **One at a time,** as in the game. A second `Cast` for the same player is refused (`Busy`) unless
   `TeleportCastOptions.Replace` is set: then the running action goes to the new target, the game's own too.
 - **Travel rules.** A mod's cast starts in the Shroud, while falling and under water too. With
