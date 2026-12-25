@@ -389,7 +389,7 @@ later launcher builds include the appended notices; the initial deb/rpm and runt
 (`kiln/THIRD-PARTY-NOTICES.txt` in the runtime). For the AppImage with the complete notices the direct Linux launcher is
 packed again, not compiled again: the notices are a file beside the program (`tools/launcher/build-linux.sh
 --bundle-only`; `KILN_LAUNCHER_COMPILE_ONCE=0` compiles it a second time, as before, and so does a run that has no program
-it can pack; test:
+it can pack; `build-windows.sh` has the same option; test:
 `python3 -I tools/release/test_launcher_once.py`).
 
 The checks (all run; the script fails at the end if one failed): SHA256SUMS; the updater signatures against the
