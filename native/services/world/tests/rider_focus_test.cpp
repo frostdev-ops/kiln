@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+#include <windows.h>  // the rules tests' stand-in: the clock
+
 #include "../../rules/tests/stubs/fake_gf.h"
 #include "game_functions/world.g.h"
 #include "services/kiln_types.h"
@@ -122,7 +124,10 @@ const void* g_area_table = nullptr;
 void KILN_CALL core_log(KilnOwner, int32_t level, KilnStr text) {
     g_lines.push_back(std::to_string(level) + " " + std::string(text.ptr, text.len));
 }
-bool KILN_CALL core_feature(KilnStr name) { return std::string_view(name.ptr, name.len) == "world.keep_area.relevance"; }
+bool KILN_CALL core_feature(KilnStr name) {
+    const std::string_view n(name.ptr, name.len);
+    return n == "world.keep_area.relevance" || n == "world.resend";
+}
 const std::map<std::string_view, int64_t> kAreaLayout = {
     {"world/storage.hot_x", 0x400},        {"world/storage.hot_z", 0x404},   {"world/storage.hot_set", 0x408},
     {"world/hot.count", 16},               {"world/hot.stride", 12},         {"world/storage.send_states", 0x500},
@@ -168,6 +173,8 @@ const KilnApi* core_api() {
     }();
     return &api;
 }
+
+const void* g_fault_with = nullptr;  // the guarded call with this context does its work and reports a fault, once
 
 // ---- the server world ---------------------------------------------------------------------------------------------------
 constexpr int64_t kStorage = 0x40;
@@ -535,6 +542,55 @@ void with_a_kept_area() {
     step();
     check(rider.seen.near(kCliff), "the focus still follows without the area");
 }
+
+// Players.ResendWorld through the same hook: the send factors in the game's own send states.
+void everything_sent_again() {
+    const auto& area = *static_cast<const KilnWorldAreaApi*>(g_area_table);
+    alignas(16) static uint8_t states[3 * 16]{}, block[16]{};
+    const auto set = [](int i, uint8_t slot, float factor) {
+        states[16 * i] = 1;
+        states[16 * i + 1] = slot;
+        std::memcpy(states + 16 * i + 4, &factor, sizeof factor);
+    };
+    const auto factors = [](float a, float b, float c) {
+        const float want[3] = {a, b, c};
+        for (int i = 0; i < 3; ++i)
+            if (std::memcmp(states + 16 * i + 4, &want[i], sizeof(float)) != 0) return false;
+        return true;
+    };
+    const uint64_t count = 3;
+    const uint8_t *data = states, *at = block;
+    std::memcpy(block, &count, sizeof count);
+    std::memcpy(block + 8, &data, sizeof data);
+    std::memcpy(storage() + 0x500, &at, sizeof at);
+    set(0, 3, 0.8f), set(1, 4, 1.0f), set(2, 5, 0.9f);
+
+    check(area.resend(9, 6) == KILN_ERR_NOT_FOUND, "nobody in that slot: nothing to send again");
+    check(area.resend(9, 3) == KILN_OK && factors(0.8f, 1.0f, 0.9f), "asked for: nothing is written before the game's step");
+    fake_tick_count += 1000;  // the server stood still
+    step();
+    check(factors(0.0f, 1.0f, 0.9f), "the step reads 0 for that player and for nobody else");
+    KilnWorldSendRange range{};
+    range.size = sizeof range;
+    check(area.send_range(3, &range) == KILN_OK && range.factor == 0.8f && (range.flags & KILN_WORLD_SEND_RESENDING),
+          "the range read meanwhile is the one from before");
+    fake_tick_count += 299;
+    step();
+    check(factors(0.0f, 1.0f, 0.9f), "held for 300 ms");
+    fake_tick_count += 1;
+    step();
+    check(factors(0.8f, 1.0f, 0.9f), "then the old factor is back");
+
+    check(area.resend(9, 3) == KILN_OK && area.resend(9, 4) == KILN_OK, "two players at once");
+    step();
+    check(factors(0.0f, 0.0f, 0.9f), "both are held");
+    g_fault_with = storage();
+    step();
+    check(!g_fault_with && factors(0.8f, 1.0f, 0.9f), "the hook faults: both have their old factor back in the same step");
+    check(area.resend(9, 3) == KILN_ERR_UNAVAILABLE && lines_with("world.resend: writing a send factor faulted") == 1,
+          "and the resend is off, said once");
+    std::memset(storage() + 0x500, 0, sizeof at);
+}
 }  // namespace
 
 // What the unit takes from the rest of kiln.world.
@@ -561,6 +617,11 @@ uint32_t component_hash(std::string_view name) {
 bool seh_call(void (*fn)(void*), void* context, unsigned long* code) {
     try {
         fn(context);
+        if (context && context == g_fault_with) {
+            g_fault_with = nullptr;
+            *code = 0xc0000005;
+            return false;
+        }
         return true;
     } catch (...) {
         *code = 0xc0000005;
@@ -587,6 +648,7 @@ int main() {
     building_fly_and_free_camera();
     another_world();
     with_a_kept_area();
+    everything_sent_again();
     the_line_is_said_a_few_times();
 
     std::printf("rider focus: %d checks, %d failures\n", checks, failures);
