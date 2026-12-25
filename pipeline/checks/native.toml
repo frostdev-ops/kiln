@@ -3,8 +3,24 @@
 # not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
 # All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
 # only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
-# Each sees native/ and the game data, and the ones in native-wide the rest too: so a change of the docs or of C# starts 18 of them, not all.
+# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 22 of
+# them, not all. `native-inputs` reads the suites and says which one names a place that its entry leaves out.
 schema = 1
+
+[check.native-inputs]
+discover = "pipeline/run/tests/native_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/tests/native_*.py", "pipeline/checks/native.toml", "native/**", "tools/**", "mods/**", "managed/**", "crates/**", "gpl/**",
+            "runtime/**", "templates/**", "launcher/src/**", "launcher/src-tauri/**"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 5
+owner    = "pipeline"
+protects = "that a native suite runs again when anything changes that it reads"
+why      = "the inputs of the native suites: {name}"
 
 [check.native-suites]
 discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native/**/test-*.sh", "native/services/ui/tests/run-game-retire-host.sh",
@@ -22,15 +38,17 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/proxy/tests/test-staged-gate.sh", "!native/services/chat/tests/run.sh", "!native/services/content/tests/run.sh",
             "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
             "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh",
-            # they read more than native/ and the game data: native-wide
-            "!native/core/tests/test-hooks-fingerprint.sh", "!native/core/tests/test-service-access.sh",
+            # they read more than native/, the game data and the signature tools: native-wide
+            "!native/core/tests/test-eml-values.sh", "!native/core/tests/test-hooks-fingerprint.sh", "!native/core/tests/test-service-access.sh",
             "!native/core/tests/test-mod-files.sh", "!native/core/tests/test-sigdisk.sh", "!native/services/abilities/tests/run.sh",
             "!native/services/combat/tests/max_health_test.sh", "!native/services/combat/tests/run.sh",
             "!native/services/content/tests/itemfind_test.sh",
-            "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/engine/tests/run.sh",
+            "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/content/tests/registry_model_test.sh",
+            "!native/services/engine/tests/run.sh",
             "!native/services/items/tests/storage_logic_test.sh", "!native/services/markers/tests/run.sh",
             "!native/services/playeranim/tests/run.sh", "!native/services/ui/tests/chat_privacy_test.sh",
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
+            "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
             "!native/services/visuals/tests/run.sh",
             # they measure time: native-timing
             "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/run.sh",
@@ -41,7 +59,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/world/tests/test-gate-frame.sh"]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
-src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
@@ -58,6 +76,7 @@ why      = "native suite {name}"
 # The suites that read more of the repository: the tools whose C++ they build, or files that C# or a tool has to agree with.
 [check.native-wide]
 discover = [
+    "native/core/tests/test-eml-values.sh",                                    # every header of gpl/
     "native/core/tests/test-hooks-fingerprint.sh",                             # tools/sigport
     "native/core/tests/test-mod-files.sh",                                     # managed/Kiln.Host
     "native/core/tests/test-service-access.sh",                                # every name of managed/**/*.cs
@@ -67,6 +86,7 @@ discover = [
     "native/services/combat/tests/run.sh",                                     # tools/kfc
     "native/services/content/tests/itemfind_test.sh",                          # runtime/
     "native/services/content/tests/missing_item_texts_test.sh",                # runtime/locales
+    "native/services/content/tests/registry_model_test.sh",                    # mods/samples/SkillCosts
     "native/services/engine/tests/run.sh",                                     # tools/engine
     "native/services/items/tests/storage_logic_test.sh",                       # tests/fixtures
     "native/services/markers/tests/run.sh",                                    # tools/sigport
@@ -75,6 +95,8 @@ discover = [
     "native/services/ui/tests/render_harness/run.sh",                          # tools/kfc
     "native/services/vfx/tests/bindings_test.sh",                              # tools/vfxcook
     "native/services/vfx/tests/run_shader.sh",                                 # tools/vfxcook
+    "native/services/vfx/tests/run.sh",                                        # tools/vfxcook, mods/samples/VfxSample
+    "native/services/visuals/tests/bone_service_test.sh",                      # tools/modelcook
     "native/services/visuals/tests/run.sh",                                    # tools/modelcook
 ]
 name     = "path"
@@ -113,7 +135,8 @@ discover = [
 ]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
-src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp", "tools/pipe/cc.py",
+            "pipeline/run/host-compilers.sh"]
 needs    = ["g++-16", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
