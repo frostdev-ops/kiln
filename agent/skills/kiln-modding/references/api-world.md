@@ -21,7 +21,7 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   longer counted). A SummonBlock's summons are in
   group `"<mod>:<block>"`. A summon a mod spawns itself can also carry the game's own link, `DespawnLink`
   `{parentEntityId, despawnOnDeath}`, through `SpawnOptions.Components`. Guide: `docs/kiln/services/abilities.md` "Summons".
-- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves without the game's travel spell or cast animation: play a show first if wanted); dev.27+ `World.Query` gives entity sets.
+- World: positions are `WorldPosition` in metres; teleport and entity reads (`Teleport.To` moves at once, without the game's travel animation; the cast that plays it is new in 1.0: [below](#teleports-and-fast-travel-10)); dev.27+ `World.Query` gives entity sets.
   Writes: [below](#tracked-world-writes-dev27). dev.28+ voxel rays, ground, line of sight, paths (Kiln.Queries), terrain
   overlays (Kiln.Terrain) and `World.SetTransformScale`: [gameplay.md](gameplay.md). Reads from a Kiln task:
   `WorldConcurrent` ([tasks.md](tasks.md)).
@@ -84,6 +84,18 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   it needs collision and cannot already have a game/other-mod offer. Check availability/status; pending is not visible proof.
 - Gameplay: `InteractEvent`, `CraftEvent`, `LootEvent`, `TeleportEvent`, `NaturalSpawnEvent`,
   protection zones (`Gameplay.Protect`).
+
+## Teleports and fast travel (1.0+)
+Kiln.World. Server or host only. Page `docs/kiln/services/world.md`. Not yet seen in a running game.
+- `Teleport.Cast(player, target, options)` makes the player do the game's own travel action (cast, can be interrupted,
+  then arrives); works for a player without Kiln. The returned `TeleportCast` has `State`, `End`, `Reason`, `Refused`,
+  `Completion`, `SetTarget`, `Cancel`. Guard `Teleport.CanCast`. `TeleportCastEvent` reports every step, the game's own
+  travels included (`Cast.FromGame`).
+- `TeleportOptions.WaitForGround` (also on `TeleportCastOptions`): moved only once the destination is loaded on the
+  server; `GroundWait` (default 10 s) and `OnGroundTimeout` (`Stay` or `Land`). Guard `Teleport.CanWaitForGround`,
+  without it the teleport is refused. `TeleportOptions.Exact`: exactly on the target, no ground search.
+- `Teleport.CanTravel(player)`: would the game let this player travel now, and what is in the way.
+- Rules that let the game's travel start where it refuses: [api-events.md](api-events.md) (`TravelFromShroud` ...).
 
 ## Damage and attack speed (dev.31.30+, dev.32.9)
 Kiln.Combat. Server or host only; read the page `docs/kiln/services/combat.md` ("Damage calculation", "Usage costs and

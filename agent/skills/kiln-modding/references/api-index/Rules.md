@@ -104,6 +104,8 @@ enum: Jump, FlightKey
 
 ## EffectiveRules — A player's rules after every rule set that applies was combined, and the server's limits held.
 - `ActiveAltarPlacement { get; init; } -> ActiveAltarPlacementRules` `0.2.42` — The combined flags requested through `PlayerRules.ActiveAltarPlacement`.
+- `AirJumps { get; init; } -> int?` `1.0.0` — The number of jumps in the air in force (`PlayerRules.AirJumps`); null is the game's own double jump.
+- `AirJumpSpeed { get; init; } -> double?` `1.0.0` — The least upward speed of a jump from a fall in force (`PlayerRules.AirJumpSpeed`), m/s; null is the game's own.
 - `BuildCost { get; init; } -> double` — The multiplier on what placing takes from the inventory (`PlayerRules.BuildCost`).
 - `BuildInShroud { get; init; } -> bool` — The player may build inside the Shroud (`PlayerRules.BuildInShroud`).
 - `BuildInWater { get; init; } -> bool` `0.2.35` — The player may build in water (`PlayerRules.BuildInWater`).
@@ -147,6 +149,7 @@ enum: Jump, FlightKey
 - `NoClip { get; init; } -> bool` `0.2.2` — The character flies without collision (`PlayerRules.NoClip`).
 - `NoFallDamage { get; init; } -> bool` — The player takes no damage from falls (`PlayerRules.NoFallDamage`).
 - `NoGlider { get; init; } -> bool` `0.2.40` — The player cannot open the glider (`PlayerRules.NoGlider`).
+- `NoLandingRoll { get; init; } -> bool` `1.0.0` — The character does not roll when a glide ends on the ground (`PlayerRules.NoLandingRoll`).
 - `static None(EntityId player) -> EffectiveRules` — Rules that change nothing for `player`: the game's own rules.
 - `OvergrowthRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's overgrowth edits (`PlayerRules.OvergrowthRadius`).
 - `Player { get; init; } -> EntityId` — The player entity these rules are for.
@@ -156,7 +159,13 @@ enum: Jump, FlightKey
 - `RakeRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's flattening (`PlayerRules.RakeRadius`).
 - `SameAs(EffectiveRules o) -> bool` — The same values, ignoring `EffectiveRules.From`.
 - `SkillCost { get; init; } -> double` `0.2.30` — The factor of the game's price that unlocking a skill node costs, 0 to 1 (`PlayerRules.SkillCost`); 1 when no rule...
+- `TravelFromShroud { get; init; } -> bool` `1.0.0` — Fast travel may start in the Shroud (`PlayerRules.TravelFromShroud`).
+- `TravelUnderWater { get; init; } -> bool` `1.0.0` — Fast travel may start under water (`PlayerRules.TravelUnderWater`).
+- `TravelWaitForGround { get; init; } -> bool` `1.0.0` — The game's own fast travels wait until the destination is loaded (`PlayerRules.TravelWaitForGround`).
+- `TravelWhileFalling { get; init; } -> bool` `1.0.0` — Fast travel may start while falling (`PlayerRules.TravelWhileFalling`).
+- `TravelWhileGliding { get; init; } -> bool` `1.0.0` — Fast travel may start while gliding (`PlayerRules.TravelWhileGliding`).
 - `UnlimitedGliding { get; init; } -> bool` — The glider never forces the player down for a gameplay reason (`PlayerRules.UnlimitedGliding`).
+- `UpdraftsPerFlight { get; init; } -> int?` `1.0.0` — The updrafts per flight in force (`PlayerRules.UpdraftsPerFlight`); null is the game's one.
 - `Water { get; init; } -> WaterRule?` — The water refill in force (`PlayerRules.Water`); null when no rule set asks for one.
 
 ## FlightPose `0.2.56` — How a character looks while it flies (`PlayerRules.FlightPose`): which of the game's own animations Kiln shows for character flight.
@@ -166,16 +175,20 @@ enum: Superman, Hover, None, Levitate `0.2.57`
 - `Climb { get; init; } -> double` — The fastest the glider climbs while the player looks up, m/s (default 15; 0 = it never climbs: looking up then only...
 - `Coast { get; init; } -> double` — After letting go of sprint the glider slows down at most this fast, m/s2 (default 8: about 2-3 s back to a plain...
 - `static Default { get; } -> GlideBoostRule` — The default boost: every value at its default.
+- `DiveMaxSpeed { get; init; } -> double` `1.0.0` — What `GlideBoostRule.DiveThrust` goes up to, m/s (default 0: twice `GlideBoostRule.MaxSpeed`).
+- `DiveThrust { get; init; } -> double` `1.0.0` — Acceleration added while the glider dives (its nose 15 degrees or more below level, and falling), m/s2 (default 0: a...
 - `Lift { get; init; } -> double` — Upward acceleration while boosting, m/s2 (default 0: the boost goes where the glider points; a "jetpack" might use...
 - `MaxSpeed { get; init; } -> double` — The boost accelerates up to this speed, m/s (default 35).
 - `MaxStrength { get; init; } -> double?` `0.2.45` — The highest glider boost strength a player may pick in creative mode, 1 to 50; null (the default) = 50.
+- `MinSpeed { get; init; } -> double` `1.0.0` — The glider's lowest speed over the ground, m/s (default 0: none).
 - `const SpeedLimit = 120 -> double` — The fastest any rule may make a boosted glider, m/s.
 - `Thrust { get; init; } -> double` — Acceleration along the glider's heading (it turns toward where the player looks) while sprint is held, m/s2.
 
 ## GlideSteerRule — Steering the glider's own nose (`PlayerRules.GlideSteer`): S raises it, a centred stick holds the pitch, W dives as in the game.
 - `const AngleLimit = 85 -> double` — The highest `GlideSteerRule.MaxClimbAngle`, degrees: never straight up, where the game's pitch measure folds over.
-- `static Default { get; } -> GlideSteerRule` — The default steering: `GlideSteerRule.MaxClimbAngle` at its default.
+- `static Default { get; } -> GlideSteerRule` — The default steering: every value at its default.
 - `MaxClimbAngle { get; init; } -> double` — How far above level the nose may rise, degrees (0..85; default 85; 0 = up to level flight).
+- `PullUpFactor { get; init; } -> double` `1.0.0` — x the game's pitch rate while S raises the nose (default 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
 
 ## NoClip `0.2.2` — NoClip: a player's character flies through terrain, blocks and props (`PlayerRules.NoClip`).
 - `static Available { get; } -> bool` — True when this build can do it (the capability `NoClip.Capability`).
@@ -211,6 +224,8 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 
 ## PlayerRules — What a rule set asks of the game for the players it applies to.
 - `ActiveAltarPlacement { get; init; } -> ActiveAltarPlacementRules?` `0.2.42` — Rules for ordinary object and hammer placements whose entire bounds fit in one active Flame Altar's area.
+- `AirJumps { get; init; } -> int?` `1.0.0` — How many times the character can jump while in the air, after a jump or after walking off a ledge, with no double...
+- `AirJumpSpeed { get; init; } -> double?` `1.0.0` — The least upward speed, in metres per second, of a jump in the air made while the character is falling, so that...
 - `BuildCost { get; init; } -> double?` — x what placing blocks, terrain and props takes from the inventory (0 = free; free also lifts the cursor's "missing...
 - `BuildInShroud { get; init; } -> bool?` — Build inside the Shroud.
 - `BuildInWater { get; init; } -> bool?` `0.2.35` — Build in water (the cursor's "cannot be placed in water").
@@ -255,6 +270,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `NoClip { get; init; } -> bool?` `0.2.2` — The character moves through terrain, blocks and props: it flies as with `PlayerRules.CharacterFlight` (at once, from...
 - `NoFallDamage { get; init; } -> bool?` — No damage from falls, from any height, and no hard-landing stagger (Kiln.Combat's fall event, canceled on the server).
 - `NoGlider { get; init; } -> bool?` `0.2.40` — The player cannot open the glider: the game's own check of whether the glider may open (a glider equipped, in the...
+- `NoLandingRoll { get; init; } -> bool?` `1.0.0` — The character does not roll on its own when a glide ends on the ground; the landing itself is the game's, as are its...
 - `OvergrowthRadius { get; init; } -> double?` `0.2.44` — x the radius in which the player's tools add or remove overgrowth (the game's OvergrowthAdd and OvergrowthRemove edits).
 - `PlayerCompassDistance { get; init; } -> float?` `0.2.35` — Other players' compass marks within this horizontal distance, in metres.
 - `PlayerNameplateDistance { get; init; } -> float?` `0.2.35` — Other players' nameplates within this three-axis distance, in metres.
@@ -265,7 +281,13 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `ToJson() -> string` — These rules as indented JSON with camelCase members; members that are not set are left out.
 - `const ToolRadiusLimit = 4 -> double` `0.2.44` — The largest tool radius factor any rule may give (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
 - `const ToolRadiusMinimum = 0.25 -> double` `0.2.44` — The smallest tool radius factor any rule may give: a quarter of the game's radius.
+- `TravelFromShroud { get; init; } -> bool?` `1.0.0` — The game's fast travel (the map's, an altar's) may start in the Shroud.
+- `TravelUnderWater { get; init; } -> bool?` `1.0.0` — The game's fast travel may start under water; as `PlayerRules.TravelFromShroud` (`allowTravelUnderWater`).
+- `TravelWaitForGround { get; init; } -> bool?` `1.0.0` — The game's own fast travels (the map's, an altar's) move this player only once the destination is loaded on the...
+- `TravelWhileFalling { get; init; } -> bool?` `1.0.0` — The game's fast travel may start while the player is falling; as `PlayerRules.TravelFromShroud`...
+- `TravelWhileGliding { get; init; } -> bool?` `1.0.0` — The game's fast travel may start while the glider is open; as `PlayerRules.TravelFromShroud`...
 - `UnlimitedGliding { get; init; } -> bool?` — The glider never forces the player down for a gameplay reason: gliding costs no stamina and does not end when...
+- `UpdraftsPerFlight { get; init; } -> int?` `1.0.0` — How many updrafts the glider gives in one flight, from leaving the ground to standing on it again: 1 is the game's...
 - `Water { get; init; } -> WaterRule?` — The player's water containers get water back (Kiln.Items' refill policies).
 - `With(PlayerRules other) -> PlayerRules` — These rules with every member `other` sets taking its place.
 - `WithPlayerCompassDistance(float? distance) -> PlayerRules` `0.2.35` — These rules with the compass distance replaced (null clears this request).
@@ -410,6 +432,10 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `AllowMineAnyMaterial { get; set; } -> bool` `0.2.44` — A player's tools may break any material (`PlayerRules.MineAnyMaterial`).
 - `AllowNoClip { get; set; } -> bool` `0.2.2` — A player may move through terrain, blocks and props (`PlayerRules.NoClip`, also `/noclip`).
 - `AllowNoFallDamage { get; set; } -> bool` — Falls may do no damage for a player (`PlayerRules.NoFallDamage`).
+- `AllowTravelFromShroud { get; set; } -> bool` `1.0.0` — Players may fast travel out of the Shroud where a rule asks (`PlayerRules.TravelFromShroud`).
+- `AllowTravelUnderWater { get; set; } -> bool` `1.0.0` — Players may fast travel under water where a rule asks (`PlayerRules.TravelUnderWater`).
+- `AllowTravelWhileFalling { get; set; } -> bool` `1.0.0` — Players may fast travel while falling where a rule asks (`PlayerRules.TravelWhileFalling`).
+- `AllowTravelWhileGliding { get; set; } -> bool` `1.0.0` — Players may fast travel while gliding where a rule asks (`PlayerRules.TravelWhileGliding`).
 - `AllowUnlimitedGliding { get; set; } -> bool` — Gliding may cost no stamina for a player (`PlayerRules.UnlimitedGliding`).
 - `AllowWater { get; set; } -> bool` — Water containers may get water back (`PlayerRules.Water`).
 - `MaxDigDamage { get; set; } -> double` — The highest dig damage multiplier any rule may give, 1 to 1000000 (1000 breaks anything breakable in one hit).
@@ -427,6 +453,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `RulesStatus(bool Flight, bool Placement, bool Costs, bool Mining, int Players, ulong FlyAllowed, ulong CursorCleared, ulong CostsScaled, ulong RefundsScaled, ulong DigsScaled, ulong Faults, string Detail)`
 - `ActiveAltarPlacement { get; init; } -> bool` `0.2.42` — The native bounds check for `PlayerRules.ActiveAltarPlacement` is installed.
 - `ActiveAltarRemoval { get; init; } -> bool` `0.2.42` — The native check for `PlayerRules.IgnoreActiveAltarRemovalInhibitors` is installed.
+- `AirJumps { get; init; } -> bool` `1.0.0` — The hooks behind jumps in the air (`PlayerRules.AirJumps`, `PlayerRules.AirJumpSpeed`) are available on this build.
 - `BuildingZone { get; init; } -> bool` — The server cursor's building-zone hook (BuildOutsideBases: the hammer's "Needs a Flame Altar nearby").
 - `CharacterFlight { get; init; } -> bool` — Character flight's hooks (CharacterFlight): the locomotion state, gravity and the flying mover.
 - `ConsumablesKept { get; init; } -> ulong` — Consume removals skipped so far.
@@ -456,6 +483,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `Mining { get; init; } -> bool` — The dig damage hook works (DigDamage).
 - `NoClip { get; init; } -> bool` `0.2.2` — NoClip's hook on the character's collision step (NoClip; only ever on with `RulesStatus.CharacterFlight`).
 - `NoGlider { get; init; } -> bool` `0.2.40` — The glider's eligibility check (`PlayerRules.NoGlider`; player_can_trigger_glider) is available on this build.
+- `NoLandingRoll { get; init; } -> bool` `1.0.0` — The hooks behind `PlayerRules.NoLandingRoll` are available on this build.
 - `Placement { get; init; } -> bool` — The build cursor's hook works (the placement rules).
 - `Players { get; init; } -> int` — Server entities that have rules set.
 - `RefundsScaled { get; init; } -> ulong` — Material lists scaled when dismantling and undoing.
@@ -464,6 +492,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `ToolRadius { get; init; } -> bool` `0.2.44` — The terraforming link of the tool radius rules (`PlayerRules.DigRadius` and the others; TerraformImpact) is installed.
 - `ToolsScaled { get; init; } -> ulong` `0.2.44` — Terraforming hits whose radius (and a dig's damage) a tool radius rule scaled so far.
 - `ToolsSkipped { get; init; } -> ulong` `0.2.44` — Terraforming hits of a player with a tool radius rule left as the game's: their arguments did not read as the game's...
+- `Updrafts { get; init; } -> bool` `1.0.0` — The hooks behind updrafts per flight (`PlayerRules.UpdraftsPerFlight`) are available on this build.
 - `ZoneForced { get; init; } -> ulong` — Building-zone tests turned to "near a base".
 
 ## RuleZone `0.2.44` — A rule zone: an area and the rules that hold in it.

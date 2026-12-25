@@ -946,6 +946,7 @@ internal static partial class KilnApis
         "M:Kiln.Pets.SummonInto(Kiln.PlayerRef,Kiln.PetId,Kiln.EntityRef,Kiln.PetRequest,Kiln.PetSummonIntoOptions)", // Pets.SummonInto(PlayerRef, PetId, EntityRef, PetRequest, PetSummonIntoOptions?): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
         "M:Kiln.Player.Attribute(Kiln.AttributeId)", // Player.Attribute(AttributeId): via AttributeValues.Read(EntityId, AttributeId)
         "M:Kiln.Player.Attributes", // Player.Attributes(): via PlayerAttributeSheet.ReadNow(EntityId)
+        "M:Kiln.Player.EndUpdraft", // Player.EndUpdraft(): via PlayerStates.EndUpdraft(EntityId)
         "M:Kiln.Player.HideGear(Kiln.PlayerGearSlots)", // Player.HideGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.Player.ReleaseGear(Kiln.PlayerGearSlots)", // Player.ReleaseGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.ReleaseByPlayer(Player, PlayerGearSlots, string)
         "M:Kiln.Player.SetGearVisibility(Kiln.PlayerGearSlots,Kiln.PlayerGearSlots)", // Player.SetGearVisibility(PlayerGearSlots, PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
@@ -953,6 +954,7 @@ internal static partial class KilnApis
         "M:Kiln.Player.ShowGear(Kiln.PlayerGearSlots)", // Player.ShowGear(PlayerGearSlots): via PlayerGearVisibilityRuntime.SetByPlayer(Player, PlayerGearSlots, PlayerGearSlots, string)
         "M:Kiln.Player.get_Aim", // Player.Aim.get: via PlayerStates.AimOf(EntityId)
         "M:Kiln.Player.get_GearVisibility", // Player.GearVisibility.get: via PlayerGearVisibilityRuntime.Read(Player)
+        "M:Kiln.Player.get_InUpdraft", // Player.InUpdraft.get: via PlayerStates.InUpdraft(EntityId)
         "M:Kiln.PlayerAnimStates.PoseInputOf(Kiln.AnimationLease,System.String)", // PlayerAnimStates.PoseInputOf(AnimationLease, string): via ActorAnimations.PoseInputOf(AnimationLease, string)
         "M:Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId,System.String,System.Int32)", // PlayerAnimStates.RequestPose(EntityId, string, int): via ActorAnimations.RequestPose(EntityId, string, int, AnimationStart?)
         "M:Kiln.PlayerAnimStates.RequestPoseFrom(Kiln.EntityId,System.String,Kiln.AnimationStart,System.Int32)", // PlayerAnimStates.RequestPoseFrom(EntityId, string, AnimationStart, int): via ActorAnimations.RequestPose(EntityId, string, int, AnimationStart?)
@@ -975,7 +977,9 @@ internal static partial class KilnApis
         "M:Kiln.PlayerRef.get_IsOnline", // PlayerRef.IsOnline.get: via EntityRef.IsAlive.get
         "M:Kiln.PlayerStates.AimOf(Kiln.EntityId)", // PlayerStates.AimOf(EntityId): Game.AssertTickThread
         "M:Kiln.PlayerStates.AutoCollectOf(Kiln.EntityId)", // PlayerStates.AutoCollectOf(EntityId): via PlayerAutoCollectRuntime.Read(EntityId)
+        "M:Kiln.PlayerStates.EndUpdraft(Kiln.EntityId)", // PlayerStates.EndUpdraft(EntityId): via PlayerUpdraftRuntime.End(EntityId)
         "M:Kiln.PlayerStates.GearVisibilityOf(Kiln.EntityId)", // PlayerStates.GearVisibilityOf(EntityId): via PlayerGearVisibilityRuntime.Read(EntityId)
+        "M:Kiln.PlayerStates.InUpdraft(Kiln.EntityId)", // PlayerStates.InUpdraft(EntityId): via PlayerUpdraftRuntime.Read(EntityId)
         "M:Kiln.PlayerStates.InputOf(Kiln.PlayerInputSession)", // PlayerStates.InputOf(PlayerInputSession): Game.AssertTickThread
         "M:Kiln.PlayerStates.InputSessionOf(Kiln.EntityId)", // PlayerStates.InputSessionOf(EntityId): Game.AssertTickThread
         "M:Kiln.PlayerStates.ReleaseAutoCollect(Kiln.EntityId)", // PlayerStates.ReleaseAutoCollect(EntityId): via PlayerAutoCollectRuntime.Write(EntityId, uint, string)
@@ -1001,9 +1005,11 @@ internal static partial class KilnApis
         "M:Kiln.Players.GroundAimPoint(Kiln.EntityId,System.Double)", // Players.GroundAimPoint(EntityId, double): via Players.ReadAimPoint(EntityId, double, bool)
         "M:Kiln.Players.Kick(Kiln.PlayerRef,System.String)", // Players.Kick(PlayerRef, string): Game.AssertTickThread
         "M:Kiln.Players.PreferredRespawnAltar", // Players.PreferredRespawnAltar(): Services.RequireTickThread
+        "M:Kiln.Players.ResendWorld(Kiln.EntityId)", // Players.ResendWorld(EntityId): Services.RequireTickThread
         "M:Kiln.Players.RespawnPointOf(Kiln.EntityId)", // Players.RespawnPointOf(EntityId): Services.RequireTickThread
         "M:Kiln.Players.Revive(Kiln.EntityId,System.Single,Kiln.EntityId)", // Players.Revive(EntityId, float, EntityId): Services.RequireTickThread
         "M:Kiln.Players.ReviveTargetOf(Kiln.EntityId)", // Players.ReviveTargetOf(EntityId): Services.RequireTickThread
+        "M:Kiln.Players.SendRangeOf(Kiln.EntityId)", // Players.SendRangeOf(EntityId): Services.RequireTickThread
         "M:Kiln.Players.SetRespawnAltar(Kiln.EntityId,Kiln.EntityId)", // Players.SetRespawnAltar(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.ProgramRegistration.Dispose", // ProgramRegistration.Dispose(): Services.RequireTickThread
         "M:Kiln.ProgramWrap.After(Kiln.SliceHandler,System.Nullable{System.Int32})", // ProgramWrap.After(SliceHandler, int?): via ProgramWrap.Add(WrapStage, SliceHandler?, Delegate?, int?, Func<Delegate[]>?)
@@ -1286,9 +1292,14 @@ internal static partial class KilnApis
         "M:Kiln.Taming.DefineJson(System.String)", // Taming.DefineJson(string): via Taming.Define(TamingDefinition)
         "M:Kiln.Taming.Inspect(Kiln.TameAttemptId)", // Taming.Inspect(TameAttemptId): via Taming.Engine(string)
         "M:Kiln.Taming.Retry(Kiln.PlayerRef,Kiln.TameAttemptId,Kiln.TamingRequest)", // Taming.Retry(PlayerRef, TameAttemptId, TamingRequest): via Taming.Engine(string)
+        "M:Kiln.Teleport.CanTravel(Kiln.EntityId)", // Teleport.CanTravel(EntityId): Services.RequireTickThread
+        "M:Kiln.Teleport.Cast(Kiln.EntityId,Kiln.WorldPosition,Kiln.TeleportCastOptions)", // Teleport.Cast(EntityId, WorldPosition, TeleportCastOptions?): via TeleportCasts.Start(EntityId, WorldPosition, TeleportCastOptions, ModContext?)
+        "M:Kiln.Teleport.CurrentCast(Kiln.EntityId)", // Teleport.CurrentCast(EntityId): Services.RequireTickThread
         "M:Kiln.Teleport.To(Kiln.EntityId,Kiln.WorldPosition,Kiln.TeleportOptions)", // Teleport.To(EntityId, WorldPosition, TeleportOptions?): via Teleport.Start(EntityId, WorldPosition, EntityId, TeleportOptions, bool)
         "M:Kiln.Teleport.ToEntity(Kiln.EntityId,Kiln.EntityId,System.Double,Kiln.TeleportOptions)", // Teleport.ToEntity(EntityId, EntityId, double, TeleportOptions?): Services.RequireTickThread
-        "M:Kiln.Teleport.ToSpawnPoint(Kiln.EntityId,Kiln.EntityId,Kiln.TeleportOptions)", // Teleport.ToSpawnPoint(EntityId, EntityId, TeleportOptions?): via Teleport.Start(EntityId, WorldPosition, EntityId, TeleportOptions, bool)
+        "M:Kiln.Teleport.ToSpawnPoint(Kiln.EntityId,Kiln.EntityId,Kiln.TeleportOptions)", // Teleport.ToSpawnPoint(EntityId, EntityId, TeleportOptions?): Services.RequireTickThread
+        "M:Kiln.TeleportCast.Cancel", // TeleportCast.Cancel(): Services.RequireTickThread
+        "M:Kiln.TeleportCast.SetTarget(Kiln.WorldPosition)", // TeleportCast.SetTarget(WorldPosition): Services.RequireTickThread
         "M:Kiln.Terrain.Apply(Kiln.TerrainPatch,Kiln.TerrainApplyOptions)", // Terrain.Apply(TerrainPatch, TerrainApplyOptions?): via Terrain.Begin(TerrainPatch, TerrainApplyOptions?, string, string)
         "M:Kiln.Terrain.Forget(System.String)", // Terrain.Forget(string): Services.RequireTickThread
         "M:Kiln.Terrain.Forget(System.String,System.Boolean)", // Terrain.Forget(string, bool): Services.RequireTickThread

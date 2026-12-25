@@ -15,6 +15,8 @@
 #include "kiln_api.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "services/kiln_world_travel.h"
+#include "wait_core.h"
 
 namespace kw {
 
@@ -366,6 +368,55 @@ void area_pre();                                    // server Pre (tick thread):
 void area_world_event(const KilnWorldEvent* event);  // a server world stops: every lease ends
 KilnResult area_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
 
+// ---- travel.cpp: kiln.world.travel, when a player may travel (PlayerRules' travel rules; since 1.0) ----
+// wait.cpp: the landing wait. Tick thread unless said.
+void wait_resolve();                             // boot: the sigdb constants
+void wait_ready();                               // on_ready: whether it works here, the row
+uint32_t wait_parts();                           // KILN_WORLD_TRAVEL_WAIT, or 0
+void wait_want();                                // any thread: a travel will ask to wait; the hook goes in next tick
+bool wait_place();                               // the hook, put in if it is not; false: it is not in
+// The entity's next teleport waits. The hook (wait_place) has to be in by the time that teleport comes.
+bool wait_arm(KilnEntity entity, wait::Source source, uint32_t wait_ms, bool land_anyway, double arm_ms);
+void wait_disarm(KilnEntity entity, wait::Source source);  // an arm nothing used
+void wait_forget(KilnEntity entity, wait::Source source);  // the request is over
+bool wait_holding(KilnEntity entity);            // asked for or held: the caller's own time limit does not run
+bool wait_stayed(KilnEntity entity, bool* broken = nullptr);  // it stays where it was: the wait ran out, or was broken
+                                                              // off by a death or a mount (*broken)
+void wait_travel_started(KilnEntity player);     // any thread: the player does the game's travel action
+void wait_pre();                                 // server Pre
+void wait_world_stopping();
+
+void travel_resolve();                                // boot: the sigdb constants, the owner-retiring observer
+void travel_ready();                                  // on_ready: the state names, which parts work, the rows
+void travel_pre();                                    // server and client Pre: a hook the game would not take yet
+void travel_world_event(const KilnWorldEvent* event);  // a server world stops: its players' grants end
+KilnResult travel_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
+// a row of kiln.world.travel in kiln.caps: available, or why not
+void travel_report_row(const char* row, bool on, bool faulted, const char* what, const char* why);
+int travel_world_kind(void* program_ctx);  // the world a player system step is in: 0 the server world, -1 unreadable
+uint64_t travel_dead_bit();                // keen::actor::StateFlag.Dead by name (after travel_ready); 0: unknown
+uint64_t travel_actor_state(uint32_t entity);  // its keen::actor::StateFlag bits, 0: not readable. Tick thread.
+uint32_t travel_busy_refusal(uint64_t state);  // KILN_TRAVEL_REFUSED_* for a travel that did not start: a glide, a fall
+uint32_t travel_grants_of(uint32_t entity);   // every owner's grants of that player entity. Any thread, no lock.
+bool travel_grants_have(uint32_t mask);       // whether anybody holds one of these grants. Any thread, no lock.
+bool travel_gate_place();                  // the hook on the player system's travel gate, put in if it is not
+
+// ---- cast.cpp: kiln.world.travel's casts (since 1.0) ----
+void cast_ready(bool gate);                    // on_ready, from travel_ready: whether casts work here
+uint32_t cast_parts();                         // KILN_WORLD_TRAVEL_CAST, or 0
+void cast_follow();                            // tick thread: a travel rule needs to know who starts a travel
+void cast_pre();                               // server Pre
+void cast_world_stopping();                    // the server world stops: its casts end
+void cast_owner_retiring(KilnOwner owner);     // its casts are cancelled, its watcher is gone
+bool cast_in_pass();                           // this thread's pass of the player system carries a cast's request
+void cast_at_gate(uint8_t* answer);            // the travel gate's answer byte, for that request
+KilnResult KILN_CALL cast_request(KilnOwner owner, const KilnTravelCastRequest* req, uint64_t* out);
+KilnResult KILN_CALL cast_read(uint64_t cast, KilnTravelCast* out);
+KilnResult KILN_CALL cast_of(KilnEntity player, KilnTravelCast* out);
+KilnResult KILN_CALL cast_set_target(uint64_t cast, const KilnVec3* target);
+KilnResult KILN_CALL cast_cancel(uint64_t cast);
+KilnResult KILN_CALL cast_watch(KilnOwner owner, KilnTravelCastFn fn, void* user);
+
 // ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 1.0) ----
 void relevance_range_resolve();
 void relevance_range_ready();
@@ -400,6 +451,7 @@ void teleport_pre(const KilnTickInfo* tick);       // tick thread, Pre
 void teleport_in_program(KilnProgramCtx* ctx);      // kiln.world's own program update (worker thread)
 KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out);
 KilnResult teleport_cancel(uint64_t id);
+void teleport_owner_retiring(KilnOwner owner);  // its teleports go on, its callbacks are gone
 uint32_t teleports_pending();
 bool teleport_pushed(KilnEntity entity);  // its Teleport component is one asked for here, not the game's or the rider recovery's
 KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user);  // self-test only

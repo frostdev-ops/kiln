@@ -32761,6 +32761,201 @@
           "notes": "Whether the player may fast travel now."
         }
       ]
+    },
+    {
+      "id": "world.travelChecks",
+      "displayName": "World: Travel Checks",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/TravelGateRet",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "world.travel_rules",
+      "doc": "Scope anchor for the two places in the player system where a travel request is judged. Kiln's own way: PlayerRules.TravelFromShroud and the other travel rules.",
+      "taps": [
+        {
+          "name": "gate",
+          "symbol": "world/TravelGateRet",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "world.travel_rules",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "The instruction after the player system's call of players.travelRefusal. No register is modified, but clears the refusal bits the player's travel rules waive in memory at rbp + world/travel.mask."
+        },
+        {
+          "name": "stateTest",
+          "symbol": "world/TravelStateTest",
+          "mode": "modify",
+          "checked": true,
+          "capability": "world.travel_rules.glide",
+          "reads": [
+            {
+              "name": "mayStart",
+              "reg": "al",
+              "type": "u8"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "mayStart",
+              "reg": "al",
+              "type": "u8"
+            }
+          ],
+          "notes": "Sets al = 1 for a gliding or falling character whose travel rules allow a travel from there."
+        }
+      ],
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "id": "world.travelCasts",
+      "displayName": "World: Travel Casts",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/TravelAsk",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "world.travel_casts",
+      "doc": "Scope anchor for the three places in the player system where a travel request is read, started and left. Kiln's own way: Teleport.Cast and TeleportCastEvent.",
+      "taps": [
+        {
+          "name": "ask",
+          "symbol": "world/TravelAsk",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "world.travel_casts",
+          "reads": [
+            {
+              "name": "input",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "control",
+              "reg": "r13",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Before the player system compares the input's travel request count with the control's. No register is modified, but writes a mod's cast into the input's travel request."
+        },
+        {
+          "name": "started",
+          "symbol": "world/TravelStarted",
+          "mode": "observe",
+          "checked": true,
+          "capability": "world.travel_casts",
+          "reads": [
+            {
+              "name": "input",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "After the player system started the travel action."
+        },
+        {
+          "name": "passEnd",
+          "symbol": "world/TravelPassEnd",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "world.travel_casts",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Where every path of the player system's step leaves a player. No register is modified, but puts back what a cast wrote into the input and the control."
+        }
+      ],
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "id": "world.teleportLanding",
+      "displayName": "World: Teleport Landing",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/TeleportApply",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "world.teleport_wait",
+      "doc": "Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.",
+      "taps": [
+        {
+          "name": "hold",
+          "symbol": "world/TeleportApplyHold",
+          "mode": "modify",
+          "checked": true,
+          "capability": "world.teleport_wait",
+          "reads": [
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "nextIp",
+              "reg": "rip",
+              "type": "u64"
+            }
+          ],
+          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
+        }
+      ],
+      "params": [],
+      "returns": "void"
     }
   ]
 }

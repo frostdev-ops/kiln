@@ -114,6 +114,7 @@ enum: Server, Prediction
 - `CharacterId { get; } -> Guid` — The game's id of the character this player plays (`keen::CharacterId`: a GUID in the header of `character<N>.ksd`...
 - `Check(PlayerStateId state) -> bool?` — True or false, or null when this state cannot be read here.
 - `CurrentAction { get; } -> PlayerAction?` — The action the player runs now: null when none.
+- `EndUpdraft() -> bool` `1.0.0` — Ends the updraft lifting this player (`PlayerStates.EndUpdraft`).
 - `Entity { get; init; } -> EntityId` — The player's entity (1..16 on this build: slot + 1).
 - `Equipment { get; } -> PlayerEquipment?` — What the player wears and holds.
 - `static explicit operator PlayerRef(Player player) -> PlayerRef` — This player as a `PlayerRef`: the Steam id, the character id and, while the player is in game, the session entity...
@@ -127,6 +128,7 @@ enum: Server, Prediction
 - `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them, letting already-running actions finish.
 - `HoldActionsWith(PlayerActions actions, PlayerActionHoldOptions? options = null) -> PlayerActionHold` `1.0.0` — Holds all requested actions with options controlling already-running actions (`PlayerActionHoldInProgress.LetFinish`...
 - `InGame { get; } -> bool` — The player is logged in: `Player.State` is `PlayerState.InGame`.
+- `InUpdraft { get; } -> bool` `1.0.0` — `PlayerStates.InUpdraft` of this player.
 - `Is(PlayerStateId state) -> bool` — True when the player is in this state; false when not, or when it cannot be read (see `Player.Check`).
 - `IsAdmin { get; init; } -> bool` — The game's own admin bit (it gates the admin client's actions).
 - `IsAdminKnown { get; init; } -> bool` — True when `Player.IsAdmin` was read from the game.
@@ -585,3 +587,15 @@ enum: Unavailable, Stale, Fresh
 - `IsDoubleJump { get; } -> bool` — The jump was a double jump (`PlayerJumpEvent.Type` is one of the `JumpDouble*` states).
 - `Player { get; } -> Player` — The player who jumped.
 - `Type { get; } -> PlayerStateId` — `PlayerStateId.JumpDefault`, `PlayerStateId.JumpDoubleDefault`, ...
+
+## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
+- `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
+- `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
+- `Name { get; } -> string` — The player's name, "" when unknown.
+- `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
+- `Reason { get; } -> string` — What the player was told.
+
+## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
+- `Player { get; } -> Player` — The player who left, as they were last seen in game.
+- `Sequence { get; } -> ulong` — kiln.players' running event number.
+- `Step { get; } -> ulong` — The server-world step of the leave.

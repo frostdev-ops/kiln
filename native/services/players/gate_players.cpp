@@ -306,6 +306,7 @@ struct State {
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
     uint32_t step_index[stepholds::kFields] = {};  // stepholds::Field -> field
+    uint32_t move_index[kMoves] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};  // Move -> field
     std::mutex mu;  // a leaf: accounts, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
     // tick thread: the lists' books, the knowledge requests (in the game's order) and the groups to answer at the next pump
@@ -334,6 +335,12 @@ uint32_t attr_of(uint32_t field) {
     for (uint32_t a = 1; a <= 5; ++a)
         if (S->attr_index[a] == field) return a;
     return 0;
+}
+// the Move of a field (kMoves: not one of the movement values)
+uint32_t move_of(uint32_t field) {
+    for (uint32_t m = 0; m < kMoves; ++m)
+        if (S->move_index[m] == field) return m;
+    return kMoves;
 }
 // the stepholds::Field of a field (kFields: the game's step does not keep it)
 uint32_t step_of(uint32_t field) {
@@ -588,6 +595,13 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
         int32_t v = 0;
         if (!S->be.combat_get || S->be.combat_get(S->be.user, e, attr, &v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
         *out = attr == KILN_ATTR_HEALTH ? vint(v) : vflt(v);
+        return KILN_OK;
+    }
+    if (const uint32_t m = move_of(f); m < kMoves) {
+        int32_t v = 0;
+        if (!S->be.move_get) return KILN_ERR_UNAVAILABLE;
+        if (const KilnResult rc = S->be.move_get(S->be.user, e, m, &v)) return rc;
+        *out = move_is_flag(m) ? vbool(v != 0) : vint(v);
         return KILN_OK;
     }
     if (const uint32_t s = step_of(f); s < stepholds::kFields) {  // velocity and the other fields only the step holds
@@ -1324,6 +1338,20 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
         }
         return KILN_OK;
     }
+    if (const uint32_t m = move_of(w->field); m < kMoves) {
+        const double d = w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME ? w->value.f : static_cast<double>(w->value.i);
+        const int32_t v = static_cast<int32_t>(std::clamp(d, -2147483648.0, 2147483647.0));
+        if (!S->be.move_set || S->be.move_set(S->be.user, e, m, v) != KILN_OK)
+            return refuse(out, "gate:unmapped: the game has no place for this value here now"), KILN_OK;
+        int32_t now = v;  // what the game keeps (a value it holds within its own bounds)
+        if (S->be.move_get && S->be.move_get(S->be.user, e, m, &now) != KILN_OK) now = v;
+        out->after = move_is_flag(m) ? vbool(now != 0) : vint(now);
+        if (now != v) {
+            out->outcome = KILN_GATE_CLAMPED;
+            std::snprintf(out->reason, sizeof out->reason, "gate:range: the game keeps the character's value within its bounds (%d)", now);
+        }
+        return KILN_OK;
+    }
     if (w->field != S->level && w->field != S->experience)
         return refuse(out, "gate:read_only: this playerState field cannot be written"), KILN_OK;
     const int64_t v = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
@@ -1502,6 +1530,14 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
         S->rules.push_back(RuleField{i, KILN_RULES_FIELD_DIG_DAMAGE, Rule::Dig, 0, "rules.digDamage"});
     S->fields.assign(schema::kCharacterStateFields, schema::kCharacterStateFields + schema::kCharacterStateFieldCount);
     for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT;
+    const uint32_t moves = S->be.move_fields ? S->be.move_fields(S->be.user) : 0;
+    for (uint32_t m = 0; m < kMoves; ++m) {
+        const uint32_t i = S->move_index[m] = index_of(kMoveNames[m]);
+        if (i == UINT32_MAX || (moves & (1u << m))) continue;
+        constexpr std::string_view why = "the game's place for it was not found on this build";
+        S->fields[i].mapping = KILN_REGISTRY_UNMAPPED;
+        S->fields[i].reason = KilnStr{why.data(), why.size()};
+    }
     const uint32_t in_step = S->be.step_fields ? S->be.step_fields(S->be.user) : 0;
     for (uint32_t f = 0; f < stepholds::kFields; ++f) {
         const uint32_t i = S->step_index[f] = index_of(stepholds::kFieldNames[f]);

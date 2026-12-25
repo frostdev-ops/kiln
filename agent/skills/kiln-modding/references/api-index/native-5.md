@@ -412,13 +412,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldTemplateReadApi.template_read` @680 `0.2.78` — template_component as a guarded copy: the value's first 'capacity' bytes into 'out' (NULL with capacity 0...
 
 ## services/kiln_world_area.h — service `kiln.world.area`
-### KilnWorldAreaApi — 56 bytes
+### KilnWorldAreaApi — 72 bytes
 - kiln_world_area.h `KilnWorldAreaApi.parts` @8 `0.2.42` — KILN_WORLD_AREA_* that work on this build and have not faulted.
 - kiln_world_area.h `KilnWorldAreaApi.keep` @16 `0.2.42` — Takes a lease.
 - kiln_world_area.h `KilnWorldAreaApi.renew` @24 `0.2.42` — A new end, 'seconds' from now (0: the default).
 - kiln_world_area.h `KilnWorldAreaApi.release` @32 `0.2.42` — Ends it (END_RELEASED).
 - kiln_world_area.h `KilnWorldAreaApi.info` @40 `0.2.42` — A lease, live or among the last 64 ended.
 - kiln_world_area.h `KilnWorldAreaApi.status` @48 `0.2.42`
+- kiln_world_area.h `KilnWorldAreaApi.resend` @56 `1.0.0` — Since 1.0; check header.size.
+- kiln_world_area.h `KilnWorldAreaApi.send_range` @64 `1.0.0` — Since 1.0; check header.size.
 
 ## services/kiln_world_budget.h — service `kiln.world.budget`
 ### KilnWorldBudgetApi — 32 bytes
@@ -435,6 +437,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world_relevance.h `KilnWorldRelevanceApi.get_template` @40 `1.0.0` — Reads the current custom visibilityRange configuration for a template GUID.
 - kiln_world_relevance.h `KilnWorldRelevanceApi.get_entity` @48 `1.0.0` — Reads the live effective visibility range of an entity in the active server world.
 - kiln_world_relevance.h `KilnWorldRelevanceApi.status` @56 `1.0.0` — Diagnostics snapshot.
+
+## services/kiln_world_travel.h — service `kiln.world.travel`
+### KilnWorldTravelApi — 88 bytes
+- kiln_world_travel.h `KilnWorldTravelApi.parts` @8 `1.0.0` — KILN_WORLD_TRAVEL_* that work on this build.
+- kiln_world_travel.h `KilnWorldTravelApi.set` @16 `1.0.0` — This owner's grants for the player 'player' of the server world; 0 takes them away.
+- kiln_world_travel.h `KilnWorldTravelApi.set_local` @24 `1.0.0` — This owner's grants for the local player of a client (its map and its own prediction); 0 takes them away.
+- kiln_world_travel.h `KilnWorldTravelApi.check` @32 `1.0.0` — What a travel of 'player' would get now.
+- kiln_world_travel.h `KilnWorldTravelApi.cast` @40 `1.0.0` — Casts (see above), all on the server world's tick thread; KILN_ERR_UNAVAILABLE without the CAST part....
+- kiln_world_travel.h `KilnWorldTravelApi.cast_read` @48 `1.0.0` — A cast by id, also a while after it ended.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_of` @56 `1.0.0` — The running cast of a player.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_set_target` @64 `1.0.0` — Change where a running cast goes, the game's own too.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_cancel` @72 `1.0.0` — Stop a running cast: the player is not moved.
+- kiln_world_travel.h `KilnWorldTravelApi.cast_watch` @80 `1.0.0` — Every state change of every cast from now on goes to fn (one per owner; fn null stops).
 
 ## services/kiln_worldtables.h — service `kiln.worldtables`
 ### KilnWorldTablesApi — 184 bytes

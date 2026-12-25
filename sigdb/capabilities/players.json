@@ -156,7 +156,7 @@
             "abilities/TriggerSequence",
             "gameplay/DeliverEvents"
           ],
-          "at": "native/services/players/playerstate.cpp:1150-1169"
+          "at": "native/services/players/playerstate.cpp:1164-1183"
         }
       ],
       "api": [
@@ -165,8 +165,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_playerstate.h:19",
-        "native/services/players/playerstate.cpp:1527-1543",
-        "native/services/players/playerstate.cpp:1169"
+        "native/services/players/playerstate.cpp:1581-1597",
+        "native/services/players/playerstate.cpp:1222"
       ],
       "confidence": "checked"
     },
@@ -220,16 +220,16 @@
           "via": [
             "players/ActionReset"
           ],
-          "at": "native/services/players/playerstate.cpp:1150"
+          "at": "native/services/players/playerstate.cpp:1164"
         }
       ],
       "api": [
         "PlayerStates.CancelAction"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1531",
-        "native/services/players/playerstate.cpp:541",
-        "native/services/players/playerstate.cpp:1150"
+        "native/services/players/playerstate.cpp:1585",
+        "native/services/players/playerstate.cpp:545",
+        "native/services/players/playerstate.cpp:1164"
       ],
       "confidence": "checked"
     },
@@ -402,8 +402,8 @@
       "evidence": [
         "native/services/players/players.cpp:371-383",
         "native/services/players/players.cpp:531-532",
-        "native/services/players/playerstate.cpp:525-530",
-        "native/services/players/playerstate.cpp:620-628"
+        "native/services/players/playerstate.cpp:529-534",
+        "native/services/players/playerstate.cpp:634-642"
       ],
       "confidence": "checked",
       "note": "reads the one-byte bool PlayerInput.fromClientIsReadyForGameplay of each in-game player's entity (the game's reflection by name, width checked) in the server world's Pre; nothing is written"
@@ -938,7 +938,7 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1511-1526"
+        "native/services/players/playerstate.cpp:1565-1580"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name player-state fields"
@@ -955,8 +955,8 @@
         "PlayerStates"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1532",
-        "native/services/players/playerstate.cpp:1069"
+        "native/services/players/playerstate.cpp:1586",
+        "native/services/players/playerstate.cpp:1083"
       ],
       "confidence": "checked",
       "note": "SubSequence called to name an action sequence (a read)"

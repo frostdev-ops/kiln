@@ -21,6 +21,8 @@
  *              up) (world.keep_area.relevance). One lease per player can hold it. A lease names a player slot, not a
  *              person: once that slot has been seen with a player and then without one (the player left), the lease ends
  *              (END_PLAYER_LEFT), so the next player in the slot never gets its area.
+ * Since 1.0 the table also sends one player everything near again and reads how far they are sent things (resend,
+ * send_range, at its end).
  * The parts are hooked when the first lease asks for them (the game's code is untouched until then); a lease gets the
  * parts this build has (`parts` of its info). A part whose hook faults is off for the process.
  *
@@ -117,6 +119,21 @@ typedef struct KilnWorldAreaStatus {
     uint64_t faults;             /* faults in the hooks (each turns its part off) */
 } KilnWorldAreaStatus;           /* 64 bytes */
 
+/* ---- since 1.0: what a player is sent ---- */
+/* KilnWorldSendRange.flags */
+enum {
+    KILN_WORLD_SEND_CUT = 1u << 0,       /* the game sends this player less than the full range: its factor is under 1 */
+    KILN_WORLD_SEND_RESENDING = 1u << 1, /* a resend runs: `factor` is the one from before it */
+};
+typedef struct KilnWorldSendRange {
+    uint32_t size;  /* set by the caller: sizeof(KilnWorldSendRange) */
+    uint32_t flags; /* KILN_WORLD_SEND_* */
+    float factor;      /* the game's send factor for this player, 0.1 to 1: it scales the two distances below */
+    float near_metres; /* from the player, within which near things are sent now; 0: not known on this build */
+    float far_metres;  /* the same for the things the game sends from further off */
+    uint32_t reserved;
+} KilnWorldSendRange; /* 24 bytes */
+
 typedef struct KilnWorldAreaApi {
     KilnServiceHeader header; /* { sizeof(KilnWorldAreaApi), KILN_WORLD_AREA_VERSION } */
     /* KILN_WORLD_AREA_* that work on this build and have not faulted. Any thread. */
@@ -135,12 +152,22 @@ typedef struct KilnWorldAreaApi {
     /* A lease, live or among the last 64 ended. KILN_ERR_NOT_FOUND otherwise. Any thread. */
     KilnResult(KILN_CALL* info)(uint64_t lease, KilnWorldAreaInfo* out);
     KilnResult(KILN_CALL* status)(KilnWorldAreaStatus* out);
+    /* Since 1.0; check header.size. Sends the player in `player_slot` everything near them again: their send factor is
+     * held at 0 for 300 ms, so their game drops what is not always sent, then it goes back (only if nothing else set
+     * another meanwhile; also when the owner retires first) and the game sends it all anew. One per player: a second
+     * call while one runs is KILN_OK and changes nothing. KILN_ERR_NOT_FOUND: no player in that slot;
+     * KILN_ERR_UNAVAILABLE: no server world, or this build cannot; KILN_ERR_INVALID_ARGUMENT: owner 0;
+     * KILN_ERR_WRONG_THREAD: not the tick thread. */
+    KilnResult(KILN_CALL* resend)(KilnOwner owner, uint32_t player_slot);
+    /* Since 1.0; check header.size. How far that player is sent things now. KILN_ERR_NOT_FOUND, KILN_ERR_UNAVAILABLE and
+     * KILN_ERR_WRONG_THREAD as resend; KILN_ERR_INVALID_ARGUMENT: out NULL or short. */
+    KilnResult(KILN_CALL* send_range)(uint32_t player_slot, KilnWorldSendRange* out);
 } KilnWorldAreaApi;
 
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnWorldAreaRequest) == 48 && sizeof(KilnWorldAreaReply) == 40 && sizeof(KilnWorldAreaInfo) == 56 &&
-                  sizeof(KilnWorldAreaStatus) == 64,
+                  sizeof(KilnWorldAreaStatus) == 64 && sizeof(KilnWorldSendRange) == 24,
               "kiln.world.area records");
 #endif
 #endif /* KILN_WORLD_AREA_H */

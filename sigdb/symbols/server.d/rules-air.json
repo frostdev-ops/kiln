@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "PlayerRules.AirJumps and AirJumpSpeed: the game's double jump (players/JumpStep, the two places that ask it, its skill test and the jump's bookkeeping) and the glider's press, statically matched in the server build 27410843 and the client build 27410447. The method is Greeneye0's Air Time's (MIT, Copyright (c) 2026 Greeneye0).",
+  "symbols": {
+    "rules/AirJumpOffer": {
+      "comment": "The jump-type chooser, the store of its flags argument right before it calls players/JumpStep: rdx = the DynamicLocomotion, [rsp+0x28] = now (ns), [rdi] = the ProgramContext.",
+      "find": [
+        { "pattern": "48 8B CB 40 88 74 24 30 48 8B 00 48 89 44 24 28 48 8D 84 24 88 00 00 00 48 89 44 24 20 E8 {players/JumpStep:rel32}", "offset": 24 }
+      ]
+    },
+    "rules/AirJumpGlideOffer": {
+      "comment": "The glider's may-I-open check, at its test of the jump count, reached only while the character falls: rdi = the DynamicLocomotion, r14 = the ProgramContext, rsi = now (ns). It asks players/JumpStep and keeps the glider shut while a jump is possible.",
+      "find": [
+        { "pattern": "80 BF {players/motion.jumpCount:d32} 00 76 ?? 48 8D 54 24 ?? C7 44 24 48 01 01 01 01 49 8B CE C7 44 24 4C 01 01 01 01 E8 ?? ?? ?? ?? 4C 8B 8C 24 ?? ?? ?? ?? 48 8D 4C 24 ?? 4C 8B 84 24 ?? ?? ?? ?? 48 8B D7 C6 44 24 30 00 48 8B 00 48 89 44 24 28 48 8D 44 24 48 48 89 44 24 20 E8 {players/JumpStep:rel32}" }
+      ]
+    },
+    "rules/AirJumpGlidePress": {
+      "comment": "The player's action step (world/PlayerSystem), its glider press: the button went down, and the ability test (10 = glider) just answered in al. r13 = the input (its button masks at 0 and 8), rsi = the ProgramContext, [rbp+rules/action.motion] = the DynamicLocomotion. Right after it the step reads whether the glider may open (byte +0x34 bit 0x40), and an opened glider uses up both the glider's and the jump's press.",
+      "find": [
+        { "scope": { "symbol": "world/PlayerSystem.GlidePressedCall", "size": 128 }, "pattern": "B2 0A E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? F6 40 34 40", "offset": 7 }
+      ]
+    },
+    "rules/AirJumpActionMotion": {
+      "comment": "Anchor only, in the same step, where it marks the updraft used up (LocomotionFlags.IsUpdraftDepleted, 0x40): its frame keeps the pointer to the DynamicLocomotion there. Away from rules/UpdraftSpent, so that neither rule needs the other's code.",
+      "find": [
+        { "scope": { "symbol": "world/PlayerSystem", "size": 17466 }, "pattern": "48 8B 85 {rules/action.motion:d32} 66 83 88 ?? ?? ?? ?? 40 E9" }
+      ]
+    },
+    "rules/AirJumpSkill": {
+      "comment": "players/JumpStep, after it asked whether the character learned the double jump: al = the answer. rsi = the DynamicLocomotion it was given.",
+      "find": [
+        { "scope": { "symbol": "players/JumpStep", "size": 285 }, "pattern": "E8 ?? ?? ?? ?? 84 C0 74 ?? F2 0F 10 15 ?? ?? ?? ?? 0F 57 C0 F2 48 0F 2A C3", "offset": 5 }
+      ]
+    },
+    "rules/AirJumpCommit": {
+      "comment": "The jump's bookkeeping, right before it counts the jump: rdi = the DynamicLocomotion, r15 = the character's velocity (float3, the impulse already added), [rsp+players/jump.impulseY] = the impulse's upward part, r12b = the JumpType.",
+      "find": [
+        { "pattern": "FE 87 {players/motion.jumpCount:d32} 44 88 A7 {players/motion.jumpType:d32}" }
+      ]
+    },
+    "rules/AirJumpImpulse": {
+      "comment": "Anchor only, in the jump's bookkeeping: the impulse added to the velocity.",
+      "find": [
+        { "pattern": "F3 0F 10 4C 24 {players/jump.impulseY:d8} F3 41 0F 58 07 F3 41 0F 58 4F 04" }
+      ]
+    },
+    "rules/AirJumpTime": {
+      "comment": "Anchor only, in players/JumpStep: the time it measures the next jump from.",
+      "find": [
+        { "scope": { "symbol": "players/JumpStep", "size": 285 }, "pattern": "48 8B 82 {players/motion.airJumpFrom:d32} 48 8B F2" }
+      ]
+    },
+    "rules/AirJumpStamp": {
+      "comment": "Anchor only, in the jump's bookkeeping: the time of the last jump, and the time players/JumpStep measures from.",
+      "find": [
+        { "pattern": "48 89 8F {players/motion.jumpTime:d32} 3C 03 77 ?? 49 8B 0E 48 8D 54 24 ?? E8 ?? ?? ?? ?? 48 8B 08 48 89 8F {players/motion.airJumpFrom:d32}" }
+      ]
+    },
+    "rules/AirJumpState": {
+      "comment": "Anchor only, in the glider's check: the locomotion state it wants to be Falling (2).",
+      "find": [
+        { "pattern": "80 7F {players/motion.state:d8} 02 0F 85 ?? ?? ?? ?? 48 8D 54 24 ?? 49 8B CE E8 ?? ?? ?? ?? 8B 08 FF C9 81 F9 FE 03 00 00" }
+      ]
+    }
+  },
+  "constants": {
+    "players/motion.jumpCount": { "min_votes": 1, "comment": "DynamicLocomotion.jumpCount (u8): 0 on the ground, one more with every jump." },
+    "players/motion.jumpType": { "min_votes": 1, "comment": "DynamicLocomotion.jumpType (u8, keen::actor::JumpType)." },
+    "players/motion.airJumpFrom": { "min_votes": 2, "comment": "The int64 (ns) players/JumpStep measures the double jump's time window from." },
+    "players/motion.jumpTime": { "min_votes": 1, "comment": "DynamicLocomotion.lastJumpTime (int64 ns)." },
+    "players/motion.state": { "min_votes": 1, "comment": "DynamicLocomotion.state (u8, keen::ecs::LocomotionState; 2 = Falling)." },
+    "players/jump.impulseY": { "min_votes": 1, "comment": "The stack offset of the jump impulse's upward part in the bookkeeping." },
+    "rules/action.motion": { "min_votes": 1, "comment": "The player's action step (world/PlayerSystem): rbp + this holds the pointer to the character's DynamicLocomotion." }
+  },
+  "features": {
+    "rules.air_jumps": {
+      "symbols": [
+        "rules/AirJumpOffer",
+        "rules/AirJumpGlideOffer",
+        "rules/AirJumpGlidePress",
+        "rules/AirJumpActionMotion",
+        "world/PlayerSystem.GlidePressedCall",
+        "gameplay/ProgramTime",
+        "rules/AirJumpSkill",
+        "rules/AirJumpCommit",
+        "rules/AirJumpImpulse",
+        "rules/AirJumpTime",
+        "rules/AirJumpStamp",
+        "rules/AirJumpState",
+        "players/JumpStep"
+      ],
+      "constants": [
+        "players/motion.jumpCount",
+        "players/motion.jumpType",
+        "players/motion.airJumpFrom",
+        "players/motion.jumpTime",
+        "players/motion.state",
+        "players/jump.impulseY",
+        "rules/action.motion"
+      ]
+    }
+  }
+}

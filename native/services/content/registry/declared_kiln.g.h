@@ -775,12 +775,43 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "The player cannot open the glider; one already open ends as in the game. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "noLandingRoll": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,
       "max": 10,
       "ops": "number",
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
+      "joinedClient": "now"
+    },
+    "airJumps": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many times the character can jump while in the air, with no double jump skill n)KILN"
+R"KILN(eeded (0 = none; 250 or more never runs out; no value = the game's own double jump). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "airJumpSpeed": {
+      "type": "float",
+      "min": 0,
+      "max": 1.7976931348623157e+308,
+      "ops": "number",
+      "doc": "The least upward speed, m/s, of a jump in the air made while falling (0 or no value = the game's own). The largest across rule sets. Since 1.0.",
+      "joinedClient": "now"
+    },
+    "updraftsPerFlight": {
+      "type": "int",
+      "min": 0,
+      "max": 2147483647,
+      "ops": "number",
+      "doc": "How many updrafts the glider gives in one flight (1 = the game's; 0 = none; no value = the game's one). The largest across rule sets. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlight": {
@@ -791,8 +822,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
         "buildingArea"
       ],
       "ops": "set",
-      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no fli)KILN"
-R"KILN(ght hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
+      "doc": "The character itself flies: off (the game's own movement), unlimited (anywhere) or buildingArea (only inside a base's building zone; leaving it in the air ends the flight). Denied where the server's rules.json sets allowCharacterFlight to false (true by default since 0.2.0-dev.33.27) or its build has no flight hooks (characterFlightUnavailable); held back for a player whose game cannot fly it. An explicit off from any rule set wins, then the widest mode. Since 1.0.",
       "joinedClient": "now"
     },
     "characterFlightTakeoff": {
@@ -893,6 +923,36 @@ R"KILN(ght hooks (characterFlightUnavailable); held back for a player whose game
       "max": 100000,
       "ops": "number",
       "doc": "The viewer's three-axis near-player UI flag threshold (not inventory transfers), in metres; unset keeps vanilla (50 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
+      "joinedClient": "now"
+    },
+    "travelFromShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start in the Shroud. For a player on foot: seated on a creature, the game's answer stays. Denied where the server's rules.json sets allowTravelFromShroud to false (travelFromShroud) or its build has no travel hook (travelUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileFalling": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the glider is open; otherwise as travelFromShroud (allowTravelWhileGliding; travelWhileGlidingUnavailable where the build has no hook for a travel that starts while another action runs). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelUnderWater": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start under water; otherwise as travelFromShroud (allowTravelUnderWater). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWaitForGround": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's own fast travels move the player only once the destination is loaded on the server; after 10 s without that the player stays. The server's alone, so a player without Kiln gets it too. Since 1.0.",
       "joinedClient": "now"
     }
   }

@@ -130,15 +130,20 @@ public sealed unsafe class CreativeEffectsIntegrationTests
         // These opt-in rules are not Creative effects. Keep the existing preset and effect IDs unchanged:
         // SkillCost never changes levels/unlocks through Creative; dev.32.2's placement waivers and view distances are mod choices,
         // and so are dev.32.12's NoGlider and FallSpeed (they take from the player, Creative only gives) and dev.32.16's tool
-        // radii and MineAnyMaterial (a mod's tuning, Shaper's for one).
+        // radii and MineAnyMaterial (a mod's tuning, Shaper's for one). The fast travel rules are a mod's choice too.
         string[] optIn = [nameof(PlayerRules.SkillCost), nameof(PlayerRules.IgnoreTooFarAway),
             nameof(PlayerRules.IgnoreAreaOccupied), nameof(PlayerRules.IgnoreSurfaceAngle),
             nameof(PlayerRules.IgnoreTerrainMaterial), nameof(PlayerRules.BuildInWater),
             nameof(PlayerRules.PlayerCompassDistance), nameof(PlayerRules.PlayerNameplateDistance), nameof(PlayerRules.PlayerNearDistance),
             nameof(PlayerRules.NoGlider), nameof(PlayerRules.FallSpeed),
+            nameof(PlayerRules.AirJumps), nameof(PlayerRules.AirJumpSpeed), nameof(PlayerRules.UpdraftsPerFlight),  // 1.0: movement, a mod's choice
+            nameof(PlayerRules.NoLandingRoll),
             nameof(PlayerRules.ActiveAltarPlacement),
             nameof(PlayerRules.DigRadius), nameof(PlayerRules.RakeRadius), nameof(PlayerRules.OvergrowthRadius),
-            nameof(PlayerRules.DecayRadius), nameof(PlayerRules.MineAnyMaterial)];
+            nameof(PlayerRules.DecayRadius), nameof(PlayerRules.MineAnyMaterial),
+            nameof(PlayerRules.TravelFromShroud), nameof(PlayerRules.TravelWhileFalling),
+            nameof(PlayerRules.TravelWhileGliding), nameof(PlayerRules.TravelUnderWater),
+            nameof(PlayerRules.TravelWaitForGround)];
         foreach (var name in optIn)
         {
             var property = typeof(PlayerRules).GetProperty(name)!;

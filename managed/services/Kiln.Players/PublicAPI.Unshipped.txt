@@ -45,3 +45,28 @@ Kiln.BodyFooting.InAir = 2 -> Kiln.BodyFooting
 Kiln.BodyFooting.Standing = 1 -> Kiln.BodyFooting
 Kiln.BodyFooting.Swimming = 3 -> Kiln.BodyFooting
 Kiln.BodyFooting.Unknown = 0 -> Kiln.BodyFooting
+Kiln.Player.EndUpdraft() -> bool
+Kiln.Player.InUpdraft.get -> bool
+static Kiln.PlayerStates.EndUpdraft(Kiln.EntityId player) -> bool
+static Kiln.PlayerStates.InUpdraft(Kiln.EntityId player) -> bool
+Kiln.SendRange
+Kiln.SendRange.SendRange() -> void
+Kiln.SendRange.SendRange(float Factor, bool Resending, float NearMetres, float FarMetres) -> void
+Kiln.SendRange.Factor.get -> float
+Kiln.SendRange.Factor.init -> void
+Kiln.SendRange.Resending.get -> bool
+Kiln.SendRange.Resending.init -> void
+Kiln.SendRange.Cut.get -> bool
+Kiln.SendRange.NearMetres.get -> float
+Kiln.SendRange.NearMetres.init -> void
+Kiln.SendRange.FarMetres.get -> float
+Kiln.SendRange.FarMetres.init -> void
+Kiln.SendRange.Deconstruct(out float Factor, out bool Resending, out float NearMetres, out float FarMetres) -> void
+Kiln.SendRange.Equals(Kiln.SendRange other) -> bool
+~override Kiln.SendRange.Equals(object obj) -> bool
+override Kiln.SendRange.GetHashCode() -> int
+~override Kiln.SendRange.ToString() -> string
+static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> bool
+static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
+static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool
+static Kiln.Players.SendRangeOf(Kiln.EntityId player) -> Kiln.SendRange?

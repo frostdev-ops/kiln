@@ -170,6 +170,7 @@ internal static class ServiceNames
         "kiln.world.area",
         "kiln.world.budget",
         "kiln.world.relevance",
+        "kiln.world.travel",
         "kiln.worldtables",
     ];
 

@@ -22,7 +22,8 @@
 #           (schema/registry/kiln) and holds the tree to the previous non-beta release tag, KILN_REGISTRY_BASELINE or an
 #           offline export in KILN_REGISTRY_BASELINE_DIR. Only legacy format 1 on 0.x may skip a missing baseline,
 #           so a rewritten ids.lock.json cannot drop an id, a history step or a stable contract; and
-#           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only)
+#           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only);
+#           tools/registrygen/declared_gen.py --check: Kiln's declared registries are compiled in as they are in the schemas
 #   pytests the Python rule tests of tools/replinspect (python3 -m unittest)
 #   usage   tools/launcher/test_usage_names.py (a second): launcher/src-tauri/usage/names.json, the only names the
 #           launcher's usage message may hold, is what tools/launcher/usage_names.py makes from the tree
@@ -195,6 +196,7 @@ t=$SECONDS
 rm -f "$work/registry-freeze.log"
 if python3 -I "$repo/tools/registrygen/registrygen.py" --check --release-baseline >"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/tests/test_freeze.py" >"$work/registry-freeze.log" 2>&1 &&
+   python3 -I "$repo/tools/registrygen/declared_gen.py" --check >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/regmap_check.py" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/registrygen/views_check.py" --root "$repo" >>"$work/registry.log" 2>&1 &&
    python3 -I "$repo/tools/typegen/equip_bonus.py" --check >>"$work/registry.log" 2>&1; then

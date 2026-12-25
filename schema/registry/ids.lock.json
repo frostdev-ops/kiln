@@ -9073,6 +9073,41 @@
           "inStep": true,
           "save": "session",
           "replicates": "kiln"
+        },
+        "airJumpsUsed": {
+          "id": 44,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 250,
+          "save": "session",
+          "replicates": "game"
+        },
+        "updraftUsed": {
+          "id": 45,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "save": "session",
+          "replicates": "game"
+        },
+        "gliderBlocked": {
+          "id": 46,
+          "since": "1.0.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "serverOnly",
+          "save": "session",
+          "replicates": "game"
         }
       },
       "retired": {},
@@ -43319,6 +43354,189 @@
               "symbol": "players/LocalTravelRefusal.TravelCheckCall"
             }
           ]
+        },
+        "world.travelChecks": {
+          "id": 900,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TravelGateRet",
+          "modes": [],
+          "taps": [
+            "gate",
+            "stateTest"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "gate",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "stateTest",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "mayStart:u8@al",
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": [
+                "mayStart:u8@al"
+              ]
+            }
+          ],
+          "capability": "world.travel_rules",
+          "tapCapabilities": [
+            "world.travel_rules",
+            "world.travel_rules.glide"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TravelGateRet",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelStateTest",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
+        },
+        "world.travelCasts": {
+          "id": 901,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TravelAsk",
+          "modes": [],
+          "taps": [
+            "ask",
+            "started",
+            "passEnd"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "ask",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "input:opaquePtr@rdi",
+                "control:opaquePtr@r13",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "started",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "input:opaquePtr@rdi",
+                "programCtx:opaquePtr@rsi"
+              ],
+              "writes": []
+            },
+            {
+              "name": "passEnd",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "world.travel_casts",
+          "tapCapabilities": [
+            "world.travel_casts",
+            "world.travel_casts",
+            "world.travel_casts"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TravelAsk",
+              "mutatesMemory": true,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelStarted",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "world/TravelPassEnd",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
+        },
+        "world.teleportLanding": {
+          "id": 902,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/TeleportApply",
+          "modes": [],
+          "taps": [
+            "hold"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "hold",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "programCtx:opaquePtr@rsi",
+                "frameBase:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": [
+                "nextIp:u64@rip"
+              ]
+            }
+          ],
+          "capability": "world.teleport_wait",
+          "tapCapabilities": [
+            "world.teleport_wait"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TeleportApplyHold",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
         }
       },
       "retired": {},
@@ -44476,6 +44694,24 @@
             "ignoreTameAnimalLimit"
           ]
         },
+        "airJumpSpeed": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 1.7976931348623157e+308
+        },
+        "airJumps": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 2147483647
+        },
         "buildCost": {
           "kind": "float",
           "applies": "now",
@@ -44783,6 +45019,13 @@
           "readOnly": false,
           "joinedClient": "now"
         },
+        "noLandingRoll": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
         "overgrowthRadius": {
           "kind": "float",
           "applies": "now",
@@ -44828,12 +45071,56 @@
           "min": 0.25,
           "max": 4
         },
+        "travelFromShroud": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelUnderWater": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelWaitForGround": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelWhileFalling": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "travelWhileGliding": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
         "unlimitedGliding": {
           "kind": "bool",
           "applies": "now",
           "ops": "set",
           "readOnly": false,
           "joinedClient": "now"
+        },
+        "updraftsPerFlight": {
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": 0,
+          "max": 2147483647
         }
       },
       "retired": {}

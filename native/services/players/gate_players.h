@@ -90,6 +90,14 @@ struct LiveChar {
     uint64_t place = 0;
     uint32_t handle = 0;
 };
+// A character's movement values the game keeps with it (read, some written, never held): the jumps and the updraft on its
+// DynamicLocomotion, the glider's answer on its PlayerState
+enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoveUpdraftUsed, kMoveGliderBlocked, kMoves };
+inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed", "updraftUsed", "gliderBlocked"};  // playerState's field names
+inline constexpr bool move_is_flag(uint32_t which) { return which != kMoveAirJumpsUsed; }  // a bool field: 0 or 1
+// PlayerState.playerStateMask holds keen::ecs::PlayerFlags; CanTriggerGlider clear = the glider may not open now
+inline constexpr bool glider_blocked(uint32_t mask, uint32_t can_trigger_bit) { return !(mask >> can_trigger_bit & 1u); }
+
 struct Backend {
     void* user = nullptr;
     // the player entity a character key plays now (0: not in game). Any thread
@@ -156,6 +164,11 @@ struct Backend {
     void (*step_clear)(void* user) = nullptr;
     // tick thread: a field only the step holds (velocity, countdown, pending fall damage), as the entity has it now
     KilnResult (*step_read)(void* user, KilnEntity e, uint32_t field, double* out) = nullptr;
+    // the movement values (Move). bit (1 << Move): this build has the value's place. none set: none can be read or written
+    uint32_t (*move_fields)(void* user) = nullptr;
+    // tick thread; value: the field's own units. NOT_FOUND / UNAVAILABLE: the entity has no such component now
+    KilnResult (*move_get)(void* user, KilnEntity e, uint32_t which, int32_t* out) = nullptr;
+    KilnResult (*move_set)(void* user, KilnEntity e, uint32_t which, int32_t value) = nullptr;
 };
 
 // Registers playerState (register_kind, the actions table, the aliases). service: kiln-players' own owner (its writes

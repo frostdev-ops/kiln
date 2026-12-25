@@ -3319,6 +3319,143 @@ void test_step_place_lost() {
           std::string("lost: a new hold there is refused with the reason: ") + r.reason);
 }
 
+// ---- the movement values (jumps used): read, written and reverted; unmapped where the build lacks the place ----
+namespace {
+struct FakeMoves {
+    uint32_t have = 1u << gp::kMoveAirJumpsUsed | 1u << gp::kMoveUpdraftUsed | 1u << gp::kMoveGliderBlocked;
+    std::map<KilnEntity, int32_t> used, spent, blocked;
+    bool gone = false;  // the entity has no such component
+    int sets = 0;
+    std::map<KilnEntity, int32_t>& of(uint32_t which) {
+        return which == gp::kMoveUpdraftUsed ? spent : which == gp::kMoveGliderBlocked ? blocked : used;
+    }
+};
+FakeMoves* g_moves_fake = nullptr;
+std::unique_ptr<Fixture> move_fixture(FakeMoves& m) {
+    g_moves_fake = &m;
+    return std::make_unique<Fixture>(true, true, [](gp::Backend& b) {
+        b.move_fields = [](void*) { return g_moves_fake->have; };
+        b.move_get = [](void*, KilnEntity e, uint32_t which, int32_t* out) -> KilnResult {
+            if (which >= gp::kMoves || g_moves_fake->gone) return KILN_ERR_UNAVAILABLE;
+            *out = g_moves_fake->of(which)[e];
+            return KILN_OK;
+        };
+        b.move_set = [](void*, KilnEntity e, uint32_t which, int32_t v) -> KilnResult {
+            if (which >= gp::kMoves || g_moves_fake->gone) return KILN_ERR_UNAVAILABLE;
+            ++g_moves_fake->sets;
+            g_moves_fake->of(which)[e] = which == gp::kMoveUpdraftUsed ? (v != 0) : std::min(v, 249);  // the game counts in a byte and stops at 250
+            return KILN_OK;
+        };
+    });
+}
+}  // namespace
+
+void test_move_values() {
+    FakeMoves s;
+    auto fp = move_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref("airJumpsUsed");
+    KilnContentValue v{};
+    s.used[1] = 2;
+    check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.i == 2,
+          "airJumpsUsed: read as the character has it");
+    const uint64_t t = f.put(m, r, vi(0));
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_APPLIED && s.used[1] == 0 && s.sets == 1,
+          "airJumpsUsed: a write gives the jumps back (" + why_of(f, t) + ")");
+    const uint64_t more = f.put(m, r, vi(10000));
+    f.tick();
+    check(f.out(more).outcome == KILN_GATE_REFUSED && s.used[1] == 0 && s.sets == 1,
+          "airJumpsUsed: a value past the field's range is refused by the Gate (" + why_of(f, more) + ")");
+    const uint64_t neg = f.put(m, r, vi(-1));
+    f.tick();
+    check(f.out(neg).outcome == KILN_GATE_REFUSED && s.used[1] != -1, "airJumpsUsed: a negative value is refused (" + why_of(f, neg) + ")");
+    const Held held = step_hold(f, m, "airJumpsUsed", KILN_GATE_PIN, 1);
+    check(held.rc != KILN_OK, "airJumpsUsed: takes no hold");
+    s.gone = true;
+    const uint64_t away = f.put(m, r, vi(1));
+    f.tick();
+    check(f.out(away).outcome == KILN_GATE_REFUSED, "airJumpsUsed: without the component the write is refused (" + why_of(f, away) + ")");
+}
+
+void test_updraft_used() {
+    FakeMoves s;
+    auto fp = move_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref("updraftUsed");
+    KilnContentValue v{};
+    s.spent[1] = 1;
+    check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.type == KILN_CV_BOOL && v.i == 1,
+          "updraftUsed: read as the character has it");
+    KilnContentValue no{};
+    no.type = KILN_CV_BOOL;
+    const uint64_t t = f.put(m, r, no);
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_APPLIED && s.spent[1] == 0 && s.sets == 1 && s.used.count(1) == 0,
+          "updraftUsed: false gives the updraft back (" + why_of(f, t) + ")");
+    check(f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.i == 0, "updraftUsed: reads false after it");
+    KilnContentValue yes = no;
+    yes.i = 1, yes.f = 1;
+    const uint64_t u = f.put(m, r, yes);
+    f.tick();
+    check(f.out(u).outcome == KILN_GATE_APPLIED && s.spent[1] == 1, "updraftUsed: true takes it away (" + why_of(f, u) + ")");
+    const Held held = step_hold(f, m, "updraftUsed", KILN_GATE_PIN, 1);
+    check(held.rc != KILN_OK, "updraftUsed: takes no hold");
+    s.gone = true;
+    const uint64_t away = f.put(m, r, no);
+    f.tick();
+    check(f.out(away).outcome == KILN_GATE_REFUSED, "updraftUsed: without the component the write is refused (" + why_of(f, away) + ")");
+}
+
+// the game's own answer whether the glider may open: read, never written or held
+void test_glider_blocked() {
+    check(gp::glider_blocked(0, 6) && !gp::glider_blocked(1u << 6, 6) && gp::glider_blocked(~(1u << 6), 6),
+          "gliderBlocked: the flag CanTriggerGlider alone decides");
+    FakeMoves s;
+    auto fp = move_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    const std::string r = ref("gliderBlocked");
+    KilnContentValue v{};
+    s.blocked[1] = 1;
+    check(f.g->resolve(ks(r), &fd, &key) == KILN_OK && f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.type == KILN_CV_BOOL && v.i == 1,
+          "gliderBlocked: read as the game has it");
+    s.blocked[1] = 0;
+    check(f.g->read(f.svc, fd.id, &key, &v) == KILN_OK && v.i == 0, "gliderBlocked: and again after the game changed it");
+    KilnContentValue yes{};
+    yes.type = KILN_CV_BOOL, yes.i = 1, yes.f = 1;
+    const uint64_t t = f.put(m, r, yes);
+    f.tick();
+    check(f.out(t).outcome == KILN_GATE_REFUSED && s.sets == 0 && s.blocked[1] == 0,
+          "gliderBlocked: takes no write (" + why_of(f, t) + ")");
+    const Held held = step_hold(f, m, "gliderBlocked", KILN_GATE_PIN, 1);
+    check(held.rc != KILN_OK, "gliderBlocked: takes no hold");
+}
+
+// a build without the place: the field says so and takes no write
+void test_move_unavailable() {
+    FakeMoves s;
+    s.have = 0;
+    auto fp = move_fixture(s);
+    Fixture& f = *fp;
+    const KilnOwner m = f.mod("m");
+    const uint64_t t = f.put(m, ref("airJumpsUsed"), vi(1));
+    f.tick();
+    check((t == 0 || f.out(t).outcome == KILN_GATE_REFUSED) && s.sets == 0,
+          "airJumpsUsed: not written on a build without the place" + (t ? " (" + why_of(f, t) + ")" : std::string()));
+}
+
 int main() {
     test_keys();
     test_values();
@@ -3363,5 +3500,9 @@ int main() {
     test_step_hook_fails();
     test_scale_loans();
     test_step_place_lost();
+    test_move_values();
+    test_updraft_used();
+    test_glider_blocked();
+    test_move_unavailable();
     return finish("gate_players_test");
 }

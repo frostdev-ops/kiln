@@ -25,10 +25,12 @@ internal static class PlayerRulesRegistry
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
+        "airJumps", "airJumpSpeed", "updraftsPerFlight", "noLandingRoll",  // since 1.0
         "flightPose", "flightVerticalSpeed", "flightVerticalSprintFactor",  // since 1.0 (schema 0.1.6)
         "characterFlight", "characterFlightTakeoff", "freeCrafting",  // since 1.0 (schema 0.1.6)
         "digRadius", "rakeRadius", "overgrowthRadius", "decayRadius", "mineAnyMaterial",  // since 0.2.0-dev.32.16
         "playerCompassDistance", "playerNameplateDistance", "playerNearDistance",
+        "travelFromShroud", "travelWhileFalling", "travelWhileGliding", "travelUnderWater", "travelWaitForGround",  // since 1.0
     ];
     private const string AltarFlags = "activeAltarPlacement";
 

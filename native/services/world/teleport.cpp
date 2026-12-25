@@ -63,6 +63,8 @@ struct Request {
     uint8_t baseline = 0; // TeleportCount.counter before the push
     rider_teleport::Packet payload{};
     bool removed = false; // the kind-4 removal was pushed
+    uint32_t wait_ms = 0;  // with KILN_TELEPORT_WAIT_FOR_GROUND
+    bool armed = false;    // the landing wait knows of this request
     bool forced = false;  // self-test only: staged without the checks (an entity the engine never moves)
     std::unique_ptr<RiderRecoveryTeleportRequest> guarded;
     KilnObjectRef push_ref{};
@@ -245,6 +247,8 @@ double dist(const KilnVec3& a, const KilnVec3& b) {
 }
 
 void finish(Request& q, uint32_t status, uint32_t flags, const std::string& reason, std::vector<Result>& out) {
+    // a destination that did not load stays held until the game dropped the move; everything else lets go now
+    if (q.armed && !(flags & KILN_TELEPORT_NOT_LOADED)) wait_forget(q.entity, wait::Source::Kiln);
     const bool stopped = q.state == WORLD_STOPPED || q.state == IDENTITY_LOST;
     q.state = DONE;
     Result res{q.cb, q.user, {}, reason, q.id};
@@ -523,7 +527,10 @@ bool teleport_pushed(KilnEntity entity) {
 KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out) {
     if (out) *out = 0;
     if (!req || req->size < sizeof(KilnTeleportRequest) || !req->entity) return KILN_ERR_INVALID_ARGUMENT;
-    if (req->flags & ~(KILN_TELEPORT_FIND_GROUND | KILN_TELEPORT_FACE_YAW | KILN_TELEPORT_CHECKPOINT))
+    if (req->flags & ~(KILN_TELEPORT_FIND_GROUND | KILN_TELEPORT_FACE_YAW | KILN_TELEPORT_CHECKPOINT |
+                       KILN_TELEPORT_WAIT_FOR_GROUND | KILN_TELEPORT_LAND_ANYWAY))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if ((req->flags & KILN_TELEPORT_LAND_ANYWAY) && !(req->flags & KILN_TELEPORT_WAIT_FOR_GROUND))
         return KILN_ERR_INVALID_ARGUMENT;
     const auto session = game_world_session(kServer);
     const auto world = g_world.load();
@@ -535,6 +542,10 @@ KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* o
             return KILN_ERR_INVALID_ARGUMENT;
     }
     if ((req->flags & KILN_TELEPORT_FACE_YAW) && !std::isfinite(req->yaw_deg)) return KILN_ERR_INVALID_ARGUMENT;
+    if (req->flags & KILN_TELEPORT_WAIT_FOR_GROUND) {
+        if (!wait_parts()) return KILN_ERR_UNAVAILABLE;
+        wait_want();
+    }
     auto q = std::make_unique<Request>();
     q->id = g_next_id.fetch_add(1);
     q->owner = owner;
@@ -544,6 +555,7 @@ KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* o
     q->spawn_point = req->spawn_point;
     bind_targets(*q);
     q->flags = req->flags;
+    q->wait_ms = (req->flags & KILN_TELEPORT_WAIT_FOR_GROUND) ? req->wait_ms : 0;
     q->cb = req->callback;
     q->user = req->user;
     q->t0 = now_ms();
@@ -575,6 +587,15 @@ KilnResult teleport_cancel(uint64_t id) {
             return KILN_OK;
         }
     return KILN_ERR_NOT_FOUND;
+}
+
+// A mod unloads: a teleport it asked for goes on (it may wait for its destination for a long time), but its callback is gone.
+void teleport_owner_retiring(KilnOwner owner) {
+    std::lock_guard lock(g_mutex);
+    for (auto& q : g_incoming)
+        if (q->owner == owner) q->cb = nullptr;
+    for (auto& q : g_active)
+        if (q->owner == owner) q->cb = nullptr;
 }
 
 void teleport_pre(const KilnTickInfo* tick) {
@@ -619,9 +640,24 @@ void teleport_pre(const KilnTickInfo* tick) {
                         finish(q, KILN_TELEPORT_FAILED, 0, "rider identity changed", results);
                         break;
                     }
+                    if ((q.flags & KILN_TELEPORT_WAIT_FOR_GROUND) && !wait_place()) {
+                        if (now - q.t0 > kBusyMs)
+                            finish(q, KILN_TELEPORT_FAILED, 0, "the landing wait is not available", results);
+                        break;
+                    }
                     std::string why;
                     bool wait = false;
                     if (stage(q, why, wait)) {
+                        // before the program pushes it: the game's first look at it is already held
+                        if (q.flags & KILN_TELEPORT_WAIT_FOR_GROUND) {
+                            q.armed = wait_arm(q.entity, wait::Source::Kiln, q.wait_ms,
+                                               (q.flags & KILN_TELEPORT_LAND_ANYWAY) != 0, kStagedMs + 2000.0);
+                            if (!q.armed) {
+                                finish(q, KILN_TELEPORT_FAILED, 0, "too many travellers are waiting for their destination",
+                                       results);
+                                break;
+                            }
+                        }
                         q.state = STAGED;
                         work = true;
                     } else if (q.guarded || !wait || now - q.t0 > kBusyMs) {
@@ -662,6 +698,18 @@ void teleport_pre(const KilnTickInfo* tick) {
                     if (tc && rd<uint8_t>(tc) != q.baseline) {
                         finish(q, KILN_TELEPORT_MOVED, 0, "", results);
                         break;
+                    }
+                    if (q.state == PUSHED && (q.flags & KILN_TELEPORT_WAIT_FOR_GROUND)) {
+                        if (wait_holding(q.entity)) {
+                            q.t_push = now;  // the wait has its own limit; the watchdog counts from its end
+                        } else if (bool broken = false;
+                                   wait_stayed(q.entity, &broken) && !component(q.entity, kTeleport, nullptr)) {
+                            finish(q, KILN_TELEPORT_FAILED, broken ? 0 : KILN_TELEPORT_NOT_LOADED,
+                                   broken ? "the entity died while its destination was loading; it was not moved"
+                                          : "the destination did not load in time; the entity was not moved",
+                                   results);
+                            break;
+                        }
                     }
                     if (q.state == PUSHED && now - q.t_push > kTimeoutMs) {
                         q.state = REMOVING;  // the program pushes the kind-4 removal
