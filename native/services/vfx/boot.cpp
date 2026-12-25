@@ -1725,6 +1725,9 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
             m.documents.emplace_back("code", only.dump());
             const kvb::CookResult r = cook_code(m, kvx_lookup::named(only));
             if (r.materials_reused) KV_D("vfx: %s: %u material(s) as the boot build made them (same definition and files)", m.id.c_str(), r.materials_reused);
+            if (r.textures_reused || r.shaders_reused || r.textures_built || r.shaders_linked)
+                KV_D("vfx: %s: particle textures %u as the boot build made them, %u built; particle shaders %u and %u", m.id.c_str(), r.textures_reused,
+                     r.textures_built, r.shaders_reused, r.shaders_linked);
             result = kvb::report_json(r);
             if (!r.errors.empty() || !r.refused_mods.empty()) rc = KILN_ERR_INVALID_ARGUMENT;
             const fs::path pending = to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"pending" / to_path(m.id);

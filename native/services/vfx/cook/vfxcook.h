@@ -709,7 +709,10 @@ struct FileRecords {
     }
     void put(const std::string& key, FileRecord r) {
         std::lock_guard lk(mu);
-        by_key[key] = std::move(r);
+        try {  // a record is a hint for later: losing it (out of memory) costs only that
+            by_key[key] = std::move(r);
+        } catch (...) {
+        }
     }
     void clear() {
         std::lock_guard lk(mu);
@@ -758,7 +761,8 @@ struct CookOptions {
     std::function<ModelAnswer(const std::string& key, Guid* model, std::string* why)> model_of;
     // The particle textures and shaders of mods' files (FileRecord), by mod, folder and file. kiln-vfx's boot build fills `record_files`,
     // its definitions from code read `known_files`. A file taken from a record adds nothing to the result's blobs and resources (the boot
-    // build serves it); the report and the VFX are the same. Not owned; null: every file is built.
+    // build serves it); the report and the VFX are the same. Never `known_files` for a result that is served: size and write time miss a
+    // file replaced by one with both the same, which must not reach what the game draws. Not owned; null: every file is built.
     FileRecords* record_files = nullptr;
     const FileRecords* known_files = nullptr;
 };
