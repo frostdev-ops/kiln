@@ -43,7 +43,7 @@ internal static class DefinedNames
     private static int _guidsTried;
 
     /// <summary>A new item's GUID, the GUID of its ItemInfo resource (Kiln.Content's <c>ContentNames.GuidOf</c>, since
-    /// 0.2.0-dev.32.1: ShownItems reads its flags on a client), or null. Never waits.</summary>
+    /// 0.2.0-dev.32.1: ShownItems reads its flags on a client), or null. Never waits for the listing; the first ask can wait a moment for the look-up.</summary>
     public static Guid? GuidOf(uint id)
     {
         if (GuidOverride is { } o) return o(id);
@@ -58,7 +58,7 @@ internal static class DefinedNames
 
     /// <summary>A new item's root base, the game item at the end of its BaseOn chain (Kiln.Content's
     /// <c>ContentNames.RootBaseOf</c>, since 0.2.0-dev.32.9: ShownItems shows a copy of a building tool as itself), or null.
-    /// Never waits.</summary>
+    /// Never waits for the listing; the first ask can wait a moment for the look-up.</summary>
     public static uint? RootBaseOf(uint id)
     {
         if (RootBaseOverride is { } o) return o(id);
@@ -72,7 +72,7 @@ internal static class DefinedNames
     private static int _registryItemsTried;
 
     /// <summary>The item a registry add made under a mod's Kiln id (Kiln.Content's <c>ContentNames.ItemOfRegistryId</c>, since
-    /// 0.2.0-dev.32.37: the items registry's names), or null. Never waits.</summary>
+    /// 0.2.0-dev.32.37: the items registry's names), or null. Never waits for the listing; the first ask can wait a moment for the look-up.</summary>
     public static uint? ItemOfRegistryId(string kilnId)
     {
         if (RegistryItemOverride is { } o) return o(kilnId);
