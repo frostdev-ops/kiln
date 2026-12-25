@@ -4,7 +4,7 @@
 the whole way of a request with a stand-in for SSH, the signer and tools/run's folders, and how the folder comes back. No key,
 no network.
 Run: python3 -I tools/release/test_remote_release.py"""
-import contextlib, fcntl, io, json, os, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
+import contextlib, fcntl, io, json, os, shutil, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
 from unittest import mock
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "lib"))
@@ -238,6 +238,38 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(sr.sha(open(exe, "rb").read()), rows[0]["out"])
         self.assertFalse(os.path.exists(self.d + "/tmp"))
         self.assertEqual(APP + b"app", open(self.d + "/pc/out/linux/" + os.path.basename(app), "rb").read())
+
+    def test_the_updater_key_and_a_file_that_came_early(self):
+        """KILN_PIPE_STAGES with the word files: the copy here is signed when it is the file that the machine asks for, and only then."""
+        name = "kiln-launcher_1.0.0_amd64.AppImage"
+        there, here_ = f"{self.out}/linux/{name}", f"{self.d}/pc/out/linux/{name}"
+        self.more = {"early": True}
+        self.file("bin/ssh", f'shift\nexport HOME={self.d}/home\necho "$*" >>{self.d}/asked\nexec bash -c "$*"\n')
+        os.makedirs(os.path.dirname(here_))
+        for what, copy, fetched in (("the same file", APP + b"app", 0), ("half of it", APP, 1), ("no file", None, 1)):
+            with self.subTest(what):
+                for f in ("go", "asked", "pc/signed.jsonl"):
+                    if os.path.exists(f"{self.d}/{f}"):
+                        os.unlink(f"{self.d}/{f}")
+                shutil.rmtree(self.d + "/vm/relay")
+                os.makedirs(self.d + "/vm/relay/req")
+                os.makedirs(self.d + "/vm/relay/resp")
+                os.makedirs(self.d + "/tmp", exist_ok=True)
+                open(there, "wb").write(APP + b"app")
+                if copy is None:
+                    os.unlink(here_)
+                else:
+                    open(here_, "wb").write(copy)
+                job, relay = self.start(f'relay_sign updater "{there}" && echo signed')
+                self.assertEqual("signed\n", job.communicate(timeout=40)[0])
+                self.assertEqual(0, relay.wait(timeout=20), self.log())
+                self.assertEqual(f"sig of {name}\n", open(there + ".sig").read())
+                asked = [l for l in open(self.d + "/asked") if l.startswith("rsync --server --sender") and l.rstrip().endswith(f"{self.out}/linux/")]
+                self.assertEqual(fetched, len(asked), open(self.d + "/asked").read())
+                self.assertEqual([{"path": there, "updater": sr.sha(APP + b"app")}],
+                                 [{k: json.loads(l)[k] for k in ("path", "updater")} for l in open(self.d + "/pc/signed.jsonl")])
+                # the folder is not the relay's then: what came early stays as it is, and nothing gets a name that is not checked yet
+                self.assertEqual(copy, open(here_, "rb").read() if os.path.exists(here_) else None)
 
     def others(self):
         """Python's file here and there, asked for by authenticode.sh as in release.sh, twice; then Kiln's own file."""
