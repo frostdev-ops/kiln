@@ -30,6 +30,22 @@ Hit record (32 aligned bytes are enough; 21 are written):
 | +0x13 | u8 | hit |
 | +0x14 | u8 | the last cell visited was outside the realm's ray grid |
 
+## The game's physics ray (read on build 27410843, not used)
+`Build.RaycastProps` (since 1.0) tests each prop's box in managed code. The game also has a ray against its own solid
+colliders, which would give true shapes. It is in sigdb as `world/PhysicsRay` (`world.physicsRay`, server RVA 0x6adc50,
+client 0xa13c70, both `static`). This is what reading the server's code shows. None of it has been called or seen live.
+
+- `hit* PhysicsRay(hit* out, ColliderSystem* system, const float segment[8], uint32 ignoreA, uint32 ignoreB,
+  uint32 mask, uint8 flags, void* options)`. The "physics" argument of the sigdb entry is the `ecs::ColliderSystem`:
+  it reads `[system + 0x1a0]` (`queries/volume.physics`, the scene `queries.collider_volume` queries) and calls
+  0x6add60, or, when that is null, `[system + 0x118]` and 0x6acec0.
+- Record, 0x70 bytes: `+0x00` u8, 0 a hit and 0x1f none; `+0x0c` u32 the collider's entity; `+0x14` float[3] the
+  point; `+0x20` float[3] the normal; on the 0x6add60 path `+0x64` the squared distance.
+- `flags` 0x20 skips back faces, 0x40 skips entity ids 1 to 0x3ff (players). Callers pass `mask` 0x21 or 8.
+- It returns the nearest hit only. On the 0x6add60 path the whole list comes from 0x6125e0 (records of 0x78 bytes),
+  from which the wrapper keeps the smallest fraction. "Every prop along a line" needs that list, or repeated casts
+  that can skip only two entities.
+
 ## Outside the grid reads as "loaded, empty"
 The per-cell reader (`queries/VoxelCellRead`) answers 0 (data), 3 (chunk missing: queued, the ray stops and clears
 "available") or 0x47 (outside the realm's ray grid). The ray treats 0x47 as an empty cell and goes on, so a segment

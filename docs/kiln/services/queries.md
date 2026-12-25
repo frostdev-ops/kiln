@@ -782,6 +782,8 @@ own broad-phase physics scene instead of scanning every loaded entity in the wor
 overlapping the queried region rather than total world population, unlike `Queries.EntitiesInSphere` /
 `Queries.EntitiesInBox` (which walk every loaded entity's origin) and `Build.PropsOverlapping` (which inspects prop
 bounds across the loaded world). Those older calls keep their exact meaning.
+For the props a straight line passes through, see
+[`Build.RaycastProps`](prop-geometry-and-attachments.md#a-line-against-props-since-10).
 
 ```csharp
 if (!Capabilities.Is("queries.collider_volume")) return;

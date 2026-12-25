@@ -94,3 +94,43 @@ Kiln.BuildEditEvent.ChangedCellsExact.get -> bool
 Kiln.BuildEventCells
 static Kiln.BuildEventCells.ChangedCells(this Kiln.BuildEvent! e) -> Kiln.CellBox?
 Kiln.BuildTransaction.Rollback(Kiln.BuildHistoryOptions? options = null, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.UndoResult?>!
+Kiln.PropRayHit
+Kiln.PropRayHit.<Clone>$() -> Kiln.PropRayHit!
+Kiln.PropRayHit.PropRayHit(Kiln.PropGeometry! Prop, Kiln.WorldPosition Point, double Distance) -> void
+Kiln.PropRayHit.Deconstruct(out Kiln.PropGeometry! Prop, out Kiln.WorldPosition Point, out double Distance) -> void
+Kiln.PropRayHit.Prop.get -> Kiln.PropGeometry!
+Kiln.PropRayHit.Prop.init -> void
+Kiln.PropRayHit.Point.get -> Kiln.WorldPosition
+Kiln.PropRayHit.Point.init -> void
+Kiln.PropRayHit.Distance.get -> double
+Kiln.PropRayHit.Distance.init -> void
+Kiln.PropRayHit.DisplayName.get -> string!
+Kiln.PropRayHit.Equals(Kiln.PropRayHit? other) -> bool
+override Kiln.PropRayHit.Equals(object? obj) -> bool
+override Kiln.PropRayHit.GetHashCode() -> int
+override Kiln.PropRayHit.ToString() -> string!
+static Kiln.PropRayHit.operator !=(Kiln.PropRayHit? left, Kiln.PropRayHit? right) -> bool
+static Kiln.PropRayHit.operator ==(Kiln.PropRayHit? left, Kiln.PropRayHit? right) -> bool
+Kiln.PropRayResult
+Kiln.PropRayResult.<Clone>$() -> Kiln.PropRayResult!
+Kiln.PropRayResult.PropRayResult(System.Collections.Generic.IReadOnlyList<Kiln.PropRayHit!>! Hits, bool Complete, string! Reason) -> void
+Kiln.PropRayResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Kiln.PropRayHit!>! Hits, out bool Complete, out string! Reason) -> void
+Kiln.PropRayResult.Hits.get -> System.Collections.Generic.IReadOnlyList<Kiln.PropRayHit!>!
+Kiln.PropRayResult.Hits.init -> void
+Kiln.PropRayResult.Complete.get -> bool
+Kiln.PropRayResult.Complete.init -> void
+Kiln.PropRayResult.Reason.get -> string!
+Kiln.PropRayResult.Reason.init -> void
+Kiln.PropRayResult.DisplayName.get -> string!
+Kiln.PropRayResult.Equals(Kiln.PropRayResult? other) -> bool
+override Kiln.PropRayResult.Equals(object? obj) -> bool
+override Kiln.PropRayResult.GetHashCode() -> int
+override Kiln.PropRayResult.ToString() -> string!
+static Kiln.PropRayResult.operator !=(Kiln.PropRayResult? left, Kiln.PropRayResult? right) -> bool
+static Kiln.PropRayResult.operator ==(Kiln.PropRayResult? left, Kiln.PropRayResult? right) -> bool
+Kiln.PropRayResult.First.get -> Kiln.PropRayHit?
+Kiln.PropRayResult.Scanned.get -> int
+Kiln.PropRayResult.Scanned.init -> void
+Kiln.PropRayResult.Undecided.get -> int
+Kiln.PropRayResult.Undecided.init -> void
+static Kiln.Build.RaycastProps(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.PropExtent extent = Kiln.PropExtent.Collider, Kiln.PropFilter filter = Kiln.PropFilter.Static) -> Kiln.PropRayResult!

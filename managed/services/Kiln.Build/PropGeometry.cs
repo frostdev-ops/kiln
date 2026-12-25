@@ -197,8 +197,12 @@ public static partial class Build
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
-    public static unsafe PropOverlap PropsOverlapping(WorldPosition min, WorldPosition max, PropExtent extent = PropExtent.Model,
-        PropFilter filter = PropFilter.Placed)
+    public static PropOverlap PropsOverlapping(WorldPosition min, WorldPosition max, PropExtent extent = PropExtent.Model,
+        PropFilter filter = PropFilter.Placed) => Overlapping(min, max, extent, filter, "Build.PropsOverlapping");
+
+    // PropsOverlapping under the name of the call that asked, for its errors.
+    private static unsafe PropOverlap Overlapping(WorldPosition min, WorldPosition max, PropExtent extent, PropFilter filter,
+        string operation)
     {
         if (!Finite(min) || !Finite(max)) throw new ArgumentException("a corner is NaN or infinite", nameof(min));
         if (extent is not (PropExtent.Model or PropExtent.Collider))
@@ -209,10 +213,10 @@ public static partial class Build
             new(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z)));
         if (OfflineOverlap is { } offline)
         {
-            Services.RequireTickThread("Build.PropsOverlapping");
+            Services.RequireTickThread(operation);
             return offline(box, filter, extent);
         }
-        var t = PropGeometryNative.Of(Require("Build.PropsOverlapping"));
+        var t = PropGeometryNative.Of(Require(operation));
         if (extent == PropExtent.Collider && PropGeometryNative.Colliders(t) == null) throw GeometryOlder(GeometryCaps.ColliderOverlap);
         if (t == null) throw GeometryOlder(GeometryCaps.Overlap);
         if (!ServerWorldLinks.Here) throw new BuildException("no server world on this thread", BuildNative.Unavailable);
