@@ -83,6 +83,9 @@ done
 # lists of coverage tools: they name the folder of the build, and no test reads them
 find "$art/bin" -name '.msCoverageSourceRootsMapping_*' -delete
 mv "$art"/bin/* "$PIPE_OUT/bin/"
+# A mod says in its manifest when it was built, down to the second: here always the moment of the stamp, or no two builds are the same.
+find "$PIPE_OUT/bin" -mindepth 3 -maxdepth 3 -name kiln.mod.json -exec sed -i -E \
+  "s/(\"built\": \")[^\"]*/\1$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)/" {} +
 
 lists=$(find "$PIPE_OUT/bin" -name '*.txt' -exec grep -lF "$art/bin/" {} +) || true
 [[ -z $lists ]] || sed -i "s|$art/bin/|@bin@/|g" $lists

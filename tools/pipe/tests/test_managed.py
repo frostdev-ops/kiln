@@ -40,6 +40,9 @@ if a[0] in ("restore", "build"):
         open(f"{to}/.msCoverageSourceRootsMapping_{name}", "w").write(art)
         if "Tests" in name: open(f"{to}/mods.txt", "w").write(f"{art}/bin/Mod/release/Mod.dll\n")
         if os.environ.get("KILN_GIT") != "0000000": sys.exit("no fixed stamp")
+        if name == "Kiln.Host":
+            os.mkdir(to + "/data")
+            for x in ("", "data/"): open(f"{to}/{x}kiln.mod.json", "w").write('{\n  "built": "%d",\n  "id": "x"\n}\n' % time.time_ns())
         if os.path.exists(os.path.dirname(path) + "/leaks"): open(f"{to}/{name}.dll", "w", encoding="utf-16-le").write("x" + path)
     sys.exit()
 
@@ -138,6 +141,13 @@ class TheBuild(Managed):
         self.assertEqual(["Lib.dll", "Lib.pdb", "Lib.xml"], sorted(p.split("/")[3] for p in got if "/Lib/" in p), "a library leaves its own files")
         self.assertIn("bin/Kiln.Host/release/Other.dll", got)
         self.assertEqual("@bin@/Mod/release/Mod.dll\n", got["bin/X.Tests/release/mods.txt"])
+
+    def test_a_mod_does_not_say_when_it_was_built(self):
+        self.steps_of("managed-check")
+        self.pipe("run", "all", want=0)
+        got = self.outputs("managed-check")
+        self.assertEqual('{\n  "built": "2000-01-01T00:00:00Z",\n  "id": "x"\n}\n', got["bin/Kiln.Host/release/kiln.mod.json"])
+        self.assertNotIn("2000-01-01", got["bin/Kiln.Host/release/data/kiln.mod.json"], "a file that a test reads stays as it is")
 
     def test_an_output_that_names_the_folder_of_the_build(self):
         self.write("managed/Kiln.Host/leaks", "x")
