@@ -68,7 +68,7 @@ KilnProfileApi profile{
         if (is_profile_mode()) {
             if (index == 0) {
                 const uint32_t en = mode == "profile-off-separate" ? 0u : 1u;
-                const char* ver = mode == "profile-newer-separate" ? "1.44.0"
+                const char* ver = mode == "profile-newer-separate" ? "1.99.0"
                                 : mode == "profile-older-separate" ? "1.33.0"
                                                                    : "1.43.0";
                 *row = {sizeof(KilnProfileMod), kind, kstr("lua"), kstr(ver), kstr(sep_lua), en, 0};

@@ -102,15 +102,15 @@ fixture() { # name mode expected [script API min] [host range] [script side]
     newer-separate)
       mkdir -p "$root/lib-lua"
       cp "$work/payload/lua.dll" "$root/lib-lua/lua.dll"
-      printf '{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.99.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
     older-separate-dep-ok)
       mkdir -p "$root/lib-lua"
       cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
       printf '{"id":"lua","name":"Lua Scripts","version":"1.33.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
-    broken-144-dep-rejected)
+    broken-newer-dep-rejected)
       mkdir -p "$root/lib-lua"
       cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
-      printf '{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.99.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
     unknown-separate)
       mkdir -p "$root/lib-lua"
       cp "$work/unknown-lua.dll" "$root/lib-lua/lua.dll"
@@ -158,9 +158,9 @@ fixture explicit-off-forced legacy ignored  # kiln.json emf.luaHost="separate" r
 fixture profile-off-separate profile-off-separate runs  # report's profile with old Lua Scripts off -> bundled runs cleanly
 fixture old-separate profile-old-separate bundled-skips  # report's profile with old 1.43.0 on -> bundled wins & warns
 fixture old-separate-forced profile-old-separate separate-forced  # owner rule: player can keep old copy via kiln.json
-fixture newer-separate profile-newer-separate separate-runs  # newer separate 1.44.0 fitting game -> separate runs & logs
+fixture newer-separate profile-newer-separate separate-runs  # a newer separate one (1.99.0) fitting the game -> separate runs & logs
 fixture older-separate-dep-ok profile-older-separate bundled-skips 14 '>=1.36'  # dependent sees bundled 1.43.0, not skipped 1.33.0
-fixture broken-144-dep-rejected profile-newer-separate bundled-skips-rejects 14 '>=1.44'  # dependent sees bundled 1.43.0, not broken 1.44.0
+fixture broken-newer-dep-rejected profile-newer-separate bundled-skips-rejects 14 '>=1.99'  # the dependent sees the bundled version, not the broken newer one
 fixture unknown-separate profile-unknown-separate separate-kept  # unjudgeable custom DLL stays in use with notice
 fixture mismatched-profile-and-dropin profile-mismatch-with-dropin bundled-skips  # never loads two lua.dll copies
 fixture case-folder-dropin legacy bundled-skips  # mixed-case emf/mods/Lua folder handled cleanly
@@ -169,5 +169,5 @@ fixture bundle-off legacy ignored
 fixture invalid-bundle legacy ignored
 fixture missing legacy ignored
 fixture api-too-high legacy ignored 50
-fixture version-too-new legacy ignored 14 '>=1.44'
+fixture version-too-new legacy ignored 14 '>=1.99'
 fixture client-only dedicated ignored 14 '>=1.25' client
