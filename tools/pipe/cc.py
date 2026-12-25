@@ -20,9 +20,9 @@ with their SHA-256. A result counts only while
     checksums of the sources are in the debug information;
   - no file has appeared that the compiler would have found first: for every #include, the places where it looks before the one where
     it found the file; and what __has_include asked for is there, or not there, as it was.
-Not kept, but compiled each time: what asks for the time of day (__DATE__), what includes a file by the value of a macro, calls with
-options that read or write more files than these lists say (PASS_GNU, PASS_CL), and a file that changed while it was compiled. A result is an object with the
-messages that belonged to it; its bytes are checked before they are used."""
+Not kept, but compiled each time: what asks for the time of day (__DATE__), what includes a file by the value of a macro (unless an option
+gives it: -DCONFIG="x.h"), calls with options that read or write more files than these lists say (PASS_GNU, PASS_CL), and a file that
+changed while it was compiled. A result is an object with the messages that belonged to it; its bytes are checked before they are used."""
 import fcntl
 import hashlib
 import json
@@ -54,6 +54,7 @@ INCLUDE = re.compile(rb"(?m)^[ \t]*#[ \t]*(?:include|include_next|import)\b[ \t]
 HAS_INCLUDE = re.compile(rb"__has_include(?:_next)?\b(?:\s*\(\s*(\"[^\"\n]+|<[^>\n]+)[>\"]\s*\))?")
 ASKS_IF_KNOWN = re.compile(rb"(?:defined\s*\(?|#\s*ifn?def)\s*__has_include(?:_next)?\b")
 CLOCK = re.compile(rb"\b(?:__DATE__|__TIME__|__TIMESTAMP__)\b")
+DEFINED = re.compile(r"(?:[-/]clang:)?[-/]D([A-Za-z_]\w*)=(\"[^\"\\]+)\"")   # not <x.h>: x may be a macro itself
 EMBED = re.compile(rb"(?m)^\s*#\s*embed\b|\b__has_embed\b")
 
 
@@ -220,11 +221,18 @@ def join(folder, name):
 
 
 def valued(macros, call, listed):
-    """The first of these macros that something gives a value: a file that was read, an option, the environment. Without a value an
-    `#include NAME` cannot have been reached: it would be an error. And that stays so while files, options and environment are the same."""
+    """(the first of these macros that something gives a value nobody can tell from here: a file that was read, an option, the environment;
+    {macro: the name of a file that an option gives it, with its " in front}). Without a value an `#include NAME` cannot have been
+    reached: it would be an error. And that stays so while files, options and environment are the same."""
+    given = {}
     for m in macros:
-        if m.startswith("__") or any(m in a for a in (*call.cmd, *(os.environ.get(n, "") for n in ENV))):
-            return m
+        for a in (*call.cmd, *(os.environ.get(n, "") for n in ENV)):
+            if m in a:
+                d = DEFINED.fullmatch(a)
+                if not d or d[1] != m or given.setdefault(m, d[2]) != d[2]:
+                    return m, {}
+        if m.startswith("__"):
+            return m, {}
     define = re.compile(rb"(?m)^\s*(?:#|%:|\?\?=)[^\S\n]*define\s+(" + b"|".join(re.escape(m.encode()) for m in macros) + rb")\b") if macros else None
     for p in listed if macros else ():
         with open(p, "rb") as f:
@@ -232,13 +240,16 @@ def valued(macros, call, listed):
         if any(m.encode() in data for m in macros):
             m = define.search(data) or define.search(re.sub(rb"(?s)/\*.*?\*/", b" ", data))
             if m:
-                return m[1].decode()
-    return ""
+                return m[1].decode(), {}
+    return "", given
 
 
-def guards(call, listed, files):
+def guards(call, listed, files, given):
     """What must stay as it is for the compiler to find the same files again: ({folder: names that are not there}, [files that are], [files of
-    the list that none of the #includes explains])."""
+    the list that none of the #includes explains]). given: the files that stand in macros (valued)."""
+    def names(p):
+        return [*files.look(p)["names"], *(given[m] for m in files.look(p)["macros"] if m in given)]
+
     chosen = {os.path.normpath(p): p for p in listed}
     absent, present = {}, set()
     above = {}  # file -> the files that include it
@@ -278,9 +289,8 @@ def guards(call, listed, files):
                             absent.setdefault(e, set()).add(p[len(d) + 1:])
                     break
             continue
-        info = files.look(p)
-        for ask in (False, True):
-            for n in info["asks" if ask else "names"]:
+        for ask, found in ((False, names(p)), (True, files.look(p)["asks"])):
+            for n in found:
                 if n[0] == "<":
                     walk(at, n[1:], ask, angled)
                 else:
@@ -298,7 +308,7 @@ def guards(call, listed, files):
             walk(at, name, ask, dict.fromkeys([*(os.path.dirname(chosen[f]) for f in todo), *quoted]))
     # Every file of the list has an #include or __has_include that leads to it. In the compiler's own folders, which no option names, one
     # with that name will do
-    ends = {re.sub(r"^(?:\.\.?/)+", "", os.path.normpath(n[1:])) for p in chosen.values() if not files.is_fixed(p) for n in files.look(p)["names"]} | set(BY_ITSELF)
+    ends = {re.sub(r"^(?:\.\.?/)+", "", os.path.normpath(n[1:])) for p in chosen.values() if not files.is_fixed(p) for n in names(p)} | set(BY_ITSELF)
     here, lost = [f"{os.path.abspath(d)}/" for d in (os.path.dirname(call.source), *quoted)], []
     for at, p in chosen.items():
         full = os.path.abspath(p)
@@ -399,10 +409,10 @@ class Cache:
             for x in (a, a.rpartition("=")[2], a.rpartition(":")[2]):
                 if x and os.path.isfile(x) and os.path.abspath(x) not in known | {os.path.abspath(call.obj), os.path.abspath(call.dep)}:
                     return f"{x}, named by an option, is not on the compiler's own list"
-        name = valued(sorted({m for p in ours for m in self.files.look(p)["macros"]}), call, listed)
+        name, given = valued(sorted({m for p in ours for m in self.files.look(p)["macros"]}), call, listed)
         if name:
             return f"#include with a name that is not written out: {name}"
-        absent, present, lost = guards(call, listed, self.files)
+        absent, present, lost = guards(call, listed, self.files, given)
         if lost:
             return f"{lost[0]} was read, and no #include of it was found"
         with open(call.obj, "rb") as f:

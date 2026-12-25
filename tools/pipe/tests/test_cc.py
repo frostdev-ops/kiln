@@ -205,10 +205,32 @@ class WhatIsTaken(Folder):
                 self.assertIn("not written out: USER_H", self.did()["unkept"])
         self.write("a.cpp", '#include "a.h"\nint f() { return A; }\n')
         self.expect("taken", *self.a)
-        self.expect("compiled", *self.cl("a.cpp", '-DUSER_H="u.h"', search=["first", "inc"]))
+        for n, more in enumerate((["-DUSER_H=<u.h>"], ['-DOTHER="u.h"', "-DUSER_H=OTHER"], ['-DUSER_H="no.h"', '-UUSER_H', '-DUSER_H="u.h"'], ["-D", 'USER_H="u.h"'])):
+            with self.subTest(more):
+                self.expect("compiled", *self.cl("a.cpp", *more, search=["first", "inc"]))
+                self.assertIn("not written out: USER_H", self.did()["unkept"])
+
+    def test_an_option_that_names_a_file(self):
+        self.write("inc/deep/a.h", "#define A 1\n#ifdef USER_H\n#include USER_H\n#endif\n")
+        self.write("a.cpp", '#include "deep/a.h"\nint f() { return A; }\n')
+        self.write("inc/u.h", "#undef A\n#define A 2\n")
+        given = self.cl("a.cpp", '-DUSER_H="u.h"', search=["first", "inc"])
+        self.expect("compiled", *given)
+        self.expect("taken", *given)
+        for path in ("first/u.h", "inc/deep/u.h"):  # both are looked at before inc/u.h
+            with self.subTest(path):
+                self.write(path, "#undef A\n#define A 3\n")
+                self.expect("compiled", *given)
+                self.assertIn(f"{path} is new", self.did()["why"])
+                os.unlink(path)
+                self.expect("taken", *given)
+        self.write("inc/u.h", "#undef A\n#define A 4\n")
+        self.expect("compiled", *given)
+        self.expect("taken", *given)
+        self.write("a.cpp", '#undef USER_H\n#define USER_H "v.h"\n#include "deep/a.h"\nint f() { return A; }\n')
+        self.write("inc/v.h", "")
+        self.expect("compiled", *given)
         self.assertIn("not written out: USER_H", self.did()["unkept"])
-        self.write("first/u.h", "#undef A\n#define A 3\n")
-        self.expect("compiled", *self.cl("a.cpp", '-DUSER_H="u.h"', search=["first", "inc"]))
 
     def test_an_include_that_is_not_seen(self):
         self.write("a.cpp", '/* */ #include "a.h"\nint f() { return A; }\n')
