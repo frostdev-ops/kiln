@@ -116,7 +116,7 @@ static_assert(sizeof(KilnUiTouchSample) == 56 && offsetof(KilnUiTouchSample, seq
                   offsetof(KilnUiTouchSample, clicked) == 24 && offsetof(KilnUiTouchSample, flags) == 28 &&
                   offsetof(KilnUiTouchSample, contact) == 32,
               "KilnUiTouchSample");
-static_assert(sizeof(KilnUiInputApi) == sizeof(KilnServiceHeader) + 17 * sizeof(void*) &&
+static_assert(sizeof(KilnUiInputApi) == sizeof(KilnServiceHeader) + 18 * sizeof(void*) &&
                   offsetof(KilnUiInputApi, touch_status) == sizeof(KilnServiceHeader) + 11 * sizeof(void*) &&
                   offsetof(KilnUiInputApi, share_take) == sizeof(KilnServiceHeader) + 13 * sizeof(void*),
               "kiln.ui.input: touch_status and touch_read appended after game_rumble, the shares after them");

@@ -45,6 +45,7 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_items.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_input.h"
 #include "service.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -60,6 +61,8 @@ namespace kiln::game_input_seh {
 bool call(KilnGameInputFn fn, KilnGameInputSample* sample, void* user, unsigned long* code);
 bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* user, bool* out, unsigned long* code);
 bool done(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user, unsigned long* code);
+bool decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user,
+             unsigned long* code);
 }  // namespace kiln::game_input_seh
 
 namespace kiln {
@@ -163,7 +166,12 @@ bool call_cond(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* 
     return game_input_seh::call_cond(fn, sample, user, out, &code);
 }
 
-const gi::Game kGame{&read, &write, &ranged, &item, &call, &call_cond};
+bool call_decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user) {
+    unsigned long code = 0;
+    return game_input_seh::decided(fn, decision, sample, user, &code);
+}
+
+const gi::Game kGame{&read, &write, &ranged, &item, &call, &call_cond, &call_decided};
 
 bool done_guarded(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user) {
     unsigned long code = 0;
@@ -210,6 +218,21 @@ const KilnUiApi* ui_table() {
     return t;
 }
 
+// kiln.ui.input's movement share, the one thing of a share this service writes (kiln_ui_input.h KILN_UI_SHARE_MOVEMENT)
+void pull_movement_share() {
+    static std::atomic<const KilnUiInputApi*> input{nullptr};
+    const KilnUiInputApi* t = input.load(std::memory_order_acquire);
+    if (!t) {
+        t = static_cast<const KilnUiInputApi*>(
+            api()->service(KilnStr{KILN_UI_INPUT_SERVICE, sizeof(KILN_UI_INPUT_SERVICE) - 1}, 1));
+        if (!t || t->header.size < offsetof(KilnUiInputApi, share_movement) + sizeof(void*) || !t->share_movement) return;
+        input.store(t, std::memory_order_release);
+    }
+    float xy[2] = {};
+    const bool on = t->share_movement(xy) == KILN_OK;
+    gi::publish_movement_share(on, xy[0], xy[1]);
+}
+
 bool game_window_focused() {
     const HWND w = GetForegroundWindow();
     DWORD pid = 0;
@@ -236,6 +259,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         }
     }
     gi::publish_gate(f);
+    pull_movement_share();
     gi::client_step();
     if (!f.known && !g_gate_logged) {
         g_gate_logged = true;
@@ -558,6 +582,14 @@ KilnResult KILN_CALL c_play_step(KilnHandle play, const KilnGameInputStep* step,
 }
 KilnResult KILN_CALL c_play_held(KilnHandle play, uint32_t* out_down) { return gi::play_held(env(), play, out_down); }
 KilnResult KILN_CALL c_held_in_game(uint32_t* out_held) { return gi::held_in_game(env(), out_held); }
+KilnResult KILN_CALL c_movement(KilnGameInputMovement* out) { return gi::movement(env(), out); }
+KilnResult KILN_CALL c_tap_or_hold(KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                                   KilnGameInputTapHoldFn decided, void* user, KilnHandle* out) {
+    const KilnResult rc = gi::tap_or_hold(env(), owner, cfg, cond, decided, user, out);
+    // the Gate (G15): it changes the local player's input for a mod, as a hold does
+    if (owner) clientgate::client_gate_noted(owner, 1, "kiln.client.game_input tap_or_hold", rc, 0);
+    return rc;
+}
 
 const KilnClientGameInputApi kTable = {
     {sizeof(KilnClientGameInputApi), KILN_CLIENT_GAME_INPUT_VERSION},
@@ -571,6 +603,8 @@ const KilnClientGameInputApi kTable = {
     &c_play_step,
     &c_play_held,
     &c_held_in_game,
+    &c_movement,
+    &c_tap_or_hold,
 };
 
 bool init() {

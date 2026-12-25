@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "input_share.h"
+#include "services/kiln_client_game_input.h"
 #include "services/kiln_playerstate.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_input.h"
@@ -25,12 +26,13 @@ namespace {
 static_assert(share::kLeftStick == KILN_UI_SHARE_LEFT_STICK && share::kRightStick == KILN_UI_SHARE_RIGHT_STICK &&
                   share::kLeftTrigger == KILN_UI_SHARE_LEFT_TRIGGER && share::kRightTrigger == KILN_UI_SHARE_RIGHT_TRIGGER &&
                   share::kMouseLook == KILN_UI_SHARE_MOUSE_LOOK && share::kPad == KILN_UI_SHARE_PAD &&
-                  share::kMouse == KILN_UI_SHARE_MOUSE && share::kEndFocus == KILN_UI_SHARE_END_FOCUS &&
+                  share::kMouse == KILN_UI_SHARE_MOUSE && share::kMovement == KILN_UI_SHARE_MOVEMENT &&
+                  share::kEndFocus == KILN_UI_SHARE_END_FOCUS &&
                   share::kEndWorld == KILN_UI_SHARE_END_WORLD && share::kEndScreen == KILN_UI_SHARE_END_SCREEN &&
                   share::kEndDeath == KILN_UI_SHARE_END_DEATH && share::kEndEscape == KILN_UI_SHARE_END_ESCAPE &&
                   share::kEndMenuHeld == KILN_UI_SHARE_END_MENU_HELD,
               "input_share.h's numbers are kiln_ui_input.h's");
-static_assert(sizeof(KilnUiShare) == 56 && sizeof(KilnUiShareInfo) == 136 && offsetof(KilnUiShareInfo, age_ms) == 64 &&
+static_assert(sizeof(KilnUiShare) == 64 && sizeof(KilnUiShareInfo) == 144 && offsetof(KilnUiShareInfo, age_ms) == 72 &&
                   share::kWhyBytes == sizeof(KilnUiShareInfo::why),
               "kiln_ui_input.h share layout (UiNative.Share, UiNative.ShareInfo)");
 
@@ -143,7 +145,19 @@ void watch_death() {
 }
 
 share::Values values_of(const KilnUiShare& s) {
-    return {s.left_x, s.left_y, s.right_x, s.right_y, s.left_trigger, s.right_trigger, s.mouse_look};
+    return {s.left_x, s.left_y, s.right_x, s.right_y, s.left_trigger, s.right_trigger, s.mouse_look, s.move_x, s.move_y};
+}
+
+// Movement is written by kiln.client.game_input: its movement() puts its hooks in at the first use, and says whether this
+// build has the movement stick. Never called under g_mu (the service has its own locks).
+bool movement_ready() {
+    if (!g_api || !g_api->service) return false;
+    const auto* t = static_cast<const KilnClientGameInputApi*>(
+        g_api->service(KilnStr{KILN_CLIENT_GAME_INPUT_SERVICE, sizeof(KILN_CLIENT_GAME_INPUT_SERVICE) - 1}, 1));
+    if (!t || t->header.size < offsetof(KilnClientGameInputApi, movement) + sizeof(t->movement) || !t->movement) return false;
+    KilnGameInputMovement m{};
+    m.size = sizeof m;
+    return t->movement(&m) == KILN_OK;
 }
 
 KilnResult read_share(const KilnUiShare* in, KilnUiShare* out) {
@@ -209,6 +223,7 @@ KilnResult share_take(KilnOwner owner, const KilnUiShare* share_in, KilnUiShareE
     if (const KilnResult rc = read_share(share_in, &s); rc != KILN_OK) return rc;
     if (!g_api || !g_api->side || g_api->side() != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;
     if ((s.what & share::kMouse) && !overlay_draws()) return KILN_ERR_UNAVAILABLE;  // no cursor to draw
+    if ((s.what & share::kMovement) && !movement_ready()) return KILN_ERR_UNAVAILABLE;
     KilnUiScreen screen{};
     screen.size = sizeof screen;
     if (game_screen(&screen) != KILN_OK) return KILN_ERR_UNAVAILABLE;
@@ -239,6 +254,7 @@ KilnResult share_set(KilnHandle h, const KilnUiShare* values) {
     KilnUiShare s{};
     if (const KilnResult rc = read_share(values, &s); rc != KILN_OK) return rc;
     if ((s.what & share::kMouse) && !overlay_draws()) return KILN_ERR_UNAVAILABLE;
+    if ((s.what & share::kMovement) && !movement_ready()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lk(g_mu);
     if (!g_shares.set(h, s.what, values_of(s))) return KILN_ERR_NOT_FOUND;
     publish_locked();
@@ -277,6 +293,8 @@ KilnResult share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, ui
             info.left_trigger = e.v.left_trigger;
             info.right_trigger = e.v.right_trigger;
             info.mouse_look = e.v.mouse_look;
+            info.move_x = e.v.move_x;
+            info.move_y = e.v.move_y;
             info.age_ms = now - e.born_ms;
             std::memcpy(info.why, e.why.data(), e.why.size());  // shorter than why: input_share.h clips it
             std::memcpy(reinterpret_cast<uint8_t*>(out) + static_cast<size_t>(n) * item_size, &info, sizeof info);
@@ -284,6 +302,15 @@ KilnResult share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, ui
         ++n;
     }
     *count = n;
+    return KILN_OK;
+}
+
+KilnResult share_movement(float* out_xy) {
+    if (!out_xy) return KILN_ERR_INVALID_ARGUMENT;
+    const share::Effective e = share_effective();
+    if (!e.move) return KILN_ERR_NOT_FOUND;
+    out_xy[0] = e.v.move_x;
+    out_xy[1] = e.v.move_y;
     return KILN_OK;
 }
 

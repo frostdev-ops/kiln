@@ -24,8 +24,9 @@ namespace kui::share {
 
 // what a share takes (kiln_ui_input.h KILN_UI_SHARE_*)
 constexpr uint32_t kLeftStick = 1, kRightStick = 2, kLeftTrigger = 4, kRightTrigger = 8, kMouseLook = 16, kPad = 32, kMouse = 64;
-constexpr uint32_t kAll = 127;
-constexpr uint32_t kFilters = kLeftStick | kRightStick | kLeftTrigger | kRightTrigger | kMouseLook;
+constexpr uint32_t kMovement = 128;
+constexpr uint32_t kAll = 255;
+constexpr uint32_t kFilters = kLeftStick | kRightStick | kLeftTrigger | kRightTrigger | kMouseLook | kMovement;
 constexpr uint32_t kPanels = kPad | kMouse;
 constexpr uint32_t kPadChannels = kLeftStick | kRightStick | kLeftTrigger | kRightTrigger;
 
@@ -37,10 +38,11 @@ constexpr uint32_t kWhyBytes = 64;      // the reason text a share keeps, with i
 constexpr float kMaxMouseLook = 4.0f;   // mouse look scale: 0 holds the camera, 1 as it is
 constexpr uint64_t kMenuHoldMs = 1000;  // Menu (Start) held this long ends the newest PAD share
 
-// The values of a share's channels (a channel not in `what` is ignored): sticks -1..1 (up and right positive), triggers 0..1,
-// mouse look a scale.
+// The values of a share's channels (a channel not in `what` is ignored): sticks and movement -1..1 (right and up/forward
+// positive), triggers 0..1, mouse look a scale.
 struct Values {
     float left_x = 0, left_y = 0, right_x = 0, right_y = 0, left_trigger = 0, right_trigger = 0, mouse_look = 0;
+    float move_x = 0, move_y = 0;
 };
 
 inline bool in(float v, float lo, float hi) { return v >= lo && v <= hi; }  // false for NaN
@@ -52,6 +54,7 @@ inline bool valid(uint32_t what, const Values& v) {
     if ((what & kLeftTrigger) && !in(v.left_trigger, 0, 1)) return false;
     if ((what & kRightTrigger) && !in(v.right_trigger, 0, 1)) return false;
     if ((what & kMouseLook) && !in(v.mouse_look, 0, kMaxMouseLook)) return false;
+    if ((what & kMovement) && (!in(v.move_x, -1, 1) || !in(v.move_y, -1, 1))) return false;
     return true;
 }
 
@@ -85,8 +88,9 @@ struct Effective {
     bool whole_pad = false;
     bool mouse = false;    // the mouse is a panel's
     bool look = false;     // mouse look is scaled by v.mouse_look
+    bool move = false;     // movement is v.move_x, v.move_y
     Values v;
-    bool any() const { return pad || whole_pad || mouse || look; }
+    bool any() const { return pad || whole_pad || mouse || look || move; }
 };
 
 enum class Take { Ok, Invalid, NotInWorld, Unfocused, Full };
@@ -169,6 +173,7 @@ public:
             if (mine & kLeftTrigger) r.pad |= kLeftTrigger, r.v.left_trigger = e.v.left_trigger;
             if (mine & kRightTrigger) r.pad |= kRightTrigger, r.v.right_trigger = e.v.right_trigger;
             if (mine & kMouseLook) r.look = true, r.v.mouse_look = e.v.mouse_look;
+            if (mine & kMovement) r.move = true, r.v.move_x = e.v.move_x, r.v.move_y = e.v.move_y;
         }
         if (r.whole_pad) r.pad = 0;
         return r;

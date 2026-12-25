@@ -79,8 +79,11 @@
  *
  * Sharing input with the game (share_take .. share_list, since 1.0.0): a subscriber takes some of what the game reads for
  * itself while a share lives, and gives it back with share_end. It names what (KILN_UI_SHARE_*):
- *   - filters, each with the share's own value (0: nothing): the left stick (movement), the right stick (camera on a pad),
- *     each trigger, and the mouse's look (a scale of the raw motion the game turns the camera with: 0 holds it, 1 leaves it).
+ *   - filters, each with the share's own value (0: nothing): the left and right stick of a controller, each trigger, the
+ *     mouse's look (a scale of the raw motion the game turns the camera with: 0 holds it, 1 leaves it), and movement
+ *     (KILN_UI_SHARE_MOVEMENT: the input the character moves and a glider steers by, whatever the player moves with,
+ *     keyboard included; 0 0 stands still). Movement is written by kiln.client.game_input at the game's input writer
+ *     (its movement() reads the player's own meanwhile); the game's other actions are that service's holds.
  *     A filter applies while the game is in play (the in-game HUD, no game screen); a menu or the map suspends it and it
  *     applies again when that closes. Kiln.Ui's Kiln screens keep all input themselves, as before.
  *   - panels: the whole controller (KILN_UI_SHARE_PAD: the game sees an idle pad, pad_state and the owners and key
@@ -97,8 +100,7 @@
  * held for a second (the newest controller panel: a way out on a pad). A share of a mod that unloads goes without a call.
  * Nothing is ever restored: take a new share. A share that is not there changes nothing, and with none the game reads
  * exactly what it read before. Keyboard and mouse, XInput (with Steam Input) and Kiln's wired DualSense go through it; the
- * other pads the game reads through DirectInput do not. Movement (the input the character moves by, keyboard included) is
- * kiln.client.game_input's hold (KILN_GAME_HOLD_MOVEMENT), and so are the game's own actions.
+ * other pads the game reads through DirectInput do not. Movement goes through it for every input device.
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_INPUT_H
@@ -288,6 +290,7 @@ enum {
     KILN_UI_SHARE_MOUSE_LOOK = 16u,
     KILN_UI_SHARE_PAD = 32u,   /* the whole controller */
     KILN_UI_SHARE_MOUSE = 64u, /* the mouse, for a panel; keys stay the game's */
+    KILN_UI_SHARE_MOVEMENT = 128u, /* the character's movement input, every device */
 };
 
 /* why a share ended (KilnUiShareEndFn's `end`) */
@@ -314,9 +317,10 @@ typedef struct KilnUiShare {
     float left_trigger;     /* LEFT_TRIGGER: 0..1 */
     float right_trigger;    /* RIGHT_TRIGGER: 0..1 */
     float mouse_look;       /* MOUSE_LOOK: 0..4, the scale of the motion that turns the camera */
+    float move_x, move_y;   /* MOVEMENT: -1..1 each, right and forward (from the camera) positive; 0 0: stand still */
     uint32_t reserved;      /* 0 */
     KilnStr why;            /* share_take: what the share is for, for share_list (kept: 63 bytes; may be empty) */
-} KilnUiShare;              /* 56 bytes */
+} KilnUiShare;              /* 64 bytes */
 
 /* share_list: one live share */
 typedef struct KilnUiShareInfo {
@@ -326,11 +330,11 @@ typedef struct KilnUiShareInfo {
     uint32_t flags;    /* KILN_UI_SHARE_SUSPENDED */
     KilnHandle handle;
     KilnOwner owner;
-    float left_x, left_y, right_x, right_y, left_trigger, right_trigger, mouse_look;
+    float left_x, left_y, right_x, right_y, left_trigger, right_trigger, mouse_look, move_x, move_y;
     uint32_t reserved;
     uint64_t age_ms;   /* since share_take */
     char why[64];      /* UTF-8, terminated */
-} KilnUiShareInfo;     /* 136 bytes */
+} KilnUiShareInfo;     /* 144 bytes */
 
 /* A share ended (not by share_end, not by its mod's unload): `end` is KILN_UI_SHARE_END_*. On the thread that saw the
  * reason (the game window's, the game's UI thread, a controller poll's): no waiting, no game calls. */
@@ -394,11 +398,12 @@ typedef struct KilnUiInputApi {
     KilnResult(KILN_CALL* touch_read)(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap,
                                       uint32_t* written);
 
-    /* ---- since 1.0.0 (ui.input_share): sharing input with the game (above); check header.size ---- */
+    /* ---- since 1.0.0: sharing input with the game (above); check header.size ---- */
     /* Takes *share until share_end, or one of the ends above; end (may be NULL) hears the latter, once. *out its handle.
      * INVALID_ARGUMENT: NULL, size short, nothing or an unknown bit in what, a value outside its range, reserved not 0.
      * KILN_ERR_REVOKED: the owner retired. UNAVAILABLE: not a game client with the game's screen state, no world in play
-     * or the window not in front. BUFFER_TOO_SMALL: 32 shares already. Any thread. */
+     * or the window not in front; MOUSE with Kiln's drawing off; MOVEMENT where kiln.client.game_input has no movement
+     * stick on this build. BUFFER_TOO_SMALL: 32 shares already. Any thread. */
     KilnResult(KILN_CALL* share_take)(KilnOwner owner, const KilnUiShare* share, KilnUiShareEndFn end, void* user,
                                       KilnHandle* out);
     /* New channels and values for a live share (why and its place in the order stay). NOT_FOUND: ended. A panel added here
@@ -410,6 +415,9 @@ typedef struct KilnUiInputApi {
      * sizeof(KilnUiShareInfo); out NULL with cap 0 only counts); *count how many are live. INVALID_ARGUMENT: count NULL,
      * out NULL with cap > 0, item_size too small. Any thread. */
     KilnResult(KILN_CALL* share_list)(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count);
+    /* The movement the newest share gives the game now, into out_xy[0..1]; kiln.client.game_input reads it at each client
+     * world step. NOT_FOUND: no share decides movement now (none, or a game screen is open). INVALID_ARGUMENT: NULL. */
+    KilnResult(KILN_CALL* share_movement)(float* out_xy);
 } KilnUiInputApi;
 
 #ifdef __cplusplus

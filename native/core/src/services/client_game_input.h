@@ -64,6 +64,8 @@ struct Bits {
     // since 0.2.0-dev.33.22, optional, for KILN_GAME_STEP_SELECT_AMMO: ClientPlayerInput's
     // clientOnlyPlayerInput.inventoryStockSelection (keen::ecs::SelectionInput, 2 bytes) as an offset (0: not on this build)
     uint32_t ammo = 0;
+    // since 1.0, optional: Glider (KILN_GAME_ACTION_GLIDE; kNoBit: the action has no bits)
+    uint8_t glider = kNoBit;
 };
 
 // The game's input mapper times (docs/re/game-input.md "Holds, taps and releases"; client 27410447 0xeb3510, the same
@@ -198,6 +200,8 @@ struct Game {
     // A subscriber's or a condition's call under a structured-exception guard: false when it faulted.
     bool (*call)(KilnGameInputFn fn, KilnGameInputSample* sample, void* user);
     bool (*call_cond)(KilnGameInputCondFn fn, const KilnGameInputSample* sample, void* user, bool* out);
+    // since 1.0, a tap or hold's decision, as call (nullptr in a test: called as it is)
+    bool (*call_decided)(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* sample, void* user) = nullptr;
 };
 
 // One visit of kiln.client's observation to the local player's record.
@@ -246,6 +250,12 @@ KilnResult play_step(const Env& env, KilnHandle play, const KilnGameInputStep* s
 KilnResult play_held(const Env& env, KilnHandle play, uint32_t* out_down);
 // v5: the actions down in the input the game goes on with at the newest step (kiln_client_game_input.h held_in_game).
 KilnResult held_in_game(const Env& env, uint32_t* out_held);
+// since 1.0: the movement input at the newest sample, and a tap or hold (kiln_client_game_input.h).
+KilnResult movement(const Env& env, KilnGameInputMovement* out);
+KilnResult tap_or_hold(const Env& env, KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                       KilnGameInputTapHoldFn decided, void* user, KilnHandle* out);
+// kiln.ui.input's movement share at this client world step (the service's Pre); on false: the player's own input.
+void publish_movement_share(bool on, float x, float y);
 // A play's done callback under a structured-exception guard (the service's; nullptr: called directly, the host tests):
 // false when it faulted (that play ends without further calls).
 using DoneGuard = bool (*)(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user);

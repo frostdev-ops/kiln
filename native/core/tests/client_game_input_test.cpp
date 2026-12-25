@@ -126,7 +126,12 @@ bool fake_cond(KilnGameInputCondFn fn, const KilnGameInputSample* s, void* user,
     *out = fn(s, user);
     return true;
 }
-const gi::Game kGame{&fake_read, &fake_write, &fake_ranged, &fake_item, &fake_call, &fake_cond};
+bool fake_decided(KilnGameInputTapHoldFn fn, uint32_t decision, const KilnGameInputSample* s, void* user) {
+    if (fault_call) return false;
+    fn(decision, s, user);
+    return true;
+}
+const gi::Game kGame{&fake_read, &fake_write, &fake_ranged, &fake_item, &fake_call, &fake_cond, &fake_decided};
 
 constexpr KilnEntity kPlayer = 4242;
 constexpr KilnOwner kOwner = 77, kOther = 78;
@@ -230,8 +235,9 @@ void test_bits() {
     check(gi::decode(l, B(53)) == A(SPR) && gi::apply(l, 0, A(SPR), 0) == B(53) &&
               gi::apply(l, B(53) | B(55), 0, A(SPR)) == B(55) && gi::apply(l, B(53), A(SN), 0) == (B(53) | B(55)),
           "sprint: down and family are Sprint (53), nothing else; sneak and sprint press and release apart");
-    check(KILN_GAME_ACTION_SPRINT == 7 && KILN_GAME_ACTION_SPECIAL == 8 && KILN_GAME_ACTION_COUNT == 9,
-          "sprint (7) and special (8) are appended, the count follows");
+    check(KILN_GAME_ACTION_SPRINT == 7 && KILN_GAME_ACTION_SPECIAL == 8 && KILN_GAME_ACTION_GLIDE == 9 &&
+              KILN_GAME_ACTION_COUNT == 10,
+          "sprint (7), special (8) and glide (9) are appended, the count follows");
     gi::Bits bad = kBits;
     bad.jump = 64;
     gi::Layout x{};
@@ -2849,6 +2855,283 @@ void test_aim_names() {
     fake_types::use(fake_types::kOld);
 }
 
+// ---- since 1.0: tap or hold, the movement input, Glide ----
+gi::Bits glide_bits() {
+    gi::Bits b = kBits;
+    b.glider = 37;  // Glider
+    return b;
+}
+gi::Install glide_installer(gi::Layout* l, const char**) {
+    ++g_installs;
+    *l = layout();
+    gi::make_layout(glide_bits(), l);
+    return gi::Install::Bound;
+}
+void bound_glide() {
+    fresh();
+    gi::actionbar_unbound(nullptr);
+    gi::set_installer(&glide_installer);
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);  // installs
+    gi::publish_gate(kOpen);
+}
+constexpr int GL = KILN_GAME_ACTION_GLIDE;
+constexpr uint64_t kShared = B(32) | B(37);  // one key bound to Jump and Glide: both bits
+struct Decisions {
+    std::vector<uint32_t> got;
+    KilnHandle self = 0;
+    bool unsubscribe_self = false;
+};
+void KILN_CALL on_decided(uint32_t decision, const KilnGameInputSample* s, void* user) {
+    auto* d = static_cast<Decisions*>(user);
+    d->got.push_back(decision);
+    check(s && s->size >= sizeof(KilnGameInputSample), "tap: decided gets the sample");
+    if (d->unsubscribe_self) gi::unsubscribe(d->self);
+}
+KilnGameInputTapHold tap_of(uint32_t source, uint32_t tap, uint32_t hold, uint32_t hold_ms = 0, uint32_t gap = 0) {
+    return {sizeof(KilnGameInputTapHold), source, tap, hold, hold_ms, gap};
+}
+// One client step with the player's own action word as given: the word the game goes on with.
+uint64_t step_with(uint64_t own, int64_t ms = 16) {
+    advance_ms(ms);
+    g_game->set_digital(own);
+    visit();
+    return g_game->digital();
+}
+
+void test_glide_bits() {
+    gi::Layout l = layout();
+    gi::make_layout(glide_bits(), &l);
+    check(gi::decode(l, B(37)) == A(GL) && gi::decode(l, kShared) == (A(JU) | A(GL)) && gi::apply(l, B(32), A(GL), 0) == kShared &&
+              gi::apply(l, kShared, 0, A(GL)) == B(32),
+          "glide: down and family are Glider, nothing else");
+    check(gi::decode(layout(), B(37)) == 0, "glide: no bits without the name");
+    bound();  // a build without Glider
+    KilnHandle h = 0;
+    const KilnGameInputTapHold c = tap_of(A(JU), A(JU), A(GL));
+    check(gi::tap_or_hold(client(), kOwner, &c, nullptr, nullptr, nullptr, &h) == KILN_ERR_UNAVAILABLE && !h,
+          "tap: an action without bits on this build is refused (it would swallow the input)");
+}
+
+void test_tap_or_hold() {
+    bound_glide();
+    KilnHandle h = 0;
+    Decisions d;
+    KilnGameInputTapHold bad = tap_of(0, A(JU), 0);
+    const auto rc = [&](const KilnGameInputTapHold& c, KilnGameInputTapHoldFn fn) {
+        KilnHandle x = 0;
+        return gi::tap_or_hold(client(), kOwner, &c, nullptr, fn, &d, &x);
+    };
+    check(rc(bad, nullptr) == KILN_ERR_INVALID_ARGUMENT, "tap: no source");
+    check(rc(tap_of(A(JU), 1u << KILN_GAME_ACTION_COUNT, 0), nullptr) == KILN_ERR_INVALID_ARGUMENT, "tap: an unknown action");
+    check(rc(tap_of(A(JU), A(JU), 0, 10001), nullptr) == KILN_ERR_INVALID_ARGUMENT &&
+              rc(tap_of(A(JU), A(JU), 0, 0, 10001), nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "tap: times past 10 s");
+    check(rc(tap_of(A(JU), 0, 0), nullptr) == KILN_ERR_INVALID_ARGUMENT, "tap: nothing to do with a decision");
+    bad = tap_of(A(JU), A(JU), 0);
+    bad.size = sizeof bad - 4;
+    check(rc(bad, nullptr) == KILN_ERR_INVALID_ARGUMENT, "tap: a short struct");
+
+    const KilnGameInputTapHold c = tap_of(A(JU) | A(GL), A(JU), A(GL), 250, 200);
+    check(gi::tap_or_hold(client(), kOwner, &c, nullptr, &on_decided, &d, &h) == KILN_OK && h, "tap: subscribed");
+    check(step_with(B(32)) == B(32) && step_with(0) == 0, "tap: one of the source actions alone is the player's");
+    advance_ms(300);  // past the gap after that jump
+
+    check(step_with(kShared) == 0, "tap: both pressed together: kept back");
+    check(step_with(kShared, 100) == 0 && d.got.empty(), "tap: still undecided at 116 ms");
+    check(step_with(0) == B(32) && d.got == std::vector<uint32_t>{KILN_GAME_TAP}, "tap: let go early: a jump");
+    check(step_with(0) == 0, "tap: for one step");
+
+    advance_ms(300);
+    d.got.clear();
+    check(step_with(kShared) == 0, "hold: kept back");
+    check(step_with(kShared, 249) == 0 && d.got.empty(), "hold: not yet at 249 ms");
+    check(step_with(kShared, 1) == B(37) && d.got == std::vector<uint32_t>{KILN_GAME_HOLD}, "hold: at 250 ms: glide, no jump");
+    check(step_with(kShared) == 0 && step_with(kShared, 1000) == 0 && d.got.size() == 1,
+          "hold: the source stays back until it is let go");
+    check(step_with(0) == 0, "hold: let go");
+
+    // the gap: the tap waits until the tap actions were up for 200 ms
+    d.got.clear();
+    check(step_with(B(32)) == B(32), "gap: the player's own jump");
+    step_with(0);
+    check(step_with(kShared) == 0 && step_with(0) == 0 && d.got.empty(), "gap: a quick tap waits");
+    check(step_with(0, 100) == 0 && d.got.empty(), "gap: still waiting");
+    check(step_with(0, 100) == B(32) && d.got == std::vector<uint32_t>{KILN_GAME_TAP}, "gap: then it is sent");
+
+    // a closed gate starts it over: nothing is decided later, and what is still down is not a new press
+    advance_ms(300);
+    d.got.clear();
+    check(step_with(kShared) == 0, "gate: pending");
+    gi::publish_gate({true, true, 22, false, true});  // a game screen
+    check(step_with(kShared) == kShared, "gate: closed: the player's input as it is");
+    gi::publish_gate(kOpen);
+    check(step_with(kShared, 500) == kShared && d.got.empty(), "gate: nothing left to decide");
+    step_with(0);
+
+    // an unsubscribe while the input is kept back gives it back
+    advance_ms(300);
+    check(step_with(kShared) == 0, "end: pending");
+    check(gi::unsubscribe(h) == KILN_OK && step_with(kShared) == kShared, "end: unsubscribed: the input passes");
+    step_with(0);
+
+    // cond: false is the player's input
+    g_cond = false;
+    check(gi::tap_or_hold(client(), kOwner, &c, &cond, &on_decided, &d, &h) == KILN_OK, "cond: subscribed");
+    advance_ms(300);
+    d.got.clear();
+    check(step_with(kShared) == kShared && step_with(0) == 0 && d.got.empty(), "cond: false: nothing is taken");
+    g_cond = true;
+    check(step_with(kShared) == 0, "cond: true: taken");
+    g_cond = false;
+    check(step_with(kShared) == kShared, "cond: false while pending gives it back");
+    g_cond = true;
+    check(step_with(kShared, 500) == kShared && d.got.empty(), "cond: true again: a still-held input is not a new press");
+    step_with(0);
+    gi::unsubscribe(h);
+
+    // two on the same input: the newest decides; its cond false: the older one
+    Decisions older, newer;
+    KilnHandle h1 = 0, h2 = 0;
+    const KilnGameInputTapHold second = tap_of(A(JU), A(P), 0);
+    check(gi::tap_or_hold(client(), kOwner, &c, nullptr, &on_decided, &older, &h1) == KILN_OK &&
+              gi::tap_or_hold(client(), kOther, &second, &cond, &on_decided, &newer, &h2) == KILN_OK,
+          "two: subscribed");
+    advance_ms(300);
+    g_cond = true;
+    check(step_with(kShared) == B(37), "two: the newest keeps back its own source; the older one waits for none of it");
+    check(gi::decode(layout(), step_with(0)) == A(P), "two: the newest's tap");
+    check(newer.got == std::vector<uint32_t>{KILN_GAME_TAP} && older.got.empty(), "two: only the newest decided");
+    step_with(0);
+    g_cond = false;
+    advance_ms(300);
+    newer.got.clear();
+    check(step_with(kShared) == 0 && step_with(0) == B(32), "two: the newest's cond false: the older decides");
+    check(older.got == std::vector<uint32_t>{KILN_GAME_TAP} && newer.got.empty(), "two: only the older");
+    g_cond = true;
+    step_with(0);
+    gi::owner_gone(kOther);
+    gi::owner_gone(kOwner);
+    check(gi::subscriptions_for_tests() == 0, "two: a revoked owner's end");
+
+    // a hold on an action wins over the tap's press of it
+    KilnHandle rel = 0;
+    const KilnGameInputHold hr = hold_of(0, A(JU));
+    check(gi::tap_or_hold(client(), kOwner, &c, nullptr, &on_decided, &d, &h) == KILN_OK &&
+              gi::hold(client(), kOther, &hr, &rel) == KILN_OK,
+          "release wins: subscribed");
+    advance_ms(300);
+    d.got.clear();
+    check(step_with(kShared) == 0 && step_with(0) == 0 && d.got.size() == 1, "release wins: the tap is decided, no jump");
+    gi::unsubscribe(rel);
+    gi::unsubscribe(h);
+
+    // unsubscribe from inside decided; a faulting decided ends it
+    d = Decisions{};
+    d.unsubscribe_self = true;
+    check(gi::tap_or_hold(client(), kOwner, &c, nullptr, &on_decided, &d, &d.self) == KILN_OK, "self: subscribed");
+    advance_ms(300);
+    step_with(kShared);
+    check(step_with(0) == B(32) && d.got.size() == 1, "self: the decision is sent");
+    advance_ms(300);
+    check(step_with(kShared) == kShared && gi::subscriptions_for_tests() == 0, "self: then it is gone");
+    step_with(0);
+    d = Decisions{};
+    check(gi::tap_or_hold(client(), kOwner, &c, nullptr, &on_decided, &d, &h) == KILN_OK, "fault: subscribed");
+    advance_ms(300);
+    step_with(kShared);
+    const uint64_t faults = gi::stats().sub_faults;
+    fault_call = true;
+    check(step_with(0) == B(32), "fault: the decision's press is sent");
+    fault_call = false;
+    advance_ms(300);
+    check(gi::stats().sub_faults == faults + 1 && step_with(kShared) == kShared && d.got.empty(),
+          "fault: a faulted decided ends it: the input is the player's again");
+    check(gi::unsubscribe(h) == KILN_ERR_NOT_FOUND, "fault: the handle is gone");
+    step_with(0);
+
+    // decided only: the input is just kept back
+    d = Decisions{};
+    const KilnGameInputTapHold only = tap_of(A(IN), 0, 0, 300);
+    check(gi::tap_or_hold(client(), kOwner, &only, nullptr, &on_decided, &d, &h) == KILN_OK, "only: subscribed");
+    check(step_with(B(5)) == 0 && step_with(B(5), 300) == 0 && d.got == std::vector<uint32_t>{KILN_GAME_HOLD} && step_with(0) == 0,
+          "only: the mod acts on the decision, the game gets neither");
+    gi::unsubscribe(h);
+}
+
+void test_movement() {
+    bound_play();
+    KilnGameInputMovement m{};
+    m.size = sizeof m;
+    check(gi::movement(client(), nullptr) == KILN_ERR_INVALID_ARGUMENT, "movement: no struct");
+    KilnGameInputMovement small{};
+    check(gi::movement(client(), &small) == KILN_ERR_INVALID_ARGUMENT, "movement: a short struct");
+    gi::Env server = client();
+    server.client_side = false;
+    check(gi::movement(server, &m) == KILN_ERR_UNAVAILABLE, "movement: a server has none");
+
+    float xy[2] = {};
+    set_stick(0.25f, 1.0f);
+    visit();
+    stick_of(xy);
+    check(gi::movement(client(), &m) == KILN_OK && m.player_x == 0.25f && m.player_y == 1.0f && m.game_x == 0.25f &&
+              m.game_y == 1.0f && m.flags == 0 && xy[0] == 0.25f,
+          "movement: the player's own, unchanged");
+
+    gi::publish_movement_share(true, -0.5f, 0.0f);  // nobody is subscribed: the share alone is written
+    set_stick(0.0f, 1.0f);
+    visit();
+    stick_of(xy);
+    check(xy[0] == -0.5f && xy[1] == 0.0f, "movement: the share is the game's stick");
+    check(gi::movement(client(), &m) == KILN_OK && m.player_x == 0.0f && m.player_y == 1.0f && m.game_x == -0.5f &&
+              m.game_y == 0.0f && m.flags == KILN_GAME_MOVEMENT_SHARED,
+          "movement: the player's and the game's are both read");
+    message_now();
+    set_stick(0.0f, 1.0f);
+    visit();
+    message_now();
+    message_later();
+    stick_of(xy);
+    check(xy[0] == 0.0f && xy[1] == 1.0f, "movement: a skipped writer: the game's own stick is back");
+
+    gi::publish_gate({true, true, 22, false, true});
+    set_stick(0.0f, 1.0f);
+    visit();
+    stick_of(xy);
+    check(xy[0] == 0.0f && xy[1] == 1.0f && gi::movement(client(), &m) == KILN_OK && m.flags == 0 && m.game_y == 1.0f,
+          "movement: a closed gate writes nothing");
+    gi::publish_gate(kOpen);
+
+    // over a play's stick: the share wins while it is there
+    g_done = Done{};
+    const KilnHandle play = new_play();
+    queue(play, with_stick(step_of(KILN_GAME_STEP_PRESS, DO, 2), -1.0f, 0.0f), 1);
+    set_stick(0.0f, 1.0f);
+    g_game->set_digital(0);
+    visit();
+    stick_of(xy);
+    check(g_game->digital() == B(31) && xy[0] == -0.5f && xy[1] == 0.0f, "movement: over a play's stick");
+    message_now();
+    gi::unsubscribe(play);
+
+    gi::publish_movement_share(false, 0, 0);
+    set_stick(0.0f, 1.0f);
+    visit();
+    stick_of(xy);
+    check(xy[0] == 0.0f && xy[1] == 1.0f && gi::movement(client(), &m) == KILN_OK && m.flags == 0,
+          "movement: the share ended: the player's stick");
+
+    gi::session_ended(3);
+    check(gi::movement(client(), &m) == KILN_OK && m.player_y == 0.0f && m.game_y == 0.0f && m.flags == 0,
+          "movement: nothing read after the session ended");
+
+    bound();  // a build without the stick
+    gi::stick_unbound("no stick in a test");
+    check(gi::movement(client(), &m) == KILN_ERR_UNAVAILABLE, "movement: unavailable without the stick");
+    gi::stick_unbound(nullptr);
+}
+
 int main() {
     test_bits();
     names_per_build();
@@ -2896,6 +3179,9 @@ int main() {
     test_aim_two();
     test_aim_names();
     test_step_register();
+    test_glide_bits();
+    test_tap_or_hold();
+    test_movement();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

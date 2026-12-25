@@ -57,7 +57,7 @@ static bool untouched(const Pad& p) {
 }
 
 static void refusals() {
-    CHECK(!valid(0, {}) && !valid(128, {}) && valid(kAll, {}));
+    CHECK(!valid(0, {}) && !valid(256, {}) && valid(kAll, {}));
     Values v;
     v.left_x = 1.01f;
     CHECK(!valid(kLeftStick, v) && valid(kRightStick, v));  // a channel not taken is not looked at

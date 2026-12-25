@@ -93,9 +93,30 @@ void publish_game_held(uint32_t session, uint32_t bits) {
     g_game_ns.store(now_ns(), std::memory_order_release);
 }
 
+// The movement input: kiln.ui.input's share for the next samples, and what the newest sample read and wrote (movement).
+// Each pair is one word, so a reader never sees half of one.
+uint64_t pair(const float* xy) {
+    uint64_t w = 0;
+    std::memcpy(&w, xy, sizeof w);
+    return w;
+}
+std::atomic<bool> g_share_move_on{false};
+std::atomic<uint64_t> g_share_move{0};
+std::atomic<uint64_t> g_move_player{0}, g_move_game{0};
+std::atomic<bool> g_move_shared{false};
+
+void publish_movement(const float* player, const float* game, bool shared) {
+    g_move_player.store(pair(player), std::memory_order_release);
+    g_move_game.store(pair(game), std::memory_order_release);
+    g_move_shared.store(shared, std::memory_order_release);
+}
+
 void clear_store() {
     publish(KilnGameInputSample{});
     publish_game_held(0, 0);
+    const float none[2] = {};
+    publish_movement(none, none, false);
+    g_share_move_on.store(false, std::memory_order_release);
 }
 
 // ---- the gate ----
@@ -142,7 +163,11 @@ constexpr uint32_t kFirstSampleSteps = 3;
 std::atomic<uint32_t> g_client_steps{0};  // client_step calls
 
 // ---- subscriptions ----
-enum class Kind : uint8_t { Handler, Repeat, Hold, Play };
+enum class Kind : uint8_t { Handler, Repeat, Hold, Play, TapHold };
+// A tap or hold's state (tap_step): waiting for the input, down and not decided, let go before the hold time and waiting
+// for the tap's gap, decided as a hold and still down.
+enum class Tap : uint8_t { Idle, Pending, Tapped, Held };
+constexpr uint32_t kDefaultHoldMs = 250, kMaxTapMs = 10000;
 struct Slot {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
@@ -160,6 +185,11 @@ struct Slot {
     bool silent = false;   // a play that ends without calls (its owner is revoked, or its done faulted)
     bool retired = false;  // a dead play whose steps were decided (retire_locked)
     Play play;
+    // a tap or hold
+    KilnGameInputTapHold tap{};
+    KilnGameInputTapHoldFn decided = nullptr;
+    Tap phase = Tap::Idle;
+    uint64_t since_ms = 0;
 };
 std::mutex g_list_mu;  // the slots; held by a dispatch across its calls
 std::array<Slot, kMaxSubscriptions> g_slots{};
@@ -181,8 +211,12 @@ void compact_locked() {
     g_live_count.store(n, std::memory_order_release);
 }
 
+void reset_taps_locked() {
+    for (uint32_t i = 0; i < g_count; ++i) g_slots[i].phase = Tap::Idle;
+}
 void reset_repeats_locked() {
     for (uint32_t i = 0; i < g_count; ++i) g_slots[i].repeat = RepeatState{};
+    reset_taps_locked();  // the same ends: a closed gate, another session or player
 }
 
 // ---- the observer's own state (main thread only) ----
@@ -218,6 +252,7 @@ uint32_t g_play_gap = 0;
 // Samples left in which RangedCombatArm [0] and Block [1] are let go as held inputs, after Kiln's last press of them
 // (settle_aim). Main thread only.
 uint32_t g_let_go[2] = {};
+uint64_t g_down_at[KILN_GAME_ACTION_COUNT] = {};  // ms each action was last down in the game's input (a tap's gap)
 
 // ---- binding and the lazy installer ----
 std::atomic<bool> g_bound{false};
@@ -312,7 +347,7 @@ uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game&
     const uint32_t n = g_count;  // one added from inside a callback is asked from the next sample on
     for (uint32_t i = 0; i < n; ++i) {
         Slot& s = g_slots[i];
-        if (s.dead || s.kind == Kind::Play) continue;
+        if (s.dead || s.kind == Kind::Play || s.kind == Kind::TapHold) continue;
         if (unfocused && !(s.flags & KILN_GAME_INPUT_WHILE_UNFOCUSED)) {
             if (s.kind == Kind::Repeat) s.repeat = RepeatState{};
             continue;
@@ -362,6 +397,69 @@ uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game&
     t_dispatching = false;
     *hold_releases = releases;
     return holds;
+}
+
+// One sample of a tap or hold whose cond says so: returns the decision (0, KILN_GAME_TAP or KILN_GAME_HOLD); *block:
+// keep the source actions from the game at this sample.
+uint32_t tap_step(Slot& s, const KilnGameInputSample& sample, uint64_t now_ms, bool* block) {
+    const uint32_t source = s.tap.source;
+    const bool down = (sample.held & source) != 0;
+    if (s.phase == Tap::Idle) {
+        if ((sample.pressed & source) != source) return 0;  // the input is the player's
+        s.phase = Tap::Pending;
+        s.since_ms = now_ms;
+    }
+    *block = true;
+    if (s.phase == Tap::Held) {
+        if (!down) s.phase = Tap::Idle;
+        return 0;
+    }
+    if (s.phase == Tap::Pending) {
+        if (now_ms - s.since_ms >= s.tap.hold_ms) {
+            s.phase = down ? Tap::Held : Tap::Idle;
+            return KILN_GAME_HOLD;
+        }
+        if (down) return 0;
+        s.phase = Tap::Tapped;
+    }
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
+        if ((s.tap.tap & (1u << a)) && g_down_at[a] && now_ms - g_down_at[a] < s.tap.tap_gap_ms) return 0;  // queued
+    s.phase = Tap::Idle;
+    return KILN_GAME_TAP;
+}
+
+// The taps and holds, newest first: of two that share a source action the newest whose cond says so decides. *press and
+// *block: what the player's own input becomes, before the subscribers' answers.
+void run_taps_locked(const KilnGameInputSample& sample, uint64_t now_ms, const Game& g, uint32_t* press, uint32_t* block) {
+    t_dispatching = true;
+    uint32_t claimed = 0;
+    for (uint32_t i = g_count; i-- > 0;) {
+        Slot& s = g_slots[i];
+        if (s.dead || s.kind != Kind::TapHold) continue;
+        bool eligible = !(s.tap.source & claimed);
+        if (eligible && s.cond && !g.call_cond(s.cond, &sample, s.user, &eligible)) {
+            s.dead = true;
+            g_sub_faults.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        if (!eligible || s.dead) {  // dead: unsubscribed from inside its own cond
+            s.phase = Tap::Idle;
+            continue;
+        }
+        claimed |= s.tap.source;
+        bool blocked = false;
+        const uint32_t decision = tap_step(s, sample, now_ms, &blocked);
+        if (blocked) *block |= s.tap.source;
+        if (!decision) continue;
+        *press |= decision == KILN_GAME_TAP ? s.tap.tap : s.tap.hold;
+        if (!s.decided) continue;
+        if (!g.call_decided) s.decided(decision, &sample, s.user);
+        else if (!g.call_decided(s.decided, decision, &sample, s.user)) {
+            s.dead = true;
+            g_sub_faults.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    t_dispatching = false;
 }
 
 // KILN_GAME_HOLD_ACTIONBAR: the game's own "no selection input" (its fill's first store) over whatever the sample put in
@@ -828,6 +926,7 @@ bool make_layout(const Bits& b, Layout* out) {
     l.down[KILN_GAME_ACTION_SPRINT] = l.family[KILN_GAME_ACTION_SPRINT] = bit(b.sprint);
     l.down[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) : 0;
     l.family[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) | bit(b.special_tap) | bit(b.special_hold) : 0;
+    l.down[KILN_GAME_ACTION_GLIDE] = l.family[KILN_GAME_ACTION_GLIDE] = bit(b.glider);  // 0 without it (kNoBit)
     // v3 plays: the game mapper's Hold, Tap and Release triggers of the same keys (docs/re/game-input.md "Holds, taps and
     // releases"); the other actions are Pressed triggers only. Every time not named is the mapper's default (0.6 s).
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a) {
@@ -880,6 +979,7 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
     };
     const Want optional[] = {  // absent: their action has no bits on this build (make_layout), nothing else changes
         {"SpecialAbility", &b.special}, {"SpecialAbility_Tap", &b.special_tap}, {"SpecialAbility_Hold", &b.special_hold},
+        {"Glider", &b.glider},
     };
     for (const Want& w : optional) {
         const int64_t v = game_enum::value(types, kInput, w.name);
@@ -1147,6 +1247,11 @@ void observe(const Observation& o, const Game& g) {
         else ranged.present = false;  // no clock: no draw state
     }
     const int32_t kind = held_kind(item_id, g_item, ranged);
+    // the player's own movement input, read before anything of Kiln's goes over it (movement)
+    float own_move[2] = {};
+    const bool moving = l.stick && !g_stick_why.load(std::memory_order_acquire) &&
+                        g.read(own_move, o.record + l.stick, sizeof own_move);
+    publish_movement(own_move, own_move, false);
 
     KilnGameInputSample s{};
     s.size = sizeof s;
@@ -1164,7 +1269,8 @@ void observe(const Observation& o, const Game& g) {
     publish(s);
     g_samples.fetch_add(1, std::memory_order_relaxed);
 
-    if (!g_live_count.load(std::memory_order_acquire)) {
+    const bool shared_move = moving && s.gate == KILN_GAME_INPUT_GATE_OPEN && g_share_move_on.load(std::memory_order_acquire);
+    if (!g_live_count.load(std::memory_order_acquire) && !shared_move) {
         publish_game_held(o.session, held);
         settle_aim(base, o.record, 0, digital, g);
         return;
@@ -1215,10 +1321,14 @@ void observe(const Observation& o, const Game& g) {
     }
     g_repeats_reset = unfocused;  // unfocused: the repeats started over (dispatch_locked)
     const uint64_t now_ms = static_cast<uint64_t>(now_ns() / 1'000'000);
+    uint32_t tap_press = 0, tap_block = 0;
+    if (unfocused) reset_taps_locked();  // they keep the focus gate, as holds do
+    else run_taps_locked(s, now_ms, g, &tap_press, &tap_block);
     uint32_t releases = 0;
     const uint32_t holds = dispatch_locked(s, now_ms, g, unfocused, &releases);
     if ((holds & KILN_GAME_HOLD_ACTIONBAR) && l.actionbar) hold_actionbar(o.record + l.actionbar, g);
-    uint64_t written = apply(l, digital, s.press, s.release);
+    // a tap or hold changes the player's own input; the subscribers' presses and every release go over that
+    uint64_t written = apply(l, apply(l, digital, tap_press & ~releases, tap_block), s.press, s.release);
 
     // the plays, over the families of the actions they play (after the subscribers, repeats and holds)
     Frame f;
@@ -1265,6 +1375,12 @@ void observe(const Observation& o, const Game& g) {
 
     Guard guard{o.record, o.entity, o.session, o.version, written, written & ~digital};
     bool fault = false;
+    const bool play_wrote = f.clear || f.stick || f.select || f.ammo;
+    if (shared_move) {  // kiln.ui.input's movement share: over a play's stick
+        const uint64_t w = g_share_move.load(std::memory_order_acquire);
+        std::memcpy(f.stick_xy, &w, sizeof f.stick_xy);
+        f.stick = true;
+    }
     if (f.stick) {
         float game_stick[2] = {};
         if (!g.read(game_stick, o.record + l.stick, sizeof game_stick) ||
@@ -1304,7 +1420,7 @@ void observe(const Observation& o, const Game& g) {
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
         if (s.press & (1u << a)) asked |= l.down[a];
     settle_aim(base, o.record, asked & written, written, g);
-    if (f.clear || f.stick || f.select || f.ammo) g_plays.fetch_add(1, std::memory_order_relaxed);
+    if (play_wrote) g_plays.fetch_add(1, std::memory_order_relaxed);
     if (fault) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
         // this sample's accepted steps were not written as said, and its down actions not at all
@@ -1321,7 +1437,11 @@ void observe(const Observation& o, const Game& g) {
     }
     // the word the game goes on with: Kiln's where its write went through, else the game's own sample
     const uint64_t sent = fault ? digital : written;
-    publish_game_held(o.session, decode(base, sent) | decode(l, sent));
+    const uint32_t sent_actions = decode(base, sent) | decode(l, sent);
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
+        if (sent_actions & (1u << a)) g_down_at[a] = now_ms;
+    if (guard.stick) publish_movement(own_move, guard.stick_kiln, shared_move);
+    publish_game_held(o.session, sent_actions);
     g_pending_at = {o.record, o.entity, o.session, o.version};
     g_pending_live.store(g_pending_n, std::memory_order_release);
     guard.plays_down = f.down;
@@ -1432,6 +1552,7 @@ void session_ended(uint32_t session) {
     g_prev_session = 0;
     g_prev_entity = 0;
     g_prev_held = 0;
+    std::memset(g_down_at, 0, sizeof g_down_at);
     g_item_id = 0;
     g_item = ItemFacts{};
     g_gate.store(KILN_GAME_INPUT_GATE_NOT_PLAYING, std::memory_order_release);
@@ -1491,6 +1612,54 @@ KilnResult held_in_game(const Env& env, uint32_t* out_held) {
         now_ns() - at <= static_cast<int64_t>(KILN_GAME_INPUT_FRESH_NS))
         *out_held = static_cast<uint32_t>(word);
     return KILN_OK;
+}
+
+void publish_movement_share(bool on, float x, float y) {
+    const float xy[2] = {x, y};
+    g_share_move.store(pair(xy), std::memory_order_release);
+    g_share_move_on.store(on, std::memory_order_release);
+}
+
+KilnResult movement(const Env& env, KilnGameInputMovement* out) {
+    if (!out || out->size < sizeof(KilnGameInputMovement)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!env.client_side || !env.hooks || g_stick_why.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    if (!g_bound.load(std::memory_order_acquire) && install_once() == Ready::Off) return KILN_ERR_UNAVAILABLE;
+    if (g_bound.load(std::memory_order_acquire) && !stick_usable(nullptr)) return KILN_ERR_UNAVAILABLE;
+    KilnGameInputMovement m{};
+    m.size = sizeof m;
+    const int64_t at = g_game_ns.load(std::memory_order_acquire);
+    const uint32_t session = static_cast<uint32_t>(g_game_word.load(std::memory_order_acquire) >> 32);
+    if (session && session == env.live_session && env.live_session > g_ended.load(std::memory_order_acquire) &&
+        now_ns() - at <= static_cast<int64_t>(KILN_GAME_INPUT_FRESH_NS)) {
+        const uint64_t player = g_move_player.load(std::memory_order_acquire), game = g_move_game.load(std::memory_order_acquire);
+        std::memcpy(&m.player_x, &player, sizeof player);
+        std::memcpy(&m.game_x, &game, sizeof game);
+        m.flags = g_move_shared.load(std::memory_order_acquire) ? uint32_t{KILN_GAME_MOVEMENT_SHARED} : 0u;
+    }
+    *out = m;
+    return KILN_OK;
+}
+
+KilnResult tap_or_hold(const Env& env, KilnOwner owner, const KilnGameInputTapHold* cfg, KilnGameInputCondFn cond,
+                       KilnGameInputTapHoldFn decided, void* user, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!cfg || !out || cfg->size < sizeof(KilnGameInputTapHold)) return KILN_ERR_INVALID_ARGUMENT;
+    KilnGameInputTapHold c = *cfg;
+    if (!c.source || ((c.source | c.tap | c.hold) & ~kKnownActions) || c.hold_ms > kMaxTapMs || c.tap_gap_ms > kMaxTapMs ||
+        (!c.tap && !c.hold && !decided))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)  // an action without bits would swallow the input
+        if (((c.source | c.tap | c.hold) & (1u << a)) && !g_layout.down[a]) return KILN_ERR_UNAVAILABLE;
+    if (!c.hold_ms) c.hold_ms = kDefaultHoldMs;
+    Slot s;
+    s.owner = owner;
+    s.kind = Kind::TapHold;
+    s.cond = cond;
+    s.decided = decided;
+    s.user = user;
+    s.tap = c;
+    return add(s, out);
 }
 
 KilnResult subscribe(const Env& env, KilnOwner owner, KilnGameInputFn fn, void* user, KilnHandle* out) {
@@ -1850,6 +2019,7 @@ void reset_for_tests() {
     g_prev_entity = 0;
     g_prev_held = 0;
     g_repeats_reset = true;
+    std::memset(g_down_at, 0, sizeof g_down_at);
     g_sequence = 0;
     g_item_id = 0;
     g_item = ItemFacts{};

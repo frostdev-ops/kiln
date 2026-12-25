@@ -480,6 +480,7 @@ void share_owner_retired(KilnOwner owner);        // owner_retire.cpp
 KilnResult share_take(KilnOwner owner, const KilnUiShare* share, KilnUiShareEndFn end, void* user, KilnHandle* out);
 KilnResult share_set(KilnHandle share, const KilnUiShare* values);
 KilnResult share_release(KilnHandle share);
+KilnResult share_movement(float* out_xy);
 KilnResult share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count);
 int64_t game_ingame_hud();                        // game.cpp: keen::HudScreenType InGame of this build, -1 unknown
 
