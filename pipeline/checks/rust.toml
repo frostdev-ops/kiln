@@ -1,0 +1,139 @@
+# Rust. Its packages and build folders are object caches; pipeline/run/cargo.sh sets them.
+schema = 1
+
+[check.crates-alone]
+run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kilnctl'"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**", "launcher/src/data/**",
+            "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**", "mods/Kiln.Admin/**",
+            "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**", "native/services/content/tests/**",
+            "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "pipeline/run/cargo.sh"]
+needs    = ["cargo"]
+cache    = ["cargo"]
+cores    = 8
+ram_gb   = 6
+limit_s  = 900
+est_s    = 60
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "that each program of the release compiles on its own features"
+why      = "kiln-manage without features, and kilnctl"
+
+[check.rust-tests]
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-manage --features full' '-p kilnctl' '-p kiln-cli'"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", "agent/**", "crates/**", "docker/**", "docs/**", "launcher/**", "licenses/**",
+            "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**", "tools/**", "pipeline/run/cargo.sh"]
+covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-cli/tests/*.rs", "runner/kilnctl/tests/*.rs"]
+needs    = ["cargo", "python3.14"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 16
+limit_s  = 2700
+est_s    = 600
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "kiln-manage, kilnctl and the command line"
+why      = "the Rust tests of kiln-manage, kilnctl and kiln-cli"
+
+[check.rust-launcher]
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher'"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
+            "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh"]
+covers   = ["launcher/src-tauri/tests/*.rs"]
+needs    = ["cargo", "pkg-config"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 16
+limit_s  = 2700
+est_s    = 600
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "the launcher's own half in Rust"
+why      = "the Rust tests of the launcher"
+
+[check.rust-lint]
+run      = "pipeline/run/rust-lint.sh"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", "agent/**", "crates/**", "docs/**", "launcher/**", "managed/**", "mods/**",
+            "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/launcher.sh"]
+needs    = ["cargo", "bun", "node"]
+cache    = ["cargo", "bun"]
+cores    = 16
+ram_gb   = 16
+limit_s  = 2700
+est_s    = 420
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "that the linter and the JSON schemas agree"
+why      = "kiln-manage's lint tests, with the schema checker they compare with"
+
+[check.rust-sfi]
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace'"
+src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
+            "pipeline/run/cargo.sh"]
+covers   = ["crates/sfi/*/tests/*.rs"]
+needs    = ["cargo", "clang"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 8
+limit_s  = 1800
+est_s    = 240
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the shared framework interface"
+why      = "the Rust tests of crates/sfi"
+
+[check.rust-eml]
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path gpl/kiln-eml/Cargo.toml --workspace'"
+src      = ["VERSION", "LICENSE", "gpl/**", "crates/sfi/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/**",
+            "pipeline/run/cargo.sh"]
+covers   = ["gpl/kiln-eml/eml/*/tests/*.rs", "gpl/kiln-eml/kiln-eml/tests/*.rs"]
+needs    = ["cargo", "clang"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 8
+limit_s  = 1800
+est_s    = 240
+tier     = "nightly"
+class    = "pure"
+owner    = "engines"
+protects = "Lua mods"
+why      = "the Rust tests of gpl/kiln-eml"
+
+[check.nexus-off]
+run      = "pipeline/run/cargo.sh tools/test-nexus-disabled.sh"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
+            "schema/**", "templates/**", "tools/**"]
+needs    = ["cargo", "pkg-config"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 16
+limit_s  = 2700
+est_s    = 420
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "that a build without Nexus Mods never reaches it"
+why      = "the tests of a build with Nexus Mods off"
+
+[check.relay-reports]
+run      = "pipeline/run/relay-reports.sh"
+src      = ["relay:relay/zipcheck.mjs", "Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**",
+            "launcher/src/data/**", "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**",
+            "mods/Kiln.Admin/**", "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**",
+            "native/services/content/tests/**", "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**",
+            "pipeline/run/cargo.sh"]
+needs    = ["cargo", "node"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 8
+limit_s  = 1800
+est_s    = 180
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "that a player's report arrives"
+why      = "the relay's zip check takes a real report"

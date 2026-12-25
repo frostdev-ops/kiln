@@ -1,0 +1,45 @@
+# The native host suites: every tests/**/*_test.sh, tests/run.sh and test-*.sh below native/, one step each. Tier nightly until
+# they are part of the full check. Not here: scripts with the line "# kiln-suite: off (why)"; another suite runs them, or
+# not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
+schema = 1
+
+[check.native]
+discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native/**/test-*.sh", "native/services/ui/tests/run-game-retire-host.sh",
+            "native/services/vfx/tests/run_shader.sh", "!native/third_party/**",
+            "!native/core/tests/test-caps-lab.sh", "!native/core/tests/test-sfi-stamp.sh", "!native/core/tests/test-unload-lab.sh",
+            "!native/services/tools/tests/test-tool-content.sh",
+            "!native/services/tools/tests/test-tool-itemdata.sh", "!native/services/types/test-system-hooks.sh", "!native/services/ui/tests/test-addon-wine.sh",
+            "!native/services/ui/tests/test-hud-panels.sh", "!native/services/world/tests/test-gate-ai-target.sh"]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**",
+            "launcher/src/**", "launcher/src-tauri/**", "VERSION"]
+needs    = ["g++", "clang++", "python3"]
+cache    = ["native-suites"]
+cores    = 2
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 40
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native suite {name}"
+
+# The same kind of tests, written in Python.
+[check.native-python]
+discover = ["native/services/npcai/tests/schema_test.py", "native/services/vfx/shaders/test/test_*.py", "native/plugins/shroudtopia/tests/run*.py",
+            "native/spikes/sehprobe/recovery_test.py", "crates/sfi/kiln-sfi/tests/run-native-sanitizers.py"]
+name     = "path"
+run      = "pipeline/run/script-test.sh {path}"
+src      = ["native/**", "schema/**", "sigdb/**", "tools/**", "crates/sfi/kiln-sfi/**"]
+needs    = ["g++", "clang", "python3"]
+cores    = 2
+ram_gb   = 4
+limit_s  = 900
+est_s    = 20
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native test in Python {name}"

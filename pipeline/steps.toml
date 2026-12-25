@@ -8,6 +8,9 @@ unnamed_paths = "off"
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
 
+[input.relay]
+why = "a checkout of the report relay (it holds relay/zipcheck.mjs)"
+
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
 [target.release-checks]

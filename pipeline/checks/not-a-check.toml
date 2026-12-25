@@ -1,0 +1,57 @@
+# Files that look like a check and that no entry runs, each with the reason. When an entry comes to run one, the completeness
+# check asks to remove its line here.
+schema = 1
+
+[files]
+# A lab: a server with the game's files.
+"mods/tests/*/run*.sh" = "a lab run: needs the game's server"
+"mods/tests/*/run.py" = "a lab run: needs the game's server"
+"mods/tests/*/fixtures/run*.sh" = "a lab run: needs the game's server"
+"native/core/tests/test-caps-lab.sh" = "a lab run: needs the game's server"
+"native/core/tests/test-unload-lab.sh" = "a lab run: needs the game's server"
+"tools/vscode/test/integration/lab.it.ts" = "a lab run: the editor extension against a real server"
+
+# The game's executables or data files, which are not in this repository. Run by hand after a game update.
+"native/**/*_sigdb_test.py" = "reads copies of the game's executables, given on its command line"
+"native/plugins/shroudlink/tests/shroudlink_fields_types_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/assets/tests/texture_layout_parity_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/assets/tests/water_texture_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/quests/tests/quest_layout_types_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/tools/tests/ammo_builds_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/tools/tests/test-tool-content.sh" = "reads the game's executable and archive"
+"native/services/tools/tests/test-tool-itemdata.sh" = "needs data taken out of the game's archive first"
+"tools/animcook/samples/clip_override.py" = "its --check names a joint to change, and it reads the game's archive"
+"tools/impact/impact/cli.py" = "its --check compares with the game's executable"
+"tools/kfc/creature_points.py" = "its --check compares with the game's archive"
+"tools/kfc/station_models.py" = "its --check compares with the game's archive"
+"tools/ui-preview/game_glyphs.py" = "its --check compares with the game's archive"
+
+# DLLs under Wine, or Windows itself. They run after a native build, by hand until the labs' list has them.
+"native/core/tests/test-sfi-stamp.sh" = "needs Wine and a staged runtime"
+"native/core/tests/sfi_startup/run.py" = "needs Wine and the built DLLs"
+"native/plugins/*/tests/run.py" = "needs Wine and the built DLLs"
+"native/plugins/dllmod/tests/run_plugin.py" = "needs Wine and the built DLLs"
+"native/plugins/emf/lua/tests/run-wine.sh" = "needs Wine and the built test programs"
+"crates/sfi/kiln-sfi/tests/wine/run.py" = "needs Wine and the built DLLs"
+
+# Another program or another repository.
+"launcher/tests/char3d/webkit/run.sh" = "needs a graphics chip, WebKitGTK and the picture data of the game"
+"native/plugins/shroudforge/tests/review_test.py" = "needs a checkout of the ShroudForge fork beside this repository"
+"native/plugins/shroudlink/client-bridge/test_prepare.py" = "needs the original source of the upstream mod, given on its command line"
+"tools/animcook/tests/run_blender_check.py" = "needs the program Blender"
+"tools/modelcook/tests/run_blender_check.py" = "needs the program Blender"
+"tools/vscode/test/integration/extension.it.ts" = "downloads VS Code and opens its window: npm run test:integration"
+
+# .NET projects beside a mod, outside the one managed build.
+"mods/samples/SampleTests/SampleTests.csproj" = "a sample for mod authors: its tests run inside the game"
+"mods/samples/Paperwing/tests/Paperwing.Tests.csproj" = "tests a sample that the managed build does not build yet"
+"mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj" = "tests a lab mod that the managed build does not build yet"
+"native/plugins/shroudlink/tests/nearby/Nearby.Tests.csproj" = "tests a bridge that the managed build does not build yet"
+
+# Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and the ! in python.toml.
+"tools/client-checks/test_one_verdict.py" = "red: 14 client checks still ask the player to go on"
+"tools/client-checks/test_report.py" = "red: two pairs of client checks share an order number, and one id has another form"
+"tools/kfc/tests/test_adding.py" = "red: tools/animcook/anicook/graphfrom.py sums without kfc.adding"
+"tools/release/test_resume.py" = "red: kiln-manage embeds a file that no input of its release stage names"
+"tools/sfi/conformance/startup/test_compare.py" = "red: the recorded transcripts name an older shared interface"
+"tools/vfxcook/tests/test_block_samples.py" = "red: its C++ needs a newer g++ than the build machines have"
