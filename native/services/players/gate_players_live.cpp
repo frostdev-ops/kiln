@@ -24,6 +24,7 @@
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
 #include "../quests/kiln_knowledge_internal.h"
+#include "../rules/air_math.h"
 #include "../rules/kiln_rules_internal.h"
 #include "services/kiln_players.h"
 #include "services/kiln_combat.h"
@@ -291,6 +292,48 @@ bool generation(void*, KilnEntity e, uint32_t* out) {
 // Kiln.Players reads it: what GateKey.Of(EntityRef) of a player sends; any thread, the last Pre snapshot)
 kiln::entitystamp::Source g_stamps;
 bool session_stamp(void*, KilnEntity e, uint64_t* out) { return g_stamps.now(e, kiln::entitystamp::kPlayers, out); }
+// ---- the movement values on the character's DynamicLocomotion (sigdb players/motion.*; the game counts jumps in a byte) ----
+const KilnWorldApi* g_motion_world = nullptr;  // set while a value's place is known
+uint32_t g_motion_hash = 0;
+int64_t g_jump_count_at = -1;
+
+uint32_t move_fields(void*) {
+    return g_motion_world && g_jump_count_at >= 0 ? 1u << kiln::gate_players::kMoveAirJumpsUsed : 0u;
+}
+void resolve_moves() {
+    const auto* w = table<KilnWorldApi>(KILN_WORLD_SERVICE, KILN_WORLD_VERSION, offsetof(KilnWorldApi, component) + sizeof(void*));
+    if (!w || !w->component || !w->component_hash) return;
+    constexpr std::string_view type = "keen::ecs::DynamicLocomotion";
+    g_motion_hash = w->component_hash(KilnStr{type.data(), type.size()});
+    if (!g_motion_hash) return;
+    constexpr std::string_view jumps = "players/motion.jumpCount";
+    int64_t at = -1;
+    if (g_api->constant(KilnStr{jumps.data(), jumps.size()}, &at) == KILN_OK && at >= 0 && at <= 0x1000) g_jump_count_at = at;
+    g_motion_world = w;
+}
+// the byte at `at` of e's DynamicLocomotion; nullptr without the component (the game's own locomotion step writes it for every
+// character it moves, so a change here goes with that: the component is saved and sent as the game does)
+uint8_t* motion_byte(KilnEntity e, int64_t at) {
+    if (!g_motion_world || at < 0) return nullptr;
+    uint32_t size = 0;
+    const auto* c = static_cast<const uint8_t*>(g_motion_world->component(e, g_motion_hash, &size));
+    return c && at < size ? const_cast<uint8_t*>(c) + at : nullptr;
+}
+KilnResult move_get(void*, KilnEntity e, uint32_t which, int32_t* out) {
+    if (which != kiln::gate_players::kMoveAirJumpsUsed || !out) return KILN_ERR_INVALID_ARGUMENT;
+    const uint8_t* count = motion_byte(e, g_jump_count_at);
+    if (!count) return KILN_ERR_UNAVAILABLE;
+    *out = static_cast<int32_t>(kiln_air::used(*count));
+    return KILN_OK;
+}
+KilnResult move_set(void*, KilnEntity e, uint32_t which, int32_t value) {
+    if (which != kiln::gate_players::kMoveAirJumpsUsed) return KILN_ERR_INVALID_ARGUMENT;
+    uint8_t* count = motion_byte(e, g_jump_count_at);
+    if (!count) return KILN_ERR_UNAVAILABLE;
+    *count = kiln_air::count_for_used(*count, static_cast<uint32_t>(std::max(value, 0)));
+    return KILN_OK;
+}
+
 size_t live_chars(void*, kiln::gate_players::LiveChar* out, size_t cap) {
     const KilnCharactersApi* c = characters();
     size_t n = 0;
@@ -374,6 +417,8 @@ void ready() {
     kiln::stepholds::game::ready(g_api, g_owner, who);  // first: the registry's fields say what the step can keep
     b.step_fields = &step_fields, b.step_arm = &step_arm, b.step_disarm = &step_disarm, b.step_clear = &step_clear;
     b.step_read = &step_read;
+    resolve_moves();
+    b.move_fields = &move_fields, b.move_get = &move_get, b.move_set = &move_set;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
     const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)"

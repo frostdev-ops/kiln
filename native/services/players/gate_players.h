@@ -90,6 +90,10 @@ struct LiveChar {
     uint64_t place = 0;
     uint32_t handle = 0;
 };
+// A character's movement values the game keeps on its DynamicLocomotion (read and written, never held)
+enum Move : uint32_t { kMoveAirJumpsUsed = 0, kMoves };
+inline constexpr const char* kMoveNames[kMoves] = {"airJumpsUsed"};  // playerState's field names
+
 struct Backend {
     void* user = nullptr;
     // the player entity a character key plays now (0: not in game). Any thread
@@ -156,6 +160,11 @@ struct Backend {
     void (*step_clear)(void* user) = nullptr;
     // tick thread: a field only the step holds (velocity, countdown, pending fall damage), as the entity has it now
     KilnResult (*step_read)(void* user, KilnEntity e, uint32_t field, double* out) = nullptr;
+    // the movement values (Move). bit (1 << Move): this build has the value's place. none set: none can be read or written
+    uint32_t (*move_fields)(void* user) = nullptr;
+    // tick thread; value: the field's own units. NOT_FOUND / UNAVAILABLE: the entity has no such component now
+    KilnResult (*move_get)(void* user, KilnEntity e, uint32_t which, int32_t* out) = nullptr;
+    KilnResult (*move_set)(void* user, KilnEntity e, uint32_t which, int32_t value) = nullptr;
 };
 
 // Registers playerState (register_kind, the actions table, the aliases). service: kiln-players' own owner (its writes
