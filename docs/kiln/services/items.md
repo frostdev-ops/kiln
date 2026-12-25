@@ -129,6 +129,9 @@ using Kiln;
 ItemInfo? wood = Items.Lookup("Wood Logs");            // also "Material_T1_Wood_Logs", "0x2b0cf1d5", "722268629"
 IReadOnlyList<ItemInfo> swords = Items.Search("sword");
 ItemInfo? info = Items.Get(new ItemId(0x43108313));    // Bronze Sword: IsGear, LevelMin 1, LevelMax 55
+// For the first few seconds of a server's world the items are not read yet: Items.All is empty, Lookup returns null for
+// every name, and a give by name answers Unavailable (nothing happened, try again), not UnknownItem. In a game that joined
+// another's world that stays so: names and icons are in GameItemCatalog there, and the server gives
 
 // Give: completes on the tick thread one step later
 ItemsResult r = await Items.Give(player, wood!.Id, 250, options: GiveOptions.Notify);   // "+250 Wood Logs" popup

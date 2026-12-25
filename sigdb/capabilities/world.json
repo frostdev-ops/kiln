@@ -1768,7 +1768,7 @@
         "docs/re/rider-mount-contact.md#the-collision"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits, or at the server's start when a mod calls RideSeats.Board. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     },
     "world.rider_mount_sweep": {
       "kind": "sigdb-feature",
@@ -1860,7 +1860,7 @@
         "docs/re/rider-mount-contact.md#the-push"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits, or at the server's start when a mod calls RideSeats.Board. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     },
     "world.rider_rock_check": {
       "kind": "sigdb-feature",
@@ -1898,7 +1898,7 @@
         "docs/re/rider-recovery.md#stock-emergency-return"
       ],
       "confidence": "checked",
-      "note": "Server world only (a hosted server's too). Hooked the first time somebody boards. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody boards, or at the server's start when a mod calls RideSeats.Board. Without the feature a rider whose head is in rock is teleported to their respawn point by the game, on every seat. kiln.world lowers the row itself when the check cannot be hooked (rider_recovery.cpp rock_check_missing())."
     },
     "kiln.world.relevance": {
       "kind": "service",

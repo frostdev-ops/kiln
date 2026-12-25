@@ -349,8 +349,7 @@
       "extern \"C\" KILN_EXPORT KilnResult",
       "const KilnResult rc = api",
       "if (kmr::model_ref_register",
-      "if (kbp::physics_register",
-      "if (kop::pose_register"
+      "if (kbp::physics_register"
     ],
     "native/services/visuals/visuals.cpp#on_appearance_prefix_after": [
       "void on_appearance_prefix_after"

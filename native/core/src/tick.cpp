@@ -5,6 +5,7 @@
 #include "tick_hold.h"
 #include "tick_idle.h"
 #include "tick_post.h"
+#include "tick_recent.h"
 #include "tick_stats.h"
 #include "tick_watch.h"
 
@@ -118,6 +119,7 @@ thread_local uint32_t g_typed_pre = 0;
 // kiln.internal.tickstats.host: the managed host's slowest handler in the step running on this thread, read when the step
 // ends (account_worst). Each step starts it empty and gives an outer step on the same thread its own back at its end.
 thread_local stats::HostSlow t_host_slow;
+thread_local recent::Ring t_recent_slow;  // this thread's slow parts with when they ended (tickstats.host v4 slow_within)
 struct HostSlowScope {
     const stats::HostSlow outer = t_host_slow;
     HostSlowScope() { t_host_slow.ms = t_host_slow.gc_ms = 0; }
@@ -394,6 +396,7 @@ struct ServerStepAttributionScope {
 // allocation); on the server world's thread between steps (e.g. voxel_save during serverSaveTick after SimStep
 // returns), updates g_last_slow directly without dirtying t_host_slow.
 void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) {
+    t_recent_slow.note(name, len, ms, now_ms());
     if (t_server_step_depth == 0 && on_tick_thread() && worldinfo::server_world() != 0) {
         g_last_slow.note(name, len, ms);
         return;
@@ -433,6 +436,10 @@ KilnResult KILN_CALL tickstats_prediction_state(KilnPredictionState* out) {
 
 void KILN_CALL tickstats_note_gc(float ms) { stats::note_gc(t_host_slow, ms); }
 
+size_t KILN_CALL tickstats_slow_within(float age_ms, char* out, size_t cap, float* ms_out) {
+    return t_recent_slow.longest(now_ms() - age_ms, out, cap, ms_out);
+}
+
 const KilnTickStatsHostApi kTickStatsHost = {
     {sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION},
     &tickstats_note_slow,
@@ -442,6 +449,7 @@ const KilnTickStatsHostApi kTickStatsHost = {
     &tickstats_last_slow,
     &tickstats_prediction_state,
     &tickstats_note_gc,
+    &tickstats_slow_within,
 };
 
 // The sections for the server world's line (write_line), in the order they were added. A section that throws, returns

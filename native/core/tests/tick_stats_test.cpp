@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../src/tick_hold.h"
+#include "../src/tick_recent.h"
 #include "../src/tick_stats.h"
 #include "../src/tickstats_internal.h"
 
@@ -463,13 +464,14 @@ int main(int argc, char** argv) {
     // ---- kiln.internal.tickstats.host v2: native hold stack, last_slow across server steps, and TSan concurrency ----
     {
         using namespace kiln::tick::hold;
-        check(KILN_TICKSTATS_HOST_VERSION == 3u && sizeof(KilnTickStatsHostApi) == 64 &&
+        check(KILN_TICKSTATS_HOST_VERSION == 4u && sizeof(KilnTickStatsHostApi) == 72 &&
                   offsetof(KilnTickStatsHostApi, note_slow) == 8 && offsetof(KilnTickStatsHostApi, enter_hold) == 16 &&
                   offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
                   offsetof(KilnTickStatsHostApi, current_hold) == 32 &&
                   offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
-                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56,
-              "tickstats.host v3 layout: v1/v2 offsets unchanged, the new ones appended");
+                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56 &&
+                  offsetof(KilnTickStatsHostApi, slow_within) == 64,
+              "tickstats.host v4 layout: v1/v2/v3 offsets unchanged, the new one appended");
 
         check_eq(format_sub_hold_label("service:kiln-content.dll"), "kiln service kiln-content.dll",
                  "hold label strips service: prefix");
@@ -791,6 +793,28 @@ int main(int argc, char** argv) {
         check(ms == 7.0f, "a slot used again starts from the new gap");
     }
 
+    // ---- this thread's slow parts of late (tick_recent.h: tickstats.host v4 slow_within) ----
+    {
+        kiln::tick::recent::Ring r;
+        char out[64] = {};
+        float ms = -1;
+        check(r.longest(0, out, sizeof out, &ms) == 0 && ms == 0, "nothing noted: nothing said");
+        r.note("old", 3, 900, 1000);
+        r.note("content: ready check", 20, 1447, 5000);
+        r.note("content: callbacks", 18, 770, 5800);
+        size_t n = r.longest(2000, out, sizeof out, &ms);
+        check(std::string(out, n) == "content: ready check" && ms == 1447, "the longest of the parts that ended since then");
+        n = r.longest(5500, out, sizeof out, &ms);
+        check(std::string(out, n) == "content: callbacks" && ms == 770, "one that ended before the wait is not in it");
+        check(r.longest(6000, out, sizeof out, &ms) == 0 && ms == 0, "none since: none");
+        check(r.longest(0, out, 4, &ms) == 4 && std::string(out, 4) == "cont", "a short buffer cuts the name");
+        const std::string longname(100, 'x');
+        r.note(longname.c_str(), longname.size(), 2000, 6100);
+        check(r.longest(0, out, sizeof out, &ms) == 63, "a name is kept to 63 bytes");
+        for (int i = 0; i < 40; ++i) r.note("p", 1, 60, 7000 + i);
+        check(r.longest(0, out, sizeof out, &ms) == 1 && ms == 60, "only the last parts are kept");
+    }
+
     // ---- tick.cpp uses it as described ----
     if (argc < 2) {
         std::printf("usage: tick_stats_test <tick.cpp>\n");
@@ -875,6 +899,9 @@ int main(int argc, char** argv) {
               src.find("&tickstats_current_hold") != std::string::npos &&
               src.find("&tickstats_last_slow") != std::string::npos,
           "tick.cpp wires v2 enter_hold/leave_hold/current_hold/last_slow into kTickStatsHost");
+    check(src.find("&tickstats_slow_within,") != std::string::npos &&
+              body("void KILN_CALL tickstats_note_slow(").find("t_recent_slow.note(name, len, ms, now_ms());") != std::string::npos,
+          "tick.cpp wires v4 slow_within, fed by every note_slow of the thread");
     check(server.find("const ServerStepAttributionScope step_attr;") != std::string::npos,
           "server_step unwinds leaked holds and publishes last_slow at step exit");
     const std::string run_pre_body = body("void run(");

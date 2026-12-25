@@ -541,6 +541,11 @@ public override void OnBoot(BootContext boot)
 | `Dispenser(template, sourceVolume)` | `WaterDispenser.sourceVolume` | A dispenser template GUID and an unsigned volume per update. The dispenser mode stays unchanged. |
 | `Drain(template, drainVolume)` | `WaterDrain.drainVolume` | A drain template GUID and an unsigned volume per update. |
 
+`Materials` changes what the game reads when it builds water ground from terrain that has been changed (dug or built),
+per 8 m square. Untouched terrain uses ground data the game made in advance (`keen::WaterDisplacingResource`), which keeps
+each material's original behaviour: a material changed from `Boil` to `Waterproof` still boils water there. A player
+saw exactly that in a game: after digging, the water stayed on the ground they had disturbed and nowhere else.
+
 All four factories take explicit GUIDs and work without a boot snapshot. Verify the GUIDs for your game build.
 The client archive can contain several water worlds. Select the one shared with the server. If boot game data
 is available, list `names:resources/keen::WaterWorldResource` and `names:resources/keen::BalancingTable`

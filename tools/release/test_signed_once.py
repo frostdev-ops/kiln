@@ -24,7 +24,7 @@ class Base(unittest.TestCase):
         self.tool("jsign", 'while [[ $1 == --* ]]; do case $1 in --replace) shift ;; *) shift 2 ;; esac; done\n'
                   '[[ ! -e $T/fail ]] || exit 1\nc=$(mktemp "$T/calls/XXXXXX")\n'
                   'for f in "$@"; do basename "$f" >>"$c"; echo "signature $RANDOM$RANDOM$([[ -e $T/untimed ]] || echo " timed") by $(<"$T/signer")" >>"$f"; done')
-        self.tool("osslsigncode", '[[ ! -e $T/bad ]] && s=$(grep "^signature" "$3") || exit 1\n'
+        self.tool("osslsigncode", '[[ ! -e $T/bad ]] && s=$(grep "^signature" "${!#}") || exit 1\n'
                   'printf "\\nSigner\\x27s certificate:\\n\\tSigner #0:\\n\\t\\tSubject: /CN=%s\\n\\t\\tIssuer : /CN=ca\\n" "${s##* by }"\n'
                   'printf "\\nNumber of certificates: 2\\n\\tSigner #0:\\n\\t\\tSubject: /CN=ca\\n"\n'
                   '[[ $s != *timed* ]] || printf "\\nThe signature is timestamped: Dec 25 04:13:44 2026 GMT\\n"\necho Succeeded')

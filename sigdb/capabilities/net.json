@@ -822,6 +822,66 @@
       "confidence": "checked",
       "note": "dedicated server only (kiln.net installs it when g_side is the server), and only on the exact server builds its sigdb qualification names (KilnApi.feature qualified/net.receive_budget; server.d/net.json): it sets rip on the game's session thread, so a port alone never turns it on, and a new build keeps the game's own receive step until it is re-read and added. config/network.json receiveBudget false or KILN_NET_RECEIVE_BUDGET=0 turns it off. Ends the loop that never returned in the receive livelock of 2026-12-01 (docs/re/network.md 'The receive livelock'); it frees the loop, not the packet pool, so once the pool is full the session's sends can still find no packet. Below its bounds the game's loop runs unchanged"
     },
+    "net.receive_store": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.net",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "net.receive_store_room"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "net/SessionCreate",
+          "mode": "steer",
+          "at": "native/services/net/receive_store_hook.cpp#install"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the receive size in the settings the session is made with (its caller's frame), 8 MiB for the length of the call",
+          "via": [
+            "net/SessionCreate"
+          ],
+          "constants": [
+            "net/session_config.receive"
+          ],
+          "literals": [
+            "native/services/net/receive_store.h#kGameSize the game's own receive size of a client, 1 MiB: only this one is raised"
+          ],
+          "at": "native/services/net/receive_store_hook.cpp#make_session"
+        }
+      ],
+      "evidence": [
+        "native/services/net/receive_store_hook.cpp#make_session",
+        "native/services/net/receive_store.h#plan",
+        "docs/re/network.md#the-store-for-received-messages-client-26430625-to-27410447-static-log"
+      ],
+      "confidence": "checked",
+      "note": "game client only, once per process. Not yet seen in a running game."
+    },
+    "net.receive_store_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.net",
+      "class": 1,
+      "inputs": {
+        "literals": [
+          "native/services/net/receive_store.h#kParentHeap the name the parent heap holds, Game_ClientPermanent: its fill is read only then"
+        ]
+      },
+      "evidence": [
+        "native/services/net/receive_store_hook.cpp#read_heap"
+      ],
+      "confidence": "checked",
+      "note": "the other two heap sizes of the session's settings, and the fill of the heap all three are made in"
+    },
     "net.transport": {
       "kind": "sigdb-feature",
       "sides": [

@@ -203,6 +203,7 @@ public sealed class PreTimingTests : KilnTest
     public void Timing_a_call_allocates_nothing()
     {
         PreTiming.ResetForTests();  // the real clock
+        PreTiming.WarnTicks = long.MaxValue;  // a busy machine can hold a call for 250 ms, and a warning is a text
         var label = new PreTiming.Label("kiln probe");
         var t = PreTiming.Now();
         for (var i = 0; i < 100; i++) t = PreTiming.Lap(label, t);  // warm up

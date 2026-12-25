@@ -19,6 +19,7 @@
 #include "chain_status.h"
 #include "config.h"
 #include "compat.h"
+#include "core_version.h"
 #include "../../plugins/compat/first_pass.h"
 #include "../../plugins/shroudtopia/src/own_loader.h"
 #include "crash.h"

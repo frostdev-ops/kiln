@@ -626,6 +626,21 @@ void budget_tests() {
     tex.DestroyPixels(); finish();
     check(allow(UINT64_MAX, 0), "missing budget extension leaves normal allocation checks in control");
 }
+// What the host's memory line says of the card: the device-local heaps together, none without a budget.
+void usage_total() {
+    using namespace kui::vkmem;
+    VkPhysicalDeviceMemoryProperties p{};
+    p.memoryHeapCount = 3;
+    p.memoryHeaps[0] = {12288, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+    p.memoryHeaps[1] = {16384, 0};
+    p.memoryHeaps[2] = {256, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};  // the host-visible window of a card without resizable BAR
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    b.heapUsage[0] = 7000, b.heapBudget[0] = 11000, b.heapUsage[1] = 999, b.heapBudget[1] = 999, b.heapUsage[2] = 10, b.heapBudget[2] = 200;
+    uint64_t used = 1, budget = 1;
+    check(local_usage(p, b, used, budget) && used == 7010 && budget == 11200, "video memory: the device-local heaps together");
+    b.heapBudget[0] = b.heapBudget[2] = 0;
+    check(!local_usage(p, b, used, budget) && !used && !budget, "video memory: no budget reported, no numbers");
+}
 // The overlay may go over the driver's budget by max(256 MiB, heap / 8) (the 4 GB cards of 0.2.0-dev.32.28: the game fills
 // the budget, headroom is 0, and every Kiln window was gone). Exact edges, no overflow.
 void budget_slack() {
@@ -779,7 +794,7 @@ int main() {
         check(ImGui::GetIO().BackendRendererUserData == nullptr, "failed HDR init releases both pipelines and detaches backend");
         finish();
     }
-    successful_upload(); budget_allocation_requests(); budget_tests(); budget_slack(); external_failure(); draw_buffer_failure(); swap_teardown();
+    successful_upload(); budget_allocation_requests(); budget_tests(); budget_slack(); usage_total(); external_failure(); draw_buffer_failure(); swap_teardown();
     for (VkResult r : {VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_VALIDATION_FAILED_EXT, VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN}) {
         injected_result = r; texture_failure(2);
     }

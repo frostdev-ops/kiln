@@ -258,6 +258,13 @@ no engine clip and no waiting for an action; velocity orders count from that ste
 ten steps, it is `Grounded` again. Both also start [out of deep water](ride-seats.md#out-of-deep-water), which `StartFlight` doesn't. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
 limits. A second flight from the ground may use another mode.
 
+**The creature's own limits**, for a `TakeOff` or `StartFlight` without a profile, are its run speed (the climb that speed,
+4 m/s at most) and its flying acceleration times the movement profile's multiplier. The run speed is the creature's own:
+since 0.2.0-dev.33.35 a change made with `SpeedFactor` ([creatures](creatures.md)) does not count, so a creature a mod
+holds, slows or speeds up takes off with its usual limits and keeps them when the change ends in the air. For a faster or
+slower flight pass `FlightTakeOff.Profile`, or the profile argument of `StartFlight`. The same helps a creature whose run
+speed reads below 0.5 m/s all the same (its own is that low, or something else holds it), which answers `UnsupportedBody`.
+
 **A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every
 flight call of 0.2.0-dev.33.28: `NotReady` (`Pending` from `CheckLanding` and `Land`), and from `ReadFlight` with `Step` 0. Ask again
 with its Active snapshot. `StartFlight`, `DriveFlight`, `InspectFlight` and `LandFlight` say `NoAuthority` there, as before.

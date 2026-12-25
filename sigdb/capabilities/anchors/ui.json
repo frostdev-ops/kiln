@@ -706,7 +706,8 @@
       "if (side != KILN_SIDE_CLIENT",
       "api->register_service(owner, KilnStr{\"kiln.internal.ui.overlay",
       "if (result == KILN_OK",
-      "api->register_service(owner, KilnStr{\"kiln.internal.ui.hudpanels"
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.hudpanels",
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.memory"
     ],
     "native/services/ui/ui.cpp#report_drawing_off": [
       "const auto* caps = static_cast"
@@ -762,6 +763,15 @@
     ],
     "tools/sigport/tests/test_world_faces_depth.py#WorldFacesSignatures": [
       "def test_resolves_on_every_measured_client"
+    ],
+    "native/core/src/api.cpp#api_service_managed_host": [
+      "sv(name) == kOwnBonesService"
+    ],
+    "native/services/ui/ui.cpp#memory_video": [
+      "uint32_t KILN_CALL memory_video"
+    ],
+    "native/services/ui/vk.cpp#vk_video_memory": [
+      "bool vk_video_memory"
     ]
   }
 }

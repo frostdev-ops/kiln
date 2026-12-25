@@ -34,6 +34,7 @@
 #include "services/kiln_queries.h"
 #include "services/kiln_registry_declared.h"
 #include "services/kiln_world.h"
+#include "../../creatures/kiln_creatures_internal.h"
 #include "../../world/kiln_world_airborne_internal.h"
 
 namespace kcc {
@@ -167,6 +168,7 @@ struct FakeEntity {
     float max_acceleration = 12.0f;
     float run_speed = 9.0f;
     float template_run = -1;  // the template's Movement run speed; below 0: its template has no Movement
+    float own_run_speed = 0;  // kiln.creatures holds a speed change on it: the run speed from before (0: none is held)
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
     bool touchdown_sequence = false;  // Flying.stopFlyingSequence is set
@@ -474,7 +476,16 @@ struct Harness {
         return s.ptr && s.len == lit.size() && std::memcmp(s.ptr, lit.data(), lit.size()) == 0;
     }
 
+    KilnCreaturesInternalApi creatures_api{};
+    static KilnResult KILN_CALL own_run(KilnEntity e, float* out) {
+        const auto it = g_h->entities.find(e);
+        if (it == g_h->entities.end() || !(it->second.own_run_speed > 0)) return KILN_ERR_NOT_FOUND;
+        *out = it->second.own_run_speed;
+        return KILN_OK;
+    }
+
     static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
+        if (is_str(name, KILN_CREATURES_INTERNAL_SERVICE)) return &g_h->creatures_api;
         if (is_str(name, KILN_QUERIES_SERVICE)) return &g_h->queries_api;
         if (is_str(name, KILN_ATTACHMENTS_SERVICE)) return &g_h->attachments_api;
         if (is_str(name, KILN_REGISTRY_DECLARED_SERVICE)) return &g_h->profiles_api;
@@ -882,6 +893,8 @@ struct Harness {
         airborne_api.header = {sizeof airborne_api, KILN_WORLD_AIRBORNE_INTERNAL_VERSION};
         airborne_api.set = &air_set;
         airborne_api.riding = &air_riding;
+        creatures_api.header = {sizeof creatures_api, KILN_CREATURES_INTERNAL_VERSION};
+        creatures_api.own_run_speed = &own_run;
         lifetime_api.header = {sizeof lifetime_api, KILN_WORLD_LIFETIME_INTERNAL_VERSION};
         lifetime_api.current = &lifetime_current;
         g_layout = Layout{};
@@ -4747,6 +4760,35 @@ void test_take_off_breaks_a_landing_off() {
     }
 }
 
+// Without a profile the limits come from the creature's own run speed, whatever a mod's speed change makes of it then.
+void test_default_limits_are_the_creatures_own_speed() {
+    for (const float now : {0.0f, 0.3f, 27.0f}) {  // held, slowed, faster
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3400);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.run_speed = now;
+        body.own_run_speed = 9;
+        const auto a = h.authority_of(h.grant_lease(3400));
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_ACCEPTED);
+        CHECK(h.read(a).profile.horizontal_mps == 9);
+        // The change ends while it is on its way: the flight has the limits it took.
+        body.run_speed = 9;
+        body.own_run_speed = 0;
+        h.tick();
+        CHECK(h.read(a).profile.horizontal_mps == 9);
+    }
+    // A speed nothing can tell the own one of: refused, as before.
+    Harness h;
+    CHECK(h.register_flight());
+    h.tick();
+    auto& body = h.add_entity(3401);
+    body.actor_flags = kReadyBit | kGroundedBit;
+    body.run_speed = 0;
+    CHECK(h.take_off(h.authority_of(h.grant_lease(3401)), KILN_TAKE_OFF_LIFT).result == KILN_FLIGHT_UNSUPPORTED_BODY);
+}
+
 // During a landing at a run the reading says what the orders get.
 void test_running_landing_reading() {
     Harness h;
@@ -6752,6 +6794,7 @@ int main() {
     test_flight_contact_missing();
     test_flight_struct_sizes();
     test_take_off_breaks_a_landing_off();
+    test_default_limits_are_the_creatures_own_speed();
     test_running_landing_reading();
     test_no_yes_behind_an_error();
     test_running_take_off_without_its_event();

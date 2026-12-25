@@ -30,11 +30,13 @@ internal static class ModPackageCache
         NoLinks(root + ".use", parent);
         if (!Complete(package, root))
         {
+            // Unpacked before, the package has no bytes left (ModPackage.ReadFrom): they are read from its file again.
+            var from = package.Released ? package.Reread() : package;
             var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
             try
             {
-                Populate(package, staging);
+                Populate(from, staging);
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
                 if (Directory.Exists(root)) Directory.Move(root, damaged);
@@ -43,7 +45,11 @@ internal static class ModPackageCache
                 Directory.Move(staging, root);
                 if (Directory.Exists(damaged)) Delete(damaged);
             }
-            finally { if (Directory.Exists(staging)) Delete(staging); }
+            finally
+            {
+                if (from != package) from.ReadFrom(root);  // frees what was read for this
+                if (Directory.Exists(staging)) Delete(staging);
+            }
         }
         return new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
     }

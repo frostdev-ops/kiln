@@ -1832,7 +1832,7 @@ fn asks_newer_kiln_than(range: &str, by: Option<&str>, now: Option<&str>) -> boo
 }
 
 fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
-    asks_newer_kiln_than(range, by, Some(crate::VERSION))
+    asks_newer_kiln_than(range, by, Some(crate::version()))
 }
 
 /// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
@@ -2137,7 +2137,7 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             _ => true,
         };
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
-            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::VERSION));
+            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
     Some(jobs)
@@ -2231,7 +2231,7 @@ pub fn error_text(text: &str, why: &str) -> String {
 pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<(), String>,
                  cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                  on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::VERSION.to_owned())), &|_| None, cook, on_event, stop, false)
+    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::version().to_owned())), &|_| None, cook, on_event, stop, false)
 }
 
 /// [`cook_mods`] with the version of the tools that cook (`tools` Ok; None: they do not say). A mod that asks for a
@@ -2558,7 +2558,7 @@ mod tests {
         assert_eq!(due(Some("1.0.0-beta.1+20270101.abc1234"), ">=1.0.0-beta.2"), Some(CookReason::NewerKiln));
         assert_eq!(due(Some("1.0.0"), ">=1.0.0-beta.2"), None, "the release is newer than its betas");
         // asks for more than the tools that cooked it, which are the ones that would cook it again: not at every start
-        assert_eq!(due(Some(crate::VERSION), ">=999.0.0"), None);
+        assert_eq!(due(Some(crate::version()), ">=999.0.0"), None);
         // a local test build (VERSION with build metadata, or the tree's current release + ".local")
         assert_eq!(due(Some("0.2.0-dev.33.27.local+20261223.ee07f6f"), ">=0.2.0-dev.33.28"), Some(CookReason::NewerKiln));
         assert_eq!(due(Some("0.2.0-dev.33.28.local+20261223.abc1234"), ">=0.2.0-dev.33.28"), None);
