@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2595,
+    "symbols": 2605,
     "constants": 2847,
-    "features": 561
+    "features": 562
   },
   "features": {
     "abilities.attributes": true,
@@ -626,6 +626,7 @@
     "visuals.equipment": true,
     "visuals.glider": true,
     "visuals.hair_colors": true,
+    "visuals.own_bones": true,
     "weather.sample": true,
     "world.component_bits": true,
     "world.dead_check": true,
@@ -1294,6 +1295,12 @@
     "outline/SetGroups": "0x114190",
     "outline/SetTransparency": "0x1144d0",
     "outline/StaticModelReset": "0x31d524",
+    "ownpose/Create": "0xf4d90",
+    "ownpose/GraphInstance": "0x941920",
+    "ownpose/GraphJoints": "0x938ed0",
+    "ownpose/GraphReady": "0x93d920",
+    "ownpose/Release": "0xf7d80",
+    "ownpose/Submit": "0xf8480",
     "pacing/BackgroundWorkers": "0x8f1140",
     "pacing/DefaultWorkers": "0x8f1123",
     "pacing/LoopWait": "0xf7f76e",
@@ -9276,6 +9283,27 @@
         "ui.self_invisible": "static",
         "ui.world_outline": "static",
         "ui.world_outline.mesh": "static"
+      }
+    },
+    "own-pose": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ownpose/Create.call": "static",
+        "@ownpose/GraphInstance.call": "static",
+        "@ownpose/Release.call": "static",
+        "@ownpose/Submit.call": "static",
+        "ownpose/Create": "static",
+        "ownpose/GraphInstance": "static",
+        "ownpose/GraphJoints": "static",
+        "ownpose/GraphReady": "static",
+        "ownpose/Release": "static",
+        "ownpose/Submit": "static"
+      },
+      "constants": {},
+      "features": {
+        "visuals.own_bones": "static"
       }
     },
     "pacing": {
