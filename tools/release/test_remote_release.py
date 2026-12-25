@@ -271,6 +271,45 @@ class RelayTest(unittest.TestCase):
                 # the folder is not the relay's then: what came early stays as it is, and nothing gets a name that is not checked yet
                 self.assertEqual(copy, open(here_, "rb").read() if os.path.exists(here_) else None)
 
+    def test_only_what_was_asked_for_is_signed(self):
+        """The signature is over the bytes that release.sh asked for, whatever becomes of the copy here or of the file there meanwhile."""
+        name, mine, other = "kiln-launcher_1.0.0_amd64.AppImage", APP + b"app", APP + b"another"
+        there, here_ = f"{self.out}/linux/{name}", f"{self.d}/pc/out/linux/{name}"
+        self.more = {"early": True}
+        os.makedirs(os.path.dirname(here_))
+        self.file("bin/tauri", f'f=${{@: -1}}\n[[ ! -e {self.d}/swap ]] || cp {self.d}/swap {here_}.part && mv {here_}.part {here_}\n'
+                               'sha256sum <"$f" | cut -d" " -f1 >"$f.sig"\n')
+        ask = f'relay_sign updater "{there}"'
+        once = f"{ask} && echo signed"
+        # the hash is asked for, and the file is another one when the PC fetches it
+        late = f'sha256sum() {{ command sha256sum; cp {self.d}/other "{there}"; }}; {ask}'
+        for what, copy, swap, script, said, why in (
+                ("the copy here changes while the key signs", "file", True, once, "signed", ""),
+                ("a link to another file lies here", "link", False, once, "signed", ""),
+                ("another file lies here", "other", False, once, "signed", ""),
+                ("the file there changes after it was asked for", None, False, f"{late} || echo refused", "refused", "not the file any more that was asked for"),
+                ("it changes there, and is here as it was asked for", "file", False, f"{late} && echo signed", "signed", ""),
+                ("a second one under the same name", "file", False,
+                 f'{ask} && echo signed; cp {self.d}/other "{there}"; {ask} || echo refused', "signed refused", "in this run already")):
+            with self.subTest(what):
+                subprocess.run(["rm", "-rf", *(f"{self.d}/{f}" for f in ("go", "swap", "pc/signed.jsonl", "vm/relay")), here_, there + ".sig"], check=True)
+                for f in ("vm/relay/req", "vm/relay/resp", "tmp"):
+                    os.makedirs(f"{self.d}/{f}", exist_ok=True)
+                for f, data in ((there, mine), (self.d + "/other", other), *([(self.d + "/swap", other)] if swap else [])):
+                    open(f, "wb").write(data)
+                if copy == "link":
+                    os.symlink(self.d + "/other", here_)
+                elif copy:
+                    open(here_, "wb").write(mine if copy == "file" else other)
+                job, relay = self.start(script + "; true")
+                self.assertEqual(said.split(), [x for x in job.communicate(timeout=40)[0].splitlines() if x in ("signed", "refused")], self.log())
+                self.assertEqual(3 if why else 0, relay.wait(timeout=20), self.log())
+                self.assertIn(why, self.log())
+                rows = [json.loads(l)["updater"] for l in open(self.d + "/pc/signed.jsonl")]
+                self.assertEqual([sr.sha(mine)] if "signed" in said else [], rows)
+                if "signed" in said:
+                    self.assertEqual(sr.sha(mine), open(there + ".sig").read().strip())
+
     def others(self):
         """Python's file here and there, asked for by authenticode.sh as in release.sh, twice; then Kiln's own file."""
         os.makedirs(self.d + "/pc/others")

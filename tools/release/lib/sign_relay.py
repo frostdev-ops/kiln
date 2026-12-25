@@ -381,11 +381,12 @@ class Relay:
     def updater_sign(self, d, p, sub):
         c, name = self.c, os.path.basename(p)
         local, here = os.path.join(d, name), os.path.join(c["out"], sub, name)
-        data = b""
+        data, asked = b"", ""
+        if os.path.isfile(os.path.join(d, "sha256")):
+            asked = open(os.path.join(d, "sha256")).read().strip()
         if c.get("early") and os.path.isfile(here):
             data = open(here, "rb").read()
-            asked = os.path.join(d, "sha256")
-            if os.path.isfile(asked) and open(asked).read().strip() == sha(data):
+            if asked == sha(data):
                 with open(local, "wb") as f:   # what is signed is this copy, whatever happens to the file meanwhile
                     f.write(data)
             else:
@@ -393,6 +394,8 @@ class Relay:
         if not data:
             self.m.fetch(os.path.dirname(p), [name], d, PE_MAX)
             data = open(local, "rb").read()
+            if asked and asked != sha(data):
+                return f"{p}: not the file any more that was asked for"
         why = self.pol.check_updater(sub, p, data)
         if why:
             return why

@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: MIT
 """The release's checks in the engine beside the ones of tools/release/checks.sh: the same lines, every file looked at, and release.sh's
 switch between the two (KILN_PIPE_STAGES, tools/release/lib/pipe-checks.sh)."""
+import glob
 import importlib.util
+import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import time
 import tomllib
 import types
 import unittest
@@ -435,8 +438,9 @@ class TheSwitch(MadeUp):
 
     # ------------------------------------------------------------ with the word files too
 
-    def early(self, then=""):
-        """release.sh between its plan and stage 10: its own lines, then a build of two stages. `then`: what happens before the last one."""
+    def early(self, then="", first="", last=""):
+        """release.sh between its plan and stage 10: its own lines, then a build of two stages. `then`: what happens before the last one;
+        `first`: before the checks begin beside it; `last`: when all of it is listed."""
         with open(f"{RELEASE}/release.sh", encoding="utf-8") as f:
             text = f.read()
         ends = "\n".join(re.search(rf"^{name}\(\) \{{.*?^\}}|^{name}\(\) \{{.*\}}$", text, re.M | re.S)[0] for name in ("tree_of", "end_tree"))
@@ -445,12 +449,14 @@ class TheSwitch(MadeUp):
             {ends}
             declare -A plan=([checks]=run)
             count={self.home}/count
+            {first}
             {block}
             mkdir -p $work/samples $out/samples; echo "a sample" >$work/samples/a.zip; cp $work/samples/a.zip $out/samples/
             python3 -I $lib/release.py sums $out >/dev/null
             early_stage samples
             {then}
             early_stage folder
+            {last}
             """
 
     # what happens until the check of the samples has ended; a red one is tried again when the build is over
@@ -499,6 +505,41 @@ class TheSwitch(MadeUp):
                 lines, log = self.go(self.two(), self.early(self.ENDED + "\n" + then), "checks files")
                 self.assertEqual((self.BOTH, 2), (lines, len(self.count())), log)
                 self.assertIn(words, log)
+
+    def test_no_answer_from_beside_the_build_is_asked_for_again(self):
+        """None of these says anything about the release's files: the same checks run on the finished folder, and those count."""
+        early = f"[[ ! -e {self.home}/work/early/lists/folder.json ]]"
+        unsure = f"""{early} && echo '{{"verdict": "UNSURE", "message": "too slow to say"}}' >$PIPE_REPORT; true"""
+        sums = "python3 -I $lib/release.py sums $out >/dev/null"
+        for what, script, hooks, words, count in (
+                ("the engine does not start", "true", {"first": 'nproc() { [[ ! -e $work/early/sh ]] && : >"$work/early/sh" && echo "1 1" || command nproc; }'},
+                 "no run in ", ["late"]),
+                ("a check cannot decide", unsure, {"then": self.ENDED}, "UNSURE: UNSURE  the text of check-samples", ["early", "late"]),
+                ("a file of the folder is made again after the checks", "true",
+                 {"then": self.ENDED, "last": f"echo newer >>$out/samples/a.zip; {sums}"}, "SHA256SUMS in the folder is another file", ["early", "late"]),
+                ("one more file is in the folder after the checks", "true", {"then": self.ENDED, "last": "echo x >$out/samples/b.zip"}, "samples/b.zip",
+                 ["early", "late"])):
+            with self.subTest(what):
+                self.afresh()
+                lines, log = self.go(self.two(script), self.early(**hooks), "checks files")
+                self.assertEqual((self.BOTH, count), (lines, self.count()), log)
+                self.assertRegex(log, r"the checks beside the build gave no answer: .*" + re.escape(words))
+                self.assertIn("They run again, on the finished folder", log)
+
+    def test_a_release_that_is_killed_leaves_no_engine(self):
+        self.go(self.two(), "", "checks")
+        self.afresh()
+        r = bash(f"""{self.HERE} repo={self.repo} full=$(git -C {self.repo} rev-parse HEAD) here={self.home}/here lib={RELEASE}/lib out={self.home}/out
+                     work={self.home}/work log={self.home}/log; mkdir -p $work $out; echo a >$out/a.txt; {self.AROUND}
+                     {self.early(self.ENDED + "; exec >&-; kill -9 $$")}""",
+                 KILN_PIPE_STAGES="checks files", **{k: v for k, v in self.env().items() if k not in ("PIPE_STORE", "PIPE_RUNS")})
+        self.assertEqual(-9, r.returncode, r.stderr)
+        with open(glob.glob(f"{self.home}/work/pipe/runs/*/journal.jsonl")[0], encoding="utf-8") as f:
+            pid = next(json.loads(x) for x in f if '"ev": "begin"' in x)["pid"]
+        end = time.monotonic() + 15
+        while os.path.exists(f"/proc/{pid}"):
+            self.assertLess(time.monotonic(), end, "the engine still waits for a build that nobody makes any more")
+            time.sleep(0.1)
 
     def test_a_red_check_and_the_next_try_with_and_without_the_words(self):
         with_, without = (self.early(self.ENDED), "checks files"), ('mkdir -p $out/samples; echo "a sample" >$out/samples/a.zip', "checks")
