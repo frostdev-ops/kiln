@@ -351,6 +351,10 @@ itself: the phase, the measured and the commanded velocity, the height over the 
 whether it could take off here. An empty or refused answer never says yes. A creature that flies again after its flight is
 over reads `Airborne` with `NotStarted`; the next `TakeOff` takes it over.
 
+**Is the server still moving it?** Read the phase: since 1.0 it is `FlightPhase.Suspended`, with both velocities zero,
+while the server holds the creature in place because the ground around it isn't loaded. The flight is still yours and
+goes on by itself ([when that happens](#what-a-flying-creature-collides-with)).
+
 `Height` is measured to terrain and to what players have built. The game's own props aren't seen: over a wooden bridge of the
 game it is the height above the ground below the bridge. It is straight down from the body's feet, as they are at the start of
 the step you read it in. `Below` is `Unknown` and `Height` null in a step whose shared
