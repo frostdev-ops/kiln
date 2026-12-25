@@ -9660,6 +9660,13 @@
           "area": "core",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "Joining a server with many mods",
+          "text": "The game should stand still for less time while the mods load.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
         }
       ]
     },
