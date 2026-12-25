@@ -1462,6 +1462,29 @@ internal static unsafe class UiNative
     /// <summary>Tests: a text_strike slot in place of kiln.ui's.</summary>
     internal static delegate* unmanaged[Cdecl]<byte, void> TextStrikeOverride;
 
+    /// <summary>The tail after text_strike: outer_window_rect at 1176 (the table is 1184 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableOuterRect
+    {
+        public TableTextStrike Base;
+        public delegate* unmanaged[Cdecl]<float*, float*, float*, float*, void> OuterWindowRect;
+    }
+
+    /// <summary>kiln.ui's outer_window_rect, or null on a kiln.ui without it. Tests: <see cref="OuterRectOverride"/>.</summary>
+    internal static delegate* unmanaged[Cdecl]<float*, float*, float*, float*, void> OuterRectSlot
+    {
+        get
+        {
+            if (OuterRectOverride != null) return OuterRectOverride;
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableOuterRect)) return null;
+            return ((TableOuterRect*)t)->OuterWindowRect;
+        }
+    }
+
+    /// <summary>Tests: an outer_window_rect slot in place of kiln.ui's.</summary>
+    internal static delegate* unmanaged[Cdecl]<float*, float*, float*, float*, void> OuterRectOverride;
+
     /// <summary>KILN_UI_GLYPHS_* (kiln_ui.h look_info): the overlay's glyphs of a Chinese, Japanese, Korean or Cyrillic language.</summary>
     public const byte GlyphsLatin = 0, GlyphsLoading = 1, GlyphsReady = 2, GlyphsFailed = 3;
 
@@ -1679,6 +1702,7 @@ internal static unsafe class UiNative
         WindowHoveredOverride = null;
         TableSortSpecsOverride = null;
         TextStrikeOverride = null;
+        OuterRectOverride = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

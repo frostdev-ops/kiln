@@ -304,6 +304,19 @@ bool KILN_CALL t_input_multiline(KilnStr l, char* buf, size_t cap, float w, floa
     return buf && cap && ImGui::InputTextMultiline(z(l), buf, cap, ImVec2(w, h));
 }
 void KILN_CALL t_dummy(float w, float h) { IN_FRAME(); ImGui::Dummy(ImVec2(w, h)); }
+// The window being drawn, not the child region inside it (ImGui's RootWindow; a popup is its own root).
+void KILN_CALL t_outer_window_rect(float* x, float* y, float* w, float* h) {
+    ImVec2 p(0, 0), s(0, 0);
+    if (kui::in_frame()) {
+        const ImGuiWindow* root = ImGui::GetCurrentWindowRead()->RootWindow;
+        p = root->Pos;
+        s = root->Size;
+    }
+    if (x) *x = p.x;
+    if (y) *y = p.y;
+    if (w) *w = s.x;
+    if (h) *h = s.y;
+}
 void KILN_CALL t_window_rect(float* x, float* y, float* w, float* h) {
     ImVec2 p(0, 0), s(0, 0);
     if (kui::in_frame()) {

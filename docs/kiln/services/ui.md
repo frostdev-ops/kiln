@@ -395,6 +395,14 @@ One slot after `wheel_rings_shown`, a size-guarded tail: `text_strike` at byte 1
   scope's end ends what was opened inside it, and the frame's end everything.
 - Tests: `native/services/ui/tests/text_strike_test.cpp` (`run-text-strike.sh`), `StrikethroughTests` (Kiln.Ui.Tests).
 
+## The window around a region: outer_window_rect (since 1.0)
+
+After `text_strike`, a size-guarded tail: `outer_window_rect` at byte 1176; the table is 1184 bytes.
+
+- `void outer_window_rect(float* x, float* y, float* width, float* height)`: the window being drawn, in overlay pixels; inside
+  a child region (`begin_child`, a scrolling table) the window that holds it, where `window_rect` gives the region. A popup is
+  its own window. Zeros outside a draw callback. `UiDraw.OuterWindowRect`.
+
 ## The overlay's drawing off: kiln.json and a session that turned it off (0.2.0-dev.29.18)
 
 No table change. Player side: [ui.md](../ui.md#frame-generation-mods-and-drawing-off).

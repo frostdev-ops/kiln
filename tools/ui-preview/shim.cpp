@@ -490,6 +490,7 @@ KilnUiApi make_table() {
     t.wheel_open_tree = &p_wheel_open_tree;  // no wheel here, as wheel_open
     t.wheel_rings_shown = &p_wheel_rings_shown;
     t.text_strike = &t_text_strike;  // struck-through text (1.0)
+    t.outer_window_rect = &t_outer_window_rect;
     return t;
 }
 KilnUiApi g_table;

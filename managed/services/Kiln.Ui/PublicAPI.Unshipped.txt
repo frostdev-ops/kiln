@@ -1914,3 +1914,4 @@ static Kiln.UiWidgets.Input.get -> Kiln.UiWidgetInput
 ~override Kiln.UiWidgetState.ToString() -> string
 Kiln.UiDraw.Strikethrough() -> Kiln.UiDraw.PopScope
 Kiln.RenderDraw.Strikethrough() -> Kiln.UiDraw.PopScope
+Kiln.UiDraw.OuterWindowRect.get -> (float X, float Y, float Width, float Height)

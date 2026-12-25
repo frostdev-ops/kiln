@@ -1722,6 +1722,11 @@ typedef struct KilnUiApi {
      * each line they draw, in the text's colour, wrapped lines too. Labels of widgets (buttons, tabs, titles) are not
      * struck. Measuring is unchanged. What a drawing left open is ended with it. */
     void(KILN_CALL* text_strike)(bool on);
+    /* Additive size-guarded tail (since 1.0; check header.size >= offsetof(KilnUiApi, outer_window_rect) + sizeof(void*)
+     * and the pointer). Inside a draw callback: position and size, in overlay pixels, of the window being drawn. Inside a
+     * child region (begin_child, a scrolling table) it is the window that holds it, where window_rect gives the region; a
+     * popup is its own window. Zeros outside a draw callback. */
+    void(KILN_CALL* outer_window_rect)(float* x, float* y, float* width, float* height);
 } KilnUiApi;
 
 /* chat_lines op 8 (issue 44 phase 5, players' name colours; Kiln.Ui's call only, like the others): data/data_len = a name

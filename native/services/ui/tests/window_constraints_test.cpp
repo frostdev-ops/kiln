@@ -64,9 +64,10 @@ static_assert(offsetof(KilnUiApi, mod_keys_blocked) == offsetof(KilnUiApi, is_wi
 static_assert(offsetof(KilnUiApi, table_sort_specs) == offsetof(KilnUiApi, mod_keys_blocked) + sizeof(void*));
 static_assert(offsetof(KilnUiApi, wheel_open_tree) == offsetof(KilnUiApi, table_sort_specs) + sizeof(void*));
 static_assert(offsetof(KilnUiApi, wheel_rings_shown) == offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*));
-// text_strike (struck-through text, 1.0) last
+// text_strike (struck-through text, 1.0), then outer_window_rect (1.0) last
 static_assert(offsetof(KilnUiApi, text_strike) == offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*));
-static_assert(sizeof(KilnUiApi) == offsetof(KilnUiApi, text_strike) + sizeof(void*));
+static_assert(offsetof(KilnUiApi, outer_window_rect) == offsetof(KilnUiApi, text_strike) + sizeof(void*));
+static_assert(sizeof(KilnUiApi) == offsetof(KilnUiApi, outer_window_rect) + sizeof(void*));
 int main() {
     // Drawing off: no frame/context, just as KILN_UI_OVERLAY=0. Must not enter ImGui.
     kui_draw::t_set_next_window_size_constraints(300, 0, 300, 918);
