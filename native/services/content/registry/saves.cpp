@@ -116,13 +116,13 @@ std::optional<Verdict> judge(const std::string& registry, const std::string& fie
         return std::nullopt;
     }
     if (registry == "skills") {
-        // the game's join check counts every unlocked node's cost against the character's skill points; over them, it resets the
-        // whole tree, free (docs/re/abilities.md section 4 "Joins, saves, unknown ids")
+        // the game's join check counts every unlocked node's cost against the character's skill points; over them, kiln.skills'
+        // login guard gives levels back until the check passes, instead of the game's reset of the whole tree
+        // (docs/kiln/services/skills.md "A tree over its skill points")
         if (field == "cost" && higher(after, before))
             return Verdict{"skillTree", Decision::Warn,
                 "raises a skill node's cost " + text(before) + " -> " + text(after) + ": a character in a save whose unlocked nodes now cost more than " +
-                    "their skill points gets the game's free reset of the whole skill tree at their next join (the points come back; the nodes " +
-                    "have to be unlocked again)"};
+                    "their skill points gives back levels at their next join until the rest is paid for (the points come back)"};
         return std::nullopt;
     }
     if (registry == "limits") {
