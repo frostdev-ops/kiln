@@ -64,6 +64,8 @@ class Names(unittest.TestCase):
                     self.assertEqual(want, runs.Machine(1, given).ram_gb)
                     with mock.patch.dict(os.environ, PIPE_RAM_GB=str(given)):
                         self.assertEqual(want, runs.Machine(1).ram_gb)
+        with mock.patch.object(runs, "_groups", return_value=[]), mock.patch.object(slices, "inside", return_value="b"):
+            self.assertEqual(32, runs.Machine(1, 32).ram_gb, "a slice without a limit")
 
 
 class Sealed(unittest.TestCase):

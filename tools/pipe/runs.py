@@ -35,7 +35,7 @@ class Machine:
         self.cores = cores or max(1, min(have, _group_cores(), *share))
         self.ram_gb = ram_gb or float(env.get("PIPE_RAM_GB") or max(1, int(self.free_gb() * 0.9)))
         if slices.inside():   # what was promised to this run may be more than all jobs of this machine get together
-            self.ram_gb = min(self.ram_gb, int(_group_most() / GB * 100) / 100)
+            self.ram_gb = min(self.ram_gb, round(_group_most() / GB - 0.005, 2))
         self.cls = env.get("PIPE_CLASS") or f"{have}c{round(self._mem('MemTotal') / GB)}g"
         self.has = set(has)
         self._offers = {}
