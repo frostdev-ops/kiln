@@ -320,8 +320,9 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   `CurrentTransform` scale) times the shape's height, the same on all three axes. Only the client world's draw copy
   changes: the game's transform, the save and the server are untouched. Worn equipment, held items and other slot
   attachments follow, because the animation's slot matrices read that transform (RE: character-editor-body.md R4).
-  Kiln saves `Width` and sends it to clients, but **Width is not drawn**. A client logs this once if it differs from
-  `Height`. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
+  This draws the height on all three axes. Since 0.2.0-dev.33.34 `Width` and the
+  [proportions](appearance.md#proportions-since-020-dev3334) are drawn as bone sizes (`visuals.body_proportions`), sent
+  on `kiln:body-proportions`; not yet seen in a real game. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
   scale while the hand followed all three ([draw path](../../re/character-editor-body.md), section 3.1).
 - **Held items under unequal axes** (`visuals.body_attach`, client): with a `World.SetTransformScale` with unequal axes
   (a body shape no longer draws unequal axes), the game splits a held item's slot matrix into a rotation and one scale

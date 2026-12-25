@@ -291,7 +291,7 @@ check_authenticode() {
   [[ -n $nexus_setup ]] && files+=("$out/nexus/windows/$S")
   (cd "$d" && 7z x -y "$out/windows/$S" >/dev/null 2>&1) || true
   [[ -n $nexus_setup ]] && { (mkdir -p "$d/nexus" && cd "$d/nexus" && 7z x -y "$out/nexus/windows/$S" >/dev/null 2>&1) || true; }
-  mapfile -t inner < <(find "$d" -iname '*.exe' -not -iname '*webview*' | sort)
+  mapfile -t inner < <(find "$d" -type f \( -iname '*.dll' -o -iname '*.exe' \) -not -iname '*webview*' | sort)
   (cd "$d" && mkdir rt && cd rt && unzip -q "$out/runtime/kiln-runtime-$version.zip")
   mapfile -t rt < <(find "$d/rt" -type f \( -iname '*.dll' -o -iname '*.exe' \) -not -path '*/kiln/dotnet/*' | sort)
   "$here/authenticode.sh" verify "${files[@]}" "${inner[@]}" "${rt[@]}"

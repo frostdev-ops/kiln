@@ -556,7 +556,8 @@ void on_overlay_changed() {
     report_capability();
 }
 
-void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+// Not `owner_retiring`: in namespace kui that name is ui.h's, which knows nothing of render textures.
+void KILN_CALL texture_owner_retiring(KilnOwner owner, void*) {
     std::lock_guard lk(g_rt_mu);
     g_gone_owners.insert(owner);
     std::vector<krtex::Retired> ended;
@@ -885,7 +886,7 @@ void ready(const KilnApi* api, KilnOwner owner) {
     KilnHandle h = 0;
     if (hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(hooks->subscribe_owner_retiring) &&
         hooks->subscribe_owner_retiring)
-        hooks->subscribe_owner_retiring(owner, &owner_retiring, nullptr, &h);
+        hooks->subscribe_owner_retiring(owner, &texture_owner_retiring, nullptr, &h);
     if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(api->subscribe_world) && api->subscribe_world)
         api->subscribe_world(owner, &world_event, nullptr, &h);
     // the swapchains the game makes from now on can be read (kiln.screen asks the same; the surface decides: vk.cpp)

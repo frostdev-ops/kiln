@@ -98,6 +98,26 @@ class OneMeshOnce(Base):
         self.assertEqual(len({by[f"cooked/{x}.bin"]["materials"][0]["material"] for x in "abc"}), 3)
         self.assertEqual(by["cooked/a.bin"]["content_hash"], by["cooked/c.bin"]["content_hash"])
 
+    def test_faces_that_point_away_are_a_warning(self):
+        """Hairs with a lit back cook without a word; a model turned inside out cooks too, and each of its looks says so."""
+        read = R.S.gltf.read
+
+        def changed(how):
+            def f(path, *a, **kw):
+                doc = read(path, *a, **kw)
+                for p in doc["primitives"]:
+                    p["indices"] = how(p["indices"], [i for k in range(0, len(p["indices"]), 3) for i in (p["indices"][k], p["indices"][k + 2], p["indices"][k + 1])])
+                return doc
+            return mock.patch.object(R.S.gltf, "read", f)
+        steps = [look("a"), look("b", guid=GUIDS[0], material="steel")]
+        with changed(lambda front, back: list(front) + back):
+            hairs, _ = self.cook(steps)
+        with changed(lambda front, back: back):
+            inside_out, _ = self.cook(steps)
+        said = [[w for w in s["warnings"] if "point away from their normals" in w] for r in (hairs, inside_out) for s in r["steps"]]
+        self.assertEqual([len(w) for w in said], [0, 0, 1, 1])
+        self.assertTrue(said[2][0].startswith("100% of the faces"), said[2])
+
     def test_steps_that_look_alike_but_are_not_one_mesh(self):
         """Every input of steps.model that the vertex data, or what is checked and reported about them, follows from."""
         S = R.S

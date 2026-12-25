@@ -4292,7 +4292,9 @@
         "stoppedHint": "Działający serwer trzyma te pliki otwarte: najpierw go zatrzymaj, a potem uruchom ponownie.",
         "write": "Zapisz na serwerze",
         "written": "Zapisano na serwerze",
-        "restartHost": "Zrestartuj serwer w panelu hostingu, aby wczytać zmianę."
+        "restartHost": "Zrestartuj serwer w panelu hostingu, aby wczytać zmianę.",
+        "bootOldKilnTitle": "Niektóre mody mogą potrzebować nowszego Kiln na tym serwerze",
+        "bootOldKiln": "Te mody uruchamiają się razem z serwerem: {mods}. Jeśli czytają wtedy dane gry, Kiln na tym serwerze ({kiln}) nie może im ich dać i części tych modów mogą nie działać. Zaktualizuj Kiln na serwerze do {needs} lub nowszego, przed zapisaniem tej zmiany lub po nim."
       },
       "drop": {
         "title": "Dodaj mody do serwera",
@@ -9634,6 +9636,12 @@
       "modKinds": {"body": "Ciało z moda", "preset": "Szablon z moda", "voice": "Głos z moda", "hair": "Fryzura z moda", "beard": "Broda z moda", "hairColor": "Kolor włosów z moda", "beardColor": "Kolor brody z moda", "skin": "Kolor skóry z moda", "eyeBrows": "Kolor brwi z moda", "eyes": "Kolor oczu z moda"},
       "modPart": "Część ciała z moda",
       "partHidden": "Ukryta",
+      "placeNone": "Nic",
+      "colours": "Kolory",
+      "colourOwn": "Kolor postaci",
+      "colourAnother": "Inny kolor",
+      "regionsHidden": "W grze znikną też: {names}. Ten obraz tego nie pokazuje.",
+      "gearHides": "W grze mogą to zasłonić ubrania i wyposażenie.",
       "races": "Rasy",
       "partGame": "Z gry",
       "pending": "Uruchom grę raz, żeby Kiln odczytał wygląd z {mods}.",
@@ -9646,7 +9654,7 @@
       "gameSize": "Zwykły rozmiar",
       "height": "Wzrost",
       "width": "Szerokość",
-      "widthSaved": "Szerokość (tylko zapisywana)",
+      "widthHelp": "Szerokość widać w Kiln {version} lub nowszym; starsze pokazują tylko wzrost. Ten podgląd jej nie pokazuje.",
       "widthFollows": "Jak wzrost",
       "play": "Odtwórz głos",
       "presetHint": "Szablon zmienia wszystkie części.",

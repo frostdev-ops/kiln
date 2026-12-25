@@ -16,7 +16,7 @@
     "native/services/labbot/labbot.cpp:180-208": "std::atomic<uint64_t> g_publish_calls",
     "native/services/labbot/labbot.cpp:238-286": "return gf::labbot::addPlayer",
     "native/services/labbot/labbot.cpp:263": "if (Ly.save_upload >=",
-    "native/services/labbot/labbot.cpp:484-508": "void on_receive_after",
+    "native/services/labbot/labbot.cpp:485-509": "void on_receive_after",
     "native/services/labbot/labbot.cpp:681": "KilnResult KILN_CALL t_input",
     "native/services/labbot/labbot.cpp:747": "const KilnLabBotApi kTable",
     "native/services/labbot/labbot.cpp:805-834": "const auto* net = static_cast",

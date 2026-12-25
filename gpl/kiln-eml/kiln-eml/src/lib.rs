@@ -10,6 +10,8 @@
 //! - `plugin` (Windows): the DLL's exports (kiln_plugin_early, kiln_plugin_main, kiln_eml_service).
 //! - `archive_service`: kiln.eml.archive v1 (its export kiln_eml_archive_service), the metadata subset.
 //! - `archive_values`: kiln.eml.values v1, the typed graph and its C table (normal service lookup only).
+//! - `boot_files`: the game's data for the boot phase from its own files (export kiln_eml_boot_files_service): the
+//!   boot snapshot's questions and answers, for a start that has no snapshot.
 //!
 //! GPL-3.0-or-later. Kiln (MIT) talks to it only through its exports and native/core/abi/services/kiln_eml.h.
 
@@ -37,6 +39,8 @@ pub mod startup_seam;
 pub mod archive_service;
 // kiln.eml.values v1's typed graph and its C table.
 pub mod archive_values;
+// The boot phase's game data from the game's own files (no snapshot), read only.
+pub mod boot_files;
 // The read-only archive inspector behind kiln-eml-inspect (never the patch runner).
 pub mod inspection;
 pub mod portraits;

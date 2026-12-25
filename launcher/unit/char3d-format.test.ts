@@ -386,3 +386,14 @@ test("the GPU probe reads the BC extensions and spots software renderers", () =>
   expect(T.probeGpu(fake([], "llvmpipe (LLVM 19.1.7, 256 bits)")).software).toBe(true);
   expect(T.probeGpu(null).webgl2).toBe(false);
 });
+
+test("normaliseDraw preserves mod glTF materials mapping and omits empty or invalid entries", () => {
+  const mapped = F.normaliseDraw({
+    parts: [
+      { slot: "eyeBrow", model: { kind: "gltf", url: "modded/looks/a/brow.glb", materials: { "*": " 00000000-0000-0000-0000-00000000fac3 ", Skin: "cube_body_tint", blank: "  ", bad: 42 } } },
+      { slot: "hands", model: { kind: "gltf", url: "modded/looks/a/hands.glb", materials: {} } },
+    ],
+  });
+  expect(mapped.parts[0].materials).toEqual({ "*": "00000000-0000-0000-0000-00000000fac3", Skin: "cube_body_tint" });
+  expect(mapped.parts[1]).not.toHaveProperty("materials");
+});
