@@ -181,6 +181,12 @@ void moon_light() {
         CHECK(night == 0 && m.writes == 0 && m.bytes == before.bytes);
         CHECK(frame.eye_pending);  // the eye's numbers are read by day too
     }
+    {  // the game's fades never overlap; where both were above 0 the active light is still the sun's and stays
+        Memory m = light(0.4f, 0.5f);
+        const Memory before = m;
+        CHECK(knl::on_light(m, Memory::kBase, o, v, &frame, &night) == knl::Result::Ok);
+        CHECK(same_but(before, m, {{0x40, 12}}));
+    }
     {  // the game's own values at night: byte for byte, and nothing read that isn't needed
         Memory m = light(0, 1);
         const Memory before = m;
