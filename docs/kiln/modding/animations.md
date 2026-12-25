@@ -981,8 +981,8 @@ no `/`):
 | `sync` | `true`: it [begins in the stride](#a-state-that-begins-in-the-stride). Both stand still while they are faded, so it has no fade unless `blendIn` gives one; the cook warns above 0.1 s |
 | `comment` | for you |
 
-A step with `from` takes no `states`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of that is the
-game graph's.
+A step with `from` takes no `states`, `furniture`, `layers`, `entry`, `slots`, `raw`, `flightRoles` or `feet`: all of
+that is the game graph's.
 
 ### Which states a `like` may name
 
