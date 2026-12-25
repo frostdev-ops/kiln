@@ -492,6 +492,17 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   (2 clones)", and the game's own lookup as a self-check for the first clone of a world, the last of each batch and
   every clone it does not find: "the game's getBuffType(0x26317bd2) in the server world = … (the clone's record, 1 of 2);
   a game buff 0xcdbe9c80 = … (Kiln's copy)".
+- **A buff clone's lists are its own** (since 0.2.0-dev.33.33), as an item clone's are: its configs (`impactValues`), its
+  tooltip rows (`uiValues`), `onCreate`, `whileApplied` and the VFX resource lists are copied with its record. A value set on
+  a clone, in its definition's `fields`, a data pack or code, changes that clone alone, and a rule on the base changes the base
+  alone: the clone starts from the game's own values ("Clones" above). Until then the clone's record pointed at its base's lists,
+  so a value set on a config, a tooltip row or a VFX row the base already had was written into the game's buff and showed on every
+  clone of it, and a rule on such a value of the base showed on its clones. A mod that wants both changed sets the value on both.
+  What a list names (a program, a VFX, another buff) is a reference and stays the same thing for both. A buff's program runs on
+  the server: a player with an older Kiln has the right effects and still sees one clone's numbers in the tooltips of the base and
+  all its clones. The copies take near memory: about 320 bytes a clone on average, 2,912 for the game's largest buffs. A clone with no
+  room for one of them is registered all the same: that list stays its base's, as before, and kiln.log and the definition's
+  `Warnings` say which ("these lists are still its base's …").
 - **Room** (since 0.2.0-dev.29): 4,096 buff clones per process, all mods together. It is Kiln's own quota, not the
   game's: the game finds a buff by its 32-bit id, and a buff on an entity, on the wire (`BuffNetworkData`) or in a save
   carries that id, never a record number, so the room changes nothing the game sends or saves. The records are

@@ -92,6 +92,7 @@ bash "$here/gamedata_types_test.sh"
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"
 bash "$here/clone_components_test.sh"
+bash "$here/buffclone_lists_test.sh"  # a buff clone's lists are its own: a value set on it leaves its base and other clones alone
 bash "$here/pending_test.sh"
 bash "$here/apply_report_test.sh"
 bash "$here/itemfind_test.sh"

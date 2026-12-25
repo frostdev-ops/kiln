@@ -1473,13 +1473,14 @@ void string_span(const TType* decl, uintptr_t src, int depth, uintptr_t* lo, uin
 }
 
 // Each header is read at dst: there it holds what src held, offset included, and for a game item what rules changed is already back to the game's.
+// A list that cannot be copied whole is not pointed at: its header still leads to the base's (a half copy's own offsets lead nowhere).
 void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool game, std::string* err) {
     const TType* t = decl ? decl->resolved() : nullptr;
     if (!t || depth > 12 || !err->empty()) return;
     const auto copy_near = [&](uintptr_t from, size_t bytes, uintptr_t near, uintptr_t lo, uintptr_t hi) -> uintptr_t {
         auto* mem = static_cast<uint8_t*>(near_alloc_between(near, lo, hi, bytes));
-        if (!mem) *err = "no memory near the item";
-        else if (!rd(from, mem, bytes)) *err = "the base item's list is not readable";
+        if (!mem) *err = "no memory near it for a list";
+        else if (!rd(from, mem, bytes)) *err = "a list of its base is not readable";
         else if (game) store_originals(from, bytes, mem);
         return *err == "" ? reinterpret_cast<uintptr_t>(mem) : 0;
     };
@@ -1529,7 +1530,7 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
             if (!mem) return;
             for (uint32_t i = 0; i < n; ++i)
                 own_node(el, data + static_cast<uintptr_t>(i) * es, mem + static_cast<uintptr_t>(i) * es, depth + 1, game, err);
-            point(dst, dst, mem);
+            if (err->empty()) point(dst, dst, mem);
             return;
         }
         case K_BLOBOPT: {
@@ -1544,7 +1545,7 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
             const uintptr_t mem = copy_near(data, el->size, dst, lo, hi);
             if (!mem) return;
             own_node(el, data, mem, depth + 1, game, err);
-            point(dst, dst, mem);
+            if (err->empty()) point(dst, dst, mem);
             return;
         }
         case K_BLOBVAR: {
@@ -1558,7 +1559,7 @@ void own_node(const TType* decl, uintptr_t src, uintptr_t dst, int depth, bool g
             const uintptr_t mem = copy_near(data, sz, dst + 4, lo, hi);
             if (!mem) return;
             if (vt) own_node(vt, data, mem, depth + 1, game, err);
-            point(dst + 4, dst + 4, mem);
+            if (err->empty()) point(dst + 4, dst + 4, mem);
             return;
         }
         default:
@@ -1591,6 +1592,29 @@ bool gd_own_lists(uintptr_t item, bool game_base, std::string* err) {
     own_node(t, item, item, 0, game_base, err);
     return err->empty();
 }
+
+namespace {
+// A buff clone's record, copied from its base and rebased, points at the base's lists: a value set on a config the base has would
+// be written into the base buff and every clone of it (kiln#387). So it gets its own copy of every list, as an item clone does.
+// What rules changed on the base is not the clone's, as for the record itself (gamedata_clones.cpp register_buff).
+// Member by member: one whose list cannot be copied stays the base's, and *err names it; the others are the clone's own.
+bool own_buff_lists(uintptr_t record, std::string* err) {
+    std::lock_guard lock(store_mutex());
+    const TType* t = type_named("keen::BuffType");
+    if (!t) {
+        *err = "keen::BuffType is not in the reflection yet";
+        return false;
+    }
+    err->clear();
+    for (const TField& f : t->fields) {
+        std::string why;
+        own_node(f.type(), record + f.offset, record + f.offset, 1, true, &why);
+        if (!why.empty()) *err += (err->empty() ? "" : "; ") + f.name + ": " + why;
+    }
+    return err->empty();
+}
+[[maybe_unused]] const bool g_own_buff_lists_hooked = (gd_own_buff_lists = &own_buff_lists, true);
+}  // namespace
 
 namespace {
 // One value below an entry's root (a path of the section's kind: a template's starts at a component) as a store slot of the
