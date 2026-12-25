@@ -122,7 +122,7 @@ public static unsafe partial class CreatureControl
         return StartFlightCore(authority, profile, momentum);
     }
 
-    /// <summary>Starts scripted momentum flight using the body's spawned speed and the declared momentum profile.</summary>
+    /// <summary>Starts scripted momentum flight with the creature's own run speed (as <see cref="StartFlight(ControlLeaseSnapshot)"/>) and the declared momentum profile.</summary>
     /// <remarks>Each start from the ground samples acceleration, deceleration and turn rate together.
     /// Subsequent pack edits apply to the next one. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
