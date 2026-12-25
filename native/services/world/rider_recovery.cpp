@@ -28,6 +28,7 @@ bool rider_recovery_player_carry();
 bool rider_recovery_guard_primed();
 attachments::RiderAdmission rider_recovery_admission();
 bool rider_recovery_riders_expected();
+bool attachments_root_ready();
 
 namespace {
 
@@ -319,8 +320,9 @@ void report_admission(const Frame& game) {
     report_admission({}, KILN_CAP_REASON_NONE);
     // A mod boards riders (kiln.internal.world.rides): now that one could be admitted, the ride's hooks go in here, at
     // the server's start, and not in the first ride's step. Each does nothing until somebody sits. attachments.cpp and
-    // rider_focus.cpp put theirs in on the same answer, in their own Pres of this step.
-    if (!ride_hooks && rider_recovery_riders_expected()) {
+    // rider_focus.cpp put theirs in on the same answer, in their own Pres of this step. Not in a world without
+    // attachments.root (decided in its first Pre): nobody can be seated there.
+    if (!ride_hooks && rider_recovery_riders_expected() && attachments_root_ready()) {
         ride_hooks = true;
         arm_rock_check();
     }

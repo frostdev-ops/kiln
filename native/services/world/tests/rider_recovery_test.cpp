@@ -35,6 +35,7 @@
 kw::attachments::RiderAdmission svc_admission{true, false};
 bool svc_fall_ready = true, svc_guard_primed = true;
 bool svc_riders_expected = false;  // kiln.internal.world.rides: a mod boards riders (the provider's)
+bool svc_root_ready = true;        // attachments.cpp: a body can be seated in this server world
 namespace {
 extern bool svc_labbot_present;
 extern uint32_t svc_labbot_available;
@@ -63,6 +64,7 @@ bool rider_recovery_lab_admission() { return false; }
 bool rider_recovery_player_carry() { return svc_admission.players; }
 bool rider_recovery_guard_primed() { return svc_guard_primed; }
 bool rider_recovery_riders_expected() { return svc_riders_expected; }
+bool attachments_root_ready() { return svc_root_ready; }
 // As the provider: the lab source is open only while kiln.labbot is available.
 attachments::RiderAdmission rider_recovery_admission() {
     return {svc_admission.lab && svc_labbot_present && svc_labbot_available, svc_admission.players};
@@ -614,6 +616,11 @@ static void player_service_path() {
     pre();
     assert(kw::rock_check::svc_arms == unasked && !kw::rider_hooks_wanted());
     svc_fall_ready = true;
+    // Without attachments.root nobody can be seated in this world: its hooks stay out.
+    svc_root_ready = false;
+    pre();
+    assert(kw::rock_check::svc_arms == unasked && !kw::rider_hooks_wanted());
+    svc_root_ready = true;
     pre();
     assert(kw::rock_check::svc_arms == unasked + 1 && kw::rider_hooks_wanted());  // attachments.cpp, rider_focus.cpp
     pre();

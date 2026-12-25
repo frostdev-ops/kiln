@@ -3,9 +3,9 @@
  *
  * kiln.internal.world.rides v1: Kiln.Host tells kiln.world, before the first server world, that an admitted mod boards
  * riders (its assemblies call Kiln.RideSeats.Board). kiln.world then puts a ride's code hooks in as soon as a rider could
- * be admitted, at the server's start: each new hook stops every thread once, and five of them in the first ride's step
- * made one step of 90 to 145 ms. Without the call they go in when the first rider sits, as before. Every hook does nothing
- * until somebody sits.
+ * be admitted, at the server's start: each new hook stops every thread once. Under Wine that takes 20 to 45 ms a hook, and
+ * four of them in one step of the first ride made a step of 100 to 145 ms; on Windows it is about 1 ms a hook. Without the
+ * call they go in when the first rider sits, as before. No hook changes anything until somebody sits.
  * Published by kiln-world.dll; resolved through the KilnApi of kiln/services DLLs and the managed host's (api.cpp).
  * A consumer takes the table only with header.version == KILN_WORLD_RIDES_INTERNAL_VERSION and header.size covering
  * what it calls.

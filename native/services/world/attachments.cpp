@@ -860,6 +860,9 @@ const KilnAttachmentPointsApi point_api = {
 }  // namespace
 }  // namespace attachments
 
+// Tick thread: this server world can seat a body (attachments.root).
+bool attachments_root_ready() { return attachments::contract_present; }
+
 void attachments_ready() {
     using namespace attachments;
     caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
