@@ -418,6 +418,34 @@ kiln-mod` from the packed templates, built against the packed SDK from the folde
 files; the Authenticode signatures (when signed); and a scan inside every file and archive (AppImage, deb, rpm,
 setup, zips, nupkgs, vsix, tarball) for game data, home paths, keys, the key's password, credentials and tokens.
 
+**The checks side by side.** With `KILN_PIPE_STAGES=checks` the stage `checks` runs them as steps of `tools/pipe` (its README; the
+steps are in `pipeline/checks/release.toml`), each as soon as the machine has room for it, instead of one after another; without the
+word nothing changes. The lines in the log are the same, plus two: every Rust program (also the launcher's, in each of its builds) was
+built with the Rust that its own part pins, and ShroudForge's pinned commit is public and named by the runtime, the source archive and
+the notices. The scan is stricter than the old one: it opens archives by their content, at any depth, and one that it cannot open is a
+FAIL. What each check printed is in `<work>/release.log`, indented; the engine's files are in `<work>/pipe`. The clean Ubuntu 22.04 is an
+image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
+ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
+the old way by themselves and say why.
+
+A FAIL line ends with the word for what is no plain red: `[INFRA]` (the machine or the network), `[UNSURE]` (red and then green, or it
+could not decide), `[NOT RUN]`, `[BROKEN]`. Each of them stops the release like a red check. `--resume` runs the checks again: after
+`[INFRA]` or an engine that was cut off only the open ones, else all. To look into a run, and to let an `[UNSURE]` pass that you have looked at
+(nothing else can be accepted, and only for these very files; its PASS line then says who and why):
+
+```
+export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/runs
+tools/pipe/pipe status                                           # or: pipe log STEP
+tools/pipe/pipe accept STEP --reason "what you saw"              # then release.sh ... --resume
+```
+
+The same on any finished release folder, without a build:
+
+```
+tools/pipe/pipe run release-checks --input release=DIR           # KILN_NEXUS_ENABLED as in the build; --only check-scan: one of them
+tools/pipe/pipe log check-scan-rest                              # what it printed
+```
+
 Release builds keep build paths out of the binaries (`--remap-path-prefix` for Rust, `-ffile-prefix-map` and
 `/pdbaltpath` for the native DLLs, `ContinuousIntegrationBuild` for .NET, `KILN_RELEASE_BUILD` for the "tree this
 was built from" defaults of kilnctl and kiln). The native PDBs hold the build machine's paths, so the release runtime
@@ -614,7 +642,8 @@ tools/release/remote-verify.sh $V --commit REV --out DIR --work DIR --last DIR  
 REV is the checkout's HEAD, or a commit under it when only `tools/release/` and this page changed since. The folder is
 `DIR.unchecked` until every check on the PC has passed, so a folder at `--out` is whole and good; `<work>/remote/result` says how
 the run ended (`rc=0 ...`). remote-verify.sh only reads: run it before publishing. `KILN_REMOTE_HOLD=FILE` makes a file for the
-length of the build, for tools that start jobs on the machine by themselves and look for it.
+length of the build, for tools that start jobs on the machine by themselves and look for it. `KILN_PIPE_STAGES` goes along (above, "The
+checks side by side"): the PC then sends the two images of the start test too.
 
 - **No key leaves the PC.** release.sh there has none; `authenticode.sh sign` and the updater step put a request into a
   folder (`lib/sign-relay.sh`), and `lib/sign_relay.py` on the PC fetches the file, checks it, signs it and sends it
@@ -789,6 +818,21 @@ Each release:
    `/linux`, `/deb`, `/server`, `/runtime`) lists every file of the release with its size and SHA-256. In the site
    repository: `node scripts/kiln-release-data.mjs ~/Kiln-release/kiln-$V --verify`, commit
    `src/data/kilnRelease.json`, deploy. Do it after step 5, so the files are there when the page names them.
+
+### Publishing with `pipe`
+
+`pipe` (`tools/pipe/README.md`, "A release") does steps 4, 5 and 7 as steps that look first, do only what is missing and are read back, so each command can be
+started again after a break. What a person decides about a release is one file beside its notes, `docs/kiln/release-notes/$V.toml`
+(`tools/release/release.example.toml`); hosts, folders and logins are in a private file that `KILN_RELEASE_PRIVATE` names (`tools/release/private.example.toml`).
+
+1. `tools/pipe/pipe plan release:$V` before the build: is the data in order, what would be done, what can nobody take back.
+2. After the build: `pipe run server-image --input release=DIR` makes the image folder, and `pipe run publish-ask --input release=DIR` asks every service once and changes nothing.
+3. `pipe run release:$V --input release=DIR --input image=DIR --input symbols=DIR`: the checks, the receipt, and everything that nobody is offered yet. It ends with the `go` command.
+4. `pipe go $V --receipt ID` publishes exactly the files of that receipt. `pipe status $V` says how far it is and what is open.
+5. `pipe hold $V --reason "..."` stops it until `--lift`, as long as no channel names the release. `pipe undo $V` takes it back and says what can't be taken back.
+
+The steps that publish start only through these commands: `pipe run publish`, or one of its steps by name, is refused, since nobody would have said go or signed off.
+Publish one release with `publish.sh` or with `pipe`, not with both. `publish.sh` stays as it is until a release went out with `pipe`.
 8. Nexus Mods (optional): `python3 -I tools/release/nexus.py ~/Kiln-release/kiln-$V` shows what would go up (a dry
    run, GET calls only; release.sh runs it at the end when the key is there), then add `--publish` to upload. It
    uploads the Nexus build (nexus/), never the direct one. When an upload fails half way (a storage error), run it

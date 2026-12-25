@@ -1,0 +1,595 @@
+# SPDX-License-Identifier: MIT
+"""Reads pipeline/steps.toml and pipeline/checks/*.toml into a graph of steps, and refuses what the rules forbid.
+
+parse()  checks tables and fields; it needs only the texts.
+expand() finds the files: one step per discovered file, the files each step reads, the order, cycles.
+load()   does both for a commit's tree.
+"""
+import bisect
+import dataclasses
+import difflib
+import re
+import shlex
+import tomllib
+
+from formats import KINDS, REUSED, STEP_NAME, STEPS_SCHEMA, PipeError
+
+STEPS_FILE = "pipeline/steps.toml"
+CHECKS = re.compile(r"pipeline/checks/[^/]+\.toml")
+NOT_ENTRIES = ("pipeline/checks/not-a-check.toml",)  # the list of test-like files that are no check; not a catalogue file
+
+TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
+FIELDS = {
+    "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
+    "reads": TEXTS, "split": TEXT, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
+    "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
+    "owner": TEXT, "protects": TEXT,
+}
+CHOICES = {
+    "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
+    "tier": ("edit", "merge", "full", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
+}
+SETTINGS = {"unnamed_paths": ("fail", "off"), "stamped": TEXTS, "shared_caches": TEXTS}
+PLAIN_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+@dataclasses.dataclass(frozen=True)
+class Step:
+    name: str
+    entry: str            # the table it comes from: "check-glibc" for "check-glibc/linux/x.deb"
+    where: str            # file of that table, for messages
+    kind: str
+    run: tuple            # script and arguments
+    why: str
+    src: tuple = ()       # repository files it reads, its script among them
+    inputs: tuple = ()    # ((input name, (paths)), …)
+    deps: tuple = ()      # step names
+    out: tuple = ()       # patterns
+    needs: tuple = ()
+    env: tuple = ()
+    private: tuple = ()   # names of environment values that no key, plan or journal shows
+    cache: tuple = ()
+    stamp: bool = False
+    net: bool = False
+    sha256: str = ""
+    verify: tuple = ()
+    cores: int = 1
+    ram_gb: float = 2
+    limit_s: float = 600
+    est_s: float = 10
+    tier: str = ""
+    cls: str = ""
+    owner: str = ""
+    protects: str = ""
+    split: str = "none"
+    problem: str = ""     # it can't run: BROKEN with this text
+
+    @property
+    def script(self):
+        return self.run[0]
+
+    @property
+    def reused(self):
+        return self.kind in REUSED
+
+    @property
+    def gate(self):
+        return self.entry.startswith("gate-")
+
+
+@dataclasses.dataclass
+class Declared:
+    entries: dict         # name -> (where, table)
+    targets: dict         # name -> (why, [names])
+    inputs: dict          # name -> why
+    unused: dict          # pattern -> why
+    unnamed_paths: str = "fail"
+    stamped: tuple = ()
+    shared_caches: tuple = ()
+    target_files: dict = dataclasses.field(default_factory=dict)   # name -> its file
+
+
+@dataclasses.dataclass
+class Graph:
+    steps: dict
+    entries: dict         # entry -> [step names]
+    targets: dict         # target -> (why, [names])
+    inputs: dict          # input folder -> why
+    unnamed: list         # repository paths no step names
+    unnamed_rule: str     # fail | off
+    absent: dict = dataclasses.field(default_factory=dict)  # entry -> input folder that was not given
+    shared_caches: tuple = ()   # names of caches that travel to other machines
+
+    def wanted(self, target):
+        """The steps of a target and everything they need, dependencies first."""
+        names = self._names(target)
+        order, state = [], {}
+
+        def visit(name):
+            stack = [(name, iter(self.steps[name].deps))]
+            state[name] = 1
+            while stack:
+                at, deps = stack[-1]
+                for d in deps:
+                    if d not in state:
+                        state[d] = 1
+                        stack.append((d, iter(self.steps[d].deps)))
+                        break
+                else:
+                    order.append(at)
+                    stack.pop()
+
+        for n in names:
+            if n not in state:
+                visit(n)
+        return [self.steps[n] for n in order]
+
+    def _names(self, target):
+        if target in self.targets:
+            asked = self.targets[target][1]
+        elif target in self.entries or target in self.steps or target in self.absent:
+            asked = [target]
+        else:
+            known = [*self.targets, *self.entries, *self.absent, *self.steps]
+            raise PipeError(f"no target, step or entry is called {target!r}.{_near(target, known)}\n"
+                            f"targets: {', '.join(sorted(self.targets)) or 'none'}")
+        names, seen, todo = [], set(), list(asked)
+        while todo:
+            n = todo.pop(0)
+            if n in seen:
+                continue
+            seen.add(n)
+            if n in self.absent:
+                folder = self.absent[n]
+                raise PipeError(f"{target} needs the folder {folder!r} ({self.inputs[folder]}): add --input {folder}=DIR")
+            for s in self.entries.get(n, [n]):
+                names.append(s)
+                todo += self.steps[s].deps
+        return names
+
+
+def _near(name, known):
+    near = difflib.get_close_matches(name, known, 3)
+    return f" Did you mean {' or '.join(near)}?" if near else ""
+
+
+# ---------------------------------------------------------------- the texts
+
+def parse(texts):
+    """{path: TOML text} -> Declared. Every fault of every file is in the one error."""
+    d = Declared({}, {}, {}, {})
+    bad = []
+    settings_seen = {}
+    for path in sorted(texts, key=lambda p: (p != STEPS_FILE, p)):
+        try:
+            doc = tomllib.loads(texts[path])
+        except tomllib.TOMLDecodeError as e:
+            bad.append(f"{path}: not valid TOML: {e}")
+            continue
+        if doc.pop("schema", None) != STEPS_SCHEMA:
+            bad.append(f"{path}: the file must begin with schema = {STEPS_SCHEMA} (this pipe knows no other)")
+            continue
+        main = path == STEPS_FILE
+        for table, body in doc.items():
+            if table in ("step", "check") and isinstance(body, dict):
+                for name, entry in body.items():
+                    _entry(d, bad, path, table, name, entry)
+            elif table == "target" and isinstance(body, dict):
+                for name, t in body.items():
+                    _target(d, bad, path, name, t)
+            elif table == "input" and main and isinstance(body, dict):
+                for name, t in body.items():
+                    if not PLAIN_NAME.fullmatch(name) or not isinstance(t, dict) or set(t) != {"why"} or not _is(t["why"], TEXT):
+                        bad.append(f"{path}: [input.{name}] needs a plain name and exactly one field, why")
+                    else:
+                        d.inputs[name] = t["why"]
+            elif table == "unused" and main and isinstance(body, dict):
+                for pattern, why in body.items():
+                    if not _is(why, TEXT):
+                        bad.append(f"{path}: [unused] {pattern!r} needs a reason")
+                    d.unused[pattern] = why
+            elif table == "settings" and main and isinstance(body, dict):
+                settings_seen = body
+            else:
+                bad.append(f"{path}: unknown table or field {table!r}; known here: step, check, target" +
+                           (", input, unused, settings" if main else f" (input, unused and settings live in {STEPS_FILE})"))
+    for k, v in settings_seen.items():
+        if k not in SETTINGS:
+            bad.append(f"{STEPS_FILE}: [settings] has no {k!r}; known: {', '.join(SETTINGS)}")
+        elif k == "unnamed_paths":
+            if v not in SETTINGS[k]:
+                bad.append(f"{STEPS_FILE}: [settings] unnamed_paths is {v!r}, must be 'fail' or 'off'")
+            else:
+                d.unnamed_paths = v
+        elif not _is(v, TEXTS):
+            bad.append(f"{STEPS_FILE}: [settings] {k} must be {TEXTS}")
+        else:
+            setattr(d, k, tuple(v))
+    _rules(d, bad)
+    if bad:
+        raise PipeError("the step files are wrong:\n  " + "\n  ".join(bad))
+    return d
+
+
+def _is(v, what):
+    if what == TEXT:
+        return isinstance(v, str) and bool(v.strip())
+    if what == TEXTS:
+        return isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)
+    if what == NUMBER:
+        return type(v) in (int, float) and v > 0
+    return type(v) is bool
+
+
+def _entry(d, bad, path, table, name, body):
+    at = f"{path}: [{table}.{name}]"
+    if not STEP_NAME.fullmatch(name) or "/" in name:
+        bad.append(f"{at}: a name has letters, digits and _ . - @ + only")
+        return
+    if not isinstance(body, dict):
+        bad.append(f"{at}: not a table")
+        return
+    if name in d.entries:
+        bad.append(f"{at}: the name is taken by {d.entries[name][0]}")
+        return
+    e = dict(body)
+    for k, v in body.items():
+        if k not in FIELDS:
+            bad.append(f"{at}: unknown field {k!r}.{_near(k, FIELDS)}")
+            del e[k]
+            continue
+        if k in ("discover", "reads") and isinstance(v, str):
+            e[k] = v = [v] if k == "discover" else v
+        if k == "reads" and _is(v, TEXT):
+            continue
+        if not _is(v, FIELDS[k]):
+            bad.append(f"{at}: {k} must be {FIELDS[k]}, is {v!r}")
+            del e[k]
+        elif k in CHOICES and v not in CHOICES[k]:
+            bad.append(f"{at}: {k} is {v!r}, must be one of {', '.join(CHOICES[k])}")
+            del e[k]
+    if table == "check":
+        e.setdefault("kind", "check")
+    for k in ("run", "why", "kind"):
+        if k not in e and k not in body:
+            bad.append(f"{at}: {k} is missing")
+    d.entries[name] = (path, e)
+
+
+def _target(d, bad, path, name, t):
+    at = f"{path}: [target.{name}]"
+    if not isinstance(t, dict) or set(t) != {"why", "steps"} or not _is(t["why"], TEXT) or not _is(t["steps"], TEXTS) or not t["steps"]:
+        bad.append(f"{at}: needs exactly why (a text) and steps (a list of names)")
+    elif name in d.targets:
+        bad.append(f"{at}: the name is taken by {d.target_files[name]}")
+    else:
+        d.targets[name], d.target_files[name] = (t["why"], t["steps"]), path
+
+
+def _rules(d, bad):
+    for name, (path, e) in d.entries.items():
+        at, kind = f"{path}: [{name}]", e.get("kind")
+        if name in d.targets:
+            bad.append(f"{at}: a target has the same name")
+        if e.get("net") and kind != "fetch":
+            bad.append(f"{at}: net = true is only for kind = \"fetch\"; bring the file in with a fetch step and name that in deps")
+        if kind == "fetch" and not re.fullmatch(r"[0-9a-f]{64}", e.get("sha256", "")):
+            bad.append(f"{at}: a fetch step names the SHA-256 of what it brings (sha256 = 64 hex digits)")
+        if "sha256" in e and kind != "fetch":
+            bad.append(f"{at}: sha256 is only for kind = \"fetch\"")
+        if "pc" in e.get("needs", []) and kind != "effect":
+            bad.append(f"{at}: needs = [\"pc\"] is only for kind = \"effect\"")
+        if kind == "effect" and "verify" not in e:
+            bad.append(f"{at}: an effect needs verify, a command that reads the outside world back")
+        if "verify" in e and kind != "effect":
+            bad.append(f"{at}: verify is only for kind = \"effect\"")
+        if e.get("stamp") and not any(pattern(p).fullmatch(name) for p in d.stamped):
+            bad.append(f"{at}: stamp = true, but [settings] stamped does not name it: a step that sees the version is built again for every release")
+        if any(not ENV_NAME.fullmatch(x) or x.startswith("PIPE_") for x in e.get("env", [])):
+            bad.append(f"{at}: env lists plain names of environment values, none that begins with PIPE_")
+        if any(not ENV_NAME.fullmatch(x) or x.startswith("PIPE_") or x in e.get("env", []) for x in e.get("private", [])):
+            bad.append(f"{at}: private lists plain names of environment values, none that begins with PIPE_ or is in env too")
+        if e.get("private") and kind in REUSED:
+            bad.append(f"{at}: private is only for kinds that always run: what a {kind} step depends on must be in its key (env)")
+        if any(not PLAIN_NAME.fullmatch(x) for x in e.get("cache", [])):
+            bad.append(f"{at}: a cache has a plain name")
+        for k in ("name", "reads", "split"):
+            if k in e and "discover" not in e:
+                bad.append(f"{at}: {k} goes with discover")
+        if "cores" in e and type(e["cores"]) is not int:
+            bad.append(f"{at}: cores is a whole number")
+        for k in ("run", "verify"):
+            try:
+                if k in e and not shlex.split(e[k]):
+                    bad.append(f"{at}: {k} is empty")
+            except ValueError as err:
+                bad.append(f"{at}: {k}: {err}")
+        for k in ("src", "discover", "out") + (("reads",) if isinstance(e.get("reads"), list) else ()):
+            for p in e.get(k, []):
+                folder, _, rest = p.removeprefix("!").rpartition(":")
+                if folder and (folder not in d.inputs or k == "out"):
+                    bad.append(f"{at}: {k} names the input folder {folder!r}, which {STEPS_FILE} does not have")
+                if not rest or rest.startswith("/") or ".." in rest.split("/") or "" in rest.split("/"):
+                    bad.append(f"{at}: {k}: {p!r} is not a path inside the folder")
+        for word in re.findall(r"\{([^{}]*:[^{}]*)\}", e.get("why", "")):
+            folder, _, rest = word.partition(":")
+            if folder not in d.inputs or rest.count("*") != 1 or re.search(r"[?\[]", rest):
+                bad.append(f"{at}: why: {{{word}}} must be an input folder of {STEPS_FILE}, a colon and a path with exactly one *")
+        for x in e.get("deps", []):
+            if x not in d.entries and x.split("/")[0] not in d.entries:
+                bad.append(f"{at}: deps names {x!r}, which is no step.{_near(x, d.entries)}")
+    for name, (_, steps) in d.targets.items():
+        for x in steps:
+            if x not in d.entries and x.split("/")[0] not in d.entries:
+                bad.append(f"{d.target_files[name]}: [target.{name}] names {x!r}, which is no step.{_near(x, d.entries)}")
+
+
+# ---------------------------------------------------------------- the files
+
+def pattern(text):
+    """`*` and `?` stay inside a folder, `**` crosses folders, `[ab]` as in a shell."""
+    out, parts = "", text.split("/")
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        if part == "**":
+            out += ".+" if last else "(?:[^/]+/)*"
+            continue
+        j = 0
+        while j < len(part):
+            c, end = part[j], part.find("]", j + 2)
+            if c == "*":
+                out += "[^/]*"
+            elif c == "?":
+                out += "[^/]"
+            elif c == "[" and end > 0:
+                inner = part[j + 1:end].replace("\\", "\\\\").replace("[", "\\[")
+                out += "[" + ("^" + inner[1:] if inner[0] == "!" else inner) + "]"
+                j = end
+            else:
+                out += re.escape(c)
+            j += 1
+        out += "" if last else "/"
+    return re.compile(out)
+
+
+def quoted(text):
+    """A found path, safe inside a pattern."""
+    return re.sub(r"([*?\[])", r"[\1]", text)
+
+
+class Files:
+    """A sorted list of paths that answers patterns quickly: hundreds of steps ask about the same 17,000 files."""
+
+    def __init__(self, paths):
+        self.paths = sorted(paths)
+        self.known = set(self.paths)
+        self.cache = {}
+
+    def match(self, p):
+        if p not in self.cache:
+            head = re.split(r"[*?\[]", p, maxsplit=1)[0]
+            if head == p:
+                found = (p,) if p in self.known else ()
+            else:
+                lo = bisect.bisect_left(self.paths, head)
+                hi = bisect.bisect_left(self.paths, head + "\U0010ffff")
+                rx = pattern(p)
+                found = tuple(x for x in self.paths[lo:hi] if rx.fullmatch(x))
+            self.cache[p] = found
+        return self.cache[p]
+
+
+def expand(d, tree, inputs, read=None):
+    """Declared + the repository's files {path: mode} + {input folder: [paths]} -> Graph.
+
+    read(path) gives a repository file's text; it is only asked for the files that `reads` names."""
+    repo = Files(tree)
+    given = {k: Files(v) for k, v in inputs.items()}
+    check_inputs(d, inputs)
+    bad, steps, entries, absent, named = [], {}, {}, {}, set()
+
+    def files(patterns, at):
+        """(repository files, {input folder: files}, problem with an input folder)"""
+        found, taken, problem = {"": set()}, {}, ""
+        split = [(p.startswith("!"), *p.removeprefix("!").rpartition(":")[::2]) for p in patterns]
+        for minus, folder, rest in split:
+            if minus:
+                taken.setdefault(folder, set()).update((given[folder] if folder else repo).match(rest))
+        for minus, folder, rest in split:
+            if minus:
+                continue
+            hits = (given[folder] if folder else repo).match(rest)
+            left = set(hits) - taken.get(folder, set())
+            if not left:  # what reads nothing proves nothing
+                if folder:
+                    problem = problem or f"the folder given as {folder!r} has no file {rest}" + (" that no ! pattern takes out again" if hits else "")
+                else:
+                    bad.append(f"{at}: " + (f"every file of {rest!r} is taken out again by a ! pattern" if hits else f"no file matches {rest!r}" + _submodule(rest)))
+            found.setdefault(folder, set()).update(left)
+        return found.pop(""), found, problem
+
+    def _submodule(rest):
+        """A pattern below a submodule finds nothing: the repository only holds the submodule's commit."""
+        inside = next((p for p, mode in tree.items() if str(mode) == "160000" and rest.startswith(p + "/")), "")
+        return f": {inside} is a submodule. Name {inside!r} itself, that brings all of it at its commit, or {inside + '.commit'!r}, that is only its commit" if inside else ""
+
+    for name, (path, e) in d.entries.items():
+        at = f"{path}: [{name}]"
+        script = shlex.split(e["run"])[0]
+        for s in {script, *(shlex.split(e["verify"])[:1] if "verify" in e else [])}:
+            if s not in tree:
+                bad.append(f"{at}: {s} is not in the repository")
+            elif not str(tree[s]).endswith("755"):
+                bad.append(f"{at}: {s} is not executable: chmod +x, and git update-index --chmod=+x")
+            named.add(s)
+        patterns = [*e.get("src", []), *(e["reads"] if isinstance(e.get("reads"), list) else [])]
+        folders = {p.removeprefix("!").rpartition(":")[0] for p in patterns + e.get("discover", [])} - {""}
+        gone = sorted(f for f in folders if f not in given)
+        if gone:
+            absent[name] = gone[0]
+            for p in patterns:  # what it reads in the repository counts as named all the same
+                if ":" not in p and "{" not in p and not p.startswith("!"):
+                    named.update(repo.match(p))
+            continue
+        if "discover" in e:
+            in_repo, in_folder, problem = files(e["discover"], at)
+            hits = [("", p) for p in sorted(in_repo)] + [(f, p) for f in sorted(in_folder) for p in sorted(in_folder[f])]
+            if problem or not hits:  # a pattern without a file in the folder is a step of its own that says so
+                hits.append(("", None))
+                if not problem:
+                    bad.append(f"{at}: discover finds no file")
+        else:
+            hits, problem = [("", None)], ""
+        entries[name] = []
+        for folder, hit in hits:
+            step = _step(name, path, e, folder, hit, files, given, repo, read, bad, "" if hit else problem)
+            if step.name in steps:
+                bad.append(f"{at}: two files give the step {step.name}; set name = \"path\"")
+            steps[step.name] = step
+            entries[name].append(step.name)
+            named.update(step.src)
+
+    for n, s in steps.items():
+        deps = []
+        for x in s.deps:
+            if x in entries:
+                deps += entries[x]
+            elif x in steps:
+                deps.append(x)
+            elif x.split("/")[0] in absent:
+                deps.append(x)
+            else:
+                bad.append(f"{s.where}: [{s.entry}]: deps names {x!r}, which is no step.{_near(x, steps)}")
+        steps[n] = dataclasses.replace(s, deps=tuple(dict.fromkeys(deps)))
+    for name, (_, asked) in d.targets.items():
+        for x in asked:
+            if x not in entries and x not in steps and x.split("/")[0] not in absent:
+                bad.append(f"{d.target_files[name]}: [target.{name}] names {x!r}, which is no step.{_near(x, steps)}")
+    cycle = _cycle(steps)
+    if cycle:
+        bad.append(f"these steps wait for each other: {' -> '.join(cycle)}")
+    for p in d.unused:
+        hits = repo.match(p)
+        if not hits:
+            bad.append(f"{STEPS_FILE}: [unused] {p!r} matches no file any more: remove the line")
+        named.update(hits)
+    if bad:
+        raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
+    unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p) and tree[p] != "pin"]
+    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, d.shared_caches)
+
+
+def _starred(word, given):
+    """What the * of NAME:pattern stands for in the one file of that input folder that it finds; None if there is not exactly one."""
+    folder, _, p = word.partition(":")
+    hits = given[folder].match(p) if folder in given else ()
+    before, _, after = p.partition("*")
+    return hits[0][len(before):len(hits[0]) - len(after)] if len(hits) == 1 else None
+
+
+def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
+    at = f"{path}: [{name}]"
+    words, step_name = {}, name
+    if hit is not None:
+        stem = hit.rsplit("/", 1)[-1]
+        stem = stem.rsplit(".", 1)[0] or stem
+        part = re.sub(r"[^A-Za-z0-9_.@+/-]", "_", stem if e.get("name", "stem") == "stem" else hit)
+        part = "/".join(x if re.match(r"[A-Za-z0-9_]", x) else "_" + x for x in part.split("/"))
+        step_name = f"{name}/{part}"
+        words = {"name": part, "path": hit, "dir": hit.rpartition("/")[0] or ".", "shard": "all"}
+
+    def fill(text, safe=lambda x: x, starred=False):
+        def one(m):
+            if starred and ":" in m[1]:
+                return _starred(m[1], given) or m[0]
+            if problem:  # no file, so no words for it: the step only carries the problem
+                return m[0]
+            if m[1] not in words:
+                bad.append(f"{at}: {{{m[1]}}} is unknown; with discover there are {{name}} {{path}} {{dir}} {{shard}}")
+                return m[0]
+            return safe(words[m[1]])
+        return re.sub(r"\{([^{}]*)\}", one, text)
+
+    patterns = [] if problem else [fill(p, quoted) for p in e.get("src", [])]
+    if hit is not None:
+        patterns.insert(0, (folder + ":" if folder else "") + quoted(hit))
+        reads = e.get("reads", [])
+        if isinstance(reads, str):
+            beside = (words["dir"] + "/" if words["dir"] != "." else "") + reads
+            reads = _beside(beside, read(beside), bad) if beside in repo.known and read else []
+            if beside in repo.known:
+                patterns.append(quoted(beside))
+        patterns += [fill(p, quoted) for p in reads]
+    src, inputs, lacks = files(patterns, at)
+    run = tuple(fill(w) for w in shlex.split(e["run"]))
+    verify = tuple(fill(w) for w in shlex.split(e.get("verify", "")))
+    src.update(run[:1], verify[:1])
+    kind = e["kind"]
+    return Step(
+        name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=tuple(sorted(src)),
+        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(e.get("deps", ())),
+        out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
+        private=tuple(sorted(e.get("private", ()))),
+        cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
+        verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),
+        limit_s=e.get("limit_s", 3600 if kind in REUSED else 600), est_s=e.get("est_s", 10), tier=e.get("tier", ""),
+        cls=e.get("class", ""), owner=e.get("owner", ""), protects=e.get("protects", ""), split=e.get("split", "none"),
+        problem=problem or lacks)
+
+
+def _beside(path, text, bad):
+    try:
+        doc = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as err:
+        bad.append(f"{path}: not valid TOML: {err}")
+        return []
+    if doc.get("schema") != STEPS_SCHEMA or set(doc) - {"schema", "reads"} or not _is(doc.get("reads", []), TEXTS):
+        bad.append(f"{path}: must hold schema = {STEPS_SCHEMA} and reads = [patterns], nothing else")
+        return []
+    return doc.get("reads", [])
+
+
+def _cycle(steps):
+    done, on = set(), []
+
+    def visit(n):
+        if n in done or n not in steps:
+            return None
+        if n in on:
+            return on[on.index(n):] + [n]
+        on.append(n)
+        for x in steps[n].deps:
+            found = visit(x)
+            if found:
+                return found
+        on.pop()
+        done.add(n)
+        return None
+
+    for n in steps:
+        found = visit(n)
+        if found:
+            return found
+    return None
+
+
+def declared(tree):
+    """The step files of a keys.Tree, before any file is looked for."""
+    texts = {p: tree.read(p).decode("utf-8", "replace") for p in tree.files
+             if p == STEPS_FILE or (CHECKS.fullmatch(p) and p not in NOT_ENTRIES)}
+    if STEPS_FILE not in texts:
+        raise PipeError(f"{tree.repo} has no {STEPS_FILE}: this is not a repository pipe knows")
+    return parse(texts)
+
+
+def check_inputs(d, names):
+    for k in names:
+        if k not in d.inputs:
+            raise PipeError(f"--input {k}: no such input folder.{_near(k, d.inputs)} Known: {', '.join(d.inputs) or 'none'}")
+
+
+def load(tree, inputs, d=None):
+    """tree: keys.Tree; inputs: {name: keys.Folder}"""
+    return expand(d or declared(tree), {p: m for p, (m, _) in tree.files.items()}, {k: list(f.files) for k, f in inputs.items()},
+                  lambda p: tree.read(p).decode("utf-8", "replace"))
