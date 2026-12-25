@@ -67,14 +67,13 @@ public sealed class BodyPlaceBlockTests : IDisposable
     [Fact]
     public void The_character_looks_samples_place_and_its_two_parts_compile()
     {
-        var repo = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(repo, "mods", "samples", "CharacterLooks", "blocks", "places.json")))
-            repo = Path.GetDirectoryName(repo.TrimEnd(Path.DirectorySeparatorChar))!;
-        File_("blocks/places.json", File.ReadAllBytes(Path.Combine(repo, "mods", "samples", "CharacterLooks", "blocks", "places.json")));
+        // the runners build outside the checkout: the repository is found from this file, not from the test's folder
+        File_("blocks/places.json", File.ReadAllBytes(Path.Combine(BlockRangeTests.Repo(), "mods", "samples", "CharacterLooks", "blocks", "places.json")));
         var mod = Mod("character-looks", "kiln");
 
-        Assert.Equal(3, BlockJson.LoadMod(mod, _dir));
+        var loaded = BlockJson.LoadMod(mod, _dir);
         Assert.True(mod.Errors.Count == 0, string.Join(" | ", mod.Errors));
+        Assert.Equal(3, loaded);
 
         Assert.Equal(["pixie-layer", "stubble-layer"], BodyPlaceCatalog.PartsOf("character-looks:layer").Select(p => p.Block));
     }
