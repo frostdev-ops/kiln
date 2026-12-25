@@ -38,7 +38,7 @@ class Rules(unittest.TestCase):
         self.refused("Did you mean src", OK + 'srcs = ["src/**"]')
         self.refused("unknown table or field 'steps'", '[steps.a]\nrun = "run/a.sh"')
         self.refused("[settings] has no 'unamed'", OK, settings="unamed = 1")
-        self.refused("unknown table or field 'target'", OK, checks='[target.x]\nwhy="x"\nsteps=["a"]')
+        self.refused("unknown table or field 'input'", OK, checks='[input.x]\nwhy="x"')
         self.refused("{nme} is unknown", OK.replace('"run/a.sh"', '"run/a.sh {nme}"') + 'discover = "src/*.cpp"')
 
     def test_format_number(self):
@@ -81,6 +81,12 @@ class Rules(unittest.TestCase):
         self.refused("[target.t] names 'q'", OK + '[target.t]\nwhy = "t"\nsteps = ["q"]')
         with self.assertRaisesRegex(PipeError, "no target, step or entry is called 'al'.*Did you mean all"):
             load(OK + '[target.all]\nwhy = "all"\nsteps = ["a"]\n').wanted("al")
+
+    def test_a_target_beside_its_steps(self):
+        there = '[target.t]\nwhy = "t"\nsteps = ["a", "b"]\n[check.b]\nrun = "run/a.sh"\nwhy = "b"\n'
+        self.assertEqual(["a", "b"], [x.name for x in load(OK, checks=there).wanted("t")])
+        self.refused("pipeline/checks/x.toml: [target.t] names 'q', which is no step", OK, checks=there.replace('"b"]', '"q"]'))
+        self.refused("pipeline/checks/x.toml: [target.t]: the name is taken by pipeline/steps.toml", OK + '[target.t]\nwhy = "t"\nsteps = ["a"]\n', checks=there)
 
     def test_a_cycle_is_named(self):
         self.refused("a -> b -> c -> a", "".join(
@@ -164,6 +170,24 @@ class InputFolder(unittest.TestCase):
         self.assertEqual("", g.steps["whole"].problem)
         g = load(self.STEPS, inputs={"release": ["linux/a.deb"]})
         self.assertIn("has no file ** that no ! pattern takes out again", g.steps["whole"].problem)
+
+    def test_a_pattern_that_finds_nothing_beside_one_that_does(self):
+        steps = self.STEPS.replace('discover = "release:**/*.deb"', 'discover = ["release:**/*.deb", "release:**/*.exe"]')
+        self.assertNotEqual(steps, self.STEPS)
+        g = load(steps, inputs={"release": ["linux/a.deb", "README.txt"]})
+        self.assertEqual(["deb/linux/a.deb", "deb"], g.entries["deb"])
+        self.assertIn("has no file **/*.exe", g.steps["deb"].problem)
+        self.assertEqual("", g.steps["deb/linux/a.deb"].problem)
+
+    def test_a_why_that_names_what_a_star_stands_for(self):
+        steps = self.STEPS + '[step.v]\nrun = "run/a.sh"\nkind = "check"\nsrc = ["release:README.txt"]\nwhy = "signed for {release:linux/x-*.zip}!"\n'
+        for files, said in ((["linux/x-1.2.zip"], "signed for 1.2!"), ([], "signed for {release:linux/x-*.zip}!"),
+                            (["linux/x-1.zip", "linux/x-2.zip"], "signed for {release:linux/x-*.zip}!")):
+            g = load(steps, inputs={"release": ["README.txt", "linux/a.deb", *files]})
+            self.assertEqual(said, g.steps["v"].why)
+        for wrong in ("{other:x-*.zip}", "{release:x.zip}", "{release:*-*.zip}", "{release:x-?*.zip}"):
+            with self.assertRaisesRegex(PipeError, "must be an input folder of .* exactly one"):
+                load(steps.replace("{release:linux/x-*.zip}", wrong), inputs={"release": ["README.txt", "linux/a.deb"]})
 
     def test_an_unknown_folder(self):
         with self.assertRaisesRegex(PipeError, "--input relase: no such input folder. Did you mean release"):

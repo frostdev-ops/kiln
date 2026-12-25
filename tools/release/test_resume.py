@@ -14,6 +14,7 @@ import re
 import subprocess
 import tempfile
 import time
+import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -294,11 +295,14 @@ class NewCommit(Scratch):
 
     def test_each_path_rebuilds_from_its_earliest_stage(self):
         for path, first in (("docs/kiln/guide.md", "folder"), ("tools/release/checks.sh", "folder"),
+                            ("pipeline/run/check-scan.sh", "folder"), ("tools/pipe/report.py", "folder"),
+                            ("tools/release/lib/pipe_checks.py", "folder"), ("tools/release/linux-build/start-test.sh", "folder"),
                             ("tools/vscode/package.json", "sdk"), ("launcher/src/App.tsx", "launcher-linux"),
                             ("launcher/src/i18n/en.json", "cli"), ("managed/Kiln.Api/Mods.cs", "runtime"),
                             ("crates/kiln-cli/src/main.rs", "cli"), ("tools/soundcook/soundcook.py", "cook-tools"),
                             ("gpl/kiln-eml/Cargo.toml", "eml-inspect"),
-                            ("tools/release/lib/sample-outdirs.proj", "samples"), ("VERSION", "cli")):
+                            ("tools/release/lib/sample-outdirs.proj", "samples"), ("VERSION", "cli"),
+                            ("tools/release/lib/signed-once.sh", "launcher-windows")):
             with self.subTest(path=path):
                 c = self.commit(path)
                 rows = self.plan(c, repo=self.repo)
@@ -319,14 +323,26 @@ class NewCommit(Scratch):
         self.assertEqual(rows[-1], ("run", "checks", "-", "after folder"))
 
     def test_a_path_no_stage_lists_rebuilds_everything(self):
-        for path in ("tools/ui-preview/index.html", "a-new-top-level-file", "tools/release/release.sh",
-                     "tools/release/lib/resume.py"):
+        for path in ("tools/ui-preview/index.html", "a-new-top-level-file", "tools/release/release.sh", "tools/release/lib/resume.py",
+                     "pipeline/run/build-something.sh", "pipeline/image/Dockerfile", "tools/release/linux-build/Dockerfile"):
             with self.subTest(path=path):
                 c = self.commit(path)
                 rows = self.plan(c, repo=self.repo)
                 self.assertEqual([a for a, *_ in rows], ["run"] * len(resume.NAMES))
                 self.assertIn("in no stage's input list: everything is rebuilt", rows[0][3])
                 git(self.repo, "reset", "-q", "--hard", self.c1)
+
+    def test_every_script_of_the_checks_side_by_side_is_the_folders(self):
+        """A script that pipeline/checks/release.toml or the target's steps read and that no stage lists would rebuild the whole release."""
+        names = set()
+        for f in ("pipeline/steps.toml", "pipeline/checks/release.toml"):
+            d = tomllib.loads((REPO / f).read_text())
+            for e in (*d.get("step", {}).values(), *d.get("check", {}).values()):
+                if e.get("tier") == "release":
+                    names |= {x for x in (e["run"].split()[0], *e["src"]) if x.startswith("pipeline/")}
+        names.discard("pipeline/image/lock.toml")  # the build image's own: a change there is another compiler
+        self.assertLess(20, len(names))
+        self.assertEqual([], [n for n in sorted(names) if resume.first_stage(n) != resume.NAMES.index("folder")])
 
     def test_soundcook_vendored_sources_and_toolchain_rebuild_the_helper_first(self):
         for path in ("native/third_party/dr_libs/dr_flac.h", "native/third_party/stb_vorbis/stb_vorbis.c",
@@ -504,7 +520,7 @@ class ReleaseShText(unittest.TestCase):
             "# ---------------------------------------------------------------- 1. export"))
         for gate in ('"$here/roadmap.py" check', "the release notes --notes $notes are missing or empty", '"$lib/sf-source.sh" --check',
                      '"VERSION in the export is', '"$here/api-gate.sh" removed', '"$here/api-gate.sh" version-rule',
-                     'api_index.py" --build-dir', 'build.sh" --gate-only', 'note "preflight: passed'):
+                     'api_index.py" --xml', 'docs-site/build.sh" "${site_args[@]}"', 'run_gates bg & gates_pid=$!', 'note "preflight: passed'):
             with self.subTest(gate=gate):
                 self.assertLess(self.at(gate), first_build)
 
@@ -608,6 +624,7 @@ class ReleaseKeys(Scratch):
             "set -euo pipefail",
             "version=9.9.9 name=9.9.9 build_id=9.9.9 channel=stable",
             "launcher_only=0 skip_windows=0 host_build=1 nexus_build=1 tooling=commit overlay_sum='' notes=''",
+            "docs_once=${docs_once:-1}",
             "signing=0; [[ -z $KILN_AUTHENTICODE_ENV ]] || signing=1",
             'resume_py() { python3 -I "$lib/resume.py" "$@"; }',
             "rustc() { echo 'rustc test'; }; dotnet() { echo 'dotnet test'; }",
@@ -633,6 +650,19 @@ class ReleaseKeys(Scratch):
             with self.subTest(name=name):
                 after = self.keys(env_overrides={name: "/another/toolchain"})
                 self.assertNotEqual(before["cook-tools"], after["cook-tools"])
+
+    def test_each_switch_that_decides_how_files_are_made_builds_its_own_stage_again(self):
+        before = self.keys()
+        for name, stage in (
+                ("KILN_LAUNCHER_COMPILE_ONCE", "launcher-linux-final"),
+                ("KILN_SETUP_STORE_RUNTIME", "launcher-windows"),
+                ("KILN_SIGN_ONCE", "launcher-windows"),
+                ("docs_once", "folder"),
+        ):
+            with self.subTest(name=name):
+                after = self.keys(env_overrides={name: "0"})
+                self.assertEqual([stage], [s for s in resume.NAMES if before[s] != after[s]])
+                self.assertEqual(before, self.keys(env_overrides={name: "1"}))   # on is what it is without a word
 
     def test_an_unset_nexus_capability_is_not_an_explicit_empty_value(self):
         before = self.keys()

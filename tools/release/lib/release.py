@@ -435,9 +435,12 @@ def _is_b64(v):
 
 
 class Scanner:
-    def __init__(self, literals, tmp):
+    """strict: an archive is judged by what it holds, not by its name, and one that cannot be looked into is a problem and never silence."""
+
+    def __init__(self, literals, tmp, strict=False):
         self.literals = literals
         self.tmp = tmp
+        self.strict = strict
         self.problems = []
         self.files = 0
         self.archives = 0
@@ -475,14 +478,19 @@ class Scanner:
         data = open(path, "rb").read()
         self.scan_name(where, data)
         self.scan_bytes(where, data)
-        if depth > 4:
+        if depth > 4 and not self.strict:
             return
         kind = archive_kind(path, data)
+        if self.strict:
+            kind = kind or packed_kind(path, data)
+            if kind and depth > 8:
+                self.bad(where, f"a {kind} archive inside more than 8 others: not looked into")
+                return
         if kind:
             self.archives += 1
             d = tempfile.mkdtemp(dir=self.tmp)
             try:
-                extract(kind, path, d)
+                GlibcScan.extract(kind, path, d)
             except Exception as e:  # noqa: BLE001
                 self.bad(where, f"cannot open the {kind} archive to check it: {e}")
                 return
@@ -510,6 +518,21 @@ def archive_kind(path, data):
     if data[:2] == b"MZ" and b"Nullsoft" in data[:1 << 20] and n.endswith(".exe"):
         return "nsis"
     return None
+
+
+# 7z, cab, rar, lz4, squashfs, a Windows installer (.msi), a Mac package
+PACKED = (b"7z\xbc\xaf\x27\x1c", b"MSCF\0\0\0\0", b"Rar!\x1a\x07", b"\x04\x22\x4d\x18", b"hsqs", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"xar!")
+
+
+def packed_kind(path, data):
+    """What archive_kind leaves out or to the file's name: a tar, or something compressed, that 7z opens or fails on. None for a program."""
+    if data[:4] == b"\x7fELF" or data[:2] == b"MZ":
+        return None
+    if data[:2] == b"\x1f\x8b" and data[2:3] != b"\x08" or data[:3] == b"BZh" and data[4:10] != b"1AY&SY":
+        return None  # it only begins like gzip or bzip2
+    if data.startswith(PACKED) or data[-512:-508] == b"koly":  # the last: a Mac disk image
+        return "packed"
+    return GlibcScan.archive(path, data[:512])
 
 
 def extract(kind, path, dest):
@@ -576,9 +599,9 @@ def extract(kind, path, dest):
 def cmd_scan(a):
     literals = secrets_from_files(a.secret_file)
     tmp = tempfile.mkdtemp(prefix="kiln-scan-", dir=a.tmp)
-    s = Scanner(literals, tmp)
+    s = Scanner(literals, tmp, a.strict)
     try:
-        for rel in release_files(a.dir):
+        for rel in a.files or release_files(a.dir):
             s.scan_file(os.path.join(a.dir, rel), rel)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -947,7 +970,10 @@ def main():
     d.set_defaults(fn=cmd_deb)
     c = sub.add_parser("scan")
     c.add_argument("dir")
+    c.add_argument("files", nargs="*", help="only these files (paths inside dir)")
     c.add_argument("--secret-file", action="append", default=[])
+    c.add_argument("--strict", action="store_true", help="also open what is an archive only by its content (tar, gz, xz, 7z, cab, msi), at any "
+                                                         "depth, and fail on one that cannot be opened")
     c.add_argument("--tmp")
     c.set_defaults(fn=cmd_scan)
     o = sub.add_parser("offset")

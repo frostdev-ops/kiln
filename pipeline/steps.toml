@@ -8,11 +8,16 @@ unnamed_paths = "off"
 [input.release]
 why = "the finished release folder: linux/, runtime/, sdk/, …, SHA256SUMS"
 
-# ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
+[input.image]
+why = "the server image that `pipe run server-image` made: image.tar and what was found in it"
 
-[target.release-checks]
-why   = "what a finished release folder must pass: pipe run release-checks --input release=FOLDER"
-steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest"]
+[input.symbols]
+why = "the debug symbols of the release's programs"
+
+[input.receipt]
+why = "receipt.json and notes.md of the release; pipe gives this folder itself"
+
+# ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
 [step.check-sums]
 run     = "pipeline/run/check-sums.sh"
@@ -63,7 +68,7 @@ why     = "kilnctl and kiln --version (Linux)"
 [step.check-glibc]
 discover = ["release:**/*.AppImage", "release:**/*.deb"]
 name    = "path"
-run     = "pipeline/run/check-glibc.sh"
+run     = "pipeline/run/check-glibc.sh {path}"
 src     = ["tools/release/lib/release.py"]
 needs   = ["objdump", "unsquashfs", "7z"]
 kind    = "check"
@@ -75,7 +80,7 @@ est_s   = 12
 why     = "every Linux ELF needs glibc 2.35 at most (objdump -p requirements, archives unpacked)"
 
 [step.check-glibc-rest]
-run     = "pipeline/run/check-glibc.sh"
+run     = "pipeline/run/check-glibc.sh rest"
 src     = ["tools/release/lib/release.py", "release:**", "!release:SHA256SUMS", "!release:**/*.AppImage", "!release:**/*.deb",
            "!release:source/**", "!release:windows/**", "!release:updates/**", "!release:nexus/windows/**"]
 needs   = ["objdump", "7z"]
