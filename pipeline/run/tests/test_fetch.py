@@ -144,8 +144,8 @@ class Fetch(unittest.TestCase):
         outer, commit = self.repo("outer", {"run.sh": "outer\n", ".gitmodules": f'[submodule "x"]\n\tpath = deep/x\n\turl = file://{inner}\n'}, ("deep/x", at))
         fetch.git(self.out(), f"file://{outer}", commit)
         with open(f"{self.tmp}/out/source.tar", "rb") as f:
-            # in a short folder: where the path has more than 128 characters, git takes the error of its getcwd for one of the number it reads
-            r = subprocess.run(["git", "get-tar-commit-id"], stdin=f, capture_output=True, text=True, cwd=self.tmp)
+            # in /: where the folder's path has more than 128 characters (TMPDIR of a run may), an older git takes the error of its getcwd for one of the number it reads
+            r = subprocess.run(["git", "get-tar-commit-id"], stdin=f, capture_output=True, text=True, cwd="/")
         self.assertEqual((0, commit), (r.returncode, r.stdout.strip()), r.stderr)
         unpack.source(f"{self.tmp}/src", f"{self.tmp}/out/source.tar")
         for path, text in (("run.sh", "outer\n"), ("same", "outer\n"), ("deep/x/run.sh", "inner\n")):
