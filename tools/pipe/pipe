@@ -9,6 +9,7 @@ import signal
 import sys
 import tempfile
 import time
+import traceback
 
 sys.dont_write_bytecode = True
 if sys.version_info < (3, 12):
@@ -44,7 +45,7 @@ def arguments(argv):
 
     def common(c):
         c.add_argument("--input", action="append", default=[], metavar="NAME=DIR", help="a folder outside the repository that steps read")
-        c.add_argument("--cores", type=int, help="promise steps this many cores (default: all, or the share of the step pipe runs in)")
+        c.add_argument("--cores", type=int, help="promise steps this many cores (default: the share of the job or step pipe runs in, else all)")
         c.add_argument("--ram-gb", type=float, help="promise steps this much memory (default: 90 %% of what is free)")
         c.add_argument("--has", action="append", default=[], metavar="TAG", help="something this machine offers that no program on PATH shows")
         c.add_argument("--fresh", action="store_true", help="take nothing from the store")
@@ -139,7 +140,7 @@ def cmd_plan(a):
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh)
         print(report.plan(p, machine, l.tree))
         damage(store)
-        return max((code for code, _ in p.missing), default=0)
+        return EXIT[formats.worst(v for v, code in EXIT.items() if code in {c for c, _ in p.missing})]
 
 
 def cmd_run(a):
@@ -162,7 +163,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, more=No
     inputs = plans.hash_inputs(steps, l.folders, min(8, machine.cores))
     looks = plans.make(l.graph, target, steps, l.tree, l.folders, store, machine, fresh)
     plan = {"schema": formats.PLAN_SCHEMA, "target": target, "only": list(only), "fresh": fresh, "keep_going": keep_going, "repo": l.tree.repo,
-            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()},
+            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()}, "has": sorted(machine.has),
             "began": formats.now(), "forecast_s": round(looks.seconds, 1),
             "steps": [{"step": r.step.name, "entry": r.step.entry, "kind": r.step.kind, "why": r.step.why, "deps": list(r.step.deps),
                        "est_s": round(r.est_s, 1)} for r in looks.rows]}
@@ -310,7 +311,15 @@ def main():
         if e.errno in (errno.ENOSPC, errno.EDQUOT):
             print(f"pipe: {disk_full(e, e.filename or 'the store or the run')}", file=sys.stderr)
             return EXIT["INFRA"]
-        raise
+        return failed()
+    except Exception:  # Python's own exit code would be 1, which means a red test
+        return failed()
+
+
+def failed():
+    traceback.print_exc()
+    print("pipe itself failed (above). What had ended stays: start the same command again; if it fails again, report these lines", file=sys.stderr)
+    return EXIT["INFRA"]
 
 
 if __name__ == "__main__":

@@ -17,6 +17,8 @@ from keys import file_hash
 
 DAY = 86400
 CAP_GB = 60
+KEPT_DAMAGED = 14 * DAY
+FICLONE = 0x40049409   # linux/fs.h: a file that shares the other one's blocks (btrfs, xfs)
 
 
 class Store:
@@ -33,7 +35,7 @@ class Store:
         except FileNotFoundError:
             if not create:
                 return
-            if any(os.path.isdir(f"{self.root}/{d}") for d in ("blob", "rec")):
+            if any(os.path.isdir(f"{self.root}/{d}") for d in ("blob", "rec")) and not os.path.exists(fmt):  # not one that is being made right now
                 raise PipeError(f"{self.root} holds a store without its format file: move the folder away, or point PIPE_STORE elsewhere") from None
             os.makedirs(self.root, exist_ok=True)
             write_atomic(fmt, f"{STORE_SCHEMA}\n".encode())
@@ -58,7 +60,7 @@ class Store:
     def put_bytes(self, data):
         sha = hashlib.sha256(data).hexdigest()
         path = self._path(sha)
-        if not self._there(path, len(data)):
+        if self.get(sha) is None:
             tmp = self._tmp()
             try:
                 with open(tmp, "xb") as f:
@@ -72,7 +74,7 @@ class Store:
         """Keeps a file nobody writes to any more. Returns (sha256, size). The file itself may become read only (it is linked)."""
         sha = sha or file_hash(path)
         size, to = os.path.getsize(path), self._path(sha)
-        if not self._there(to, size):
+        if self.get(sha) is None:  # also when a damaged one lies there: what was just made takes its place
             tmp = self._tmp()
             try:
                 link_or_copy(path, tmp)
@@ -80,15 +82,6 @@ class Store:
             finally:
                 _gone(tmp)
         return sha, size
-
-    def _there(self, path, size):
-        try:
-            if os.path.getsize(path) == size:
-                _touch(path)
-                return True
-        except FileNotFoundError:
-            pass
-        return False
 
     def _settle(self, tmp, path):
         os.chmod(tmp, 0o444)
@@ -158,18 +151,18 @@ class Store:
             with open(path, "rb") as f:
                 r = check_result(json.loads(f.read()))
             return r if r["step"] == step and os.path.basename(path) == f"{r['key']}.json" else None
-        except (FileNotFoundError, ValueError, PipeError):
+        except (FileNotFoundError, ValueError, TypeError, KeyError, AttributeError, PipeError):
             return None
 
-    def last(self, step, n=1, verdict=None, cls=None):
-        """The newest n records of a step, newest first."""
+    def last(self, step, n=1, verdict=None, cls=None, among=100):
+        """The newest n records of a step, newest first; those of a verdict or a machine class are looked for among the newest 100."""
         folder = f"{self.root}/rec/{step}"
         try:
             names = [e for e in os.scandir(folder) if e.name.endswith(".json")]
         except FileNotFoundError:
             return []
         out = []
-        for e in sorted(names, key=lambda e: -_mtime(e.path)):
+        for e in sorted(names, key=lambda e: -_mtime(e.path))[:among]:
             r = self._record(e.path, step)
             if r and (verdict is None or r["verdict"] == verdict) and (cls is None or r["class"] == cls):
                 out.append(r)
@@ -192,7 +185,7 @@ class Store:
                 with open(blob, "rb") as f:
                     os.symlink(os.fsdecode(f.read()), to)
             elif o["mode"] == "755":  # a link would share the blob's mode
-                shutil.copyfile(blob, to)
+                copy(blob, to)
                 os.chmod(to, 0o555)
             else:
                 link_or_copy(blob, to)
@@ -207,25 +200,50 @@ class Store:
 
     def try_lock(self, *what):
         """A lock that ends with this process. None if somebody else has it."""
-        name = hashlib.sha256(canonical(list(what))).hexdigest()[:32]
-        fd = os.open(f"{self.root}/lock/{name}", os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return fd
-        except BlockingIOError:
-            os.close(fd)
-            return None
+        path = f"{self.root}/lock/{hashlib.sha256(canonical(list(what))).hexdigest()[:32]}"
+        while True:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.fstat(fd).st_ino == os.stat(path).st_ino:
+                    return fd
+            except BlockingIOError:
+                os.close(fd)
+                return None
+            except FileNotFoundError:
+                pass
+            os.close(fd)  # trim() took the file away between the two calls: a lock on it says nothing
+
+    def _sweep(self):
+        """What killed engines left behind, old locks, and damaged blobs that nobody looked at for two weeks."""
+        now = time.time()
+        for folder, age in (("tmp", DAY), ("damaged", KEPT_DAMAGED)):
+            for e in os.scandir(f"{self.root}/{folder}") if os.path.isdir(f"{self.root}/{folder}") else ():
+                if now - _mtime(e.path) > age:
+                    _gone(e.path)
+        for base, _, files in os.walk(f"{self.root}/rec"):
+            for n in files:
+                if n.endswith(".tmp") and now - _mtime(f"{base}/{n}") > DAY:
+                    _gone(f"{base}/{n}")
+        for e in os.scandir(f"{self.root}/lock"):
+            if now - _mtime(e.path) > DAY:
+                fd = os.open(e.path, os.O_RDWR)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _gone(e.path)
+                except BlockingIOError:
+                    pass
+                finally:
+                    os.close(fd)
 
     def trim(self):
-        """Removes what was not used for longest until the store is under its cap (GB, in the file `cap`). What was used in the
-        last day stays, so a running engine loses nothing; and a blob that is gone is only a miss."""
+        """Removes what was not used for longest until the blobs are under the store's cap (GB, in the file `cap`). What was used
+        in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. cache/ and part/ do not count."""
         fd = self.try_lock("trim")
         if fd is None:
             return 0
         try:
-            for e in os.scandir(f"{self.root}/tmp"):
-                if time.time() - _mtime(e.path) > DAY:
-                    _gone(e.path)
+            self._sweep()
             try:
                 with open(f"{self.root}/cap", encoding="utf-8") as f:
                     cap = float(f.read()) * 1e9
@@ -236,7 +254,10 @@ class Store:
             blobs = []
             for a in os.scandir(f"{self.root}/blob"):
                 for e in os.scandir(a.path):
-                    s = e.stat()
+                    try:
+                        s = e.stat()
+                    except FileNotFoundError:  # another engine moved it aside just now
+                        continue
                     blobs.append((s.st_atime, s.st_size, e.path))
             total, freed = sum(b[1] for b in blobs), 0
             for when, size, path in sorted(blobs):
@@ -249,13 +270,24 @@ class Store:
             os.close(fd)
 
 
+def copy(src, to):
+    """The same bytes in a file of its own. Where the file system can share blocks between files it costs nothing."""
+    with open(src, "rb") as a, open(to, "wb") as b:
+        try:
+            fcntl.ioctl(b.fileno(), FICLONE, a.fileno())
+            return
+        except OSError:
+            pass
+    shutil.copyfile(src, to)
+
+
 def link_or_copy(src, to):
     try:
         os.link(src, to)
     except OSError as e:
         if e.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK, errno.EOPNOTSUPP):
             raise
-        shutil.copyfile(src, to)
+        copy(src, to)
         shutil.copystat(src, to)
 
 
