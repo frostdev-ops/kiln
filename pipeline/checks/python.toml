@@ -337,7 +337,7 @@ why      = "the registry generator and its checks: {name}"
 
 [check.py-release]
 discover = ["tools/release/test_*.py", "!tools/release/test_resume.py", "!tools/release/test_linux_release.py",
-            "!tools/release/test_mcp_health.py", "!tools/release/test_release_locks.py"]
+            "!tools/release/test_release_locks.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
 src      = ["*", "agent/**", "crates/**", "docs/kiln/**", "gpl/**", "launcher/src/**", "launcher/src-tauri/**", "licenses/**",
             "managed/**", "mods/Kiln.Admin/**", "mods/samples/**", "native/CMakeLists.txt", "native/cmake/**", "native/core/**",
@@ -351,12 +351,12 @@ owner    = "release"
 protects = "the release tools"
 why      = "the release tools: {name}"
 
-# Opens rpm files with 7z.
+# Opens rpm files with 7z, one of them packed with zstd: the 7z of many machines cannot. Say --has 7z-with-zstd where it can.
 [check.py-release-linux]
 discover = ["tools/release/test_linux_release.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
-src      = ["VERSION", "tools/**", "launcher/src-tauri/**", "mods/samples/**", "runner/**", "schema/fixtures/save-backup/**"]
-needs    = ["python3.14", "git", "7z"]
+src      = ["VERSION", "LICENSE", "tools/**", "launcher/src-tauri/**", "mods/samples/**", "schema/fixtures/save-backup/**"]
+needs    = ["python3.14", "git", "7z", "7z-with-zstd"]
 tier     = "nightly"
 class    = "pure"
 limit_s  = 900
@@ -364,20 +364,6 @@ est_s    = 28
 owner    = "release"
 protects = "the Linux packages' check"
 why      = "the Linux packages' check: {name}"
-
-# Reads folder names out of shell commands: a name that a shell has to quote (a step's own folder has a ~) is another text.
-[check.py-release-mcp-health]
-discover = ["tools/release/test_mcp_health.py"]
-run      = "pipeline/run/python-test.py --python python3.14 --git --short-tmp {path}"
-src      = ["VERSION", "tools/docs-site/*", "tools/release/**", "launcher/src-tauri/*"]
-needs    = ["python3.14", "git"]
-tier     = "nightly"
-class    = "pure"
-limit_s  = 900
-est_s    = 40
-owner    = "release"
-protects = "the hosted MCP's health check"
-why      = "the hosted MCP's health check: {name}"
 
 # Builds a one-file crate.
 [check.py-release-locks]
