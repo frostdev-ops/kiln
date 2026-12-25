@@ -4,7 +4,12 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import unittest
+from unittest import mock
 
+import lay
+from formats import PipeError
 from tests.made_up_door import SeveralMachines
 
 from . import made_up
@@ -37,6 +42,29 @@ run = "run/red.sh"
 why = "never green"
 kind = "check"
 '''
+
+
+class FullDisk(unittest.TestCase):
+    def test_it_says_which_and_the_next_one_goes_on(self):
+        with tempfile.TemporaryDirectory() as home:
+            to, blob = f"{home}/to", f"{home}/blob"
+            with open(blob, "w", encoding="utf-8") as f:
+                f.write("new\n")
+            store = mock.Mock(get=lambda sha: blob, try_lock=lambda *_: os.open(blob, os.O_RDONLY))
+            results = [{"step": "one", "outputs": [{"path": p, "sha256": "0" * 64, "mode": "644"} for p in ("a", "b/c")]}]
+            copy = lay.stores.copy
+
+            def full(src, tmp):
+                copy(src, tmp)
+                if os.path.exists(f"{to}/a"):  # the first one still had room
+                    raise OSError(28, "No space left on device")
+            with mock.patch.object(lay.stores, "copy", full), self.assertRaises(PipeError) as e:
+                lay.lay(store, results, to, {})
+            self.assertEqual("INFRA", e.exception.verdict)
+            self.assertIn(f"the disk of {to} is full", str(e.exception))
+            self.assertEqual((False, ["a", "b/c"]), (lay.note(to)["done"], lay.note(to)["files"]))
+            self.assertEqual((2, 8), lay.lay(store, results, to, {}))
+            self.assertEqual((True, [".pipe-get.json", "a", "b"]), (lay.note(to)["done"], sorted(os.listdir(to))))
 
 
 class Get(made_up.MadeUp):

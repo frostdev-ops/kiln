@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """pipe get: a target's results in a folder of the caller's, as files that are the caller's own. What else lies in that folder stays."""
+import errno
 import json
 import os
 import time
@@ -57,6 +58,10 @@ def lay(store, results, to, about):
             size += _put(store, o, f"{to}/{p}", f"{to}/{TMP}")
         _note(to, list(want), about, done=True)
         return len(want), size
+    except OSError as e:
+        if e.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise stores.disk_full(e, to) from e
+        raise
     finally:
         os.close(lock)
 
