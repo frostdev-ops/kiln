@@ -187,6 +187,20 @@ class Link(unittest.TestCase):
             self.assertEqual([("rustcAAAAAA", 0), ("rustcBBBBBB", 0)], [(p.communicate(timeout=30)[0], p.returncode) for p in running])
 
 
+class Checks(unittest.TestCase):
+    def test_the_engine_takes_the_checks_file_and_finds_all_it_names(self):
+        """A fault in one step file stops every `pipe` command, whatever it was asked for."""
+        sys.path.insert(1, str(REPO / "tools/pipe"))
+        import graph
+        name = "pipeline/checks/image.toml"
+        files = {os.path.relpath(os.path.join(b, n), REPO): "100755" if os.access(os.path.join(b, n), os.X_OK) else "100644"
+                 for d in ("pipeline", "tools/pipe", "tools/release") for b, _, names in os.walk(REPO / d) for n in names}
+        d = graph.parse({"pipeline/steps.toml": 'schema = 1\n[settings]\nunnamed_paths = "off"\n', name: (REPO / name).read_text()})
+        steps = graph.expand(d, files, {}, lambda p: (REPO / p).read_text()).steps
+        self.assertEqual({"image-known", "bench", *(f"image-tests/{t.stem}" for t in (IMAGE / "tests").glob("test_*.py"))}, set(steps))
+        self.assertEqual([], [(n, s.problem) for n, s in steps.items() if s.problem])
+
+
 class Script(unittest.TestCase):
     def test_a_machine_without_the_image_does_not_look_as_if_the_tests_had_run(self):
         with tempfile.TemporaryDirectory() as tmp:
