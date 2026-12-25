@@ -1691,6 +1691,62 @@ void test_play_held() {
     gi::unsubscribe(play);
 }
 
+// v5 held_in_game (since 1.0, GameInput.IsHeldInGame): what the game goes on with: the keys, every mod's presses and
+// holds, less what is released
+void test_held_in_game() {
+    bound_play();
+    g_done = Done{};
+    uint32_t held = 0xffffffffu;
+    const auto read = [&] {
+        held = 0xffffffffu;
+        return gi::held_in_game(client(), &held);
+    };
+    check(gi::held_in_game(client(), nullptr) == KILN_ERR_INVALID_ARGUMENT, "in game: out NULL");
+    check(read() == KILN_OK && held == 0, "in game: nothing before a sample", hex(held));
+    g_game->set_digital(B(30));  // the player's own block
+    visit();
+    check(read() == KILN_OK && held == A(BL), "in game: the keys alone with nobody subscribed", hex(held));
+    const KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    g_game->set_digital(B(30));
+    visit();
+    check(read() == KILN_OK && held == (A(BL) | A(P)), "in game: a play's hold with the keys", hex(held));
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    check(s.held == A(BL), "in game: the sample stays the keys' alone", hex(s.held));
+    Seen seen;
+    seen.release = A(BL);
+    KilnHandle sub = 0;
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &sub);
+    g_game->set_digital(B(30));
+    visit();
+    check(read() == KILN_OK && held == A(P), "in game: a released key is not held for the game", hex(held));
+    seen.release = 0;
+    seen.press = A(JU);
+    g_game->set_digital(0);
+    visit();
+    check(read() == KILN_OK && held == (A(P) | A(JU)), "in game: a handler's press", hex(held));
+    gi::publish_gate({true, true, 5, false, true});  // the map: nothing of Kiln's is written
+    g_game->set_digital(0);
+    visit();
+    check(read() == KILN_OK && held == 0, "in game: a closed gate leaves the keys alone", hex(held));
+    gi::publish_gate(kOpen);
+    gi::unsubscribe(sub);
+    g_game->set_digital(B(30));
+    visit();
+    advance_ms(300);
+    check(read() == KILN_OK && held == 0, "in game: stale after 250 ms", hex(held));
+    g_game->set_digital(B(30));
+    visit();
+    gi::session_ended(3);
+    check(read() == KILN_OK && held == 0, "in game: gone with the client world", hex(held));
+    const gi::Env server{false, true, 3, &alive};
+    held = 7;
+    check(gi::held_in_game(server, &held) == KILN_ERR_UNAVAILABLE && held == 0, "in game: a server has none");
+    gi::unsubscribe(play);
+}
+
 void test_play_stick() {
     bound_play();
     g_done = Done{};
@@ -2816,6 +2872,7 @@ int main() {
     test_play_press();
     test_play_hold();
     test_play_held();
+    test_held_in_game();
     test_play_stick();
     test_play_select();
     test_play_ammo();

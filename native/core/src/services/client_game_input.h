@@ -244,6 +244,8 @@ KilnResult play_step(const Env& env, KilnHandle play, const KilnGameInputStep* s
                      KilnGameInputResult* out_now);
 // v4: the actions the play keeps down as of its last sample (its channels; kiln_client_game_input.h play_held).
 KilnResult play_held(const Env& env, KilnHandle play, uint32_t* out_down);
+// v5: the actions down in the input the game goes on with at the newest step (kiln_client_game_input.h held_in_game).
+KilnResult held_in_game(const Env& env, uint32_t* out_held);
 // A play's done callback under a structured-exception guard (the service's; nullptr: called directly, the host tests):
 // false when it faulted (that play ends without further calls).
 using DoneGuard = bool (*)(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user);

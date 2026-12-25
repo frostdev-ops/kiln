@@ -126,7 +126,9 @@ public sealed class Combo : Mod
 
 Read back what you played (since 0.2.0-dev.33.23): `p.IsHeld(action)` is this player's own steps only, from the first
 sample of a step to its up sample. `GameInput.IsHeld(action)` is the game's own sample of the keys, taken before any
-play's input is written, so a play's holds are never in it: `p.IsHeld(action) || GameInput.IsHeld(action)` covers both.
+play's input is written, so a play's holds are never in it: `p.IsHeld(action) || GameInput.IsHeld(action)` is the keys or
+this player, and no other mod. For "is the game getting this action, whoever presses it" ask
+`GameInput.IsHeldInGame(action)` (since 1.0).
 `GameInput.HotbarSlot` is the game's own selection, the number a server reads as `HotbarIndex`: what `SelectSlot`,
 `StepSlot`, the slot keys and the wheel change. Both are cheap, any thread, and never throw.
 

@@ -153,7 +153,7 @@ extern "C" {
 #endif
 
 #define KILN_CLIENT_GAME_INPUT_SERVICE "kiln.client.game_input"
-#define KILN_CLIENT_GAME_INPUT_VERSION 4u
+#define KILN_CLIENT_GAME_INPUT_VERSION 5u
 
 /* A sample older than this (at last) is STALE: about 15 client steps at 60 Hz. */
 #define KILN_GAME_INPUT_FRESH_NS 250000000ull
@@ -378,6 +378,13 @@ typedef struct KilnClientGameInputApi {
      * play's are not in it. Any thread, also from inside done or a subscriber. *out_down is 0 on every error:
      * INVALID_ARGUMENT: out_down NULL; NOT_FOUND: not a play (or ended); UNAVAILABLE: the row client.game_input is off. */
     KilnResult(KILN_CALL* play_held)(KilnHandle play, uint32_t* out_down);
+    /* v5 (since 1.0; Kiln.Client GameInput.IsHeldInGame): the actions down in the input the game goes on with at the
+     * newest step into *out_held (bit 1u << KILN_GAME_ACTION_*): the keys as the player holds them, plus every
+     * subscriber's, repeat's and play's presses and holds, less what a release or a hold takes away. A step whose writes
+     * did not go through counts as the keys alone. 0 without a sample of the live client world within
+     * KILN_GAME_INPUT_FRESH_NS. Any thread. Like last, the first call installs the hooks. INVALID_ARGUMENT: out_held
+     * NULL; UNAVAILABLE: the row client.game_input is off. */
+    KilnResult(KILN_CALL* held_in_game)(uint32_t* out_held);
 } KilnClientGameInputApi;
 
 #ifdef __cplusplus
@@ -388,9 +395,9 @@ static_assert(sizeof(KilnGameInputSample) == 72, "KilnGameInputSample is 72 byte
 static_assert(offsetof(KilnGameInputSample, held_kind) == 32 && offsetof(KilnGameInputSample, digital) == 48 &&
                   offsetof(KilnGameInputSample, sequence) == 56 && offsetof(KilnGameInputSample, age_ns) == 64,
               "KilnGameInputSample layout");
-static_assert(sizeof(KilnClientGameInputApi) == 80, "KilnClientGameInputApi is 80 bytes");
+static_assert(sizeof(KilnClientGameInputApi) == 88, "KilnClientGameInputApi is 88 bytes");
 static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64 &&
-                  offsetof(KilnClientGameInputApi, play_held) == 72,
+                  offsetof(KilnClientGameInputApi, play_held) == 72 && offsetof(KilnClientGameInputApi, held_in_game) == 80,
               "KilnClientGameInputApi layout");
 static_assert(sizeof(KilnGameInputHold) == 16, "KilnGameInputHold is 16 bytes");
 static_assert(sizeof(KilnGameInputStep) == 32, "KilnGameInputStep is 32 bytes");
@@ -401,9 +408,9 @@ _Static_assert(sizeof(KilnGameInputSample) == 72, "KilnGameInputSample is 72 byt
 _Static_assert(offsetof(KilnGameInputSample, held_kind) == 32 && offsetof(KilnGameInputSample, digital) == 48 &&
                    offsetof(KilnGameInputSample, sequence) == 56 && offsetof(KilnGameInputSample, age_ns) == 64,
                "KilnGameInputSample layout");
-_Static_assert(sizeof(KilnClientGameInputApi) == 80, "KilnClientGameInputApi is 80 bytes");
+_Static_assert(sizeof(KilnClientGameInputApi) == 88, "KilnClientGameInputApi is 88 bytes");
 _Static_assert(offsetof(KilnClientGameInputApi, hold) == 40 && offsetof(KilnClientGameInputApi, play_step) == 64 &&
-                   offsetof(KilnClientGameInputApi, play_held) == 72,
+                   offsetof(KilnClientGameInputApi, play_held) == 72 && offsetof(KilnClientGameInputApi, held_in_game) == 80,
                "KilnClientGameInputApi layout");
 _Static_assert(sizeof(KilnGameInputHold) == 16, "KilnGameInputHold is 16 bytes");
 _Static_assert(sizeof(KilnGameInputStep) == 32, "KilnGameInputStep is 32 bytes");
