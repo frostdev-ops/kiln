@@ -92,6 +92,22 @@
       "constants": [
         "items/loot.ctx_knowledge"
       ]
+    },
+    "items.salvage": {
+      "requires": [
+        "types.systems"
+      ],
+      "symbols": [
+        "GetComponent",
+        "items/JobStorage"
+      ],
+      "constants": [
+        "world.storage",
+        "gameplay/pi.item.slot",
+        "gameplay/pi.item.version",
+        "gameplay/pi.item.type",
+        "gameplay/scpi.item"
+      ]
     }
   },
   "constants": {

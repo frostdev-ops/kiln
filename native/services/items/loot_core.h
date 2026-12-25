@@ -203,6 +203,7 @@ inline float at_radius(KilnRegisters& r) {
 }
 // items/AreaLootPullSite: the jbe after comiss that makes a drop fly to the player; with CF and ZF clear it is not taken
 // and the game picks the drop up at once.
+// kiln-game-value: not a game value: the x86 RFLAGS carry and zero bits
 constexpr uintptr_t kCarryFlag = 0x1, kZeroFlag = 0x40;  // x86 RFLAGS
 inline void at_pull(KilnRegisters& r) {
     if (t_site.instant) r.rflags &= ~(kCarryFlag | kZeroFlag);

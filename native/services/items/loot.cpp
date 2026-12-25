@@ -61,6 +61,7 @@ constexpr uint32_t kHashItemState = fnv("keen::ecs::ItemState");
 constexpr uint32_t kHashPlayerInput = fnv("keen::ecs::PlayerInput");
 constexpr uint32_t kHashOffer = fnv("keen::ecs::InteractionOfferRuntime");
 
+// kiln-game-value: keen::ecs::Inventory is 8 stacks, as items.cpp reads it; the component's size is checked before a read
 constexpr uint32_t kStacks = 8;        // keen::ecs::Inventory: 8 stacks of {u32 item, u32 count, u32 item entity}
 constexpr uint32_t kRowBytes = 16;     // kiln-game-value: kept: the search's row {u32 entity, f32 distance squared}, sigdb-pinned
 constexpr uint32_t kMaxPlayers = 1023;
@@ -252,6 +253,7 @@ struct Pass {
     Judge judge;
 };
 thread_local Pass t_pass;
+// kiln-game-value: not read from the game: only a first guess, replaced by what the radius site reads
 std::atomic<float> g_game_radius{3.5f};  // the game's usual radius, as the radius site last saw it
 
 void note_left(uint32_t player, const Left* lefts, size_t n) {
@@ -556,6 +558,7 @@ bool resolve_layout() {
     // PickupItemData's (older builds: PickupItem's) itemId and pickupAmount
     if (!pick("itemId", 4, &g_l.item) || !pick("pickupAmount", 2, &g_l.amount)) return false;
     if (!pick("level", 1, &g_l.level) || !pick("rarity", 1, &g_l.rarity)) g_l.level = g_l.rarity = 0;
+    // kiln-game-value: not a game value: the size of a u32 the type data is checked against
     if (ge::field(t, "keen::ecs::ItemState", "itemId", &at, &size) && size == 4) {
         g_l.state_item = static_cast<uint32_t>(at);
         if (ge::field(t, "keen::ecs::ItemState", "itemRarityUi", &at, &size) && size == 1) {
@@ -567,6 +570,7 @@ bool resolve_layout() {
     uint32_t settings_size = 0, flags_size = 0;
     const int64_t bit = ge::value(t, "keen::ecs::PlayerSettingFlags", "AutoCollectLooseLoot");
     if (ge::field(t, "keen::ecs::PlayerInput", "fromClientSettings", &settings, &settings_size) &&
+        // kiln-game-value: not a game value: the size of the u16 flags the type data is checked against
         ge::field(t, "keen::ecs::PlayerClientSettings", "flags", &flags, &flags_size) && flags_size == 2 && bit >= 0 && bit < 16) {
         g_l.input_flags = static_cast<uint32_t>(settings + flags);
         g_l.input_size = g_l.input_flags + 2;

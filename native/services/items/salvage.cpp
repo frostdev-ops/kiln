@@ -38,8 +38,11 @@ constexpr uint32_t kHashInput = fnv("keen::ecs::PlayerInput");
 constexpr uint32_t kHashConsumed = fnv("keen::ecs::ServerConsumedPlayerInput");
 constexpr uint32_t kHashInventory = fnv("keen::ecs::Inventory");
 
+// kiln-game-value: keen::ecs::Inventory is 8 stacks, as items.cpp reads it; the component's size is checked before a read
 constexpr uint32_t kStacks = 8;          // keen::ecs::Inventory: 8 stacks of {u32 item, u32 count, u32 item entity}
+// kiln-game-value: not used to read the game: the sigdb captures (gameplay/pi.item.*) are checked against this shape and salvage is off if they differ
 constexpr int64_t kVersionAt = 0x10;     // in the item action: after the two InventorySlotIds (checked against sigdb)
+// kiln-game-value: as kVersionAt: what the sigdb captures are checked against
 constexpr int64_t kTypeAt = 0x14;        // then the action's type byte (checked against sigdb)
 constexpr uint32_t kActionSize = 24;     // the whole item action
 constexpr uint32_t kFreshVersion = 0x40000000u;  // flipped into the version so the game sees a new request
