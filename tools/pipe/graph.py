@@ -758,7 +758,7 @@ def declared(tree):
              if p == STEPS_FILE or (CHECKS.fullmatch(p) and p not in NOT_ENTRIES)}
     if STEPS_FILE not in texts:
         raise PipeError(f"{tree.repo} has no {STEPS_FILE}: this is not a repository pipe knows")
-    version = release.newest(tree.files)
+    version = release.newest(tree.files) or tree.version()   # before the first data file VERSION says what is worked on: 0.2.0-dev, 1.0.0
     return only_for(parse(texts), version) if version else parse(texts)
 
 
