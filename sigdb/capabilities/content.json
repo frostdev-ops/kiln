@@ -1237,7 +1237,7 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3719",
+        "native/services/content/gamedata_clones.cpp:3730",
         "native/services/content/gamedata_clones.cpp:2697-2722",
         "native/services/players/playerstate.cpp:1049-1055",
         "native/services/players/playerstate.cpp:1516",
@@ -1271,7 +1271,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3713-3718"
+          "at": "native/services/content/gamedata_clones.cpp:3724-3729"
         }
       ],
       "api": [
@@ -1487,15 +1487,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3713-3718"
+          "at": "native/services/content/gamedata_clones.cpp:3724-3729"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3708-3718",
-        "native/services/content/gamedata_clones.cpp:3708-3718"
+        "native/services/content/gamedata_clones.cpp:3719-3729",
+        "native/services/content/gamedata_clones.cpp:3719-3729"
       ],
       "confidence": "checked"
     },
@@ -1798,7 +1798,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3713-3718"
+          "at": "native/services/content/gamedata_clones.cpp:3724-3729"
         }
       ],
       "api": [

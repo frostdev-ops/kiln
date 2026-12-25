@@ -620,6 +620,10 @@ struct SkillNodeLists {
     uintptr_t in = 0, out = 0;
 };
 inline bool (*gd_skill_lists)(std::vector<SkillNodeLists>* out, std::string* why) = nullptr;
+// A buff clone's record in Kiln's copy of the buff collection gets its own copy of every list, as an item clone does (gd_own_lists):
+// false and which when a list cannot be copied near the record: that one stays its base's, whole. gamedata_packs.cpp installs it;
+// unset in a test without it (the clone keeps its base's lists then). Called from gamedata_clones.cpp register_buff; takes the store lock.
+inline bool (*gd_own_buff_lists)(uintptr_t record, std::string* err) = nullptr;
 // after every flush of the registry's slots (store_mutex held): the events lists the registry moved re-sorted, the buff mirror
 // following the game's records once there are buff clones (kiln.gamedata's after_changes, without its pack bookkeeping).
 void gd_section_written();
