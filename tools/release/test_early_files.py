@@ -535,6 +535,7 @@ exec {self.d}/bin/ssh "$@"
         subprocess.run(["bash", "-c", "git init -q; git add -A; git -c user.name=t -c user.email=t@example.invalid commit -qm x"], cwd=self.repo, check=True)
 
     PLAYS = "sleep() { command sleep 0.2; }"   # its looks for a game, in less time
+    NO_SCOPE = "remote-build: systemd gives no scope here, so a game does not stop the checks on this PC"   # so it is on a machine without a login session
 
     def remote_build(self, before_end="", old_way="", before_lines="", **more):
         """The part of remote-build.sh that lib/remote-early.sh is for. The build has ended when the file `built` is there."""
@@ -583,7 +584,7 @@ exec {self.d}/bin/ssh "$@"
         put(f"{self.d}/built", b"")
         out = p.communicate(timeout=90)[0]
         self.assertEqual(0, p.returncode, out + self.log())
-        return out.splitlines()
+        return [x for x in out.splitlines() if x != self.NO_SCOPE]
 
     def read(self, name):
         with open(f"{self.pc}/{name}", encoding="utf-8") as f:
@@ -690,7 +691,7 @@ exec {self.d}/bin/ssh "$@"
 
     def test_a_disk_that_takes_nothing(self):
         put(f"{self.d}/path/mkdir", b'#!/bin/sh\n[ -e "$2" ] || case "$*" in */lists*) echo no space >&2; exit 1;; esac\nexec /bin/mkdir "$@"\n', 0o755)
-        self.assertEqual(["no space", "not early"], [x for x in self.said(self.remote_build()) if "systemd" not in x])
+        self.assertEqual(["no space", "not early"], self.said(self.remote_build()))
 
     def test_a_release_that_is_killed_without_a_word(self):
         self.steps(pc_scan="sleep 40")
