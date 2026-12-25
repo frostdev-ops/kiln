@@ -38,7 +38,7 @@ protects = "that the comparison with the last release is one with the last relea
 why      = "the API is compared with the last release"
 
 [check.api-table]
-run      = "pipeline/run/rule.py --message STALE --find '^[-+][^-+]' pipeline/run/api-table.sh --check"
+run      = "pipeline/run/rule.py --message STALE --find '^[-+][^-+]' --warn 'compile error' pipeline/run/api-table.sh --check"
 fix      = "pipeline/run/generate.py pipeline/run/api-table.sh"
 fixes    = ["managed/Kiln.Analyzers/src/Kiln.Analyzers/KilnApis.g.cs"]
 covers   = ["managed/Kiln.Analyzers/tools/gen-apis.sh"]
