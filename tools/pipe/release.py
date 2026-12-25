@@ -314,6 +314,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "kiln.github": (str, "OWNER/NAME of the repository that has the releases"),
     "build.start": (str, "command that builds the release $VERSION from the checkout it is started in, if its folder is not there yet"),
     "build.to": (str, "folder in which a build leaves VERSION/{release,image,symbols,relay}"),
+    "build.catalog": (str, "folder with the catalog of the game's data (client.json, server.json), where `kiln catalog build` writes it: the samples are compiled with it"),
     "build.runs": (list, "more folders with runs that count: where the door keeps those of other machines"),
     "sign.updater": (str, "the updater's key; its password is in the same name with .password"),
     "sign.kept": (str, "folder that keeps every signed file, so that the same bytes are signed once; else <state>/signed-files"),

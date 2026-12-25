@@ -90,6 +90,7 @@ case $1 in
     [[ -z $others ]] || { echo "release-sdk: ${others//$'\n'/, } is built with the Kiln.Sdk package, which no sample was so far: pack it with -t:KilnPack here (tools/release/release.sh does)" >&2; exit 1; }
     printf '%s\n' "$src"/mods/samples/*/*.csproj >"$work/projects.txt"
     { echo '<Solution>'; sed 's|.*|  <Project Path="&" />|' "$work/projects.txt"; echo '</Solution>'; } >"$work/samples.slnx"
+    export KILN_CATALOG=$PIPE_DEP/game-catalog/catalog   # Kiln.GameIds makes the game's ids out of it
     UseSharedCompilation=true dotnet build "$work/samples.slnx" -c Release --artifacts-path "$KILN_OUT/dotnet" -v q -nologo -nodeReuse:false
     # each project's own output folder: not `-o`, which every project that it references would write to as well
     dotnet msbuild tools/release/lib/sample-outdirs.proj -nologo -t:Show -p:KilnSampleList="$work/projects.txt" -p:ArtifactsPath="$KILN_OUT/dotnet" |

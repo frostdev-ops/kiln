@@ -17,6 +17,7 @@ github = "example/kiln"
 [build]                                # where a release comes from when nobody gives its folders
 start = "make-release-elsewhere $VERSION"        # started in the checkout; done when build.to/VERSION/{release,image,symbols,relay} are there
 to    = "~/kiln-releases/built"
+catalog = "~/.local/share/kiln/catalog"          # client.json and server.json, which `kiln catalog build` writes: the samples are compiled with them
 runs  = ["~/runs-of-other-machines"]   # their answers count too: no folder is released that no whole green run of release-checks saw
 
 [sign]                                 # only the machine with the keys signs; it answers the steps of `pipe run release`, wherever they run

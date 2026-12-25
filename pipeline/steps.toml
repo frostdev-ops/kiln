@@ -1060,7 +1060,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
            "tools/release/**", "tools/typegen/**", "tools/package/**", "tools/impact/**", "native/core/abi/**", "runtime/locales/en.json",
            "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*.png",
            "launcher/src-tauri/icons/128x128.png"]
-deps    = ["fetch-pack-nuget"]
+deps    = ["fetch-pack-nuget", "game-catalog"]
 kind    = "build"
 out     = ["release/samples/*.zip"]
 cores   = 8
@@ -1071,6 +1071,7 @@ why     = "every sample mod, ready to install"
 [step.library-check]
 like    = "samples"
 run     = "pipeline/run/release-sdk.sh library-check"
+deps    = ["fetch-pack-nuget"]
 out     = ["unsigned/*", "rest/**"]
 env     = ["KILN_RELEASE_VERSION"]
 stamp   = true
@@ -1132,6 +1133,14 @@ ram_gb  = 1
 limit_s = 120
 est_s   = 5
 why     = "the site's wiki and list of known problems, for the assistant's data"
+
+[step.game-catalog]
+like    = "site-pages"
+run     = "pipeline/run/game-catalog.py"
+verify  = "pipeline/run/game-catalog.py --verify"
+out     = ["catalog/*.json"]
+protects = "that the samples with the game's ids are in a release"
+why     = "the catalog of the game's data, which the samples are compiled with"
 
 [step.programs-linux]
 run     = "pipeline/run/release-folder.sh programs"

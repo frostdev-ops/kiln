@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""deliver.py and site-pages.py: what a build leaves on the machine that publishes it, and what it takes from the site's clone."""
+"""deliver.py, site-pages.py and game-catalog.py: what a build leaves on the machine that publishes it, and what it takes from there."""
 import json
 import os
 import shutil
@@ -185,6 +185,29 @@ class Pages(Step):
         os.rename(f"{self.t}/upstream", f"{self.t}/away")
         self.step("site-pages.py", says="git fetch in site.repo", code=1)
         self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
+
+
+class Catalog(Step):
+    GOOD = '{"kind": "kiln.catalog", "counts": {"items": 7}, "generated": "today", "generator": "kiln"}'
+
+    def test_the_catalog_of_the_game(self):
+        self.private(state=f"{self.t}/state", build__catalog=f"{self.t}/catalog")
+        self.write("catalog/client.json", self.GOOD)
+        self.write("catalog/other.json", "not for a build")
+        self.step("game-catalog.py", says="build.catalog has no server.json", code=1)
+        self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
+        self.write("catalog/server.json", self.GOOD)
+        self.step("game-catalog.py", says="server.json: 7 items, written by kiln at today")
+        self.step("game-catalog.py", "--verify", says="client.json: 7 items")
+        self.assertEqual(["client.json", "server.json"], sorted(os.listdir(f"{self.t}/out/catalog")))
+        self.write("out/catalog/server.json", self.GOOD + " ")
+        self.step("game-catalog.py", "--verify", says="server.json is not the one in build.catalog", code=1)
+        for text in ("[]", "{", '{"kind": "kiln.catalog", "counts": {"items": 0}}', '{"kind": "x", "counts": {"items": 7}}'):
+            with self.subTest(text):
+                self.write("catalog/client.json", text)
+                self.step("game-catalog.py", says="client.json in build.catalog is no catalog of the game", code=1)
+        self.private(state=f"{self.t}/state")
+        self.step("game-catalog.py", says="has no build.catalog", code=1)
 
 
 if __name__ == "__main__":
