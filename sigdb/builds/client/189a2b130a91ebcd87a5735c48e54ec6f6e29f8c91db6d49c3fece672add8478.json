@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2815,
-    "constants": 2937,
-    "features": 579
+    "symbols": 2816,
+    "constants": 2939,
+    "features": 580
   },
   "features": {
     "abilities.attributes": true,
