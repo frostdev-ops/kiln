@@ -792,27 +792,28 @@ public sealed class RidersLabTestMod : Mod
         async Task Honest(string label, string template, EntityId by)
         {
             var at = await Spot();
-            var node = await Put(Plant("ripe") ? Container : template, at);
+            var node = await Put(template, at);
             await Steps(75);
             var before = Near(at);
-            var r = Harvesting.HitWith(node, new HarvestHit { By = by });
+            // planted: the answer is taken and no blow is sent, so the two disagree
+            var r = Plant("ripe") ? Harvesting.TargetOf(node) : Harvesting.HitWith(node, new HarvestHit { By = by });
             await Steps(100);
             var made = Made(at, before, node);
             var felled = Felled(node);
             var honest = r.Ok ? felled && made.Drops > 0 : r.Status == HarvestStatus.NotHarvestable && !felled && made.Drops == 0;
-            if (Plant("ripe")) honest = r.Ok;
             Check(honest, $"{label}: {r.Status}, fell {felled}, {made.Drops} dropped item(s) [{made.Names}]: the answer and the blow {(honest ? "agree" : "disagree")}");
         }
 
         async Task Refused(string label, string template, EntityId by, HarvestDrops drops)
         {
             var at = await Spot();
-            var node = await Put(Plant("ripe") ? TreeA : template, at);
+            var node = await Put(template, at);
             await Steps(75);
             if (!World.Exists(node)) throw new InvalidOperationException($"{label}: it did not stay in the world");
             var before = Near(at);
             var health = HealthOf(node);
             var r = Harvesting.HitWith(node, new HarvestHit { By = by, Drops = drops });
+            if (Plant("ripe")) Spawn.Destroy(node);  // planted: the node is gone though it was refused
             await Steps(50);
             var made = Made(at, before, node);
             Check(r.Status == HarvestStatus.NotHarvestable && !Felled(node),
