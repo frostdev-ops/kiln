@@ -1257,7 +1257,7 @@ public sealed class RidersLabTestMod : Mod
                 ? Events.On<EntityHurtEvent>(e =>
                 {
                     if (phase >= 0 && Ours(e.Target, e.Attacker))
-                        shown.Add((phase, e.Attacker.Value, e.ProgramId, $"part {(e.Target == e.RootTarget ? "body" : e.RootTarget.Value.ToString())}, flags {e.Flags}", e.Amount, e.Step, e.ImpactId));
+                        shown.Add((phase, e.Attacker.Value, e.ProgramId, $"part {(e.Part.IsNone ? "body" : e.Part.Value.ToString())}, flags {e.Flags}", e.Amount, e.Step, e.ImpactId));
                 })
                 : null;
             await Steps(5);
