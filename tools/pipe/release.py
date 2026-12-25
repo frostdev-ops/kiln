@@ -237,13 +237,16 @@ def place_faults(read, version, api):
     short = version.split("-", 1)[-1]
     q = re.escape
     both = f"{version}, API {api}"
+    # As api_index.py has it (unshipped_api): the line about the release's form stands there only while no release has this API number. A patch
+    # that keeps the number of the release before has no such line, and nothing in it that would be "upcoming" for that reason.
+    known = any(row.split("\t")[-1] == api for row in (read("managed/api-history.tsv") or "").splitlines())
     wanted = [  # (file, pattern, what is looked for, what it must say)
         (f"{refs}/versions.md", rf"^\*\*Current:\*\* Kiln {q(version)}, mod API {q(api)}, MDK packs {q(version)}\.$", "the **Current:** line", both),
         (f"{refs}/versions.md", rf"^\| {q(short)} \| {q(api)} \|", "the table's newest row", f"{short}, API {api}"),
         (f"{refs}/setup.md", rf"full MDK pack version: `{q(version)}` for this release", "the MDK pack version", version),
         (f"{refs}/setup.md", rf'<Project Sdk="Kiln\.Sdk/{q(version)}">', "the project's Sdk", version),
         (f"{refs}/setup.md", rf"\(`{q(api)}`\)", "the API number", api),
-        (f"{refs}/api-index/INDEX.md", rf"^- This copy is the release form for mod API {q(api)} ",
+        (f"{refs}/api-index/INDEX.md", rf"^# .*\(mod API {q(api)}\)$" if known else rf"^- This copy is the release form for mod API {q(api)} ",
          "the API index (python3 -I tools/docs-site/api_index.py --release-api NUMBER; the new entries are \"upcoming\" without it)", api),
         *((path, pattern.replace("@", q(api)), "the API number", api) for path, pattern in API_PLACES),
     ]

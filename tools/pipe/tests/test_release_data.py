@@ -129,6 +129,16 @@ class Places(unittest.TestCase):
                 self.assertIn(path, {p for p, _ in release.place_faults(stale.get, V, API)})
                 self.assertIn(path, {p for p, _ in release.place_faults({**self.files, path: None}.get, V, API)})
 
+    def test_a_patch_that_keeps_the_api_number(self):
+        """0.2.0-dev.33.35 kept 0.2.79, which 33.34 had shipped: api_index.py writes no line about a release's form then, and the engine built nothing."""
+        path, ledger = "agent/skills/kiln-modding/references/api-index/INDEX.md", "managed/api-history.tsv"
+        row = "kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Api\tKiln.X\t0.2.0-dev.33.33\t"
+        said = lambda index, api: [p for p, _ in release.place_faults({**self.files, path: index, ledger: row + api + "\n"}.get, V, API)]  # noqa: E731
+        plain = f"# Kiln mod API index (mod API {API})\n- More.\n"
+        self.assertEqual([], said(plain, API))
+        self.assertEqual([path], said(plain, "0.2.78"), "a new number: the entries it brings must not stay \"upcoming\"")
+        self.assertEqual([path], said(plain.replace(API, "0.2.78"), API), "an index of another API")
+
     def test_the_one_that_stopped_a_release_at_publishing(self):
         """0.2.0-dev.33.33 was built with setup.md still naming the API number before. The check needs the commit alone, so it can say so before the build."""
         path = "agent/skills/kiln-modding/references/setup.md"
