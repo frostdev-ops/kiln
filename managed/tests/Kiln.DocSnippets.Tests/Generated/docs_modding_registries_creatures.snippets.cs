@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_creatures_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 138 "docs/kiln/modding/registries/creatures.md"
+#line 140 "docs/kiln/modding/registries/creatures.md"
 registry.Alter(stage =>
 {
     var vukah = stage.Creatures["game:enemy_vukah_melee"];

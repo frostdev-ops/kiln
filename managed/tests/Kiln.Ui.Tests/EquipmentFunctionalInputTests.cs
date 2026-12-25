@@ -26,8 +26,8 @@ public sealed unsafe class EquipmentFunctionalInputTests : IDisposable
     private readonly EquipmentInputMonitor _monitor = new();
     private readonly EquipmentView _body = new();
     private readonly UiDraw _ui = new() { Frame = new UiNative.Frame { Width = 1280, Height = 720, Capturing = 1, DpiScale = 1 } };
-    private readonly EquipmentLayout _layout = EquipmentLayout.Create(1280, 720, 120, 1, 20, 2);
-    private readonly Action<UiDraw, EquipmentLayout, Hit, bool, bool, bool, Func<bool>> _input;
+    private readonly EquipmentPageLayout _layout = EquipmentPageLayout.Create(1280, 720, 120, 1, 20, 2);
+    private readonly Action<UiDraw, EquipmentPageLayout, Hit, bool, bool, bool, Func<bool>> _input;
     private EquipmentSheet _sheet = new(4, 1,
         [new("one:ring", "Ring", "Rings", new(11), default, 0, 0), new("two:ring", "Ring", "Rings", new(11), default, 0, 0)],
         [new(new(42), 1, 0, 3), new(new(42), 1, 0, 3)], ItemsStatus.Done);
@@ -52,7 +52,7 @@ public sealed unsafe class EquipmentFunctionalInputTests : IDisposable
         _body.SubmitMove = (_, _, _, _) => { _requests++; return true; };
         _body.Bind(_sheet);
         _input = typeof(EquipmentView).GetMethod("Input", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .CreateDelegate<Action<UiDraw, EquipmentLayout, Hit, bool, bool, bool, Func<bool>>>(_body);
+            .CreateDelegate<Action<UiDraw, EquipmentPageLayout, Hit, bool, bool, bool, Func<bool>>>(_body);
     }
 
     public void Dispose()

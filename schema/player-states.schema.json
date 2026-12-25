@@ -41,12 +41,13 @@
         "blendIn": {
           "type": "number",
           "minimum": 0,
-          "description": "Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's. Known to work from 0 to 5; longer blends warn."
+          "description": "Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's; 0 with \"sync\": true. Known to work from 0 to 5; longer blends warn."
         },
         "kind": { "const": "pose", "description": "A whole-body pose; like must name a supported state in SM_Main." },
         "loop": { "type": "boolean", "description": "Default: true for kind \"pose\", otherwise the clip's own loop flag. false on a pose: it plays once and stays at its last frame until the mod releases it, placed by the server's clock as with timed (since 0.2.0-dev.33.28)." },
         "timed": { "type": "boolean", "description": "On a pose: the server's clock says where in its clip it is, so it is at the same place on every screen, also for a player who comes near later. Always so with \"loop\": false. Such a pose has no speed. Since 0.2.0-dev.33.28." },
-        "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Play rate of the clip (the clip node's raw speed multiplier). Default: the neighbour's (1 in the game's nodes)." }
+        "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Play rate of the clip (the clip node's raw speed multiplier). Default: the neighbour's (1 in the game's nodes)." },
+        "sync": { "type": "boolean", "description": "On a pose: true takes over the place in the stride, so it begins as far through its clip as the pose before it was through its own. While two poses are faded neither moves on, so it has no fade unless blendIn gives it one; blend gaits that change while the body runs by a number. Not with \"timed\" or \"loop\": false, whose place in the clip comes from the server's clock. Since 0.2.0-dev.33.31." }
       },
       "if": {
         "required": ["kind", "loop"],
@@ -68,6 +69,21 @@
           "else": { "required": ["clip"] }
         },
         { "if": { "required": ["timed"] }, "then": { "required": ["kind"] } },
+        { "if": { "required": ["sync"] }, "then": { "required": ["kind"] } },
+        {
+          "if": {
+            "required": ["kind"],
+            "anyOf": [
+              { "required": ["loop"], "properties": { "loop": { "const": false } } },
+              { "required": ["timed"], "properties": { "timed": { "const": true } } }
+            ]
+          },
+          "then": {
+            "properties": {
+              "sync": { "const": false, "x-kiln-message": "a pose placed by the server's clock has its place in its clip from the clock: it can't also begin in the stride" }
+            }
+          }
+        },
         {
           "if": {
             "required": ["kind"],

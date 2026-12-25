@@ -89,6 +89,25 @@ public sealed class ProtectedTeleportTests
         Assert.Equal(TripStep.Wait, k.Step(View(t + 3, null, present: false)));  // ended: nothing more
     }
 
+    // The ground must hold for about half a second, also on a server that makes 60 steps a second.
+    [Fact]
+    public void AtSixtyStepsASecondTheGroundStillHoldsForNearlyHalfASecond()
+    {
+        var k = Moving(client: false);
+        var restored = double.NaN;
+        for (var t = 0.2; t < 1.5 && double.IsNaN(restored); t += 1.0 / 60)
+            if (k.Step(View(t, Server(6, ready: true))).Action == TripAction.Restore) restored = t;
+        Assert.InRange(restored - 0.2, 0.399, 0.42);
+        var from = restored + 0.1;
+        var settling = double.NaN;
+        for (var t = from; t < from + 1.5 && double.IsNaN(settling); t += 1.0 / 60)
+        {
+            k.Step(View(t, Server(6, protect: false), grounded: true));
+            if (k.Phase == ProtectedTripPhase.Settling) settling = t;
+        }
+        Assert.InRange(settling - from, 0.399, 0.42);
+    }
+
     [Fact]
     public void UnconfirmedProtectionRefusesAfterTheConfirmTimeoutWithTheMissingPartNamed()
     {

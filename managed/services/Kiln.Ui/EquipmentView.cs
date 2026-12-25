@@ -75,29 +75,29 @@ internal sealed partial class EquipmentView
         _note = "";
     }
 
-    internal void Move(int dx, int dy, EquipmentLayout l)
+    internal void Move(int dx, int dy, EquipmentPageLayout l)
     {
         _note = "";
         if (_choice >= 0)
-            _choice = EquipmentLayout.Step(_choice, _packCount, l.PackColumns, dx, dy);
+            _choice = EquipmentPageLayout.Step(_choice, _packCount, l.PackColumns, dx, dy);
         else
         {
-            var next = _start + EquipmentLayout.Step(_slot - _start, GroupSize, l.SlotColumns, dx, dy);
+            var next = _start + EquipmentPageLayout.Step(_slot - _start, GroupSize, l.SlotColumns, dx, dy);
             if (next != _slot) SelectSlot(next);
         }
     }
 
-    internal void Reveal(EquipmentLayout l)
+    internal void Reveal(EquipmentPageLayout l)
     {
-        _slotRow = EquipmentLayout.Reveal(_slotRow, _slot - _start, l.SlotColumns, l.SlotRows, GroupSize);
-        _packRow = EquipmentLayout.Reveal(_packRow, _choice, l.PackColumns, l.PackRows, _packCount);
+        _slotRow = EquipmentPageLayout.Reveal(_slotRow, _slot - _start, l.SlotColumns, l.SlotRows, GroupSize);
+        _packRow = EquipmentPageLayout.Reveal(_packRow, _choice, l.PackColumns, l.PackRows, _packCount);
     }
 
     internal enum Zone { None, Slot, Pack, GroupPrev, GroupNext, SlotPrev, SlotNext, PackPrev, PackNext, Action, ReturnArea, Close }
     internal readonly record struct Hit(Zone Area, int Index = -1);
     private Hit _origin;
     private bool _left, _right, _armed, _a;
-    private EquipmentLayout _layout;
+    private EquipmentPageLayout _layout;
     private bool _pad, _writable, _connected;
     private ulong _deviceFrame;
     internal EquipmentInputMonitor? Observer { get; set; }
@@ -134,7 +134,7 @@ internal sealed partial class EquipmentView
         return default;
     }
 
-    private void Page(bool pack, int direction, EquipmentLayout l)
+    private void Page(bool pack, int direction, EquipmentPageLayout l)
     {
         var step = pack ? l.PackColumns * l.PackRows : l.SlotColumns * l.SlotRows;
         if (pack && _packCount != 0)
@@ -143,7 +143,7 @@ internal sealed partial class EquipmentView
         _note = "";
     }
 
-    internal void Act(Hit start, Hit end, bool right, EquipmentLayout l, bool writable, Func<bool> canAct)
+    internal void Act(Hit start, Hit end, bool right, EquipmentPageLayout l, bool writable, Func<bool> canAct)
     {
         if (start.Area == Zone.None || (right && start != end)) return;
         if (start == end)
@@ -194,7 +194,7 @@ internal sealed partial class EquipmentView
         }
     }
 
-    private void Input(UiDraw ui, EquipmentLayout l, Hit hit, bool pad, bool active, bool writable, Func<bool> canAct)
+    private void Input(UiDraw ui, EquipmentPageLayout l, Hit hit, bool pad, bool active, bool writable, Func<bool> canAct)
     {
         var input = UiWidgets.Input;
         if (_layout != l || _pad != pad || _writable != writable || _connected != input.PadConnected ||

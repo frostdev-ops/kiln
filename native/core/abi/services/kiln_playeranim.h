@@ -79,6 +79,9 @@ typedef struct KilnPaState {
     uint32_t id;        /* FNV-1a-32 of guid: what the graph compares */
     uint8_t guid[16];   /* game byte order: UUIDv5 "<mod>:state:<name>" (BlockIds.Derive(mod, "state", name)) */
     KilnStr mod, name, like, machine, reason;  /* machine: the debug name of the machine it is in; reason: empty when live */
+    /* Since 0.2.0-dev.33.31. A caller built before it gives the smaller size and gets what that holds. */
+    uint32_t sync;     /* 1: a pose that begins as far through its clip as the pose before it (its "sync") */
+    uint32_t reserved; /* 0 */
 } KilnPaState;
 
 /* Qualified once on the server tick; every animation operation rechecks the entity. */

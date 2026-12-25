@@ -79,6 +79,8 @@ std::atomic<uint64_t> g_exports{0};
 std::atomic<uint64_t> g_pose_step{0};
 std::atomic<bool> g_hook_installed{false};
 std::atomic<bool> g_warned_rest_fallback{false};
+std::atomic<bool> g_logged_pose_resolve{false};
+std::atomic<bool> g_logged_first_export{false};
 std::atomic<bool> g_unloading{false};
 std::atomic<uint32_t> g_export_inflight{0};
 
@@ -104,6 +106,8 @@ void clear_all_state() {
     g_slot_faction.store(-1, std::memory_order_release);
     g_reg.clear();
     g_pose_index.clear();
+    g_logged_pose_resolve.store(false, std::memory_order_relaxed);
+    g_logged_first_export.store(false, std::memory_order_relaxed);
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
@@ -187,7 +191,13 @@ void on_export_joints_after(gf::creatures::exportJoints::AfterEvent& ev) {
     if (!res.ok()) return;
 
     if (g_reg.update_pose_mats(parent, t_mats[0].v, t_joints.size(), g_pose_step.load(std::memory_order_relaxed))) {
-        g_exports.fetch_add(1, std::memory_order_relaxed);
+        const uint64_t n = g_exports.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (!g_logged_first_export.load(std::memory_order_relaxed) &&
+            !g_logged_first_export.exchange(true, std::memory_order_relaxed)) {
+            KC_I("hit_shapes: live anim/ExportJoints active (parent=%u joints=%zu pose_joints=%llu exports=%llu)",
+                 parent, t_joints.size(), static_cast<unsigned long long>(pose_joint_count),
+                 static_cast<unsigned long long>(n));
+        }
     }
 }
 
@@ -444,8 +454,10 @@ void hit_shapes_pre() {
     std::unordered_map<uintptr_t, hs::PoseTarget> next_map;
     if (alive > 0 && g_sig.resolved && g_hash_anim_graph) {
         const uintptr_t anim_sys = g_api->singleton(w, kstr("AnimationGraphSystem"));
+        const auto reqs = g_reg.snapshot_requests();
+        uint32_t sample_parent = 0, sample_handle = 0;
+        uintptr_t sample_pose = 0;
         if (anim_sys) {
-            const auto reqs = g_reg.snapshot_requests();
             next_map.reserve(reqs.size());
             for (const auto& r : reqs) {
                 uint32_t comp_sz = 0;
@@ -453,8 +465,14 @@ void hit_shapes_pre() {
                 uint32_t handle = 0;
                 if (!comp || comp_sz < 4 || !seh_read(comp, &handle, 4) || !handle) continue;
                 const uintptr_t pose = resolve_pose_ptr(anim_sys, handle);
+                if (!sample_parent) sample_parent = r.parent, sample_handle = handle, sample_pose = pose;
                 if (pose) next_map.emplace(pose, hs::PoseTarget{r.parent, anim_sys, handle, r.joints});
             }
+        }
+        if (!next_map.empty() && !g_logged_pose_resolve.exchange(true, std::memory_order_relaxed)) {
+            KC_I("hit_shapes: resolved pose map (anim_sys=0x%llx tracked=%zu mapped=%zu sample parent=%u handle=0x%08x pose=0x%llx)",
+                 static_cast<unsigned long long>(anim_sys), reqs.size(), next_map.size(),
+                 sample_parent, sample_handle, static_cast<unsigned long long>(sample_pose));
         }
     }
     g_pose_index.rebuild(world_epoch, std::move(next_map), alive);

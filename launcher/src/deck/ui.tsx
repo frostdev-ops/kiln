@@ -67,13 +67,15 @@ export interface RowProps {
   autoFocus?: boolean;
   /** As a DeckButton's. */
   rest?: string;
+  /** Not ready for A yet, but still a stop for the cursor (aria-disabled: it shakes). */
+  parked?: boolean;
 }
 
 /** One line of a list: the whole row is the button. */
-export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, subCopy, rest: standsFor, ...rest }: RowProps) {
+export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, parked, dim, icon, autoFocus, subCopy, rest: standsFor, ...rest }: RowProps) {
   return (
     <button type="button" className={"deck-row" + (dim ? " dim" : "") + (lit === undefined ? "" : lit ? " lit" : " out")} onClick={onClick} onFocus={onFocus}
-      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-deck-autofocus={autoFocus ? "" : undefined} data-deck-rest={standsFor} aria-label={rest["aria-label"]}
+      disabled={disabled} aria-disabled={parked || undefined} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-deck-autofocus={autoFocus ? "" : undefined} data-deck-rest={standsFor} aria-label={rest["aria-label"]}
       data-menu-link={rest["data-menu-link"]}>
       {lit !== undefined && <span className="deck-flame" aria-hidden><i /></span>}
       {icon && <span className="deck-row-icon" aria-hidden>{icon}</span>}

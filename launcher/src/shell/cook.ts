@@ -3,11 +3,13 @@
 // the game starts when a mod needs it (it was installed, updated or switched on, the game was updated, its last cook
 // failed), shows what the tools are doing as a task, and never lets a cook stand in the way: a mod that could not be
 // cooked is named with the tools' own words, the other mods are cooked, and the game starts. "Cook again" in a mod's
-// menu cooks that one mod whenever the player asks.
+// menu cooks that one mod whenever the player asks; a mod whose cook is current says so first, with "Cook anyway". A
+// cook asked for while another runs waits for it (kiln_manage::cook_turn): the backend never answers it with `busy`.
 import * as api from "../api/commands";
 import type { BootSnapshot, CookJob, CookRun, GameId, ModCook, ProfileId } from "../api/commands";
 import { toKilnError } from "../api/commands";
 import { toast, waitTask } from "../ui";
+import { canceledStart } from "./sfiWarnings";
 import { bootSnapshotLine } from "./bootSnapshot";
 import { notifyActivation } from "./notices";
 import { t } from "../i18n";
@@ -49,8 +51,12 @@ export function notifyCook(run: CookRun | null | undefined, o: { quietOk?: boole
 export const cookingNotice = (jobs: CookJob[]) =>
   toast.info(jobs.length === 1 ? t("shell.cook.cookingOne", { name: jobs[0].name }) : t("shell.cook.cookingMany", { count: jobs.length }), t("shell.cook.cookingDetail"));
 
+/** A task canceled while it waited for another cook of the game (kiln_manage::cook_turn::WAITING_KIND): that cook goes
+ *  on and writes its mods' files, so the start cannot go on to the game: it ends as a canceled one (no notice). */
+export const canceledWaiting = (e: api.KilnError) => e.code === "canceled" && (e.detail as { kind?: string } | null | undefined)?.kind === "waiting_for_cook";
+
 /** Cooks what needs a cook before the game starts. Resolves when it is done, whatever happened: a cook never stops a
- *  start. The cook runs always: it applies the active profile first when it changed (kilnctl, another window), so the
+ *  start (only a Cancel while it waits for another cook does: the start is canceled with it). The cook runs always: it applies the active profile first when it changed (kilnctl, another window), so the
  *  mods it cooks are the ones the start loads, and ends at once when nothing is due. `started` is told when the plan
  *  shows mods to cook (Play says "Cooking"). */
 export async function cookBeforePlay(gameId: GameId, started?: (jobs: CookJob[]) => void): Promise<CookRun | null> {
@@ -65,6 +71,7 @@ export async function cookBeforePlay(gameId: GameId, started?: (jobs: CookJob[])
     return run;
   } catch (e) {
     const k = toKilnError(e);
+    if (canceledWaiting(k)) throw canceledStart();
     // the game is running (it started outside the launcher), or the cook could not even be asked for: say it once, go on
     if (k.code !== "canceled" && k.code !== "game_running") toast.info(t("shell.cook.notCookedTitle"), t("shell.cook.startsAnyway", { error: k.message }), { ms: 0 });
     return null;
@@ -72,8 +79,9 @@ export async function cookBeforePlay(gameId: GameId, started?: (jobs: CookJob[])
 }
 
 /** Play once with another profile: the boot game-data step Play runs after its cook, for the mods of that single start
- *  (boot_snapshot_run; a single start cooks nothing). Resolves when it is done, whatever happened: like the cook it
- *  never stops a start, and what went wrong is one line. */
+ *  (boot_snapshot_run; a single start cooks nothing, and waits for a cook that runs). Resolves when it is done,
+ *  whatever happened: like the cook it never stops a start (a Cancel while it waits cancels the start), and what went
+ *  wrong is one line. */
 export async function bootSnapshotBeforeOnce(gameId: GameId, profileId: ProfileId): Promise<BootSnapshot | null> {
   try {
     const s = await waitTask<BootSnapshot>(await api.bootSnapshotRun(gameId, profileId));
@@ -82,6 +90,7 @@ export async function bootSnapshotBeforeOnce(gameId: GameId, profileId: ProfileI
     return s;
   } catch (e) {
     const k = toKilnError(e);
+    if (canceledWaiting(k)) throw canceledStart();
     // the game is running, or the step could not be asked for: the start goes on (and says what it refuses itself)
     if (k.code !== "canceled" && k.code !== "game_running" && k.code !== "not_found")
       toast.info(t("shell.cook.bootDataNotMade"), t("shell.cook.startsAnyway", { error: k.message }), { ms: 0 });
@@ -89,8 +98,22 @@ export async function bootSnapshotBeforeOnce(gameId: GameId, profileId: ProfileI
   }
 }
 
-/** "Cook again": one mod, whatever its record says. */
-export async function cookAgain(gameId: GameId, id: string, name: string): Promise<CookRun | null> {
+/** "Cook again": one mod. A mod whose cook is current is not cooked again on one press: the notice says so, and its
+ *  "Cook anyway" cooks it (`cooked` runs after that cook: the caller reads the plan again). A mod another cook is at
+ *  is waited for, and that cook's result is the answer. */
+export async function cookAgain(gameId: GameId, id: string, name: string, cooked?: () => void): Promise<CookRun | null> {
+  const job = await api.cookPlan(gameId).then((jobs) => jobs.find((j) => j.id === id)).catch(() => undefined);
+  if (job && !job.reason) {
+    toast.info(t("shell.cook.currentTitle", { name }), t("shell.cook.currentDetail"), {
+      ms: 0, actions: [{ label: t("shell.cook.cookAnyway"), onClick: () => void cookNow(gameId, id, name).then(cooked) }],
+    });
+    return null;
+  }
+  return cookNow(gameId, id, name);
+}
+
+/** Cooks one mod whatever its record says. */
+async function cookNow(gameId: GameId, id: string, name: string): Promise<CookRun | null> {
   try {
     const run = await waitTask<CookRun>(await api.cookRun(gameId, id));
     void notifyActivation(run?.activation);

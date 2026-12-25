@@ -16,6 +16,7 @@ import type { CatalogFile, InstallReport, NexusAccount } from "../api/nexus";
 import { runTask, toast, undoAction } from "../ui";
 import { offerAdded } from "./greeneye";
 import { notifyAdd } from "./notices";
+import { outsideText } from "./outsideMods";
 import { goneBefore, removedLine } from "./addWords";
 import { t } from "../i18n";
 
@@ -112,7 +113,11 @@ export function useReportToast() {
   const { undo } = useCatalogInstall();
   return (r: InstallReport, update = false) => {
     const need = offered(r);
+    // a mod that changes the game outside Kiln says so first, and its toast stays until closed
+    const outside = r.add.import.outside?.length ? outsideText(r.add.import.outside) : "";
+    const stay = outside ? { ms: 0 } : {};
     const more = [
+      outside,
       need.length ? t("shell.catalogInstall.needs", { list: need.map((q) => q.name).join(", ") })
         : r.add.missing.length ? t("shell.catalogInstall.needs", { list: r.add.missing.map((m) => m.id).join(", ") }) : "",
       r.add.running ? t("shell.catalogInstall.nextStart") : "",
@@ -123,9 +128,9 @@ export function useReportToast() {
       ...(r.add.changes.length ? [undoAction(() => void undo(r))] : []),
       ...need.slice(0, 2).map((q) => ({ label: t("shell.catalogInstall.get", { name: q.name }), onClick: () => nav(`/catalog?mod=${q.modId}`) })),
     ];
-    if (r.add.added.length) toast.ok(update ? t("shell.catalogInstall.updated", { name: r.name }) : t("shell.catalogInstall.added", { name: r.name }), more || undefined, { actions });
-    else if (r.add.already.length) toast.info(t("shell.catalogInstall.onAlready", { name: r.name }), more || undefined, { actions });
-    else toast.info(t("shell.catalogInstall.inListOff", { name: r.name }), more || undefined, { actions });
+    if (r.add.added.length) toast.ok(update ? t("shell.catalogInstall.updated", { name: r.name }) : t("shell.catalogInstall.added", { name: r.name }), more || undefined, { actions, ...stay });
+    else if (r.add.already.length) toast.info(t("shell.catalogInstall.onAlready", { name: r.name }), more || undefined, { actions, ...stay });
+    else toast.info(t("shell.catalogInstall.inListOff", { name: r.name }), more || undefined, { actions, ...stay });
   };
 }
 

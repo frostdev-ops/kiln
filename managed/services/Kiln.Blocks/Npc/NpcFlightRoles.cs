@@ -70,7 +70,7 @@ internal sealed record NpcFlightRoles(CreatureFlightStates States, FlightLooks L
                 !uint.TryParse(hash.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var numeric) || numeric != identity.Hash ||
                 !Guid.TryParse(Text(row, "guid"), out var guid) || guid != identity.Guid ||
                 (expected != Guid.Empty && (!Guid.TryParse(Text(row, "sequence"), out var sequence) || sequence != expected)))
-                throw new BlockError(ctx.Block, path, $"cooked metadata for {graph.Name} is missing or stale; cook the mod again");
+                throw new BlockError(ctx.Block, path, $"cooked metadata for {graph.Name} is missing or stale; cook the mod again") { NotHere = true };
             return (identity.Hash, expected);
         }
 

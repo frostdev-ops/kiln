@@ -477,9 +477,14 @@ private void Calm(EntityId horse)
   worked out once a step, so two mods that both call every step do not make it flicker); when it ends the other one comes
   back, eased. `Visuals.ModelColorsOf` says what shows and whether it is the calling mod's.
 - It colours the creature's own model, all of it at once (there is no choosing one material). Not a player's or a
-  villager's body, and not the things attached to the creature (a saddle that is an attachment keeps its own look). Chests
-  and stations are drawn by the same system as creatures and should take it too; plain props and voxel builds do not. Read
-  from the game's code: none of this has been seen in the game yet.
+  villager's body (the game puts those together from parts; a character that is one model takes it), and not the things
+  attached to the creature (a saddle that is an attachment keeps its own look). Until 0.2.0-dev.33.31 it showed only on
+  the few creatures the game draws again in every step.
+- Objects: chests, doors, Flame Altars and the bigger machines (a charcoal kiln) should take it too. Plain props (most
+  furniture, the Workbench) and voxel builds do not: the game draws them once and never comes back to them.
+  `Visuals.ModelColorsOf` still gives back what you set on one, because the server doesn't draw and can't tell.
+- A colour that hasn't shown on an entity in your game's world after a few seconds gets one line in `kiln.log` that says
+  why (`model colours: entity ...`). All of this is read from the game's code and files: nobody has seen it in the game yet.
 - A dedicated server reports `Visuals.ModelColorsAvailable`; on a client it is off when the game's drawing could not be
   hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
   creature.

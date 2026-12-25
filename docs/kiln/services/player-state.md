@@ -217,11 +217,14 @@ are host-tested. Live hook execution and joined-client/hosted prediction behavio
 
 ## Holding player actions
 
-A server mod can hold actions for an in-game player during a scripted interaction. Check
+A server mod can hold actions for an in-game player during a scripted interaction or crowd-control effect. Check
 `player.GetActionHoldAvailability(actions)` before starting an interaction that requires a hold. The availability
 result gives the supported subset and a refusal reason. `player.HoldActions(actions)` acquires the full set at
-once. Call both methods in server Pre or Post. Keep the handle with that player's interaction across ticks.
-A `using` block around acquisition alone would release the hold before a joined client could confirm it.
+once and lets any already-running action finish (`PlayerActionHoldInProgress.LetFinish`). Since 1.0.0,
+`player.HoldActionsWith(actions, options)` also lets a mod choose `PlayerActionHoldInProgress.Cut` to interrupt
+an already-running action of the held kind. Call all three methods in server Pre or Post. Keep the handle with
+that player's interaction across ticks. A `using` block around acquisition alone would release the hold before a
+joined client could confirm it.
 
 ```csharp
 // One instance per interaction. Call TryBegin once on the server tick.
@@ -255,23 +258,77 @@ confirmation and stop if installation is lost. Call `Finish()` on completion, ca
 Availability reserves no space. Acquisition can still fail if the player leaves, a gate closes or the server
 reaches its hold limit. Leave the interaction inactive when `TryBegin` returns false.
 
-Movement holds suppress the player's movement axes, jump and speed controls. Glider holds suppress deployment
-and the game's eligibility flag for its prompt. Acquiring a glider hold while already gliding leaves the active
-glide to the game's own rules. Raw input stays readable throughout, including the separate Jump and Glider inputs
-that Space can produce together. Movement axes resume on release. A held Jump or Glider input needs a fresh press
-after release, as does a held Dodge.
+Read back what a handle holds with `hold.Actions` and `hold.InProgress`.
+
+### Supported actions
+
+- **`Movement`** suppresses movement axes, jump and speed controls. Movement axes resume on release; a held Jump
+  needs a fresh press after release.
+- **`Glider`** suppresses deployment and the game's eligibility flag for its prompt. Acquiring a glider hold
+  while already gliding leaves the active glide to the game's own rules. A held Glider input needs a fresh press
+  after release.
+- **`Dodge`** suppresses the stock dodge action before it starts or spends stamina. A held Dodge needs a fresh
+  press after release.
+- **`Building`** guards stock prop and blueprint placement, dismantling and undo before world changes or inventory
+  updates. Placement and contextual dismantling share their controls with other player actions; Kiln suppresses
+  those controls when the game has a building item or dismantle target. Building inputs held across release
+  require a fresh press. Building is available only when all four native action rows are installed.
+- **`Attack`** (since 1.0.0) stops melee swings, unarmed attacks, tool swings (a pickaxe too), bows and weapon
+  special abilities.
+- **`Cast`** (since 1.0.0) stops staff and wand casts.
+- **`Block`** (since 1.0.0) stops blocking and parrying. The game uses the same input to aim with the right mouse
+  button, so aiming a bow or a staff that way can stop too.
+- **`UseItem`** (since 1.0.0) stops using consumables (food, potions, bandages), from the hotbar, quick use or the
+  inventory.
+- **`All`** (since 1.0.0) is all eight actions together.
+
+Bows and staffs sit in the same equipment slot, and so do wands and thrown weapons. For these, Kiln goes by the last
+bow, staff or wand the game handled for that player. Right after a weapon swap, one press can be counted as the
+other kind. A hold on both `Attack` and `Cast` is not affected.
+
+Raw input stays readable throughout, including the separate Jump and Glider inputs that Space can produce together.
+
+### Actions already in progress (`LetFinish` vs `Cut`, since 1.0.0)
+
+Pass `new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut }` to `player.HoldActionsWith`:
+
+```csharp
+using var stun = player.HoldActionsWith(
+    PlayerActions.All,
+    new PlayerActionHoldOptions { InProgress = PlayerActionHoldInProgress.Cut });
+```
+
+- **`LetFinish`** (default, and what `HoldActions` always uses) blocks new actions of the held kind from starting
+  while letting an action that was already running finish naturally.
+- **`Cut`** also ends an action of a held kind that is already running: a swing, cast, block, dodge or item use is
+  cancelled the way the game cancels one, a bow or staff that is drawn or charging is put away, and a glide ends
+  (the player falls). Hit reactions (a stun's own stagger too), death, respawn, jumping, climbing, sitting and
+  interactions are never cut.
+- When multiple mods overlap on the same action bit, `Cut` wins for that bit as long as at least one active hold
+  on that bit asks for `Cut`. Releasing that hold returns the bit to `LetFinish` if another hold still covers it.
+
+### Overlap, lifecycle and client compatibility
 
 Holds from different mods overlap. Releasing one handle, including repeated disposal, releases that handle only.
-The hold also ends on mod unload, player departure or world stop. A joined player's game needs a ready action-hold
-channel and matching local gates. Kiln sends the current aggregate to that player's client for prediction.
-Check `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on the hold.
-It is immediately true on the host and in local lab simulations. A joined game must confirm the current
-projection before it becomes true. If confirmation is lost or the player leaves, it returns false.
-Dodge holds suppress the stock action before it starts or spends stamina. Building holds guard stock prop and
-blueprint placement, dismantling and undo before world edits or inventory changes. Placement and contextual
-dismantling share their controls with other player actions. Kiln suppresses those controls when the game has
-a building item or dismantle target. Building inputs held across release require a fresh press. Building is
-available only when all four native action rows are installed.
+The hold also ends on mod unload, player departure or world stop. Rejoining always starts free.
+
+- **`Movement`, `Glider`, `Dodge` and `Building`** need a ready action-hold channel and matching local gates on a
+  joined player's game. Kiln sends the current aggregate to that player's client for prediction. Check
+  `hold.IsInstalled` in server Pre or Post before starting an interaction that depends on them: it is immediately
+  true on the host and in local lab simulations, and becomes true on a joined game once the client confirms the
+  projection.
+- **`Attack`, `Cast`, `Block` and `UseItem`** are enforced authoritatively on the server. On a 1.0 Kiln client
+  (which advertises both the wider action mask and `"playerHoldsCut": "1"`), Kiln sends the full mask and cut mask
+  over the hold channel so client prediction suppresses new swings, casts, blocks and item uses immediately without
+  starting them on screen. On an older 33.x Kiln client or a vanilla client without Kiln, the server still enforces
+  those holds, so no attack, cast, block or item use takes effect, though the client may briefly predict the start
+  of a swing or cast before reconciling with the server. An older 33.x server talking to a 1.0 client continues to
+  use the original four-action snapshot.
+  A player whose game is still connecting is held by the server at once, and their own game gets the hold as soon as
+  its Kiln is ready.
+
+Static signatures for the 1.0 action gates are verified across pinned server and client builds (including
+27410843 / 27410447) and host-tested with fakes; live in-game client/server execution has not yet been verified.
 
 ## Events
 ```csharp

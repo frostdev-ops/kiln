@@ -23,7 +23,7 @@ constexpr uint32_t kMaxWear = 32767;        // as kiln.toolwear's cost
 constexpr uint32_t kMaxHeld = 1024;         // queued + unacknowledged receipts, process-wide
 constexpr size_t kMaxClosed = 65536;        // closed request ids remembered (oldest forgotten first)
 constexpr uint64_t kExpireMs = 10 * 60 * 1000;  // a settled receipt nobody acknowledges is let go after this (expire)
-constexpr uint64_t kNotRunSteps = 250;      // ~10 s at 24.5 Hz without a program update: NOT_RUN
+constexpr uint64_t kNotRunMs = 10000;       // without a program update: NOT_RUN (play time, ../play_clock.h)
 
 inline bool is_stack(uint32_t kind) { return kind == KILN_COST_STACK_TAKE || kind == KILN_COST_STACK_REFUND; }
 inline bool is_gear(uint32_t kind) { return kind == KILN_COST_GEAR_WEAR || kind == KILN_COST_GEAR_RESTORE; }
@@ -169,6 +169,7 @@ struct Job {
     KilnOwner owner = 0;
     KilnSelectedCost cost{};
     uint64_t submitted_step = 0;
+    uint64_t submitted_ms = 0;  // kiln::play_clock
 };
 
 inline void set_reason(KilnCostResult* r, const char* why) { std::snprintf(r->reason, sizeof r->reason, "%s", why ? why : ""); }
@@ -204,8 +205,8 @@ inline KilnCostResult refused(const Job& j, uint32_t refusal, const char* why, u
 // Not thread-safe: costs.cpp holds its mutex around every call.
 class Table {
 public:
-    // KILN_OK and *ticket, or a KilnResult / KILN_ITEM_COSTS_* code. `step`: the server step now.
-    KilnResult submit(KilnOwner owner, const KilnSelectedCost& c, uint64_t step, uint64_t* ticket) {
+    // KILN_OK and *ticket, or a KilnResult / KILN_ITEM_COSTS_* code. `step`: the server step now; `play_ms`: the play clock.
+    KilnResult submit(KilnOwner owner, const KilnSelectedCost& c, uint64_t step, uint64_t* ticket, uint64_t play_ms = 0) {
         const RequestKey key{owner, c.request_lo, c.request_hi};
         if (auto it = by_request_.find(key); it != by_request_.end()) {
             const Entry& e = entries_.at(it->second);
@@ -222,6 +223,7 @@ public:
         e.job.cost = c;
         e.job.cost.size = sizeof(KilnSelectedCost);
         e.job.submitted_step = step;
+        e.job.submitted_ms = play_ms;
         e.result = blank_result(e.job.ticket, e.job.cost);
         by_request_[key] = e.job.ticket;
         queue_.push_back(e.job.ticket);
@@ -274,16 +276,16 @@ public:
     }
 
     // Tick thread: what did not run ends here. A world that closed (`world_closed`): every queued cost of an older
-    // world, WORLD_ENDED. A program that did not run for kNotRunSteps since a cost was submitted (`last_update` is the
-    // step of its last update): NOT_RUN. Switched off (`off`): every queued cost, NOT_RUN with `why`.
-    void end_queued(uint64_t step, uint64_t last_update, uint64_t world_epoch_now, bool off, const char* off_why, uint64_t now_ms) {
+    // world, WORLD_ENDED. A program that did not run for kNotRunMs since a cost was submitted (`last_update_ms` is the
+    // play time of its last update): NOT_RUN. Switched off (`off`): every queued cost, NOT_RUN with `why`.
+    void end_queued(uint64_t play_ms, uint64_t last_update_ms, uint64_t world_epoch_now, bool off, const char* off_why, uint64_t now_ms) {
         for (auto& [t, e] : entries_) {
             if (e.result.state != KILN_COST_QUEUED || e.running) continue;
             if (e.job.cost.world_epoch != world_epoch_now) {
                 settle_as(e, refused(e.job, KILN_COST_WORLD_ENDED, "the server world closed before the cost ran"), now_ms);
             } else if (off) {
                 settle_as(e, refused(e.job, KILN_COST_NOT_RUN, off_why), now_ms);
-            } else if (step > e.job.submitted_step + kNotRunSteps && last_update < e.job.submitted_step + kNotRunSteps) {
+            } else if (play_ms > e.job.submitted_ms + kNotRunMs && last_update_ms < e.job.submitted_ms + kNotRunMs) {
                 settle_as(e, refused(e.job, KILN_COST_NOT_RUN, "the server world did not run kiln_items_gear for 10 s"), now_ms);
             }
         }

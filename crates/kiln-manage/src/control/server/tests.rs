@@ -1001,7 +1001,7 @@ async fn an_own_login_does_not_reset_the_wait_for_another() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unsigned_connections_and_slow_bodies_end() {
     let f = fixture_with("lifetime", None, |c| {
-        c.limits.unauthed_lifetime = Duration::from_millis(600);
+        c.limits.unauthed_lifetime = Duration::from_secs(2); // (a login in a debug build on a busy machine has to fit in)
         c.limits.body_read = Duration::from_millis(300);
     })
     .await;
@@ -1010,7 +1010,7 @@ async fn unsigned_connections_and_slow_bodies_end() {
     let t0 = std::time::Instant::now();
     let mut probe = connect(f.srv.addr).await.unwrap();
     let mut closed = false;
-    while t0.elapsed() < Duration::from_secs(3) {
+    while t0.elapsed() < Duration::from_secs(6) {
         // health every 100 ms: fine for a while, then the server closes the connection
         let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
         if probe.tls.write_all(req).await.is_err() {
@@ -1028,7 +1028,7 @@ async fn unsigned_connections_and_slow_bodies_end() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(closed, "an unsigned connection does not live past its lifetime");
-    assert!(t0.elapsed() >= Duration::from_millis(400), "not before it: {:?}", t0.elapsed());
+    assert!(t0.elapsed() >= Duration::from_millis(1800), "not before it: {:?}", t0.elapsed());
     assert_eq!(signed.op(&ok.session, "host.status", json!({})).await.status, 200, "a signed-in connection stays");
     // a body sent too slowly: 400 and the connection closes
     let mut c = connect(f.srv.addr).await.unwrap();
@@ -1564,17 +1564,17 @@ async fn other_sites_cannot_spend_the_owners_starts() {
 /// A connection signed in by a token kept its place after the token was removed, for as long as requests (failing
 /// ones too) came within 10 s, so removed tokens could hold the places of the logins that are not owners. Now it
 /// counts as not signed in again at its next request, and closes when it has not signed in anew within the minute
-/// (here 600 ms), whatever it sends.
+/// (here 2 s), whatever it sends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_removed_tokens_connections_lose_their_places() {
-    let f = fixture_with("signedout", None, |c| c.limits.unauthed_lifetime = Duration::from_millis(600)).await;
+    let f = fixture_with("signedout", None, |c| c.limits.unauthed_lifetime = Duration::from_secs(2)).await;
     let mut a = connect(f.srv.addr).await.unwrap();
     let owner = login_on(&mut a, "owner", &f.owner_pw).await.unwrap().session;
     let r = a.op(&owner, "host.token_add", json!({"name": "panel", "role": "viewer"})).await.json();
     let (tok, id) = (r["data"]["token"].as_str().unwrap().to_string(), r["data"]["id"].as_str().unwrap().to_string());
     let mut v = connect(f.srv.addr).await.unwrap();
     assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200);
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    tokio::time::sleep(Duration::from_millis(2300)).await;
     assert_eq!(v.op(&tok, "host.status", json!({})).await.status, 200, "signed in, it outlives the unsigned minute");
     assert_eq!(a.op(&owner, "host.token_remove", json!({"id": id})).await.status, 200);
     let before = f.srv.core.conns.unsigned();
@@ -1583,7 +1583,7 @@ async fn a_removed_tokens_connections_lose_their_places() {
     assert_eq!(f.srv.core.conns.unsigned(), before + 1, "it counts as not signed in again");
     let t0 = std::time::Instant::now();
     let mut closed = false;
-    while t0.elapsed() < Duration::from_secs(3) {
+    while t0.elapsed() < Duration::from_secs(6) {
         let req = b"GET /v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n";
         if v.tls.write_all(req).await.is_err() {
             closed = true;
@@ -1600,7 +1600,7 @@ async fn a_removed_tokens_connections_lose_their_places() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(closed, "health requests do not keep a signed-out connection");
-    assert!(t0.elapsed() >= Duration::from_millis(400), "not before its minute: {:?}", t0.elapsed());
+    assert!(t0.elapsed() >= Duration::from_millis(1800), "not before its minute: {:?}", t0.elapsed());
     assert_eq!(a.op(&owner, "host.status", json!({})).await.status, 200, "the owner's connection stays");
 }
 

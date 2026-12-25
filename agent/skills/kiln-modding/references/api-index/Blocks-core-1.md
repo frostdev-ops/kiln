@@ -72,6 +72,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `GameName { get; } -> string` — The debug name it has in the game: what `Content.Items.Get`, `Items.Give` and data packs take.
 - `Guid { get; } -> Guid` — The GUID of what it became in the game (an item, a buff).
 - `Id { get; } -> uint` — The game's id of it (FNV-1a of the GUID).
+- `LeftOut { get; } -> string?` `0.2.77` — Why Kiln left this block out: it needs a block that is broken, or cooked files that aren't there.
 - `Mod { get; } -> string` — The mod that defined it.
 - `Name { get; } -> string` — The block's name in that mod.
 

@@ -52,13 +52,15 @@ public static class BodyParts
     /// <summary>Assigns a <see cref="BodyPartBlock"/>, <see cref="HairBlock"/> or <see cref="BeardBlock"/> to a character
     /// (player or villager) through <see cref="Appearance.Set"/>: keeps the game's bytes vanilla-valid and draws the custom
     /// part on Kiln clients via the carried look overlay. False when the entity has no character setup, a handler of
-    /// <see cref="CharacterLookChangingEvent"/> canceled, or this is not the server world.</summary>
+    /// <see cref="CharacterLookChangingEvent"/> canceled, this is not the server world, or the block was left out
+    /// (<see cref="BlockHandle.LeftOut"/>: the character then keeps the look it has).</summary>
     /// <param name="character">A player's or villager's entity.</param>
     /// <param name="part">A handle returned by <see cref="Blocks.Define{T}"/> for a <see cref="BodyPartBlock"/>,
     /// <see cref="HairBlock"/> or <see cref="BeardBlock"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="part"/> is not a body part, hair or beard block.</exception>
     public static bool Wear(EntityId character, BlockHandle part) => part switch
     {
+        BlockHandle<BodyPartBlock> or BlockHandle<HairBlock> or BlockHandle<BeardBlock> when LeftOutBlocks.SkipLook(part, "BodyParts.Wear") => false,
         BlockHandle<BodyPartBlock> bp => AppearanceRuntime.WearPart(character, bp.Block.Part, new LookItemRef(bp.Id), "BodyParts.Wear"),
         BlockHandle<HairBlock> h => AppearanceRuntime.WearPart(character, BodyPartSlot.Hair, new LookItemRef(h.Id), "BodyParts.Wear"),
         BlockHandle<BeardBlock> b => AppearanceRuntime.WearPart(character, BodyPartSlot.Beard, new LookItemRef(b.Id), "BodyParts.Wear"),

@@ -736,16 +736,26 @@ fn mod_name(mods: &[LMod], i: usize) -> String {
 struct Code {
     sources: String,
     assemblies: Vec<Vec<u8>>,
+    /// The mods have code, also where it isn't read here: a big DLL, another language, a project that compiles files of another folder.
+    any: bool,
 }
 
 impl Code {
     fn collect(mods: &[LMod]) -> Code {
-        let mut c = Code { sources: String::new(), assemblies: vec![] };
+        let mut c = Code { sources: String::new(), assemblies: vec![], any: false };
         for m in mods {
             let mut all = Vec::new();
             walk_files(&m.root, 0, &mut all);
             for p in all {
-                match p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase).as_deref() {
+                let ext = p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase);
+                c.any |= match ext.as_deref() {
+                    Some("cs" | "fs" | "vb" | "dll") => true,
+                    Some("csproj" | "fsproj" | "vbproj" | "props" | "targets") => {
+                        std::fs::read_to_string(&p).map_or(true, |t| ["<Compile", "<ProjectReference", "<Reference", "<Import"].iter().any(|x| t.contains(x)))
+                    }
+                    _ => false,
+                };
+                match ext.as_deref() {
                     Some("cs") => {
                         if let Ok(t) = std::fs::read_to_string(&p) {
                             c.sources.push_str(&t);
@@ -2642,6 +2652,112 @@ fn resource_ids(out: &mut Out, m: &LMod, schema_errors: &[(String, Span)]) {
     }
 }
 
+/// KL327: what an animation or body block of one file asks of the cook that is not there. The cook fails on it, and a player's game
+/// goes on without the block (tools/animcook/anicook/blocks.py): a clips or model file the mod does not have (a warning), and a
+/// clip the glTF has no animation by the name of. A block written in code is not seen.
+fn block_cook(out: &mut Out, m: &LMod, f: &LFile) {
+    let Some(r) = &f.root else { return };
+    if super::isolated() {
+        return;
+    }
+    let own = |section: &str| r.get(section).and_then(Node::as_object).into_iter().flatten();
+    let mut animations: Vec<(String, &Node)> = own("animations").map(|a| (a.key.clone(), &a.value)).collect();
+    let mut bodies: Vec<(String, &Node)> = own("bodies").map(|b| (b.key.clone(), &b.value)).collect();
+    for c in own("creatures").chain(own("npcs")) {
+        animations.extend(c.value.get("animation").map(|a| (format!("{}.animation", c.key), a)));
+        bodies.extend(c.value.get("body").map(|b| (format!("{}.body", c.key), b)));
+    }
+    let missing = |out: &mut Out, who: String, file: &Node| {
+        let Some(name) = file.as_str() else { return false };
+        let gone = !m.root.join(name).is_file();
+        if gone {
+            // a warning: a build may make the file (`kiln pack` asks again after it)
+            out.push(Diagnostic::new(&f.display, codes::BLOCK_COOK, file.span, &format!("{who}: {name} is not a file of the mod: unless the build makes it, nothing of it is cooked, and the game goes on without the block")).severity(Severity::Warning));
+        }
+        gone
+    };
+    for (name, body) in bodies {
+        if let Some(model) = body.get("model") {
+            missing(out, format!("body {name}"), model);
+        }
+    }
+    for (name, a) in animations {
+        let Some(file) = a.get("clips").filter(|c| c.as_str().is_some()) else { continue };
+        if missing(out, format!("animation {name}"), file) {
+            continue;
+        }
+        let file = file.as_str().unwrap_or("");
+        let Some(has) = gltf_animations(&m.root.join(file)) else { continue }; // not a glTF: the cook says what it is
+        for (clip, span) in block_clips(a) {
+            if has.contains(&clip) {
+                continue;
+            }
+            let mut d = Diagnostic::new(&f.display, codes::BLOCK_COOK, span, &format!("animation {name}: {file} has no animation \"{clip}\", so it cannot be cooked and the game goes on without the block"));
+            if let Some(best) = suggest::best(&clip, &has.iter().map(String::as_str).collect::<Vec<_>>()) {
+                d.message.push_str(&format!("; did you mean \"{best}\"?"));
+                d.fixes.push(Fix::new(&format!("Replace with \"{best}\""), vec![TextEdit::new(&f.display, span, &quote(best))]));
+            }
+            out.push(d);
+        }
+    }
+}
+
+/// Every glTF animation an animation block names, with where it says it: a state's, a layer's and a blend's.
+fn block_clips(a: &Node) -> Vec<(String, Span)> {
+    fn of(spec: &Node, out: &mut Vec<(String, Span)>) {
+        if let Some(name) = spec.as_str() {
+            out.push((name.to_string(), spec.span));
+            return;
+        }
+        for key in ["clip", "reference"] {
+            if let Some(n) = spec.get(key) && let Some(name) = n.as_str() {
+                out.push((name.to_string(), n.span));
+            }
+        }
+        for item in spec.get("blend").and_then(|b| b.get("clips")).and_then(Node::as_object).into_iter().flatten() {
+            of(&item.value, out);
+        }
+    }
+    let mut out = vec![];
+    for field in ["idle", "walk", "run", "sprint", "idleCombat", "fall", "idleSneak", "sneak", "dead", "stun", "hit", "stagger"] {
+        if let Some(v) = a.get(field) {
+            of(v, &mut out);
+        }
+    }
+    let states = |n: &Node, out: &mut Vec<(String, Span)>| {
+        for s in n.get("states").and_then(Node::as_object).into_iter().flatten() {
+            of(&s.value, out);
+        }
+    };
+    states(a, &mut out);
+    for layer in a.get("layers").and_then(Node::as_array).into_iter().flatten() {
+        of(layer, &mut out);
+        states(layer, &mut out);
+    }
+    out
+}
+
+/// The names of a .glb's or .gltf's animations as the cook knows them (an unnamed one is "animation<i>"), or None when the file is
+/// neither.
+fn gltf_animations(path: &Path) -> Option<HashSet<String>> {
+    use std::io::Read;
+    const MAX_JSON: usize = 64 << 20;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 20];
+    let json = if file.read_exact(&mut head).is_ok() && head.starts_with(b"glTF") {
+        let len = u32::from_le_bytes(head[12..16].try_into().ok()?) as usize;
+        let mut json = Vec::new();
+        file.take(len.min(MAX_JSON) as u64).read_to_end(&mut json).ok()?;
+        json
+    } else {
+        std::fs::read(path).ok().filter(|raw| raw.len() <= MAX_JSON)?
+    };
+    let doc: serde_json::Value = serde_json::from_slice(&json).ok()?;
+    doc.get("asset")?;
+    let animations = doc.get("animations").and_then(|a| a.as_array()).into_iter().flatten();
+    Some(animations.enumerate().map(|(i, a)| a.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).map_or_else(|| format!("animation{i}"), str::to_owned)).collect())
+}
+
 /// Names inside a mod's blocks/*.json: a block field takes a block inline or by name. A name with ':' is another mod's and is not checked; blocks the
 /// mod's code defines count when the name appears in its code, so these are warnings. The rest is what Kiln.Blocks refuses at load, said earlier.
 fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
@@ -2998,7 +3114,10 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 clip_states(graph, &mut states, &mut missing);
             }
         }
-        out.diags.extend(missing.into_iter().map(|(message, span)| Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message)));
+        // what Kiln.Blocks refuses at load for certain is an error: the block goes. A name the mod has no code to make is certain too
+        out.diags.extend(missing.into_iter().map(|(message, span)| Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message).severity(Severity::Error)));
+        let sure = if !super::isolated() && !code.any { Severity::Error } else { Severity::Warning };
+        block_cook(out, m, f);
         for (name, kinds, what, span) in names {
             if states.contains(&span.start) || name.contains(':') || code.mentions(&name) || (kinds.contains(&"vfx") && is_guid(&name)) {
                 continue;
@@ -3019,13 +3138,13 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                     Some(other) => format!("\"{name}\" is {} {other} block; this look takes {what} (Kiln.Blocks refuses it at load)", a_or_an(other)),
                     None => format!("\"{name}\" is no premade: this look takes {what} (Kiln.Blocks refuses it at load)"),
                 };
-                out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message));
+                out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message).severity(sure));
                 continue;
             }
             match known.get(&name) {
-                None if kinds.contains(&"vfx") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no vfx block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\", one of the game's \"game:{name}\""))),
-                None => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no {} block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\"", kinds[0]))),
-                Some(other) if !kinds.contains(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes {what}", a_or_an(other)))),
+                None if kinds.contains(&"vfx") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no vfx block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\", one of the game's \"game:{name}\"")).severity(sure)),
+                None => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no {} block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\"", kinds[0])).severity(sure)),
+                Some(other) if !kinds.contains(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes {what}", a_or_an(other))).severity(sure)),
                 _ => {}
             }
         }

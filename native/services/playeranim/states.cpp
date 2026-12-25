@@ -257,6 +257,7 @@ nlohmann::ordered_json State::entry() const {
         e["numbers"] = std::move(list);
     }
     if (timed) e["start"] = hex8(start_id(id));
+    if (sync) e["sync"] = true;
     if (!warnings.empty()) e["warnings"] = warnings;
     return e;
 }
@@ -704,8 +705,8 @@ std::vector<std::string> check_state(State& st, const Json& value) {
     }
     const std::vector<std::string> twice = repeated(value.keys);
     if (!twice.empty()) problems.push_back("key " + join(twice, ", ") + " given twice");
-    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed"});
-    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed)");
+    const std::vector<std::string> unk = unknown(value.keys, {"clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync"});
+    if (!unk.empty()) problems.push_back("unknown keys " + join(unk, ", ") + " (known: clip, like, blendIn, loop, speed, kind, blend, timed, sync)");
     const Json* clip = value.find("clip");
     const Json* like = value.find("like");
     const Json* blend = value.find("blend");
@@ -769,6 +770,24 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         else if (!st.pose) problems.push_back("timed: only a pose (\"kind\": \"pose\") is placed by the server's clock");
         else if (st.timed && v->t == Json::False) problems.push_back("timed: a pose that plays once is always placed by the server's clock");
         else st.timed = st.timed || v->t == Json::True;
+    }
+    if (const Json* v = value.find("sync")) {
+        if (v->t != Json::True && v->t != Json::False) problems.push_back("sync: true or false");
+        else if (!st.pose) problems.push_back("sync: only a pose (\"kind\": \"pose\") begins in the stride of the pose before it");
+        else if (v->t == Json::True && st.timed)
+            problems.push_back("sync: a pose placed by the server's clock (\"timed\", or \"loop\": false) has its place in its clip from the clock: "
+                               "it can't also begin in the stride");
+        else {
+            st.sync = v->t == Json::True;
+            if (st.sync && !value.find("blendIn")) {
+                st.blend_in = 0.0;
+            } else if (st.sync && st.blend_in && *st.blend_in > kSyncFade) {
+                char b[32];
+                std::snprintf(b, sizeof b, "%g", *st.blend_in);
+                st.warn("sync: blendIn " + std::string(b) + ": while the two are faded neither moves on, so the legs stand still that long; use no fade "
+                        "or a very short one (under about 0.1 s)");
+            }
+        }
     }
     if (st.timed && value.find("speed")) problems.push_back("speed: a pose placed by the server's clock plays its clip as fast as it is cooked");
     if (const Json* v = value.find("speed")) {

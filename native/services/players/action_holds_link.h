@@ -22,5 +22,12 @@ struct KilnPlayerHoldsLink {
     uint32_t(KILN_CALL* client_installed)(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity,
                                           uint32_t actions, uint64_t session);
     void(KILN_CALL* client_clear)(KilnOwner owner, uint64_t link);
+    /* Appended in 1.0 (check header.size >= 104): carry cut_mask alongside actions for 1.0 peers. */
+    uint32_t(KILN_CALL* server_state_ex)(KilnOwner owner, KilnEntity entity, uint64_t stamp, uint32_t machine,
+                                        uint64_t* world, uint64_t* newest, uint32_t* cut_out);
+    KilnResult(KILN_CALL* client_replace_ex)(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity,
+                                             uint32_t actions, uint32_t cut, uint64_t* session);
+    uint32_t(KILN_CALL* client_installed_ex)(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity,
+                                             uint32_t actions, uint32_t cut, uint64_t session);
 };
-static_assert(sizeof(KilnPlayerHoldsLink) == 80);
+static_assert(sizeof(KilnPlayerHoldsLink) == 104);

@@ -105,6 +105,10 @@ pub struct FoundMod {
     /// each is in the game folder or the profile; never matched by name.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "settingsFor")]
     pub settings_for: Option<crate::manifest::SettingsFor>,
+    /// It changes the game outside Kiln ([`crate::outside_mods`]): the name the launcher's warning says, as
+    /// [`crate::library::LibraryVersion::outside`]. A warning only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<String>,
 }
 
 impl FoundMod {
@@ -406,7 +410,7 @@ struct Ctx<'a> {
 }
 
 fn found(name: String, path: String, state: FoundState, reason: String) -> FoundMod {
-    FoundMod { kind: None, name, id: None, version: None, path, state, via: None, reason, fix: None, profile_mod: None, part_copy: None, settings_for: None }
+    FoundMod { kind: None, name, id: None, version: None, path, state, via: None, reason, fix: None, profile_mod: None, part_copy: None, settings_for: None, outside: None }
 }
 
 /// A found Kiln mod's `settingsFor` (kiln#317), as the Library reads it for its own copies (`library::list`): a folder's
@@ -448,7 +452,8 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zi
     let name = d.name.clone().filter(|n| !n.trim().is_empty()).or_else(|| d.id.clone()).unwrap_or_else(|| shown.clone());
     let version = d.version.clone().filter(|v| !v.is_empty() && v != "0.0.0");
     let mut m = FoundMod { kind, name, id: d.id.clone(), version, path, state: FoundState::Off, via: None, reason: String::new(), fix: None, profile_mod: None, part_copy: None,
-        settings_for: if kind == Some(ModKind::Kiln) { settings_for(abs, d.id.as_deref()) } else { None } };
+        settings_for: if kind == Some(ModKind::Kiln) { settings_for(abs, d.id.as_deref()) } else { None },
+        outside: kind.and_then(|k| crate::outside_mods::recognise(k, &d.id.as_deref().into_iter().collect::<Vec<_>>(), Some(abs), None)).map(str::to_string) };
     let Some(kind) = kind else {
         let importable = d.items.iter().filter(|i| i.kind.importable()).count();
         if d.kind == DetectKind::Unknown && importable > 0 {

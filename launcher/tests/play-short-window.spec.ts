@@ -16,6 +16,28 @@ const shot = async (page: Page, name: string) => {
 
 test.use({ viewport: { width: 1280, height: 720 } });
 
+// A display scaled so far that 1024 px do not fit (window.rs: 1280x800 at 200% is 640x400) gives the launcher a smaller
+// window. Classic's list column kept 400 px there and lay over the mouth, its links over each other.
+for (const [width, height] of [[1024, 640], [960, 540], [900, 860], [700, 860], [640, 400]] as const) {
+  test(`Classic at ${width}x${height}: the mods column ends before the mouth, with every action inside the bar`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?look=classic#/");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    await expect(page.locator(".k-hero li.k-mod").first()).toBeAttached();
+    await shot(page, `classic-${width}x${height}`);
+    const at = await page.evaluate(() => {
+      const box = (s: string) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; };
+      const acts = [...document.querySelectorAll(".k-hero .k-mods-acts > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).sort((a, b) => a.left - b.left);
+      return { hero: box(".k-hero"), mouth: box(".k-door.play"), bar: box(".k-hero .k-mods-bar"), acts: acts.map((r) => [Math.round(r.left), Math.round(r.right)]),
+        name: Math.round(document.querySelector(".k-hero li.k-mod .k-mod-text")!.getBoundingClientRect().width) };
+    });
+    expect(at.name, `room for a mod's name: ${JSON.stringify(at)}`).toBeGreaterThan(60);
+    expect(at.hero.right, JSON.stringify(at)).toBeLessThanOrEqual(at.mouth.left);
+    expect(Math.max(...at.acts.map((a) => a[1])), JSON.stringify(at)).toBeLessThanOrEqual(at.bar.right + 1);
+    at.acts.slice(1).forEach((a, i) => expect(a[0], `no action lies over the one before it: ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.acts[i][1] - 1));
+  });
+}
+
 const OPTI = "OptiScaler's own menu is off; Kiln's overlay draws next to it. FSR and XeSS come from OptiScaler while it is in the game folder, and Kiln's upscaler steps aside.";
 
 async function open(page: Page) {

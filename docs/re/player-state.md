@@ -479,6 +479,110 @@ missing half is a Kiln client writing the same slots into its own `ClientPlayerS
 turns down takes its own slots back. (3) The client's own persisted Hide
 setting is not read or written.
 
+## Water and somebody seated (0.2.0-dev.33.31) **[dis] [refl]**
+
+The splashes of a player's own game are one client program, `water_fx` (client 27410447: update `0x323b20`; reads
+`AnimationGraphSlotComponent` and `DynamicNetworkLocomotion`, writes `ClientWaterFx`). `ClientWaterFx` keeps what the last
+frame was: `lastYPosition` (the hips' height, +0), `lastState` (a `LocomotionState`, +8), `flags` (+9:
+`LandedInWater` 1, `RightFootForward` 2, `PlayJumpFx` 4, `JumpIn` 8).
+
+- `0x2fd300` writes the height every frame and probes the water's surface from 1 m below to 1 m above the hips. Where there
+  is water, `0x2fd750` decides: a splash that is waiting (`PlayJumpFx`) plays now. Then, only for the state **Falling**: a
+  change into it asks for a splash in the next frame, and so does going down (the last height above this one) where none has
+  been made in this descent; going up forgets that one was made. So somebody who counts as falling and bobs at the water
+  splashes every time they turn downward.
+- A seated rider counts as Falling for the whole ride (docs/re/rider-recovery.md), so each step of their mount did that.
+- A change into or out of **Diving** plays its own effect, at once. **Walking** has the wading effect of the feet
+  (`0x2fd9b0`), which a seated rider never is in.
+
+Kiln's stage before the program (`RiderSplash`), for everybody the server says is seated: `lastYPosition` = minus infinity
+(not coming down), `lastState` = the state they are in (no change), `PlayJumpFx` and `JumpIn` cleared (nothing waiting). The
+program then writes the height and state of this frame as ever, so nothing is left behind after the ride. **[static]**: the
+branches are read in the code of client 27410447; no splash has been seen or missed in a running game.
+
+## Blows from a seat (0.2.0-dev.33.31) **[dis] [refl]**
+
+`player_control_action_sequence` picks and runs a player's moves, on the server and ahead of it in the player's own game
+(server 27410843: update `0xca800`; client 27410447: `0x2dfe60`). Two things in it go by one bit, `Grounded` (0) of
+`Actor.currentState`, and a seated rider never has it: they count as Falling for the whole ride.
+
+- **One blow in the air.** The server's melee start (`0xb7470`) takes no airborne attack while
+  `PlayerState.airborneMeleeAttacksCount` (u8, +92) isn't 0, and counts one up after starting such an attack for somebody
+  without the bit. The program puts the count back to 0 early in its run for whoever has the bit (server `0xcac2e`, client
+  `0x2e028e`). So a rider's first blow was their last. The check (server `0xb7853`) is for every use of a melee weapon, its
+  skill too, and a skill in the air counts as well (`0xb7f19`).
+- **Which move.** Each variant of a move carries `SequenceRequirements` (u16), and the choice (`0x164110`) checks them
+  against the same bit: `IsGrounded` (6) needs it, `IsAirborne` (7), `IsAirborne_Falling` (8) and `IsAirborne_Not_Falling`
+  (9) need it gone, as does the check of bit 4 (named `IsAboveTarget`). So a held attack key gave the move for the air in
+  place of the heavy blow.
+
+For a seat with `RideSeat.GroundBlows` Kiln sets the bit in a stage before this one program and takes it off in a stage after
+it (`RiderBlows`), while a key of `MainhandAction` (with `_Tap`, `_Hold`, `_Release`) is down in
+`PlayerInput.fromClient.digitalInput` and none of `SpecialAbility`: a weapon's own skills include some for the ground alone,
+a leap for one. The program writes `Actor`, so no other program reads it in between: nobody lands, steps or loses their
+seat by it. For a blow the program then clears the count itself. A skill has no bit, so its count would stay and refuse the
+next one: the stage before the program puts it back to 0 whenever it isn't, with a marked write of `PlayerState`, as the
+game's own is.
+
+Who reads the bit in the program besides these two: the special for somebody in the air (`0xb1cc0`, client `0x2c7d70`: left
+out for whoever stands, so the ordinary choice runs), the glider's branch (`0x1c7010`: only while gliding) and the check of a
+teleport's action (through `0x3b440`). By weapon: the four heavy sequences of a melee weapon ask for no state while they run,
+so they go on once the bit is gone; a wand has only a jump attack that asks for the air, and gives its heavy spell with the
+bit; bows, staves, food and tools ask for neither. Bows and staves are fired by `server_player_ranged_weapon` (`0xd9910`),
+which reads `Grounded` itself and never sees Kiln's bit.
+
+**[static]** for the reading of the code; the same stages in a mod's hands have struck from a saddle in a running game, with
+the count held at 0. Kiln's own have not run in one.
+
+## Wider player action holds and Cut mode (1.0.0) **[dis] [refl]**
+Added for kiln#423 (`PlayerActions.Attack`, `Cast`, `Block`, `UseItem`, and `PlayerActionHoldInProgress.Cut`). Static only:
+the signatures are in `sigdb/symbols/server.d/player-holds.json` (the same file serves the client, which runs both
+worlds' programs), checked on server `27054986`, `27235125`, `27410843` and client `27063612`, `27234833`, `27410447`
+by `native/services/players/tests/action_holds_sigdb_test.py`; the callbacks run against host fakes in
+`input_callbacks_test.cpp`. Usage: `docs/kiln/services/player-state.md` ("Holding player actions").
+
+**`player_control_action_sequence` (server and prediction), per player:**
+- **Frame slots** (captured, not fixed): `ProgramContext*` at `[rbp + pcas.ctx]`; lazy component slots `Actor`
+  (`pcas.actor`), `ServerConsumedPlayerInput` read (`pcas.consumed`) and `ActorInput` write (`pcas.actor_input`);
+  `ItemRegistry*` at `[rbp + pcas.item_reg]`.
+- **`playerHolds/ActionCut`** is before the call that resolves the input to an action, so it sees each player once a step.
+  It reads `Actor.currentAction` (`playbackContext.state` bit `IsActive`, `triggerContext.triggerType` and `usedItem`).
+- **`playerHolds/ConsumableStart` -> `ConsumableSkip`** and **`playerHolds/WeaponStart`** (skip: 16 bytes on, the same
+  landing) are the two calls that start an action from a consumable and from a weapon, tool or empty hand. The game has
+  paths of its own that reach that landing without the call. At the weapon call `rsi` is the `ItemInfo`.
+- **`playerHolds/SpecialAbility` -> `SpecialAbilitySkip`**: the branch that tests the special ability input; the skip is
+  the branch's own "not pressed" exit.
+- **Block** has no start call of its own to skip: Kiln clears `PlayerInputType::Block` (bit 30) in
+  `ServerConsumedPlayerInput.inputConsumer.logicalStates`. The same input aims a ranged weapon with the right mouse button
+  (see "Aiming" in [game-input.md](game-input.md)), so a block hold can stop that aim too.
+
+**`server_player_ranged_weapon`** (`playerHolds/RangedUpdate`, on the call to the state machine's update): `r12` =
+`ProgramContext*`, `rcx` = the state machine (byte 0 `keen::ranged_weapon::State`: Holster 0, Aim 1, AimAndCharge 2,
+Fire 3, FireEaseOut 4), `rdx` = `keen::ranged_weapon::Input` (aim, charge, fire, specialAbility), `r8` =
+`WeaponParameters*` (`weaponType` at +0: Bow 0, Staff 1, Wand 2), `r14b` = force holster. Let-finish clears the input
+in Holster and Aim, keeps a charge or shot going and never starts a new one; cut also forces the holster.
+
+**What Attack and Cast are.** The item's `ItemInfo.equipment.slot` (`keen::EquipmentSlotType`): Invalid, MeleeWeapon,
+Tool and BuildTool are Attack; Spell is Cast; Consumable (36) is UseItem. Bows and staffs share RangeWeapon, wands and
+thrown weapons share MidRangeWeapon, so those two follow the `weaponType` the ranged program last saw for that player
+(not known yet: RangeWeapon is Attack, MidRangeWeapon is Cast). The special ability is Attack before it starts.
+
+**What Cut ends.** A running sequence is classified by `keen::actor::ActionSequenceTrigger`: Block and Parry (Block),
+Evade (Dodge), Glider (Glider), and Primary, Primary_Tap, Primary_Hold, Heavy, Secondary, Tool and SpecialAbility by the
+used item. Every other trigger (HitReaction, so a stun's own stagger; Death, Respawn, Jump, Sit, Climb, Interact,
+ExternalAbortAndOverride) is left alone. To end one, Kiln takes the writable `ActorInput` and calls the game's own
+cancel (`playerHolds/CancelAction`, `ExternalAbortAndOverride`), as the game does itself in this program.
+
+**`1_Player` hit reactions (`HitReactionBehavior`) [data]** (read from the game's content, build 27410843):
+- `LongStun` points to `Enemy_Hit_Reaction_Stun5s_Long`: 5.0 s, with a `SpawnEntityEvent` at 4.37 s. It would outlast a
+  short player stun, so `StatusControl.Stun` does not use it on players.
+- `TrapStun` points to `Player_Hit_Reaction5_TrapStun`: 1.1 s, the same three stun animations, no spawn event. A player
+  stun plays this once as it starts; the hold, not the animation, lasts for the status's time.
+- `Heavy` is `Player_Hit_Reaction3_Heavy` (1.6 s), `Medium` is `Player_Hit_Reaction2_Medium` (0.97 s).
+
+**Not seen in the game:** the six new hooks on a running server or client, the client's prediction of the wider holds and
+of Cut, and how the trap stagger looks on a player.
+
 ## Signatures
 `sigdb/symbols/server.d/players.json`, unique on server 26430253 and 26404334 and client 26430625:
 

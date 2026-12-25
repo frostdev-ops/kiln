@@ -105,7 +105,7 @@
         "server"
       ],
       "producer": "Kiln.Abilities",
-      "class": 3,
+      "class": 4,
       "inputs": {
         "capabilities": [
           "abilities.buffs",
@@ -134,16 +134,29 @@
           "enums": [
             "keen::WeaponCategoryType.Skill"
           ],
-          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:159-174"
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:234-249"
+        },
+        {
+          "what": "a creature's or nobody's blow (Harvesting.HitWith): a raw true-damage hit through kiln.combat (its own row; refused while hits are off) whose root is 65 (Combat.NoPlayer): the node program counts a killing blow only from the player range 1..1023, a player's entity is 1..64 at most and allocated ids start at 1024, so nothing ever has it",
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:198"
+        },
+        {
+          "what": "HarvestDrops.None: the node's DynamicMiningNode is set up with no drops left before the blow, and given its count back 25 steps later when the node still stands",
+          "layouts": [
+            "keen::ecs::DynamicMiningNode.isInitialized",
+            "keen::ecs::DynamicMiningNode.remainingDropCount"
+          ],
+          "at": "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:217-225"
         }
       ],
       "api": [
         "Harvesting.Hit",
+        "Harvesting.HitWith",
         "Harvesting.TargetOf"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:226-246",
-        "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:133"
+        "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:302-322",
+        "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:174"
       ],
       "confidence": "checked"
     },

@@ -521,8 +521,15 @@ public sealed record StatusBlock : IBlock, ITweakable
     public AbsorbBlock? Absorbs { get; init; }
 
     /// <summary>What it stops whoever has it doing: <see cref="StatusControl.Root"/> (no moving) or <see cref="StatusControl.Stun"/> (a creature stands and does
-    /// nothing; a player is rooted). Since 0.2.0-dev.32.37.</summary>
+    /// nothing; a player also has their actions held and cut after the game's player stun stagger unless <see cref="StunPlayers"/> is false). Since 0.2.0-dev.32.37.</summary>
     public StatusControl Controls { get; init; } = StatusControl.None;
+
+    /// <summary>With <see cref="Controls"/> = stun: whether the stun also holds a player's actions. True: full player stun.
+    /// As it starts, the player plays the game's trap stagger (<see cref="Flinch.TrapStun"/>, about 1.1 s); for as long as
+    /// the status lasts they can't move, glide, dodge, build, attack, cast, block or use items, and whatever of these they
+    /// were doing is cut (a glide too, so a player stunned in the air falls). False: roots players only, as before 1.0.
+    /// Null: true in a mod made for mod API 1.0.0 or later, false in one made for 0.x (kiln.log says so). Since 1.0.0.</summary>
+    public bool? StunPlayers { get; init; }
 
     /// <summary>A player who has it is invisible while it lasts: the game's own invisibility (<c>Players.SetInvisible</c>), so every client sees
     /// the player disappear, including their own. This hides the body, armour, weapons and attached effects and mutes player sounds.
@@ -602,7 +609,9 @@ public enum StatusControl
     /// <summary>No moving: the holder's movement speed goes down by all of it (<c>move-speed: -1</c>). It can still turn, attack and cast.</summary>
     Root = 1,
     /// <summary>A creature stands and does nothing while it lasts: its AI is held off through Kiln.CreatureControl (a hold starts once its current action has
-    /// ended), after the game's long stun as it starts. A player is rooted (the game has no hold for a player's input yet).</summary>
+    /// ended), after the game's long stun as it starts. A player (since 1.0.0, when <see cref="StatusBlock.StunPlayers"/> is on) plays the game's trap stagger
+    /// instead and has all their <see cref="PlayerActions"/> held, the running ones cut, until the status ends; with
+    /// <see cref="StatusBlock.StunPlayers"/> off (the 0.x default) a player is rooted only.</summary>
     Stun = 2,
 }
 

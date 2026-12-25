@@ -5,6 +5,7 @@
 #include "../world_save_identity.h"
 #include "../loading_window.h"
 #include "../new_world.h"
+#include "../save_budget.h"
 
 #include "services/kiln_saves.h"
 #include <atomic>
@@ -112,6 +113,13 @@ std::string guid_text(const uint8_t (&g)[16]) { return std::to_string(g[0]); }
 uint64_t g_current_save_seq = 0;
 uint32_t g_current_reason = 0;
 struct { void clear() {} } g_snapshot_stage;
+// the world's size on disk (save_budget.h), which a loaded world sets and a closed one clears
+bool g_can_buffer = true;
+ksaves::WorldSize g_fit{};
+int g_fill_said = 0;
+uint64_t g_full_said_seq = UINT64_MAX;
+uint32_t g_enlarged = 0, g_left_as_built = 0;
+bool g_last_write_worked = false;
 bool g_client = false;
 fs::path g_world_file, g_save_dir = "saves", g_local_dir;
 std::vector<fs::path> g_steam_dirs;

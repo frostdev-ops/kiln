@@ -16,7 +16,7 @@ import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { AcknowledgedClashesModal, ForeignClashNotice, useForeignClashes } from "../../components/ForeignClashNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { ArrowUp, Check, MoreHorizontal, Plus, RefreshCw, Search, Settings as SettingsIcon, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, Check, MoreHorizontal, Plus, RefreshCw, Search, Settings as SettingsIcon, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
@@ -28,6 +28,7 @@ import { KIND_NAME, KIND_SHORT, KIND_TONE, SETTINGS_KINDS } from "../../api/kind
 import { EngineSettingsModal } from "../../components/EngineSettings";
 import { FolderNotesButton } from "../../components/FolderNotes";
 import { RecentAddsButton } from "../../shell/importResult";
+import { outsideText } from "../../shell/outsideMods";
 import { ConfigEditor } from "../../components/ConfigEditor";
 import { cookAgain } from "../../shell/cook";
 import { BackgroundPrepBanner, CookingTrack, useCookingAhead } from "../../shell/cookAhead";
@@ -350,7 +351,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   useEffect(() => { if (side && !sideNow) setSide(""); }, [side, sideNow]);
   // every offered update taken: the Updates filter ends with the last one (its chip goes with it)
   useEffect(() => { if (updatesOnly && updates.data && !mods.loading && updatesAll === 0) setUpdatesOnly(false); }, [updatesOnly, updates.data, mods.loading, updatesAll]);
-  const loaded = !!mods.profile;
+  const loaded = !!mods.profile && mods.paired; // rows take no switch before both are read
+  /** What a switch waits for (its tooltip while it is off). */
+  const notYet = !mods.profile ? t("mods.list.loadProfileFirst") : !mods.paired ? t("play.say.reading") : undefined;
   // "Also remove paired Kiln settings": checked by default so removing a paired entry cleans up both halves
   const [rmIncludeCompanion, setRmIncludeCompanion] = useState(true);
   const check = useRemoveCheck(rm, pid, rmIncludeCompanion);
@@ -378,7 +381,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const planOff = useMemo(() => bulkPlan(shown, false, mods.profile), [shown, mods.profile]);
   const bulkTitle = (on: boolean) => {
     const p = on ? planOn : planOff;
-    if (!loaded) return t("mods.list.loadProfileFirst");
+    if (notYet) return notYet;
     const n = p.change.filter((c) => !c.companion).length;
     const total = shown.length;
     const what = n
@@ -643,12 +646,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const skipLine = (p: ReturnType<typeof bulkPlan>) => (p.left.length ? ` ${t("mods.list.skipped", { count: p.left.length, why: [...new Set(p.left.map((l) => l.why))].join("; ") })}` : "");
   const selTitle = (on: boolean) => {
     const p = on ? selOn : selOff;
-    if (!loaded) return t("mods.list.loadProfileFirst");
+    if (notYet) return notYet;
     const n = p.change.filter((c) => !c.companion).length;
     const total = picked.length;
     return `${n ? (on ? t("mods.list.selOn", { count: n, total }) : t("mods.list.selOff", { count: n, total })) : (on ? t("mods.list.selEveryOn") : t("mods.list.selEveryOff"))}${skipLine(p)}`;
   };
-  const removeTitle = running ? t("mods.list.closeGameFirst") : `${t("mods.list.selRemove", { count: toRemove.length, total: picked.length })}${skipRemove ? ` ${t("mods.list.skipped", { count: skipRemove, why: notRemovableText() })}` : ""}`;
+  const removeTitle = running ? t("mods.list.closeGameFirst") : !mods.paired ? t("play.say.reading") : `${t("mods.list.selRemove", { count: toRemove.length, total: picked.length })}${skipRemove ? ` ${t("mods.list.skipped", { count: skipRemove, why: notRemovableText() })}` : ""}`;
 
   const pick = async () => {
     try {
@@ -669,7 +672,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       offerAdded(qc, game, rep);
       notifyAdd(rep);
       if (!rep.added.length && !rep.already.length && skipped) toast.error({ code: "refused", message: skipped.reason }, t("mods.list.libraryRefused", { name: labelOf(r) }));
-      else toast.ok(t("mods.list.isOn", { name: labelOf(r) }), rep.applied ? t("mods.list.writtenToGame") : undefined);
+      else {
+        // a mod that changes the game outside Kiln says so when it is added, and stays until read
+        const outside = rep.import.outside?.length ? outsideText(rep.import.outside) : "";
+        const detail = [outside, rep.applied ? t("mods.list.writtenToGame") : ""].filter(Boolean).join(" ");
+        toast.ok(t("mods.list.isOn", { name: labelOf(r) }), detail || undefined, outside ? { ms: 0 } : {});
+      }
     } catch (e) {
       toast.error(e, t("mods.list.addFailed", { name: labelOf(r) }));
     } finally {
@@ -742,6 +750,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       : "";
     const compToggleTarget = comp ? (r.on ? !comp.on : !!r.companionOptedOut) : false;
     const runningHint = running ? t("mods.list.closeGameFirst") : undefined;
+    const rmHint = runningHint ?? (mods.paired ? undefined : t("play.say.reading"));
     const busyHint = busy ? t("contextMenu.busy") : undefined;
     const compItems: MenuItem[] = comp ? [
       // (kiln#317) a companion found in the game folder is read-only: the launcher has no switch for it
@@ -749,8 +758,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(comp.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, title: runningHint ?? busyHint, onSelect: () => void takeChanged(comp) }] : []),
       ...(withConfig.has(comp.id) && withConfig.has(r.id) ? [{ label: t("companions.menuConfigs"), onSelect: () => setConfigs(comp.id) }] : []),
       ...(comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? [{ label: t("mods.list.cookAgain"), disabled: running, title: runningHint,
-        onSelect: () => void cookAgain(game.id, comp.id, fullLabelOf(comp)).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
-      ...otherVersions(comp.lib, compCur).map((v) => ({ label: t("companions.menuUseVersion", { version: v.version }), disabled: !loaded, title: !loaded ? t("mods.list.loadProfileFirst") : undefined, onSelect: () => mods.setVersion(comp, v.version, v.hash) })),
+        onSelect: () => { const reread = () => void qc.invalidateQueries({ queryKey: ["cook_plan"] }); void cookAgain(game.id, comp.id, fullLabelOf(comp), reread).then(reread); } }] : []),
+      ...otherVersions(comp.lib, compCur).map((v) => ({ label: t("companions.menuUseVersion", { version: v.version }), disabled: !loaded, title: notYet, onSelect: () => mods.setVersion(comp, v.version, v.hash) })),
       ...(comp.kind && comp.entry && pid ? rollbackTargets(comp.lib, comp.entry, pid).map((v) => ({
         label: t("companions.menuRollBack", { version: v.version }), disabled: !!busy, title: busyHint,
         onSelect: () => void rollBack(qc, game.id, pid, comp.kind!, comp.id, fullLabelOf(comp), v, mods.edit.flush),
@@ -767,8 +776,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(withConfig.has(r.id) ? [{ label: t("mods.list.configs"), onSelect: () => setConfigs(r.id) }]
         : comp && withConfig.has(comp.id) ? [{ label: t("mods.list.configs"), onSelect: () => setConfigs(comp.id) }] : []),
       ...(r.kind === "kiln" && r.on && cookable.has(r.id) ? [{ label: t("mods.list.cookAgain"), disabled: running, title: runningHint,
-        onSelect: () => void cookAgain(game.id, r.id, labelOf(r)).then(() => qc.invalidateQueries({ queryKey: ["cook_plan"] })) }] : []),
-      ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, title: !loaded ? t("mods.list.loadProfileFirst") : undefined, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
+        onSelect: () => { const reread = () => void qc.invalidateQueries({ queryKey: ["cook_plan"] }); void cookAgain(game.id, r.id, labelOf(r), reread).then(reread); } }] : []),
+      ...otherVersions(r.lib, cur).map((v) => ({ label: t("mods.list.useVersion", { version: v.version }), disabled: !loaded, title: notYet, onSelect: () => mods.setVersion(r, v.version, v.hash) })),
       // an earlier version an update kept, with its settings (shell/rollback.ts); the one the update list goes back to
       // is that list's own entry
       ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).filter((v) => { const back = mi?.back(r); return !back || back.version !== v.version || back.hash !== v.hash; }).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy, title: busyHint,
@@ -784,14 +793,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           ? distinct.filter((ver) => ver !== r.entry?.version).map((ver, i) => ({
             label: t("mods.list.removeVersion", { version: ver }),
             danger: true,
-            disabled: running, title: runningHint,
+            disabled: !!rmHint, title: rmHint,
             sep: i === 0 && compItems.length > 0,
             onSelect: () => setRm(removeTargetFor(r, ver)),
           }))
           : [];
         return [
           ...removeVers,
-          { label: t("common.remove"), danger: true, disabled: running, title: runningHint, sep: compItems.length > 0 && !removeVers.length, onSelect: () => setRm(removeTargetFor(r, null)) },
+          { label: t("common.remove"), danger: true, disabled: !!rmHint, title: rmHint, sep: compItems.length > 0 && !removeVers.length, onSelect: () => setRm(removeTargetFor(r, null)) },
         ];
       })(),
     ];
@@ -805,7 +814,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       if (removable(target) && target.entry) setRm({ row: target, version: target.entry.version, companion: null, copyOnly: true });
     },
     toggle: loaded && (r.entry || r.lib) ? { on: r.on, onClick: () => { mods.toggle(r, !r.on); if (!r.on) noteModsLit(1); } } : undefined,
-    remove: { disabled: running, title: running ? t("mods.list.closeGameFirst") : undefined, onClick: () => setRm(removeTargetFor(r, null)) },
+    remove: { disabled: running || !mods.paired, title: running ? t("mods.list.closeGameFirst") : mods.paired ? undefined : t("play.say.reading"), onClick: () => setRm(removeTargetFor(r, null)) },
   };
 
   /** Companion details & power-user controls for a paired gameplay row inside `ModDetails`. */
@@ -897,7 +906,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const p: (BulkPlan & { gone: number }) | null = mods.profile ? restorePlan(mods.profile, s) : null;
     return {
       label: t("mods.list.restoreSet", { action: setName(s), time: setWhen(s.at) }), sep: first, disabled: !loaded || !p?.change.length,
-      title: !loaded ? t("mods.list.loadProfileFirst") : p?.change.length ? t("mods.list.restoreSetHint", { count: p.change.length }) : t("mods.list.restoreSetSame"),
+      title: notYet ? notYet : p?.change.length ? t("mods.list.restoreSetHint", { count: p.change.length }) : t("mods.list.restoreSetSame"),
       onSelect: () => restore(s),
     };
   };
@@ -1079,7 +1088,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
     const cookingNow = cookIds.some((id) => cookingAhead.has(id));
     const notCooked = cookingNow ? undefined : cookIds.map((id) => cookable.get(id)).find((j) => j?.reason === "lastFailed");
-    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || r.beta || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
+    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || r.beta || r.outside || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
       || cookingNow || notCooked);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
@@ -1116,7 +1125,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} folderIcon={r.folderIcon} /></span>
         ) : (
           // IconSwitch's own button, with the pressed switch itself for its ignite/quench (no look-up by its name)
-          <button {...iconSwitchProps({ on: r.on, name: label, disabled: !loaded, title: loaded ? undefined : t("mods.list.loadProfileFirst"), onChange: () => {}, t })}
+          <button {...iconSwitchProps({ on: r.on, name: label, disabled: !loaded, title: notYet, onChange: () => {}, t })}
             onClick={(e) => {
               const on = !r.on;
               mods.toggle(r, on);
@@ -1177,6 +1186,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {(r.duplicates || comp?.duplicates) && (
                 <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
                   {t("shell.mods.duplicate")}
+                </button>
+              )}
+              {r.outside && (
+                // only its icon where the row has no room for the words beside the version (base.css)
+                <button type="button" className="k-mod-companion-pill tone-warn k-mod-outside" data-testid="mod-outside" aria-label={r.outside.text}
+                  title={`${r.outside.text}. ${r.outside.title ?? ""}`} onClick={() => openDetails(r.key)}>
+                  <TriangleAlert size={13} aria-hidden />
+                  <span>{r.outside.text}</span>
                 </button>
               )}
               {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
@@ -1429,7 +1446,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <span className="k-mods-selbar-count" aria-live="polite">{t("mods.list.selectedCount", { count: picked.length })}</span>
           <button type="button" className="k-link" disabled={!loaded || !selOn.change.length} title={selTitle(true)} onClick={() => switchRows(picked, true, "selected")}>{t("mods.list.switchOn")}</button>
           <button type="button" className="k-link" disabled={!loaded || !selOff.change.length} title={selTitle(false)} onClick={() => switchRows(picked, false, "selected")}>{t("mods.list.switchOff")}</button>
-          <button type="button" className="k-link k-tone-err" disabled={running || !toRemove.length} title={removeTitle} onClick={() => setRemoving(expandPairedRemovals(toRemove))}>{t("mods.list.removeMenu")}</button>
+          <button type="button" className="k-link k-tone-err" disabled={running || !mods.paired || !toRemove.length} title={removeTitle} onClick={() => setRemoving(expandPairedRemovals(toRemove))}>{t("mods.list.removeMenu")}</button>
           <button type="button" className="k-link" onClick={clearSel} title="Esc">{t("mods.list.clear")}</button>
           {selNote && <span className="k-hint">{selNote}</span>}
         </div>

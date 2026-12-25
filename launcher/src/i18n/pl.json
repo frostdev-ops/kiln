@@ -6921,6 +6921,16 @@
     "mods": "Mody"
   },
   "shell": {
+    "outside": {
+      "mark": "Zmienia grę poza Kiln",
+      "text": {
+        "one": "{mods} zmienia grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki jest włączony, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może go zepsuć. Kiln mu nie ustępuje. Możesz go dalej używać; jeśli coś szwankuje, najpierw spróbuj bez niego. Jeszcze lepiej: poproś autora o wersję na Kiln.",
+        "few": "{mods} zmieniają grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki są włączone, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może je zepsuć. Kiln im nie ustępuje. Możesz ich dalej używać; jeśli coś szwankuje, najpierw spróbuj bez nich. Jeszcze lepiej: poproś ich autorów o wersje na Kiln.",
+        "many": "{mods} zmieniają grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki są włączone, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może je zepsuć. Kiln im nie ustępuje. Możesz ich dalej używać; jeśli coś szwankuje, najpierw spróbuj bez nich. Jeszcze lepiej: poproś ich autorów o wersje na Kiln.",
+        "other": "{mods} zmieniają grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki są włączone, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może je zepsuć. Kiln im nie ustępuje. Możesz ich dalej używać; jeśli coś szwankuje, najpierw spróbuj bez nich. Jeszcze lepiej: poproś ich autorów o wersje na Kiln."
+      },
+      "ask": "Jak poprosić o wersję na Kiln"
+    },
     "serverNav": {
       "serverCharacters": "Postacie serwerowe",
       "groupRun": "Praca",
@@ -7220,6 +7230,9 @@
       "bootData": "Dane gry dla modów OnBoot",
       "notCookedTitle": "Nie przygotowano modów",
       "startsAnyway": "{error} Gra i tak wystartuje.",
+      "currentTitle": "Już przygotowano: {name}",
+      "currentDetail": "Pliki powstały dla tej gry i tej wersji moda, więc nie ma czego przygotowywać.",
+      "cookAnyway": "Przygotuj mimo to",
       "bootDataNotMade": "Nie przygotowano danych gry dla modów OnBoot",
       "taskMulti": "Przygotowywanie modów: {active} (gotowe: {done} z {total})",
       "taskMultiFailed": "Przygotowywanie modów: {active} (gotowe: {done} z {total}, błędy: {failed})",
@@ -11167,6 +11180,20 @@
     "blocked": "Nie teraz: {why}",
     "skippedLabel": "Czego Kiln Doctor nie mógł sprawdzić",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "one": "{mods} zmienia grę poza Kiln",
+          "few": "{mods} zmieniają grę poza Kiln",
+          "many": "{mods} zmieniają grę poza Kiln",
+          "other": "{mods} zmieniają grę poza Kiln"
+        },
+        "text": {
+          "one": "{mods} zmienia grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki jest włączony, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może go zepsuć. Kiln mu nie ustępuje. Możesz go dalej używać; jeśli coś szwankuje, najpierw spróbuj bez niego. Jeszcze lepiej: poproś autora o wersję na Kiln.",
+          "few": "{mods} zmieniają grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki są włączone, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może je zepsuć. Kiln im nie ustępuje. Możesz ich dalej używać; jeśli coś szwankuje, najpierw spróbuj bez nich. Jeszcze lepiej: poproś ich autorów o wersje na Kiln.",
+          "many": "{mods} zmieniają grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki są włączone, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może je zepsuć. Kiln im nie ustępuje. Możesz ich dalej używać; jeśli coś szwankuje, najpierw spróbuj bez nich. Jeszcze lepiej: poproś ich autorów o wersje na Kiln.",
+          "other": "{mods} zmieniają grę bezpośrednio, w miejscach, których używają też Kiln i jego mody. Dopóki są włączone, część funkcji Kiln lub inne mody mogą przestać działać, a aktualizacja gry może je zepsuć. Kiln im nie ustępuje. Możesz ich dalej używać; jeśli coś szwankuje, najpierw spróbuj bez nich. Jeszcze lepiej: poproś ich autorów o wersje na Kiln."
+        }
+      },
       "mod-cook": {
         "title": "Kiln nie mógł przygotować zasobów modów",
         "text": "Modele, animacje lub dźwięki w {mods} mogą być nieaktualne lub niedostępne. Na liście modów otwórz menu moda i wybierz „Przygotuj ponownie”. Kiln ponowi próbę także przy uruchamianiu gry."

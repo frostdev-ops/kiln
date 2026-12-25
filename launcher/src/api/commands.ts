@@ -911,6 +911,8 @@ export interface LibraryVersion {
   /** An add-on (kiln_manage::addons::AddonFor): files for another mod's folder in the game, with no mod of their own.
    *  `id` is that mod's Library id (same kind), `folder` where activation puts the files with it. Absent: a mod. */
   addonFor?: AddonFor | null;
+  /** It changes the game outside Kiln (kiln_manage::outside_mods): the name its warning says. A warning only. */
+  outside?: string | null;
 }
 export interface AddonFor {
   id: string;
@@ -1038,6 +1040,8 @@ export interface ImportReport {
   notes: { path: string; text: string }[];
   /** The display name of every entry in `imported` and `existing`, by `<kind>/<id>`. */
   names: Record<string, string>;
+  /** Which of them change the game outside Kiln (kiln_manage::outside_mods), by name; absent: none. */
+  outside?: string[];
 }
 /** library_add's result (kiln_manage::quick::AddReport): what the library took, and what reached the profile. */
 export interface AddedMod {
@@ -2599,9 +2603,10 @@ export const runtimeOld = () => call<OldRuntime[]>("runtime_old");
 /** Each file is looked at again first; what stayed is in the answer, not an error. */
 export const runtimeRemoveOld = (files: Pick<OldRuntime, "file" | "stamp">[]) => call<RuntimesRemoved>("runtime_remove_old", { files });
 export const runtimeStatus = (gameId: GameId) => call<InstallState>("runtime_status", { gameId });
-/** Task result: InstallReceipt. */
-export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}) =>
-  call<TaskId>("runtime_install", { gameId, version, options });
+/** Task result: InstallReceipt. `forStart`: the install a start needs before its cook: it waits for a cook of the game
+ *  that runs (canceled meanwhile: `detail.kind` `waiting_for_cook`); any other install is refused after ten seconds. */
+export const runtimeInstall = (gameId: GameId, version: string, options: InstallOptions = {}, forStart = false) =>
+  call<TaskId>("runtime_install", { gameId, version, options, forStart });
 export interface UninstallResult {
   removed: number;
   restored: string[];
@@ -3069,6 +3074,8 @@ export interface FoundMod {
   /** (0.2.0-dev.33.12, kiln#317) A found Kiln mod's validated `settingsFor`, read as the Library reads its own copies;
    *  absent when it declares none (or one the Library ignores). The mod list pairs it only when unambiguous. */
   settingsFor?: SettingsFor;
+  /** It changes the game outside Kiln (as LibraryVersion.outside): the name its warning says. A warning only. */
+  outside?: string;
 }
 export interface OwnLoader { engine: string; name: string; kinds: ModKind[]; file: string }
 export interface FoundReport {
@@ -3084,7 +3091,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit" | "emf-lua-host";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit" | "emf-lua-host" | "outside-mods";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -4100,6 +4107,8 @@ export interface KilnEvents {
   "kiln://datapack-link": { count: number };
   /** "Install with Kiln" links for one .kiln mod wait in `mod_links` (commands/mod_link.rs). */
   "kiln://mod-link": { count: number };
+  /** (0.2.0-dev.33.31) Files the system handed the launcher wait in `mod_package_files` (shell/modFiles.ts). */
+  "kiln://mod-files": Record<string, never>;
   /** Live status feed updates (status_feed.rs): new release metadata, pack index updates, or announcements. */
   "kiln://status-feed": StatusFeedSnapshot;
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */

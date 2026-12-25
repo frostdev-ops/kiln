@@ -38,9 +38,9 @@ public sealed class OfferLifecycleTests : ContractTest
         internal WorldPosition? HostPosition = default(WorldPosition);
         public WorldPosition? Position(uint entity) => entity == Target.Value ? HostPosition : default(WorldPosition);
         public EntityRef Reference(uint entity) => new(new EntityId(entity), 0);
-        public (uint Sequence, uint Verb)? ReadRuntime(uint entity) =>
+        public (uint Sequence, uint Verb, uint Id)? ReadRuntime(uint entity) =>
             Components.TryGetValue(Offers.InteractionOfferRuntime, out var bytes)
-                ? (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(bytes, 16)) : null;
+                ? (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(bytes, 16), BitConverter.ToUInt32(bytes, 40)) : null;
 
         public int Change(ulong owner, uint entity, uint hash, byte[]? data, bool add)
         {

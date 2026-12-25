@@ -158,6 +158,87 @@ def clip_key(skeleton, animation, loop_default, c):
     return key, entry
 
 
+# The player's cook (the launcher's and the background one set KILN_COOK_LEAVE_OUT) goes on without an animation or body block that fails: the
+# cook starts over without it, and assets/cooked/left-out.json says why, for Kiln.Blocks' line at start. An author's cook fails as it always did.
+LEAVE_OUT, LEFT_OUT = "KILN_COOK_LEAVE_OUT", "KILN_COOK_SKIP"  # the second: what is left out so far, for the tool this one runs
+_reading = None  # the block plan() is at, [(kind, name)]
+
+
+def left_out():
+    """{(kind, name): why} of the blocks this cook goes on without."""
+    return {(k, n): why for k, n, why in json.loads(os.environ.get(LEFT_OUT) or "[]")}
+
+
+def may_leave_out():
+    return bool(os.environ.get(LEAVE_OUT))
+
+
+def leaving_out(mod_dir, cook):
+    """cook() again without the blocks it failed on, when it may leave blocks out. An error that names no block, or one of the machine's, stays.
+    Each start over leaves out one more block at least, so it ends; an error with others `also` on it (all_failed) leaves out theirs too."""
+    while True:
+        try:
+            return cook()
+        except Exception as e:
+            had, new = left_out(), {}
+            for failed in [e, *getattr(e, "also", [])]:
+                bad, at = None, failed
+                while at is not None:
+                    if isinstance(at, (OSError, MemoryError)):
+                        raise
+                    bad, at = bad or getattr(at, "blocks", None), at.__cause__
+                for b in bad or []:
+                    if b not in had:
+                        new.setdefault(b, " ".join(str(failed).split()))
+            if not may_leave_out() or mod_dir is None or not new:
+                raise
+            os.environ[LEFT_OUT] = json.dumps([[k, n, w] for (k, n), w in {**had, **new}.items()])
+            for (kind, name), why in new.items():
+                print(f"left out: {kind} {name}: {why}", flush=True)
+            _say_left_out(mod_dir, new)
+
+
+def all_failed(errors):
+    """The first of the errors of one pass, with the others on it. A big mod's cook takes minutes and starts over without what failed: what fails in
+    steps that don't need each other is found in one pass, so that thirty bad blocks cost one more pass and not thirty."""
+    errors[0].also = errors[1:]
+    return errors[0]
+
+
+def whole(mod_dir):
+    """A cook that ended well and may leave nothing out left nothing out: the list an earlier cook of a player's made here goes."""
+    if mod_dir is not None and not may_leave_out():
+        from . import cookpaths as CP
+        try:
+            CP.cooked(Path(mod_dir) / "assets" / "cook.json", Path(mod_dir) / "assets" / "cooked" / "left-out.json", "the list").unlink(missing_ok=True)
+        except (CP.Refused, OSError):
+            pass  # it only gives a reason for a cooked file that isn't there
+
+
+def blame(doc, st, message=""):
+    """The blocks a failed step was made from, [(kind, name)], so leaving_out can go on without them; none for a step of the recipe's own."""
+    owners = (doc or {}).get("blocksOwners") or {}
+    keys = [st.get("comment")]
+    if st.get("comment") == "from blocks/*.json":
+        if st.get("op") == "skeleton":
+            keys = ["skeleton " + st["name"]]
+        else:  # the clip the message names, else every clip of the step: a file that does not fit its skeleton
+            keys = ["clip " + k for k in st["clips"] if message.startswith(f"clip {k}:")] or ["clip " + k for k in st["clips"]]
+    return list(dict.fromkeys(tuple(b) for key in keys for b in owners.get(key, [])))
+
+
+def _say_left_out(mod_dir, new):
+    from . import cookpaths as CP
+    recipe_path = Path(mod_dir) / "assets" / "cook.json"
+    path = CP.cooked(recipe_path, Path(mod_dir) / "assets" / "cooked" / "left-out.json", "the list of left-out blocks")
+    try:
+        said = json.loads(path.read_text())
+    except (OSError, ValueError):
+        said = {}
+    said.update({f"{kind} {name}": why for (kind, name), why in new.items()})
+    CP.write(path, (json.dumps(said, indent=1) + "\n").encode())
+
+
 def read(mod_dir):
     """(file, name, kind, block) of every animation and body of the mod's blocks/*.json, inline ones of creatures and NPCs as "<name>.animation", "<name>.body"."""
     out = []
@@ -179,7 +260,8 @@ def read(mod_dir):
                 for kind in ("animation", "body"):
                     if isinstance(c.get(kind), dict):
                         out.append((f.name, f"{name}.{kind}", kind, c[kind]))
-    return out
+    skipped = left_out()
+    return [x for x in out if (x[2], x[1]) not in skipped]
 
 
 def _in_mod(mod_dir, f):
@@ -290,6 +372,13 @@ def plan(mod_dir, installed=False):
     """What the blocks ask to be cooked: {"skeletons": {name: file}, "clips": {(skeleton, file): {key: entry}}, "graphs": [step], "models": [step],
     "physics": [{"model": file, "from": block, "physics": {"cloth": [...], "chains": [...]}}]}.
     Paths are the mod's. Raises BlocksError for what can't be cooked as written."""
+    global _reading
+    _reading = None
+    owners = {}  # what a step is made of: "<its comment>", "skeleton <name>" or "clip <key>" -> [(kind, name)] of the blocks
+
+    def owns(key, block):
+        owners.setdefault(key, []).extend([block] if block not in owners.get(key, []) else [])
+
     npc_bodies(mod_dir)  # refuse malformed authored motion specs before either cook writes outputs
     blocks = read(mod_dir)
     _check_words(blocks, installed)
@@ -311,6 +400,8 @@ def plan(mod_dir, installed=False):
         if kind != "body":
             continue
         where = f"blocks/{fname}: body {name}"
+        _reading = [(kind, name)]
+        owns(where, (kind, name))
         bodyrig.check_visual_bounds(b, where, BlocksError)
         model = b.get("model")
         source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
@@ -321,6 +412,7 @@ def plan(mod_dir, installed=False):
                 _missing(where, model)
             continue  # Kiln.Blocks names it at start too
         sk = skeleton_of(where, b["model"], b)
+        owns("skeleton " + sk, (kind, name))
         models.append({"tool": "modelcook", "op": "model", "gltf": b["model"], "skeleton": sk, "name": model_name(b["model"]),
                        "stem": model_name(b["model"]).replace("/", "_"), "materials": "gltf", "mode": "new", "comment": f"{where}"})
         if b.get("cloth") or b.get("chains"):
@@ -335,6 +427,8 @@ def plan(mod_dir, installed=False):
         if kind != "animation":
             continue
         where = f"blocks/{fname}: animation {name}"
+        _reading = [(kind, name)]
+        owns(where, (kind, name))
         roles = b.get("flightRoles")
         feet = b.get("feet")
         if not isinstance(b.get("clips"), str):
@@ -361,10 +455,12 @@ def plan(mod_dir, installed=False):
             wanted.append((where, sk))
         else:
             sk = skeleton_of(where, file, b)
+        owns("skeleton " + sk, (kind, name))
         own = clips.setdefault((sk, file), {})
 
         def cook(k, e, at):
             """A clip the graph plays, on the list of what is cooked. Its events are the clip's: said at one place, they go for each that plays it."""
+            owns("clip " + k, _reading[0])
             if e.get("events"):
                 had = own.get(k, {}).get("events")
                 if had and had != e["events"]:
@@ -534,11 +630,13 @@ def plan(mod_dir, installed=False):
                 g["name"] = f"{name}.{bname}"
                 g["slots"] = slots
                 g["comment"] = f"{where}, with the slots of body {bname}"
+                owns(g["comment"], ("body", bname))  # the graph without them cooks: these are what fails
                 graphs.append(g)
                 if wanted_slots:
                     point_slots[g["name"]] = (sk, wanted_slots)
                 if wanted_gaits:
                     gait_states[g["name"]] = (sk, wanted_gaits)
+    _reading = None
     flight_graphs = {g["name"] for g in graphs if "flightRoles" in g}
     if point_slots or gait_states or flight_graphs:
         counts = Counter(graph["name"] for graph in graphs)
@@ -548,6 +646,7 @@ def plan(mod_dir, installed=False):
                 raise BlocksError(f"graph {name}: multiple generated graphs share this name; {field} require a unique graph")
     for where, sk in wanted:
         if sk not in skeletons:
+            _reading = owners.get(where)
             raise BlocksError(f"{where}: retarget: no body or animation of the mod makes skeleton {sk!r} (has {', '.join(skeletons) or 'none'})")
     # a clip's GUID follows from <skeleton>.<animation>: two files can't give one skeleton two animations of one name
     seen = {}
@@ -556,13 +655,14 @@ def plan(mod_dir, installed=False):
             if seen.setdefault(k, file) != file:
                 raise BlocksError(f"clip {k}: animation {entries[k]['animation']!r} comes from {seen[k]} and {file}, on skeleton {sk}: rename one of them")
     return {"skeletons": skeletons, "clips": clips, "graphs": graphs, "models": models, "retargets": retargets,
-            "physics": physics, "pointSlots": point_slots, "gaitStates": gait_states}
+            "physics": physics, "pointSlots": point_slots, "gaitStates": gait_states, "owners": owners}
 
 
 def _plan(mod_dir, installed=False):
     try:
         return plan(mod_dir, installed)
     except BlocksError as e:
+        e.blocks = _reading
         raise BlocksError(f"blocks: {e}") from e
 
 
@@ -652,7 +752,7 @@ def add_to(doc, recipe_path):
         if key not in have:
             extra.append(st)
     if extra or p["physics"]:
-        doc = dict(doc, steps=list(doc.get("steps", [])) + extra)
+        doc = dict(doc, steps=list(doc.get("steps", [])) + extra, blocksOwners=p["owners"])
         doc["blocksSources"] = sorted(_written(os.path.relpath(f, Path(recipe_path).resolve().parent)) for f in J.files(mod / "blocks"))
     if p["physics"]:
         # a body's cloth and chains, whichever step cooks its model (one of the recipe's wins over the block's): modelcook reads them with physics.json

@@ -913,8 +913,44 @@ descriptor 0. Equality uses both
 bytes of every cell. The short check cannot establish it. A chunk containing only zeros can then disappear.
 Kiln verifies each compressed block's check on decode, including blocks it proposes to omit. It re-parses
 both streams and verifies the kept descriptors, bytes and decoded cells before changing the game array.
-Missing baked data or a failed check leaves the whole record alone. This reduces total saved
-volume after collection. It cannot recover keys skipped by the original writer.
+A block whose baked brick can't be read is kept as it is, and every other block of the record is still decided on its
+own (since 0.2.0-dev.33.31; a kept block is always valid). A failed check still leaves the whole record alone. The
+session cache remembers, per chunk bytes, what was proven and which blocks weren't read; only those are read again.
+This reduces total saved volume after collection. It cannot recover keys skipped by the original writer.
+
+**Terrain that isn't loaded (static, client 27410447 / server 27410843; not run).** The column acquire looks its tile
+up through the resource handle lookup (client `0x10e8d90`, server `0x84fb20`), which stamps the entry with the resource
+system's frame counter whether or not the tile is loaded: the stamp that makes the game load it (§4, shown for the
+reader's lookup on an earlier build). So a missed read asks for the tile, and a later save reads it, with no player
+near. The first save of a session, and its retries within a few seconds, can still run before the tiles arrive: Kiln
+does not ask for them ahead of the first save, and does not remember proofs across sessions (that would need the baked
+data's identity for terrain that isn't loaded, which Kiln doesn't read).
+
+**What asking costs (static, client 27410447; a player's log for the times).** The application has one loader for these
+tiles, used by the client's world, the hosted world, terrain and Shroud, at every level: a 150 MiB heap
+(`0x9600000`, "VoxelDataContentLoader", constructed at client `0x859075` / server `0x83fdbf`), 1,024 entries. Its update
+(client `0x10f83e0`) runs once a frame. An entry stamped in the last two frames and not loaded starts to load when it
+fits; when it doesn't, its size is added to what is needed, and loaded entries that nobody stamped in the last two
+frames go, oldest first, until that much, 10 MiB and 16 entries are free. A level 6 tile takes 0.44 MB (median) to 5.3 MB,
+so about 230 fit. A save pass over 32 zones of 239 m can miss some 200 tiles; asked for in one frame, they would push
+out everything the players are not using in that very frame. What a player stands on then is already in the world's
+mesh and collision, but anything that has to be read again waits behind them. So a pass (`PassTiles` in `voxel_save.h`)
+asks for the first missing tile of each record, which Kiln always did, and for 32 more, about 14 MB; the handle's
+data pointer (`+0x20`) tells a tile that isn't loaded from one without the column. A read of a loaded tile stamps it as
+well, but that asks for nothing.
+
+After its first missing brick a record is read on only while the pass has taken less than half a second. After that a
+record nothing was proven for before is left as it is, as before 33.31, and one with proven blocks keeps to those.
+After two unreadable bricks and no good one in a 4 m column of a loaded tile, the rest of the column is not tried.
+
+**Any mix of dropped and kept blocks loads (static).** The loader (client `0x10d4db0`) takes the 64 blocks of a chunk one
+by one: a 0 is skipped with nothing inserted (`0x10d515f`), anything else goes into the store (`0x10e2720`), and a chunk
+that isn't in the stream isn't missed. The game's own writer (`0x10e10a0`) makes such chunks itself, 0 for blocks outside
+the box or not in the store. After the load the zone job (`0x10f5fb9`) waits until the box's tiles are ready, reads every
+brick through the ordinary reader (saved blocks first, then baked) and puts it in the store. So a game without Kiln, or
+with an older one, builds the same terrain from a partly shrunk record. If a later game version changes the baked terrain
+of a tile, a kept block stays the old one and a dropped one becomes the new one: such a seam can now lie inside an
+enlarged area, where it lay at the area's border while the whole record was kept.
 
 **Baked columns.** A ready tile and a loaded resource alone do not establish that the requested
 column exists. Client `0x10d3820` and server `0x83a1b0` initialize the control and payload spans to

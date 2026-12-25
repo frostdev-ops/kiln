@@ -49,6 +49,21 @@ internal sealed class ItemGives : ItemCosts.Gives.ICharacters
         Put(key, Parse(theirs));
     }
 
+    /// <summary>A join whose offer came too late to restore from: gives were made in between, so the two lists are joined,
+    /// never replaced. A number both have keeps ours; ours stay the newest, so the limit drops the character's oldest.</summary>
+    internal static void OfferedLate(CharacterKey key, Dictionary<string, Dictionary<string, string>> offered)
+    {
+        var theirs = Parse(offered.GetValueOrDefault(Mod)?.GetValueOrDefault(Key));
+        if (theirs.Count == 0) return;
+        var ours = Parse(CharacterStore.CarriedJson(key, Mod, Key));
+        var known = ours.Select(Request).ToHashSet(StringComparer.Ordinal);
+        theirs.RemoveAll(e => known.Contains(Request(e)));
+        theirs.AddRange(ours);
+        Put(key, theirs);
+    }
+
+    private static string Request(string entry) => entry.Split(':')[0];
+
     // "<request, 32 hex>:<how many>", oldest first; anything else reads as none
     private static List<string> Parse(string? json)
     {

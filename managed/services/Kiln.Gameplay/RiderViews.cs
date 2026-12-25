@@ -4,7 +4,8 @@
 // their game draws each frame between (kiln-world's rider_view.h). Without the message a rider is drawn in the server's steps
 // as ever: on a client without Kiln, with an older Kiln, or for a move without a duration.
 // A rider who goes with a slot of the mount (RideSlots.cs) is told the same way, and again every two seconds.
-// Messages: Way (1), OnSlot (2), and to the rider alone Lead (3, FlightLead.cs). A Kiln that doesn't know a number drops it.
+// Messages: Way (1), OnSlot (2), to the rider alone Lead (3, FlightLead.cs), and since 0.2.0-dev.33.31 Seated (4,
+// RiderSeated.cs): who sits at all. A Kiln that doesn't know a number drops it.
 namespace Kiln;
 
 /// <summary>The server to everybody near: this rider goes from where they are drawn to <paramref name="To"/> on
@@ -60,7 +61,7 @@ internal readonly record struct RiderOnSlot(EntityId Rider, EntityId Body, byte 
 internal static unsafe partial class RiderViews
 {
     internal const string ChannelName = "kiln:riders", ServiceName = "kiln.internal.rider_view";
-    private const ushort MsgWay = 1, MsgOnSlot = 2;
+    private const ushort MsgWay = 1, MsgOnSlot = 2, MsgSeated = 4;
     // Metres from which nobody sees a rider move on their mount.
     private const double Near = 250;
 
@@ -94,7 +95,13 @@ internal static unsafe partial class RiderViews
                 .Register<RiderOnSlot>(MsgOnSlot, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderOnSlot.Decode(ref r),
                     static (m, _) => Draw(m), NetDirection.ToClient)
                 .Register<RiderLead>(MsgLead, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderLead.Decode(ref r),
-                    static (m, _) => Draw(m, Network.Server?.RoundTrip), NetDirection.ToClient);
+                    static (m, _) => Draw(m, Network.Server?.RoundTrip), NetDirection.ToClient)
+                .Register<RiderSeated>(MsgSeated, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderSeated.Decode(ref r),
+                    static (m, _) => { SeatedRiders.Heard(m); RiderBlows.Heard(m); }, NetDirection.ToClient);
+            // This game strikes as on the ground from a seat that asks for it (RiderBlows.cs): a server asks before it does.
+            Network.SetHandshakeProperty(RiderBlows.Property, static () => RiderBlows.Able);
+            SeatedRiders.Somebody += RiderSplash.Want;
+            Network.Disconnected += static _ => SeatedRiders.Clear();
         }
         catch (Exception e)
         {
@@ -116,6 +123,18 @@ internal static unsafe partial class RiderViews
         Send(seat.Body, seat);
     }
 
+    /// <inheritdoc cref="Tell(RiderWay)"/>
+    internal static void Tell(RiderSeated seated)
+    {
+        SeatedListening?.Invoke(seated);
+        try { RiderBlows.Serve(seated); }
+        catch (Exception e)  // as Send: the ride goes on
+        {
+            Backend.Current.Log(0, LogLevel.Debug, $"kiln rides: a rider's blows: {e.Message}");
+        }
+        Send(seated.Body, seated);
+    }
+
     private static void Send<T>(EntityId body, T message) where T : notnull
     {
         if (_channel is not { } channel) return;
@@ -132,6 +151,7 @@ internal static unsafe partial class RiderViews
 
     internal static Action<RiderWay>? Listening;  // tests
     internal static Action<RiderOnSlot>? SlotListening;
+    internal static Action<RiderSeated>? SeatedListening;
 
     /// <summary>A player's own game. False: it draws this rider as the server sends them.</summary>
     internal static bool Draw(RiderWay way)

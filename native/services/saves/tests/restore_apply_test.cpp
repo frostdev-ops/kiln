@@ -349,9 +349,21 @@ int main() {
     g_client = false;
     fixture();
     write(root / ".kiln-restore.json", "{}");
+    const auto asked = read(request);
     apply_staged_restore();
-    assert(old_pair() && fs::exists(request));
+    assert(old_pair());
+    int refused = 0, said = 0;
+    for (const auto& e : fs::directory_iterator(g_backups)) {
+        const auto file = e.path().filename().string();
+        if (file.starts_with("restore.refused-") && read(e.path()) == asked) ++refused;
+        if (file.starts_with("restore.result-") && read(e.path()).find(".kiln-restore.json") != std::string::npos) ++said;
+    }
     fs::remove(root / ".kiln-restore.json");
+    apply_staged_restore();  // a later start, after days of play: nobody asks for that restore any more
+    if (fs::exists(request) || refused != 1 || said != 1 || !old_pair()) {
+        std::cerr << "FAIL a restore refused for one that was cut short is kept for later: " << refused << ' ' << said << '\n';
+        ++failed;
+    }
     interruptions();
     return failed ? 1 : 0;
 }

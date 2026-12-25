@@ -43,7 +43,7 @@
         { "joint": "leg_l",     "shape": "box",     "center": [0, -0.10, 0], "halfSize": [0.12, 0.14, 0.12],                "name": "thigh_l", "damageFactor": 1.0 },
         { "joint": "shin_l",    "shape": "capsule", "center": [0, -0.18, 0], "radius": 0.12, "halfLength": 0.16,            "name": "shin_l",  "damageFactor": 1.0 },
         { "joint": "shin_l",    "shape": "sphere",  "center": [0, -0.35, 0], "radius": 0.13,                                "name": "foot_l",  "damageFactor": 1.0 },
-        { "joint": "root",      "shape": "box",     "center": [0, 0.10, 0],  "halfSize": [0.16, 0.08, 0.16],                                   "damageFactor": 1.0 }
+        { "joint": "root",      "shape": "box",     "center": [0, 0.10, 0],  "halfSize": [0.16, 0.08, 0.16],                "name": "root_pad", "damageFactor": 1.0 }
       ]
     },
     "plain-body": {

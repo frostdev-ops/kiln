@@ -26,7 +26,24 @@ int main() {
     request.seq = 50; request.revision = 44; stage.accept(request);
     check(!stage.take(40, true, &out) && stage.take(50, true, &out) && out.revision == 44,
           "a replacement request owns its own target, not the prior save's revision");
+    // A failed world write: the game marks the same save requested again (no new SAVING) and snapshots anew.
+    request.seq = 60; request.revision = 45; request.reason = KILN_SAVE_REASON_AUTOSAVE; stage.accept(request);
+    check(stage.take(60, true, &out), "the first try's final stage");
+    stage.retry(59);
+    check(!stage.take(60, true, &out), "another save's failure re-arms nothing");
+    stage.retry(60);
+    check(!stage.take(60, false, &out), "nothing is staged until the game has scheduled the retry");
+    check(stage.take(60, true, &out) && out.kind == KILN_SAVE_EVENT_SNAPSHOT && out.save_seq == 60 && out.revision == 45,
+          "the retry gets its own final stage, with the save's identity");
+    check(!stage.take(60, true, &out), "one stage per try");
+    stage.retry(60);
+    check(stage.take(60, true, &out), "each further failed try is staged again");
+    request.seq = 70; request.revision = 46; stage.accept(request);
+    stage.retry(60);
+    check(stage.take(70, true, &out) && !stage.take(70, true, &out), "a new request is not re-armed by the old save's failure");
+    stage.retry(70);
     stage.clear();
+    check(!stage.take(70, true, &out), "world close discards a pending retry too");
     check(!stage.take(50, true, &out), "world close discards the old session's pending stage");
     return failures ? 1 : 0;
 }

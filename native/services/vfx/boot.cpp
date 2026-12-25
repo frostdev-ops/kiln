@@ -19,15 +19,10 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "boot.h"
-#if __has_include("kiln_build.h")
-#include "kiln_build.h"  // KILN_BUILD: the build stamp ("+20261113.2e75c1f"), empty without it
-#endif
-#ifndef KILN_BUILD
-#define KILN_BUILD ""
-#endif
 #include "services/kiln_progress.h"
 #include "cook/vfxcook.h"
 #include "core.h"
@@ -190,13 +185,15 @@ kvb::TextureCache disk_cache() {
         return true;
     };
     c.put = [dir](const std::string& key, const Bytes& chain) {
+        const kvb::ContentHash h = kvb::content_hash(chain.data(), chain.size());
+        static std::mutex writing;  // the cook puts from several threads, and two of them may have the same key
+        std::lock_guard lk(writing);
         std::error_code ec;
         fs::create_directories(dir, ec);
         const fs::path tmp = dir / to_path(key + ".tmp");
         {
             std::ofstream f(tmp, std::ios::binary);
             if (!f) return;
-            const kvb::ContentHash h = kvb::content_hash(chain.data(), chain.size());
             f.write(reinterpret_cast<const char*>(&h), 16);
             f.write(reinterpret_cast<const char*>(chain.data()), static_cast<std::streamsize>(chain.size()));
         }
@@ -554,21 +551,6 @@ uint32_t capacity_in_code() {
     static constexpr char kName[] = "caps/vfx.map_limit_request";
     if (g_api->constant(KilnStr{kName, sizeof kName - 1}, &v) != KILN_OK || v <= 0 || v > (1 << 20)) return 0;
     return static_cast<uint32_t>(v);
-}
-
-// What made the carry-over index: Kiln's version with its build stamp (a new Kiln never takes an old index), the game exe and the side.
-// An empty game: not known, no index.
-kvb::CarryHeader carry_header(const KilnApi* api) {
-    kvb::CarryHeader h;
-    const KilnStr v = api->version();
-    h.kiln = std::string(v.ptr ? v.ptr : "", v.len) + KILN_BUILD;
-    KilnBuildInfo bi{};
-    bi.size = sizeof bi;
-    if (api->build_info(&bi) == KILN_OK && bi.exe_sha256[0]) {
-        h.game = std::string(bi.exe_sha256, strnlen(bi.exe_sha256, sizeof bi.exe_sha256));
-        h.side = bi.side == KILN_SIDE_CLIENT ? "client" : "server";
-    }
-    return h;
 }
 
 // The index file, read only up to kvb::kCarryIndexMaxBytes: its size is checked before anything is read, and the read is of that size.
@@ -1231,22 +1213,29 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         if (api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // a dedicated server draws no model: no lookup, no warning
         const char* fingerprint = diff.empty() && material_diff.empty() ? "ok" : "changed";
         const std::string fingerprint_detail = diff.empty() ? material_diff : diff;
-        // progress.json: this runs in on_ready, kiln-core's step "plugins"; the detail says which mod's block is built
-        // (kiln.progress v2; nothing with an older core, and kiln-core writes it at most every 250 ms)
+        // This runs in on_ready, before the game's window: a long build says where it is, so that it is not taken for a hang. kiln.log gets a
+        // line at the start and about every 5 s; progress.json's detail (kiln-core's step "plugins", which the launcher shows) each
+        // call (kiln.progress v2; nothing with an older core, and kiln-core writes it at most every 250 ms).
         const auto* progress = static_cast<const KilnProgressApi*>(api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1));
-        if (progress && progress->header.size >= offsetof(KilnProgressApi, step) + sizeof(void*) && progress->step)
-            opt.progress = [progress](const std::string& mod, size_t nth, size_t of, const char* kind, const std::string& name, size_t done, size_t total) {
-                try {  // a progress line is worth nothing next to the build: out of memory here costs the line only
-                const std::string which = of > 1 ? " (mod " + std::to_string(nth) + " of " + std::to_string(of) + ")" : "";
-                const std::string count = " (" + std::to_string(done + 1) + " of " + std::to_string(total) + ")";
-                // a material taken from the last start's build is not "built": the detail says what really happens
-                const std::string detail = std::string_view(kind).starts_with("material as")
-                                               ? "kiln-vfx: " + mod + which + ": materials as the last start built them: " + name + count
-                                               : "kiln-vfx: building the materials and VFX of " + mod + which + ": " + kind + " " + name + count;
-                progress->step(KilnStr{"plugins", 7}, KilnStr{nullptr, 0}, KilnStr{detail.data(), detail.size()}, 0, 0);
-                } catch (...) {
+        if (progress && (progress->header.size < offsetof(KilnProgressApi, step) + sizeof(void*) || !progress->step)) progress = nullptr;
+        opt.progress = [progress, logged = uint64_t{0}](const std::string& mod, size_t nth, size_t of, const char* kind, const std::string& name,
+                                                        size_t done, size_t total) mutable {
+            try {  // a progress line is worth nothing next to the build: out of memory here costs the line only
+                const bool vfx = std::string_view(kind) == "VFX";
+                const uint64_t now = GetTickCount64();
+                if (!logged || now - logged >= 5000) {
+                    logged = now;
+                    if (vfx) KV_I("vfx: %s: VFX %zu of %zu", mod.c_str(), done + 1, total);
+                    else KV_I("vfx: materials %zu of %zu", done, total);
                 }
-            };
+                if (!progress) return;
+                const std::string which = of > 1 ? " (mod " + std::to_string(nth) + " of " + std::to_string(of) + ")" : "";
+                const std::string detail = vfx ? "kiln-vfx: building the VFX of " + mod + which + ": " + name + " (" + std::to_string(done + 1) + " of " + std::to_string(total) + ")"
+                                               : "kiln-vfx: preparing your mods' materials, " + std::to_string(done) + " of " + std::to_string(total);
+                progress->step(KilnStr{"plugins", 7}, KilnStr{nullptr, 0}, KilnStr{detail.data(), detail.size()}, 0, 0);
+            } catch (...) {
+            }
+        };
         std::vector<kvb::MaterialRecord> records;
         bool records_whole = true;  // a record lost (out of memory): the index is not rewritten from this start
         opt.record_material = [&records, &records_whole](const kvb::MaterialRecord& rec) {
@@ -1257,18 +1246,16 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             }
         };
         // The carry-over index of the last starts (kvb::MaterialRecord, carry.cpp): a material whose definition and files did not change
-        // takes its maps from the texture cache without decoding a texture. Only beside a texture cache. The index is a hint: whatever goes
-        // wrong in reading, parsing, using or writing it costs the index and nothing else (never this function's catch below, which would
-        // give up every material and VFX).
+        // takes its maps from the texture cache without decoding a texture, also in the first start after a Kiln update. Only beside a
+        // texture cache. The index is a hint: whatever goes wrong in reading, parsing, using or writing it costs the index and nothing else
+        // (never this function's catch below, which would give up every material and VFX).
         std::vector<kvb::MaterialRecord> carried;
         std::map<std::pair<std::string, std::string>, size_t> carried_at;
         fs::path index_file;
-        kvb::CarryHeader header;
         bool use_index = false;
         try {
             index_file = to_path(api_path(KILN_PATH_DATA)) / L"vfx" / L"cache" / L"index.json";
-            header = carry_header(api);
-            use_index = opt.cache.get && !header.game.empty();
+            use_index = static_cast<bool>(opt.cache.get);
             std::string text, why;
             if (use_index) {
                 switch (read_index_file(index_file, &text)) {
@@ -1283,7 +1270,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                         KV_I("vfx: the carry-over index is not used (it cannot be read): every material is built from its textures, and the index is written again");
                         break;
                     case IndexFile::ok:
-                        if (!kvb::read_carry_index(text, header, &carried, &why)) {
+                        if (!kvb::read_carry_index(text, &carried, &why)) {
                             KV_I("vfx: the carry-over index is not used (%s): every material is built from its textures, and the index is written again", why.c_str());
                         } else {
                             for (size_t i = 0; i < carried.size(); ++i) carried_at[{carried[i].mod, carried[i].name}] = i;
@@ -1324,7 +1311,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         if (use_index && records_whole) {
             try {
-                write_carry_index(index_file, kvb::carry_index_json(header, kvb::carry_merge(records, carried)));
+                write_carry_index(index_file, kvb::carry_index_json(kvb::carry_merge(records, carried)));
             } catch (...) {
                 KV_W("vfx: the carry-over index could not be written: the next start builds every material from its textures");
             }
@@ -1768,6 +1755,7 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
     opt.read_file = &read_all;
     opt.cache = disk_cache();
     opt.game_has_blob = game_has_blob;
+    opt.threads = std::min(kvb::cook_threads(std::thread::hardware_concurrency()), 8u);  // the game is running
     // A material the boot build built from the same definition and the same file bytes is not built again (kvb::MaterialRecord):
     // the report is the same, without decoding its textures. The copy is taken under g_mu, the cook runs without it.
     opt.known_material = [copy = kvb::MaterialRecord{}](const std::string& mod, const std::string& name, uint64_t definition) mutable -> const kvb::MaterialRecord* {

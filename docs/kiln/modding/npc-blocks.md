@@ -320,11 +320,12 @@ Read back the active range for a template with `World.GetTemplateVisibilityRange
 
 Kiln imposes no upper cap: values above 400 m log one warning per owner, and 50+ live custom creatures or 400+
 creature × player pairs log one warning per world, while running as asked. `visibilityRange` does not keep creatures
-alive past the game's own lifetime limits (scene-placed creatures still unload with their 256 m cell past ~258 m and
+alive past the game's own lifetime limits (scene-placed creatures still unload with their 256 m cell once all four
+corners are over 258 m from every player — roughly 258–620 m depending on position in the cell — and
 `ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; `World.KeepAreaLoaded` without a player
 keeps scene cells and prevents despawn, but does not keep 128 m voxel tiles or flight running; dynamically spawned
-creatures survive cell unloads, but past about 242–258 m from every player the server's area sleeps so AI and flight
-pause). Volumetric fog fades contrast around 350 m, and keeping many creatures replicated far away scales replication
+creatures survive cell unloads, but once their 256 m cell unloads — roughly 258–620 m from every player — the server's
+area sleeps so AI and flight pause). Volumetric fog fades contrast around 350 m, and keeping many creatures replicated far away scales replication
 bandwidth and client animation CPU by creature count × players (50 far creatures × 16 players can use roughly
 1.2–3.8 MB/s server upload and 1.5–4 ms/frame on each client;
 [limits](limits.md#known-to-work-and-above-it), [world.md](../services/world.md#per-template-visibility-range-since-10)).

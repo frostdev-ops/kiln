@@ -29,6 +29,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.land` @184 `0.2.74` — Starts a landing, or says why not.
 - kiln_creature_control.h `KilnCreatureControlApi.cancel_landing` @192 `0.2.74` — Breaks a landing off; the body flies on.
 
+## services/kiln_creature_model.h — service `kiln.internal.creature_model`
+### KilnCreatureModelApi — 16 bytes
+- kiln_creature_model.h `KilnCreatureModelApi.why` @8 `0.2.77` — One line of plain English about this creature's change in this game: which of the two ways it is drawn...
+
 ## services/kiln_creatures.h — service `kiln.creatures`
 ### KilnCreaturesApi — 592 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread

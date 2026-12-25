@@ -42,6 +42,7 @@ public sealed class CreatureModelFollowTests : IDisposable
         public Guid? ModelOf(GameModelRef model) => null;
         public Guid? Template(EntityId entity) => Templates.TryGetValue(entity.Value, out var t) ? t : null;
         public bool InClientWorld(EntityId entity) => Templates.ContainsKey(entity.Value);
+        public string? NativeWhy(uint entity) => null;
         public void Raise(CreatureModelChangedEvent ev) => Events.Add(ev);
         public void Log(LogLevel level, string text) { }
     }

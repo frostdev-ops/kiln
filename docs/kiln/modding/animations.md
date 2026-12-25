@@ -316,15 +316,20 @@ The engine has thirteen: `Linear` (without the key), `SmoothStep`, `SmootherStep
 
 #### A state that begins in the stride
 
-Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it begins as far through its
-clip as the state before it was: a walk that changes into a trot four tenths of the way through keeps the legs going.
+Since 0.2.0-dev.33.28. A state begins at the first picture of its clip. With `"sync": true` it takes over the place in
+the stride: it begins as far through its clip as the state before it was. **While the two are being faded, neither moves
+on**, so use it with no fade or a very short one (`blendIn` under about 0.1 s). Write the `blendIn` yourself: without the
+key a creature's state fades over 0.2 s with `sync` too, twelve pictures of standing still at 60 a second (only a
+[player's pose](../services/playeranim.md#a-pose-that-keeps-the-step) with `sync` has no fade by itself). For gaits that
+change while the body keeps running, put them into one state with a `blend` and change
+[its number](#a-creatures-numbers-from-c).
 
 ```json
-"trot": { "clip": "trot", "loop": true, "sync": true }
+"trot": { "clip": "trot", "loop": true, "sync": true, "blendIn": 0 }
 ```
 
-Give it to each state of the gaits that should hand the stride on, and cut their clips so that the same foot lands at the
-same share of the length. It goes by shares, not seconds, so the clips may differ in length.
+Give it to each state that should hand the stride on, and cut their clips so that the same foot lands at the same share of
+the length. It goes by shares, not seconds, so the clips may differ in length.
 Out of a `then` chain it goes by the clip the chain shows at that moment, and `ActorAnimations.Restart` still begins a
 state at its first picture.
 A state that a `then` leads into begins when the clip before it is at its end, so with `sync` it would begin near its own
@@ -400,7 +405,7 @@ a creature glides and tuck while it dives, and in every other state the legs tha
   name them where the layer should play in them.
 - **An entry takes** what a state's clip takes: `clip` or `blend` (blends inside blends too), `speed`, `events`, `loop`
   (without it, as the state of that name) and `sync`. With `sync` its clip begins as far through as the layer's clip before
-  it was. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
+  it was; what is said of a fade [there](#a-state-that-begins-in-the-stride) goes for the layer's own fade. After a state the layer does not name, a replacing layer keeps step with the body while it fades in, as far through
   its clip as the body is through its own; an adding layer stands at its first picture until it is in, then plays.
 - **It changes over when the body does,** over that state's `blendIn` and `blendCurve`. An entry's own `blendIn` or
   `blendCurve` gives the layer another time or curve into that state: legs that take longer than the body to come forward.
@@ -853,10 +858,11 @@ and guard are states of its own, with their clips written by a script):
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
 | `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); 5 to 8 deep warn and still merge. Deeper than 8 the state is refused: every mod's poses share the player's one graph, each blend inside a blend stacks one pose more in the game's 131,072 bytes, and the game does not check the end. Since 0.2.0-dev.33.28 |
-| `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's |
+| `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's; none with `sync` |
 | `kind` | Set to `"pose"` for a whole-body pose that plays until your mod ends it. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
 | `loop` | A pose defaults to `true`. With `false` it plays once and holds its last frame ([a pose that plays once](../services/playeranim.md#a-pose-that-plays-once)), since 0.2.0-dev.33.28. Other states default to the clip's own loop flag. |
 | `timed` | a pose only: `true` places the clip by the server's clock, so every screen shows the same place of it. Always so with `"loop": false`. Since 0.2.0-dev.33.28 |
+| `sync` | a pose only: `true` takes over the place in the stride. While two poses are faded neither moves on, so it has no fade unless you give it a `blendIn` ([a pose that keeps the step](../services/playeranim.md#a-pose-that-keeps-the-step)). Not with `timed` or `"loop": false`. Since 0.2.0-dev.33.31 |
 | `speed` | how fast the clip plays, above 0. Default: the neighbour's, which is 1 in every state of the game |
 
 Strict JSON: no comments, no trailing commas, no key twice, no key outside the table. The mod's id comes from its
@@ -1094,7 +1100,7 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
 - **More states can move others** to another nested machine at a later start. State ids stay, and nothing needs doing. A
   nested state's own `blendIn` counts when the state before it sits in the same nested machine; coming from anywhere else,
   the fade takes the length of the way in of one neighbour: the `like` of the first state in the machine it goes into, not
-  always its own.
+  always its own. Poses with `sync` have nested machines of their own; the way into one takes the shortest `blendIn` in it.
 - **One clip for every weapon.** The game picks the clip of a jump attack or a guard per weapon family; your state plays its
   one clip for every weapon.
 - **No way from one mod state to another** but the next sequence: your states copy the game's transitions, never each

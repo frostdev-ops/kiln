@@ -336,7 +336,7 @@ enum {
     KILN_STATION_REFUSED = 10,      /* the game's function refused it (game_error) */
     KILN_STATION_UNAVAILABLE = 11,  /* the capability went off after the request was accepted */
     KILN_STATION_DROPPED = 12,      /* not run: the world closed, or kiln_items_stations did not run it in 10 s */
-    KILN_STATION_TIMED_OUT = 13,    /* STOP after craft: the cycle did not end in time (about an hour of steps); nothing written */
+    KILN_STATION_TIMED_OUT = 13,    /* STOP after craft: the cycle did not end within an hour; nothing written */
     KILN_STATION_QUEUE_FULL = 14,   /* not taken: the queue was full (a managed result for submit's KILN_ERR_BUFFER_TOO_SMALL,
                                        which a kiln.stations before 0.2.0-dev.33.17 answered with 1024 actions waiting) */
     KILN_STATION_CANCELED = 15,     /* STOP after craft: withdrawn before it was written, by a later RESUME, SELECT or STOP
@@ -587,7 +587,7 @@ typedef struct KilnStationsApi {
      * 1..1000 (1..65535 with KILN_STATION_FILL_ITEM), keep_count over 64, an item on anything but an item fill. KILN_ERR_UNAVAILABLE: the capability is off or no server world here.
      * KILN_OK: `done` (may be NULL) runs once. The queue has no fixed size (since 0.2.0-dev.33.17; before, 1024 waiting
      * actions answered KILN_ERR_BUFFER_TOO_SMALL): the program runs 16 a step and answers DROPPED for one it did not run
-     * within 250 steps (~10 s). */
+     * within 10 s. */
     KilnResult(KILN_CALL* submit)(KilnOwner owner, const KilnStationRequest* request, KilnStationDoneFn done, void* user,
                                   uint64_t* out_ticket);
     /* Drops an action's callback (the action may still run). KILN_ERR_NOT_FOUND: no such ticket waiting. */

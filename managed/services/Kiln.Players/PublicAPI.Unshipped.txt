@@ -1,2 +1,24 @@
 #nullable enable
 [KILNX001]static Kiln.LabBots.JoinKeepingSaves(string! name, bool savedCharacter = false, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int
+Kiln.Player.HoldActionsWith(Kiln.PlayerActions actions, Kiln.PlayerActionHoldOptions? options = null) -> Kiln.PlayerActionHold!
+Kiln.PlayerActionHold.Actions.get -> Kiln.PlayerActions
+Kiln.PlayerActionHold.InProgress.get -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress.Cut = 1 -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldInProgress.LetFinish = 0 -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldOptions
+Kiln.PlayerActionHoldOptions.<Clone>$() -> Kiln.PlayerActionHoldOptions!
+Kiln.PlayerActionHoldOptions.Equals(Kiln.PlayerActionHoldOptions? other) -> bool
+Kiln.PlayerActionHoldOptions.InProgress.get -> Kiln.PlayerActionHoldInProgress
+Kiln.PlayerActionHoldOptions.InProgress.init -> void
+Kiln.PlayerActionHoldOptions.PlayerActionHoldOptions() -> void
+Kiln.PlayerActions.All = Kiln.PlayerActions.Movement | Kiln.PlayerActions.Glider | Kiln.PlayerActions.Dodge | Kiln.PlayerActions.Building | Kiln.PlayerActions.Attack | Kiln.PlayerActions.Cast | Kiln.PlayerActions.Block | Kiln.PlayerActions.UseItem -> Kiln.PlayerActions
+Kiln.PlayerActions.Attack = 16 -> Kiln.PlayerActions
+Kiln.PlayerActions.Block = 64 -> Kiln.PlayerActions
+Kiln.PlayerActions.Cast = 32 -> Kiln.PlayerActions
+Kiln.PlayerActions.UseItem = 128 -> Kiln.PlayerActions
+override Kiln.PlayerActionHoldOptions.Equals(object? obj) -> bool
+override Kiln.PlayerActionHoldOptions.GetHashCode() -> int
+override Kiln.PlayerActionHoldOptions.ToString() -> string!
+static Kiln.PlayerActionHoldOptions.operator !=(Kiln.PlayerActionHoldOptions? left, Kiln.PlayerActionHoldOptions? right) -> bool
+static Kiln.PlayerActionHoldOptions.operator ==(Kiln.PlayerActionHoldOptions? left, Kiln.PlayerActionHoldOptions? right) -> bool

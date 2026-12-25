@@ -56,7 +56,7 @@
       "file": "blocks/affixes.json",
       "line": 16,
       "message": "no affix block \"nowhere\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:nowhere\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -80,7 +80,7 @@
       "file": "blocks/affixes.json",
       "line": 17,
       "message": "\"zap\" is an effect block; this field takes an affix",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL107",

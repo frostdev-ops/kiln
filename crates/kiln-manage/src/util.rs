@@ -341,6 +341,13 @@ pub(crate) fn is_link_path(path: &Path, meta: &std::fs::Metadata) -> bool {
     }
 }
 
+/// Whether `p` itself is a link ([`is_link_path`]). A trailing slash would be followed, so it is dropped first. Nothing
+/// there: no.
+pub fn is_link(p: &Path) -> bool {
+    let p = clean(p);
+    p.symlink_metadata().is_ok_and(|m| is_link_path(&p, &m))
+}
+
 /// A directory reparse point that needs neither Developer Mode nor the symlink privilege.
 #[cfg(all(test, windows))]
 pub(crate) fn test_junction(link: &Path, target: &Path) {

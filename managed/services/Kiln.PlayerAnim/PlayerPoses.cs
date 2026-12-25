@@ -19,8 +19,10 @@ public sealed record PlayerAnimPose(string Name)
     /// <summary>The clips it mixes, instead of one <see cref="Clip"/>.</summary>
     public PlayerAnimBlend? Blend { get; init; }
 
-    /// <summary>Seconds it blends in over, 0 or more (known to work up to 5).</summary>
-    public float BlendIn { get; init; } = 0.15f;
+    /// <summary>Seconds it blends in over, 0 or more (known to work up to 5). Without it 0.15; a pose with <see cref="Sync"/>
+    /// has no fade without it.</summary>
+    public float BlendIn { get => _blendIn ?? (Sync ? 0f : 0.15f); init => _blendIn = value; }
+    private readonly float? _blendIn;
 
     /// <summary>Repeats the clip, as every pose did before. False: it plays once and stays at its last frame until the mod
     /// releases it (its lease stays <see cref="AnimationPlaybackStatus.Playing"/>). Such a pose is always
@@ -34,6 +36,15 @@ public sealed record PlayerAnimPose(string Name)
     /// that repeats for more than a day and a half without a new start begins to move in steps of 8 ms. Needs capability
     /// <c>anim.pose_numbers</c>; without it the clip stands at its first frame, or plays by itself where Kiln knew it at boot.</summary>
     public bool Timed { get; init; }
+
+    /// <summary>Takes over the place in the stride: the pose begins as far through its clip as the pose before it was through
+    /// its own. While the two are being faded, neither moves on: such a pose has no fade unless you give it a
+    /// <see cref="BlendIn"/>, and one over 0.1 s is said in the log. For gaits that change while the body keeps running, put
+    /// them into one pose and blend them by a number (<see cref="Blend"/>). The code form of <c>"sync": true</c>; false, as
+    /// without it, the clip begins at its start. It is the pose that begins that says so, whatever it comes from: out of a game
+    /// state or a pose that plays once it begins anywhere in its clip. Only for a clip that repeats at each screen's own time:
+    /// with <see cref="Timed"/>, or with <see cref="Loop"/> false, the pose is refused. Since 0.2.0-dev.33.31.</summary>
+    public bool Sync { get; init; }
 
     internal bool Clocked => Timed || !Loop;
 }
@@ -196,6 +207,7 @@ public static unsafe partial class PlayerAnimStates
             w.WriteNumber("blendIn", pose.BlendIn);
             if (!pose.Loop) w.WriteBoolean("loop", false);
             if (pose.Timed) w.WriteBoolean("timed", true);
+            if (pose.Sync) w.WriteBoolean("sync", true);
             w.WriteEndObject();
             w.WriteEndObject();
         }

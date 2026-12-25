@@ -123,6 +123,8 @@ pub enum Check {
     EmbervaleToolkit,
     /// A separate EMF Lua host (`lua` mod) alongside Kiln's bundled Lua host (`kiln/plugins/emf-lua/`).
     EmfLuaHost,
+    /// Mods that are on and change the game outside Kiln ([`crate::outside_mods`]): a warning only, nothing to repair.
+    OutsideMods,
 }
 
 /// Who carries a fix out.
@@ -435,6 +437,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
         findings.extend(unlisted_mods_finding(found, install.kind == GameKind::Server));
     }
     findings.extend(incomplete_emf_finding(found));
+    findings.extend(outside_mods_finding(crate::outside_mods::in_game(Some(input.dirs), game, profile_file.as_ref(), Some(found))));
     findings.extend(check_runtime_in_library(input.dirs));
     if !running && install.kind == GameKind::Client {
         findings.extend(check_startup_loader(input, log_boot.as_ref()));
@@ -1686,6 +1689,23 @@ fn blank_profile() -> crate::profile::Profile {
     crate::report::profile_view(&file)
 }
 
+fn outside_mods_finding(names: Vec<String>) -> Option<DoctorFinding> {
+    if names.is_empty() {
+        return None;
+    }
+    let list = names.join(", ");
+    Some(DoctorFinding {
+        id: "outside-mods".into(),
+        check: Check::OutsideMods,
+        level: Level::Warning,
+        title: format!("{list} {} the game outside Kiln.", if names.len() == 1 { "changes" } else { "change" }),
+        text: crate::outside_mods::text(&names),
+        args: BTreeMap::from([("mods".into(), list), ("count".into(), names.len().to_string())]),
+        fix: None,
+        fingerprint: None,
+    })
+}
+
 fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Option<DoctorFinding> {
     if !found.kiln_installed {
         return None;
@@ -2856,6 +2876,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
                 Check::EmfLuaHost => "review separate EMF Lua host",
+                Check::OutsideMods => "name the mods outside Kiln",
             };
             format!("{label} ({})", f.id)
         })

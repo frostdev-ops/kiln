@@ -6627,6 +6627,14 @@
     "mods": "Mods"
   },
   "shell": {
+    "outside": {
+      "mark": "Changes the game outside Kiln",
+      "text": {
+        "one": "{mods} changes the game directly, in places Kiln and its mods use too. While it is on, some of Kiln's features or other mods can stop working, and a game update can break it. Kiln doesn't step aside for it. You can keep using it; if something acts up, try without it first. Better: ask its author for a Kiln version.",
+        "other": "{mods} change the game directly, in places Kiln and its mods use too. While they are on, some of Kiln's features or other mods can stop working, and a game update can break them. Kiln doesn't step aside for them. You can keep using them; if something acts up, try without them first. Better: ask their authors for a Kiln version."
+      },
+      "ask": "How to ask for a Kiln version"
+    },
     "serverNav": {
       "serverCharacters": "Server characters",
       "groupRun": "Run",
@@ -6910,6 +6918,9 @@
       "bootData": "Game data for OnBoot mods",
       "notCookedTitle": "Mods were not cooked",
       "startsAnyway": "{error} The game starts all the same.",
+      "currentTitle": "{name} is already cooked",
+      "currentDetail": "Its files were made for this game and this version of the mod, so there is nothing to cook.",
+      "cookAnyway": "Cook anyway",
       "bootDataNotMade": "Game data for OnBoot mods was not made",
       "taskMulti": "Cooking {active} mods ({done} of {total} done)",
       "taskMultiFailed": "Cooking {active} mods ({done} of {total} done, {failed} failed)",
@@ -10576,6 +10587,16 @@
     "blocked": "Not now: {why}",
     "skippedLabel": "What Kiln Doctor couldn't check",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "one": "{mods} changes the game outside Kiln",
+          "other": "{mods} change the game outside Kiln"
+        },
+        "text": {
+          "one": "{mods} changes the game directly, in places Kiln and its mods use too. While it is on, some of Kiln's features or other mods can stop working, and a game update can break it. Kiln doesn't step aside for it. You can keep using it; if something acts up, try without it first. Better: ask its author for a Kiln version.",
+          "other": "{mods} change the game directly, in places Kiln and its mods use too. While they are on, some of Kiln's features or other mods can stop working, and a game update can break them. Kiln doesn't step aside for them. You can keep using them; if something acts up, try without them first. Better: ask their authors for a Kiln version."
+        }
+      },
       "mod-cook": {
         "title": "Kiln could not prepare mod assets",
         "text": "Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod’s menu and choose Cook again. Play also retries automatically."

@@ -8,6 +8,7 @@
 #include "game_functions/build.g.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_base_rules.h"
+#include "../saves/terrain_note.h"
 #include "../../core/src/tickstats_internal.h"
 #include "nlohmann/json.hpp"
 #include <chrono>
@@ -48,6 +49,10 @@ struct PassStats {
     size_t rebuilt_chunks = 0;
     size_t cold = 0;
     size_t unchanged = 0;
+    size_t unread_records = 0;  // records, and their chunks, with blocks kept because their terrain was not loaded
+    size_t unread_chunks = 0;
+    size_t left = 0;  // records left as they are at their first brick that was not loaded: no time for more
+    size_t shrunk = 0;  // enlarged records this pass published smaller
     std::chrono::steady_clock::duration elapsed{};
     float noted_ms = 0.0f;
 };
@@ -57,6 +62,7 @@ struct Plan {
     size_t next = 0;
     std::vector<Entry> records;
     PassStats stats;
+    PassTiles tiles;
 };
 thread_local Plan plan;
 std::mutex cache_mu;
@@ -65,6 +71,9 @@ std::atomic<uint64_t> reset_epoch{0};
 std::atomic<bool> installed{false};
 constexpr int64_t kSlowPassLogMs = 50;
 constexpr float kSlowNoteMs = 50.0f;
+// A record goes on after its first brick that isn't loaded only while the pass has taken less than this: the server's
+// step waits for the pass, and a full record takes about 80 ms the first time.
+constexpr std::chrono::milliseconds kGoOnWithin{500};
 constexpr std::string_view kVoxelSaveHoldName = "kiln-build voxel save";
 
 const KilnTickStatsHostApi* tickstats_host() noexcept {
@@ -103,6 +112,15 @@ struct HoldScope {
     HoldScope& operator=(const HoldScope&) = delete;
 };
 
+// kiln.saves says how much of the game's save buffer this save takes (terrain_note.h).
+void note_pass(const PassStats& s) noexcept {
+    if (!g_api || !g_api->service) return;
+    const auto* saves = static_cast<const KilnSavesTerrainApi*>(
+        g_api->service(kstr(KILN_SAVES_TERRAIN_SERVICE), KILN_SAVES_TERRAIN_VERSION));
+    if (saves && saves->header.size >= sizeof *saves && saves->note)
+        saves->note(static_cast<uint32_t>(s.enlarged), static_cast<uint32_t>(s.enlarged - s.shrunk));
+}
+
 void clear_cache_and_bump_epoch() noexcept {
     reset_epoch.fetch_add(1, std::memory_order_acq_rel);
     try {
@@ -113,7 +131,7 @@ void clear_cache_and_bump_epoch() noexcept {
     }
 }
 
-enum class Skip { Hook, World, List, Rules, Level, Record, Materials, Baked, Invalid, Publish, Failure, Count };
+enum class Skip { Hook, World, List, Rules, Level, Record, Materials, Invalid, Publish, Failure, Count };
 void warn(Skip reason, const char* why) {
     static std::atomic<bool> told[static_cast<size_t>(Skip::Count)]{};
     if (!told[static_cast<size_t>(reason)].exchange(true))
@@ -265,7 +283,8 @@ void begin(const void* list, const void* zones) {
     }
     if (entries.size() != bases.size()) return warn(Skip::List, "unmatched base records");
     if (reset_epoch.load(std::memory_order_acquire) != epoch) return;
-    plan = {when, epoch, 0, std::move(entries), {}};
+    const auto* v = vox();
+    plan = {when, epoch, 0, std::move(entries), {}, v ? PassTiles(v->tile[0] / kBlock, v->tile[1] / kBlock) : PassTiles()};
 }
 
 // The save wrapper forwards VoxelWorld's copy of the baked resource table. The loader
@@ -322,12 +341,18 @@ bool same_materials(uintptr_t editor, const void* source, View saved) {
 struct Reader {
     uintptr_t editor;
     uint64_t columns_x, columns_z;
-    bool baked(const Brick& brick, Cells& cells) const {
+    RecordReads reads;
+    bool stopped() const { return reads.stopped(); }
+    bool baked(const Brick& brick, Cells& cells) {
+        if (!block_base_available()) return false;  // after a faulted read nothing more is read (or published)
         // Outside the grid the ordinary reader can synthesize a sentinel, even without a column.
         if (brick[0] < 0 || brick[1] < 0 || brick[2] < 0 || uint32_t(brick[1]) >= 8192 / kBlock || // vox_grid
             uint64_t(brick[0]) >= columns_x || uint64_t(brick[2]) >= columns_z) return false;
-        const int rc = block_base_brick(editor, brick.data(), cells.data(), g_owner);
+        if (!reads.may_read(brick)) return false;
+        bool loaded = false;
+        const int rc = block_base_brick(editor, brick.data(), cells.data(), g_owner, &loaded);
         if (rc < 0) block_base_fault();
+        reads.note(brick, rc == 1, loaded);
         return rc == 1;
     }
     bool decode(View payload, Cells& cells) const {
@@ -381,12 +406,19 @@ void after(Event& ev) {
                 plan.records.empty() || plan.next != plan.records.size()) return;
             const auto& s = plan.stats;
             if (!s.enlarged) return;
+            note_pass(s);
             const float total_ms = std::chrono::duration<float, std::milli>(s.elapsed).count();
             if (total_ms >= kSlowNoteMs && total_ms > s.noted_ms && note_voxel_save_slow(ts, total_ms))
                 plan.stats.noted_ms = total_ms;
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(s.elapsed).count();
             const bool any_rebuilt = s.cold > 0 || s.incremental > 0;
-            if (any_rebuilt || ms >= kSlowPassLogMs) {
+            if (s.unread_records || s.left) {
+                KB_I("voxel save: pass finished in %lld ms (%zu enlarged: %zu cached, %zu incremental [%zu chunks rebuilt], %zu cold, %zu unchanged; "
+                     "%zu record(s) keep %zu chunk(s) as they are and %zu more are left whole, their terrain is not loaded: "
+                     "%zu tile(s) asked for, the next saves go on)",
+                     static_cast<long long>(ms), s.enlarged, s.cached, s.incremental, s.rebuilt_chunks, s.cold, s.unchanged,
+                     s.unread_records, s.unread_chunks, s.left, plan.tiles.asked());
+            } else if (any_rebuilt || ms >= kSlowPassLogMs) {
                 KB_I("voxel save: pass finished in %lld ms (%zu enlarged: %zu cached, %zu incremental [%zu chunks rebuilt], %zu cold, %zu unchanged)",
                      static_cast<long long>(ms), s.enlarged, s.cached, s.incremental, s.rebuilt_chunks, s.cold, s.unchanged);
             } else {
@@ -426,7 +458,8 @@ void after(Event& ev) {
     if (!same_materials(v->voxels, ev.materials, original))
         return warn(Skip::Materials, "missing or remapped terrain materials");
 
-    Reader reader{v->voxels, uint64_t(v->tile[0]) * v->tiles[0] / kBlock, uint64_t(v->tile[1]) * v->tiles[1] / kBlock};
+    Reader reader{v->voxels, uint64_t(v->tile[0]) * v->tiles[0] / kBlock, uint64_t(v->tile[1]) * v->tiles[1] / kBlock,
+                  RecordReads{plan.tiles, plan.stats.elapsed < kGoOnWithin}};
     const CacheScope scope{when.session, reader.editor, reader.columns_x, reader.columns_z};
     Cache::Lookup lk;
     {
@@ -458,6 +491,7 @@ void after(Event& ev) {
         if (!publish(ev.blob, a, original, lk.exact_result.bytes))
             return warn(Skip::Publish, "could not publish terrain");
         ++plan.stats.cached;
+        ++plan.stats.shrunk;
         KB_D("voxel save: compacted record %zu (altar %u), %zu -> %zu chunks (cached)",
              index, entry.altar, lk.exact_result.before, lk.exact_result.after);
         return;
@@ -468,12 +502,18 @@ void after(Event& ev) {
     const auto result = compact_with_prior(original, *entry.stock, reader,
                                            lk.kind == CacheHit::Tier2Chunk ? &lk.prior_chunks : nullptr,
                                            summaries, reused_chunks, rebuilt_chunks);
-    if (result.status == Status::Unresolved) return warn(Skip::Baked, "baked brick unavailable");
+    if (result.status == Status::Unread) {
+        ++plan.stats.left;
+        KB_D("voxel save: record %zu (altar %u) left as it is, its terrain is not loaded", index, entry.altar);
+        return;
+    }
     if (result.status != Status::Compacted && result.status != Status::Unchanged)
         return warn(Skip::Invalid, "v6 terrain decode or validation failed");
     if (!live_guards_ok()) return warn(Skip::Publish, "world or material mapping changed during compaction");
-    if (result.status == Status::Compacted && !publish(ev.blob, a, original, result.bytes))
-        return warn(Skip::Publish, "could not publish terrain");
+    if (result.status == Status::Compacted) {
+        if (!publish(ev.blob, a, original, result.bytes)) return warn(Skip::Publish, "could not publish terrain");
+        ++plan.stats.shrunk;
+    }
 
     if (lk.cacheable) {
         std::lock_guard lock(cache_mu);
@@ -485,6 +525,10 @@ void after(Event& ev) {
         plan.stats.rebuilt_chunks += rebuilt_chunks;
     } else {
         ++plan.stats.cold;
+    }
+    if (result.unknown_blocks) {
+        ++plan.stats.unread_records;
+        plan.stats.unread_chunks += result.unknown_chunks;
     }
     if (result.status == Status::Unchanged) {
         ++plan.stats.unchanged;

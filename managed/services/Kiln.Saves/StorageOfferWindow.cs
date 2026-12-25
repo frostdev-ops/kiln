@@ -13,6 +13,8 @@ internal sealed class StorageOfferWindow(TimeSpan joinedAt)
     internal static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(2);  // checks are up to 1.7 s apart on a slow server
     internal bool Decided { get; private set; }
     internal bool TimedOut { get; private set; }
+    /// <summary>Decided without an offer: the time ran out, or the client had not opened the channel. One that comes now is late.</summary>
+    internal bool Missed { get; private set; }
     internal bool Offer()
     {
         if (Decided) return false;
@@ -26,7 +28,7 @@ internal sealed class StorageOfferWindow(TimeSpan joinedAt)
         _checkedAt = now;
         _open += since < CheckLimit ? since : CheckLimit;
         if (!vanilla && _open < Timeout) return false;
-        Decided = true;
+        Decided = Missed = true;
         TimedOut = !vanilla;
         return true;
     }

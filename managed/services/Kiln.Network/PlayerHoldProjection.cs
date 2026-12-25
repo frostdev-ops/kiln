@@ -6,12 +6,19 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 // Every update replaces the previous mask for one connection. Clients acknowledge only snapshots they install.
+// 33.x peers advertise playerHolds <= 15 (Move|Glide|Dodge|Build) and receive msg 0 (Snapshot, masked to their
+// advertised bits); the server enforces Attack|Cast|Block|UseItem authoritatively without sending unknown bits to 33.x.
+// 1.0 peers also advertise playerHoldsCut=1 and receive msg 2 (SnapshotEx, carrying CutActions) while acknowledging
+// with the same msg 1 (Acknowledgement) bound to Snapshot.Revision.
 internal static unsafe class PlayerHoldProjection
 {
     private const string Channel = "kiln:player-holds";
     private const string Property = "playerHolds";
-    private const uint Known = (uint)(PlayerActions.Movement | PlayerActions.Glider | PlayerActions.Dodge | PlayerActions.Building);
+    private const string CutProperty = "playerHoldsCut";
+    internal const uint ClientRequired = (uint)(PlayerActions.Movement | PlayerActions.Glider | PlayerActions.Dodge | PlayerActions.Building);
+    private const uint Known = (uint)PlayerActions.All;
     internal const int SnapshotBytes = 40;
+    internal const int SnapshotExBytes = 44;
     internal const int AcknowledgementBytes = 57;
     // kiln.net pads every game-transport frame with zeros to a 4-byte multiple (native/services/net/session_io.cpp).
     // Data frames have an 8-byte header, so a 57-byte Acknowledgement arrives as 60 bytes (3 trailing zero bytes).
@@ -23,6 +30,15 @@ internal static unsafe class PlayerHoldProjection
     {
         if (rest.IsEmpty) return true;
         return (consumed + rest.Length) % 4 == 0 && rest.Length <= 3 && rest.IndexOfAnyExcept((byte)0) < 0;
+    }
+
+    // Masks the server's active hold bits to what a remote peer advertises. ClientRequired bits missing from the peer
+    // mean the peer dropped a required gate (lostRequiredClientGate = true); ServerEnforceable bits not advertised by
+    // a 33.x peer are simply omitted on the wire while remaining enforced on the server.
+    internal static uint MaskForPeer(uint serverActions, uint peerAvailable, out bool lostRequiredClientGate)
+    {
+        lostRequiredClientGate = (serverActions & ClientRequired & ~peerAvailable) != 0;
+        return lostRequiredClientGate ? 0u : (serverActions & peerAvailable);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -39,6 +55,19 @@ internal static unsafe class PlayerHoldProjection
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, ulong, uint> ClientInstalled;
         public delegate* unmanaged[Cdecl]<ulong, ulong, void> ClientClear;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LinkEx
+    {
+        public Link Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, ulong, uint, ulong*, ulong*, uint*, uint> ServerStateEx;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, uint, ulong*, int> ClientReplaceEx;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, uint, uint, uint, ulong, uint> ClientInstalledEx;
+    }
+
+    private static bool HasEx(Link* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(LinkEx) &&
+        ((LinkEx*)t)->ServerStateEx != null && ((LinkEx*)t)->ClientReplaceEx != null && ((LinkEx*)t)->ClientInstalledEx != null;
 
     internal readonly record struct Snapshot(uint Entity, uint Actions, ulong Revision, ulong World, ulong Connection, ulong SeenClientSequence)
     {
@@ -66,6 +95,24 @@ internal static unsafe class PlayerHoldProjection
         }
     }
 
+    internal readonly record struct SnapshotEx(Snapshot Snapshot, uint CutActions)
+    {
+        internal void Encode(NetWriter w)
+        {
+            Snapshot.Encode(w);
+            w.UInt32(CutActions);
+        }
+
+        internal static SnapshotEx Decode(ref NetReader r)
+        {
+            var s = Snapshot.Read(ref r);
+            var cut = r.UInt32();
+            if ((cut & ~s.Actions) != 0 || !IsTransportPadding(SnapshotExBytes, r.Rest()))
+                throw new NetFormatException("invalid player action hold snapshot");
+            return new(s, cut);
+        }
+    }
+
     internal readonly record struct Acknowledgement(Snapshot Snapshot, ulong ClientSession, ulong Sequence, bool Installed)
     {
         internal void Encode(NetWriter w)
@@ -90,6 +137,7 @@ internal static unsafe class PlayerHoldProjection
     internal sealed class PeerProjection
     {
         internal Snapshot Sent;
+        internal uint SentCut;
         internal ulong NewestHold;
         internal ulong LastSequence { get; private set; }
         internal bool NeedsRefresh;
@@ -97,9 +145,10 @@ internal static unsafe class PlayerHoldProjection
         private ulong _clientSession;
         private long _retryAt;
 
-        internal void Published(Snapshot snapshot, ulong newest, long now)
+        internal void Published(Snapshot snapshot, ulong newest, long now, uint cut = 0)
         {
             Sent = snapshot;
+            SentCut = cut;
             NewestHold = newest;
             NeedsRefresh = false;
             _retryAt = now + RetryMs;
@@ -147,30 +196,42 @@ internal static unsafe class PlayerHoldProjection
     {
         private ulong _ackSequence, _lossSequence;
         private Snapshot _latest;
+        private uint _latestCut;
         private Acknowledgement? _outbound;
         private long _retryLossAt;
         internal Snapshot? Pending, Applied;
+        internal uint PendingCut, AppliedCut;
         internal ulong Session;
 
-        internal void Receive(Snapshot snapshot)
+        internal void Receive(Snapshot snapshot, uint cut = 0)
         {
-            if (snapshot.Revision < _latest.Revision || (snapshot.Revision == _latest.Revision && snapshot != _latest)) return;
+            if (snapshot.Revision < _latest.Revision ||
+                (snapshot.Revision == _latest.Revision && (snapshot != _latest || cut != _latestCut)))
+                return;
             _latest = snapshot;
+            _latestCut = cut;
             // ClientReplace accepts exact duplicates idempotently. Reply again after a lost
             // acknowledgement, but never reinstall a mask that predates a local loss.
-            if (snapshot.CanInstallAfter(_lossSequence)) Pending = snapshot;
+            if (snapshot.CanInstallAfter(_lossSequence))
+            {
+                Pending = snapshot;
+                PendingCut = cut;
+            }
             else
             {
                 Pending = null;
+                PendingCut = 0;
                 _outbound = new(snapshot, Session, _lossSequence, false);
                 _retryLossAt = 0;
             }
         }
 
-        internal void Installed(Snapshot snapshot, ulong session)
+        internal void Installed(Snapshot snapshot, ulong session, uint cut = 0)
         {
             Applied = snapshot.Actions == 0 ? null : snapshot;
+            AppliedCut = snapshot.Actions == 0 ? 0u : cut;
             Pending = null;
+            PendingCut = 0;
             Session = session;
             _outbound = new(snapshot, session, ++_ackSequence, true);
         }
@@ -181,6 +242,7 @@ internal static unsafe class PlayerHoldProjection
             _outbound = new(current, Session, _lossSequence, false);
             _retryLossAt = 0;
             Pending = Applied = null;
+            PendingCut = AppliedCut = 0;
         }
 
         internal Acknowledgement? Due(long now) => _outbound is { Installed: false } && now < _retryLossAt ? null : _outbound;
@@ -214,8 +276,10 @@ internal static unsafe class PlayerHoldProjection
             _link = link;
             _channel = Network.Channel(Channel, "2", required: false, maxMessageBytes: ChannelMaxMessageBytes)
                 .Register<Snapshot>(0, static (s, w) => s.Encode(w), Snapshot.Decode, Receive, NetDirection.ToClient)
-                .Register<Acknowledgement>(1, static (a, w) => a.Encode(w), Acknowledgement.Decode, ReceiveAck, NetDirection.ToServer);
+                .Register<Acknowledgement>(1, static (a, w) => a.Encode(w), Acknowledgement.Decode, ReceiveAck, NetDirection.ToServer)
+                .Register<SnapshotEx>(2, static (s, w) => s.Encode(w), SnapshotEx.Decode, ReceiveEx, NetDirection.ToClient);
             Network.SetHandshakeProperty(Property, () => _installed.ToString(CultureInfo.InvariantCulture));
+            if (HasEx(link)) Network.SetHandshakeProperty(CutProperty, static () => "1");
             Network.Disconnected += peer =>
             {
                 if (ReferenceEquals(_server, peer)) ClearClient();
@@ -248,6 +312,12 @@ internal static unsafe class PlayerHoldProjection
         uint.TryParse(advertised, NumberStyles.None, CultureInfo.InvariantCulture, out var supported)
             ? supported & Known : 0;
 
+    private static bool SupportsCut(NetPeer peer) =>
+        peer.Properties.TryGetValue(CutProperty, out var v) && v == "1";
+
+    private static bool SendSnapshot(NetChannel channel, NetPeer peer, Snapshot snapshot, uint cut) =>
+        SupportsCut(peer) ? channel.SendTo(peer, new SnapshotEx(snapshot, cut)) : channel.SendTo(peer, snapshot);
+
     internal static void PumpServer()
     {
         var t = _link;
@@ -258,6 +328,7 @@ internal static unsafe class PlayerHoldProjection
         if (t->ServerActive(_owner) == 0 && !AnyProjected(now)) return;
         var peers = NetEngine.ServerPeers();
         foreach (var stale in SentByPeer.Keys.Where(p => !peers.Contains(p)).ToArray()) EndPeer(stale);
+        var hasEx = HasEx(t);
         foreach (var peer in peers)
         {
             var available = Available(peer);
@@ -278,39 +349,40 @@ internal static unsafe class PlayerHoldProjection
                 var old = sent.Sent;
                 t->ServerPeerEnded(_owner, old.Entity, old.Connection);
                 var cleared = old with { Actions = 0, Revision = ++_serverRevision, SeenClientSequence = sent.LastSequence };
-                if (channel.SendTo(peer, cleared)) sent.Published(cleared, 0, now);
+                if (SendSnapshot(channel, peer, cleared, 0)) sent.Published(cleared, 0, now, 0);
                 continue;
             }
             var stamp = PlayerIdentity.StampOf(player);
             ulong world, newest;
-            var actions = t->ServerState(_owner, player.Entity.Value, stamp, peer.Id, &world, &newest);
+            uint rawCut = 0;
+            var rawActions = hasEx
+                ? ((LinkEx*)t)->ServerStateEx(_owner, player.Entity.Value, stamp, peer.Id, &world, &newest, &rawCut)
+                : t->ServerState(_owner, player.Entity.Value, stamp, peer.Id, &world, &newest);
             if (world == 0) continue;
             var replaced = sent is not null && !sent.Sent.IsFor(player.Entity.Value, world, stamp);
             if (replaced) t->ServerPeerEnded(_owner, sent!.Sent.Entity, sent.Sent.Connection);
-            if ((actions & ~available) != 0)
-            {
-                t->ServerPeerEnded(_owner, player.Entity.Value, stamp);
-                actions = 0;
-            }
+            var actions = MaskForPeer(rawActions, available, out var lostRequired);
+            if (lostRequired) t->ServerPeerEnded(_owner, player.Entity.Value, stamp);
+            var cut = SupportsCut(peer) ? (rawCut & actions) : 0u;
             if (!replaced && sent?.NeedsRefresh != true && actions == (sent?.Sent.Actions ?? 0) &&
-                newest <= (sent?.NewestHold ?? 0))
+                cut == (sent?.SentCut ?? 0) && newest <= (sent?.NewestHold ?? 0))
             {
                 if (sent != null) Retry(peer, sent);
                 continue;
             }
             var snapshot = new Snapshot(player.Entity.Value, actions, ++_serverRevision, world, stamp, sent?.LastSequence ?? 0);
-            if (!channel.SendTo(peer, snapshot)) continue;
+            if (!SendSnapshot(channel, peer, snapshot, cut)) continue;
             if (actions == 0) t->ServerConfirm(_owner, snapshot.Entity, stamp, peer.Id, world, 0, 0);
             var projection = sent ?? new PeerProjection();
-            projection.Published(snapshot, newest, now);
+            projection.Published(snapshot, newest, now, cut);
             SentByPeer[peer] = projection;
         }
 
         void Retry(NetPeer peer, PeerProjection sent)
         {
             if (!sent.RetryDue(now)) return;
-            channel.SendTo(peer, sent.Sent);
-            sent.Published(sent.Sent, sent.NewestHold, now);
+            SendSnapshot(channel, peer, sent.Sent, sent.SentCut);
+            sent.Published(sent.Sent, sent.NewestHold, now, sent.SentCut);
         }
     }
 
@@ -351,10 +423,14 @@ internal static unsafe class PlayerHoldProjection
         if (rc == 0 || (!ack.Installed && rc == NotFound)) current.Confirmed(ack);
     }
 
-    private static void Receive(Snapshot snapshot, NetContext ctx)
+    private static void Receive(Snapshot snapshot, NetContext ctx) => ReceiveCommon(snapshot, 0u, ctx);
+
+    private static void ReceiveEx(SnapshotEx snapshot, NetContext ctx) => ReceiveCommon(snapshot.Snapshot, snapshot.CutActions, ctx);
+
+    private static void ReceiveCommon(Snapshot snapshot, uint cut, NetContext ctx)
     {
         if (!ctx.Sender.IsServer || !ReferenceEquals(ctx.Sender, NetEngine.ServerLink) ||
-            _channel?.ReachesServer != true || (snapshot.Actions & ~_installed) != 0)
+            _channel?.ReachesServer != true || (snapshot.Actions & ~_installed) != 0 || (cut & ~snapshot.Actions) != 0)
             return;
         if (!ReferenceEquals(_server, ctx.Sender))
         {
@@ -363,7 +439,7 @@ internal static unsafe class PlayerHoldProjection
             ++_clientLink;
         }
         ObserveLostInstallation();
-        _client.Receive(snapshot);
+        _client.Receive(snapshot, cut);
         PumpClient();
     }
 
@@ -379,11 +455,14 @@ internal static unsafe class PlayerHoldProjection
         ObserveLostInstallation();
         if (_client.Pending is { } s)
         {
+            var cut = _client.PendingCut;
             const int Unavailable = 3; // the intended local player or its world is still loading
             ulong session;
-            var rc = _link->ClientReplace(_owner, _clientLink, s.Revision, s.Entity, s.Actions, &session);
-            if (rc == 0) _client.Installed(s, session);
-            else if (rc != Unavailable) _client.Pending = null;
+            var rc = HasEx(_link)
+                ? ((LinkEx*)_link)->ClientReplaceEx(_owner, _clientLink, s.Revision, s.Entity, s.Actions, cut, &session)
+                : _link->ClientReplace(_owner, _clientLink, s.Revision, s.Entity, s.Actions, &session);
+            if (rc == 0) _client.Installed(s, session, cut);
+            else if (rc != Unavailable) { _client.Pending = null; _client.PendingCut = 0; }
         }
         var now = Environment.TickCount64;
         if (_client.Due(now) is { } reply && channel.SendToServer(reply)) _client.Queued(now);
@@ -391,9 +470,13 @@ internal static unsafe class PlayerHoldProjection
 
     private static void ObserveLostInstallation()
     {
-        if (_client.Applied is { } current &&
-            _link->ClientInstalled(_owner, _clientLink, current.Revision, current.Entity, current.Actions, _client.Session) == 0)
-            _client.Lost(current);
+        if (_client.Applied is { } current)
+        {
+            var ok = HasEx(_link)
+                ? ((LinkEx*)_link)->ClientInstalledEx(_owner, _clientLink, current.Revision, current.Entity, current.Actions, _client.AppliedCut, _client.Session)
+                : _link->ClientInstalled(_owner, _clientLink, current.Revision, current.Entity, current.Actions, _client.Session);
+            if (ok == 0) _client.Lost(current);
+        }
     }
 
     private static void ClearClient()

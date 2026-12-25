@@ -889,6 +889,12 @@ fn the_deadline_comes_before_a_late_process_is_taken_for_the_start() {
     let mut u = LauncherStart::new(BASE, Some(vec!["m@1".into()]), None, None);
     assert!(u.keep_tracking(false, BASE + FORGET_UNASKED_MS as i64), "a long cook");
     assert!(!u.keep_tracking(false, BASE + FORGET_UNASKED_MS as i64 + 1));
+    // a cook that goes on for longer (its own after the one it waited for) is still a start: "Cook again" lets it go first
+    let mut w = LauncherStart::new(BASE, Some(vec!["m@1".into()]), None, None);
+    let said = BASE + 14 * 60_000;
+    w.cook_parallel_event(said, 1, 0, 1, 0, "m@1", "M", Some("still at it"), false);
+    assert!(w.keep_tracking(false, said + FORGET_UNASKED_MS as i64));
+    assert!(!w.keep_tracking(false, said + FORGET_UNASKED_MS as i64 + 1), "silent for as long");
 }
 
 /// Last round, P2: a runtime installed during the Steam wait: the receipt captured at Play names the old build, the

@@ -7,6 +7,7 @@ import { useT } from "../../i18n";
 import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
 import { companionIssueNote, crossEngineNames, displayRows, duplicateDetails, rowLabel, type ModRow } from "../../shell/mods";
 import { useNewLook } from "../../shell/newLook";
+import { SHARE_AUTHOR_URL } from "../../shell/outsideMods";
 import { availableUpdate, UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, Menu, toast, type MenuItem } from "../../ui";
 import { SwapFade, switchFx } from "../../ui/motion";
@@ -226,6 +227,15 @@ export function ModDetails({
         </div>
       )}
 
+      {row.outside && (
+        <section className="k-mod-duplicates" data-testid="mod-details-outside">
+          <strong className="k-tone-warn">{row.outside.text}</strong>
+          <p>{row.outside.title}</p>
+          <p>
+            <button type="button" className="k-link" data-menu-link={SHARE_AUTHOR_URL} onClick={() => openSafe(SHARE_AUTHOR_URL)}>{t("shell.outside.ask")}</button>
+          </p>
+        </section>
+      )}
       {[row, paired].map((target) => {
         if (!target) return null;
         const detail = duplicateDetails(target);

@@ -111,10 +111,10 @@
       ]
     },
     "visuals/ModelCreate": {
-      "comment": "The engine's instance create: it takes the model's reference with AcquireModel(models, &guid) and keeps it in the instance. Captures AcquireModel and where an instance keeps its model.",
+      "comment": "The engine's instance create: it takes the model's reference with AcquireModel(models, &guid) and keeps it in the instance. Captures AcquireModel and where an instance keeps its model. Also where an instance keeps its current transform (the one move_model writes).",
       "find": [
         {
-          "pattern": "49 8B CC 8B D8 0F 11 46 38 41 0F 10 4F 10 0F 11 4E 48 41 0F 10 47 20 0F 11 46 58 F2 41 0F 10 4F 30 F2 0F 11 4E 68 41 0F 10 07 0F 11 06 41 0F 10 4F 10 0F 11 4E 10 41 0F 10 47 20 0F 11 46 20 F2 41 0F 10 4F 30 F2 0F 11 4E 30 E8 {visuals/AcquireModel:rel32} 48 89 86 {visuals/inst.model:d32} 48 8B E8 48 85 C0",
+          "pattern": "49 8B CC 8B D8 0F 11 46 {visuals/inst.transform:d8} 41 0F 10 4F 10 0F 11 4E 48 41 0F 10 47 20 0F 11 46 58 F2 41 0F 10 4F 30 F2 0F 11 4E 68 41 0F 10 07 0F 11 06 41 0F 10 4F 10 0F 11 4E 10 41 0F 10 47 20 0F 11 46 20 F2 41 0F 10 4F 30 F2 0F 11 4E 30 E8 {visuals/AcquireModel:rel32} 48 89 86 {visuals/inst.model:d32} 48 8B E8 48 85 C0",
           "offset": 0
         }
       ]
@@ -172,6 +172,33 @@
       "find": [
         {
           "pattern": "66 39 7E ?? 0F 84 ?? ?? ?? ?? 40 38 7E {visuals/meshes.loads:d8} 0F 85 ?? ?? ?? ?? 49 8B 86 {visuals/meshes.waiting:d32} 8B CB 83 E1 3F 44 8B FB 49 C1 EF 06 48 89 4D ?? 4C 89 BD ?? ?? ?? ?? 4A 8B 14 F8 48 D3 EA F6 C2 01 0F 85 ?? ?? ?? ?? 0F 57 C0 40 38 7E {visuals/meshes.error:d8}",
+          "offset": 0
+        }
+      ]
+    },
+    "visuals/CreateInstance": {
+      "comment": "u32 Create(Renderer*, const Guid*, const Transform*): a new render instance of the model at that place; 0 for a zero GUID, no free slot or a model it can't take (it removes the slot again). The instance holds its own model reference. The RenderScene forwarder (mov rcx, [rcx + scene.renderer]; jmp) is what the render programs call.",
+      "find": [
+        {
+          "pattern": "40 55 57 41 54 41 56 41 57 48 83 EC 30 48 8B 42 08 4D 8B F8 48 0B 02 48 8B EA 4C 8B 61 ?? 48 8B F9 0F 84 ?? ?? ?? ?? 48 8B 89 ?? ?? ?? ?? 48 85 C9 0F 84",
+          "offset": 0
+        }
+      ]
+    },
+    "visuals/RemoveInstances": {
+      "comment": "void Remove(Renderer*, const Span<u32>* handles): per handle that still names an instance, the instance goes and gives its model reference back.",
+      "find": [
+        {
+          "pattern": "48 89 6C 24 20 57 41 54 41 56 48 83 EC 30 45 33 E4 4C 8B F2 48 8B F9 41 8B EC 4C 39 62 08 0F 86 ?? ?? ?? ?? 48 89 5C 24 50 48 89 74 24 58 4C 89 7C 24 60 49 8B 06 41 B0 01 48 8B CF 8B 14 A8 E8 {outline/Instance:rel32}",
+          "offset": 0
+        }
+      ]
+    },
+    "visuals/SetUnanimated": {
+      "comment": "void SetUnanimated(Renderer*, u32 handle, u8 value): writes the instance's flag byte and marks it dirty (flag 2). The render programs set it on a body without an animation graph input. Captures the byte's place; Kiln copies the byte from the old body to the new one.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 41 0F B6 F8 48 8B D9 41 B0 01 E8 {outline/Instance:rel32} 48 85 C0 74 ?? 41 B0 02 40 88 B8 {visuals/inst.unanimated:d32} 48 8B D0 48 8B CB E8 {outline/MarkDirty:rel32}",
           "offset": 0
         }
       ]
@@ -325,6 +352,59 @@
         "visuals/meshes.loads",
         "visuals/meshes.waiting",
         "visuals/meshes.error"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {}
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {}
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {}
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {}
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {}
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {}
+          }
+        ]
+      }
+    },
+    "visuals.creature_model_static": {
+      "symbols": [
+        "visuals/CreateInstance",
+        "visuals/RemoveInstances",
+        "visuals/SetUnanimated",
+        "visuals/ModelCreate",
+        "outline/Instance",
+        "outline/MarkDirty",
+        "outline/SceneForward"
+      ],
+      "constants": [
+        "visuals/inst.model",
+        "visuals/inst.transform",
+        "visuals/inst.unanimated",
+        "outline/scene.renderer"
       ],
       "qualification": {
         "side": "client",

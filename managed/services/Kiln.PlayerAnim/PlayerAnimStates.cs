@@ -96,7 +96,12 @@ public sealed record PlayerAnimGameState(string Machine, string Name, PlayerAnim
 /// <param name="Reason">Why it is not live; empty when it is.</param>
 [AnyThread]
 public sealed record PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateKind Kind,
-    PlayerAnimStateStatus Status, string Like, string Machine, string Reason);
+    PlayerAnimStateStatus Status, string Like, string Machine, string Reason)
+{
+    /// <summary>A pose that begins as far through its clip as the pose before it (<see cref="PlayerAnimPose.Sync"/>, or
+    /// <c>"sync"</c> in the file). Since 0.2.0-dev.33.31.</summary>
+    public bool Sync { get; init; }
+}
 
 /// <summary>The answer to <see cref="PlayerAnimStates.Define"/> and <see cref="PlayerAnimStates.DefinePose"/>.
 /// <see cref="Ok"/> is true only when the state is <see cref="PlayerAnimStateStatus.Live"/>.
@@ -330,7 +335,7 @@ public static unsafe partial class PlayerAnimStates
     private static PlayerAnimStateInfo Info(PlayerAnimNative.State* s) => new(
         s->Mod.ToString(), s->Name.ToString(), new Guid(new ReadOnlySpan<byte>(s->Guid, 16)), s->Id, (PlayerAnimStateKind)s->Kind,
         s->Status <= (uint)PlayerAnimStateStatus.Unavailable ? (PlayerAnimStateStatus)s->Status : PlayerAnimStateStatus.Unavailable,
-        s->Like.ToString(), s->Machine.ToString(), s->Reason.ToString());
+        s->Like.ToString(), s->Machine.ToString(), s->Reason.ToString()) { Sync = s->Sync != 0 };
 
     /// <summary>The GUID of mod <paramref name="mod"/>'s state <paramref name="name"/>, by the rule alone (no lookup):
     /// UUIDv5 of <c>&lt;mod&gt;:state:&lt;name&gt;</c> in Kiln's id namespace, as <c>BlockIds.Derive(mod, "state", name)</c>

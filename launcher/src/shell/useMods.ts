@@ -162,6 +162,9 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   const pid = active.data?.profileId ?? null;
   const edit = useProfileEdit(pid ?? "");
   const lib = useLibrary(null);
+  // settingsFor is in the Library's manifests: until it is read, nothing says which two entries are one mod, and a mod
+  // switched then would move only one half. (An unreadable Library has no rows at all.)
+  const paired = lib.data !== undefined || !!lib.error;
   const profile = pid && edit.profile?.id === pid ? edit.profile : null;
   const preview = useQuery({ queryKey: qk.resolve(pid ?? "", "client", gameId), queryFn: () => api.profileResolve(pid!, "client", gameId), enabled: !!pid && !!gameId });
   const found = useFound(installed ? gameId : null, pid);
@@ -235,7 +238,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   /** Explicitly toggles a paired settings companion on or off (independent opt-out/opt-in).
    *  Never leaves the companion active while its gameplay mod is switched off. */
   const toggleCompanion = (gameplay: ModRow, companion: ModRow, on: boolean) => {
-    if (!profile || !companion.kind || companion.found) return;
+    if (!profile || !paired || !companion.kind || companion.found) return;
     const compKind = companion.kind;
     if (!on) {
       edit.update((p) => {
@@ -271,7 +274,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   /** On: in the loaded profile and enabled. Switching on a mod the profile lacks adds the Library's newest version;
    *  switching off keeps the entry, disabled, so its version, order and settings stay. Paired entries toggle together. */
   const toggle = (r: ModRow, on: boolean) => {
-    if (!profile || !r.kind || r.found) return;
+    if (!profile || !paired || !r.kind || r.found) return;
     if (r.pairedInto) {
       const gameplay = rows.find((x) => x.key === r.pairedInto);
       if (gameplay) {
@@ -339,7 +342,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   };
   /** Another Library version: a mod in the profile keeps its switch; one the profile lacks goes in with it, on. */
   const setVersion = (r: ModRow, version: string, hash: string) => {
-    if (!profile || !r.kind || r.found) return;
+    if (!profile || !paired || !r.kind || r.found) return;
     const kind = r.kind;
     if (r.pairedInto) {
       const gameplay = rows.find((x) => x.key === r.pairedInto);
@@ -429,7 +432,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   };
   /** "All on" / "All off" over `shown` (scope: what `shown` is), and the selection's Switch on / Switch off. */
   const setAll = (shown: ModRow[], on: boolean, scope: ModSetAction["scope"] = "all"): { plan: BulkPlan; undo: BulkUndo | null; companionOff: CompanionPair[] } | null => {
-    if (!profile) return null;
+    if (!profile || !paired) return null;
     const plan = bulkPlan(shown, on, profile);
     const switchedOff = on ? [] : rows.filter((r) => plan.change.some((c) => !c.after.enabled && changeKey(c) === r.key));
     const leftBehind = on ? [] : enabledSettingsLeftBehind(switchedOff, rows);
@@ -442,7 +445,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   };
   /** "Restore the mod set from before …": the profile as `set` had it (restorePlan), as a bulk switch of its own. */
   const restoreSet = (set: ModSet): { plan: BulkPlan & { gone: number }; undo: BulkUndo | null } | null => {
-    if (!profile) return null;
+    if (!profile || !paired) return null;
     const plan = restorePlan(profile, set);
     // (kiln#317) never an opt-out key for a companion found in the game folder
     const optOuts = restoreOptOuts(visibleRows, profile, set);
@@ -494,7 +497,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
 
   const loading = lib.isLoading || active.isLoading || (!!pid && !profile && edit.query.isLoading);
   return {
-    rows, displayRows: visibleRows, count, profile, profileId: pid, summary, installed, loading, edit,
+    rows, displayRows: visibleRows, count, profile, profileId: pid, summary, installed, loading, paired, edit,
     toggle, toggleCompanion, setVersion, drop, dropMany, setAll, restoreSet, undoAll,
     error: lib.error ?? edit.query.error ?? null, found, preview,
   };

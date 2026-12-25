@@ -11,6 +11,8 @@ public sealed class PlayerHoldProjectionTests
     [Theory]
     [InlineData(0u)]
     [InlineData((uint)(PlayerActions.Movement | PlayerActions.Glider))]
+    [InlineData((uint)(PlayerActions.Attack | PlayerActions.Cast | PlayerActions.Block | PlayerActions.UseItem))]
+    [InlineData((uint)PlayerActions.All)]
     public void Full_mask_has_a_fixed_wire_shape(uint actions)
     {
         var snapshot = Initial with { Actions = actions };
@@ -23,7 +25,7 @@ public sealed class PlayerHoldProjectionTests
 
     [Theory]
     [InlineData(0u, 1u, 2ul, 3ul, 4ul, false)]
-    [InlineData(1u, 0x80u, 2ul, 3ul, 4ul, false)]
+    [InlineData(1u, 0x100u, 2ul, 3ul, 4ul, false)]
     [InlineData(1u, 1u, 0ul, 3ul, 4ul, false)]
     [InlineData(1u, 1u, 2ul, 0ul, 4ul, false)]
     [InlineData(1u, 1u, 2ul, 3ul, 0ul, false)]
@@ -36,6 +38,86 @@ public sealed class PlayerHoldProjectionTests
         if (extra) writer.Byte(0);
 
         Assert.Throws<NetFormatException>(() => DecodeSnapshot(writer.ToArray()));
+    }
+
+    [Theory]
+    [InlineData(0u, 0u)]
+    [InlineData((uint)PlayerActions.All, 0u)]
+    [InlineData((uint)PlayerActions.All, (uint)(PlayerActions.Attack | PlayerActions.Cast | PlayerActions.Block))]
+    [InlineData((uint)PlayerActions.All, (uint)PlayerActions.All)]
+    public void SnapshotEx_carries_cut_mask_in_fixed_44_byte_wire_shape(uint actions, uint cut)
+    {
+        var snap = new Projection.SnapshotEx(Initial with { Actions = actions }, cut);
+        var writer = new NetWriter();
+        snap.Encode(writer);
+
+        Assert.Equal(44, writer.Length);
+        Assert.True(writer.Length <= Projection.ChannelMaxMessageBytes);
+        Assert.Equal(snap, DecodeSnapshotEx(writer.ToArray()));
+    }
+
+    [Fact]
+    public void SnapshotEx_refuses_cut_bits_outside_actions_or_trailing_bytes()
+    {
+        var bad = new Projection.SnapshotEx(Initial with { Actions = (uint)PlayerActions.Attack }, (uint)PlayerActions.Cast);
+        var w = new NetWriter();
+        bad.Encode(w);
+        Assert.Throws<NetFormatException>(() => DecodeSnapshotEx(w.ToArray()));
+
+        var trailing = new Projection.SnapshotEx(Initial, (uint)PlayerActions.Movement);
+        w = new NetWriter();
+        trailing.Encode(w);
+        w.Byte(0);
+        Assert.Throws<NetFormatException>(() => DecodeSnapshotEx(w.ToArray()));
+    }
+
+    [Fact]
+    public void MaskForPeer_keeps_33x_peers_on_low_bits_without_dropping_server_enforced_holds()
+    {
+        const uint peer33 = (uint)(PlayerActions.Movement | PlayerActions.Glider | PlayerActions.Dodge | PlayerActions.Building);
+        const uint peer10 = (uint)PlayerActions.All;
+
+        // 33.x peer with Move + Attack: only Move is sent on wire; peer is NOT dropped
+        var masked = Projection.MaskForPeer((uint)(PlayerActions.Movement | PlayerActions.Attack), peer33, out var lost);
+        Assert.False(lost);
+        Assert.Equal((uint)PlayerActions.Movement, masked);
+
+        // 33.x peer with Attack + Cast only: nothing sent on wire; peer is NOT dropped
+        masked = Projection.MaskForPeer((uint)(PlayerActions.Attack | PlayerActions.Cast), peer33, out lost);
+        Assert.False(lost);
+        Assert.Equal(0u, masked);
+
+        // 1.0 peer with All: all 8 bits projected
+        masked = Projection.MaskForPeer((uint)PlayerActions.All, peer10, out lost);
+        Assert.False(lost);
+        Assert.Equal((uint)PlayerActions.All, masked);
+
+        // Peer that lost a ClientRequired gate (Movement): flagged lostRequiredClientGate
+        masked = Projection.MaskForPeer((uint)(PlayerActions.Movement | PlayerActions.Attack), (uint)PlayerActions.Glider, out lost);
+        Assert.True(lost);
+        Assert.Equal(0u, masked);
+    }
+
+    [Fact]
+    public void ClientProjection_tracks_cut_mask_alongside_snapshot()
+    {
+        var client = new Projection.ClientProjection();
+        var s1 = Initial with { Actions = (uint)PlayerActions.All, Revision = 1 };
+        client.Receive(s1, (uint)PlayerActions.Attack);
+        Assert.Equal(s1, client.Pending);
+        Assert.Equal((uint)PlayerActions.Attack, client.PendingCut);
+        // Same revision with mismatched cut mask is ignored
+        client.Receive(s1, (uint)PlayerActions.Cast);
+        Assert.Equal((uint)PlayerActions.Attack, client.PendingCut);
+        client.Installed(s1, 13, (uint)PlayerActions.Attack);
+        Assert.Equal(s1, client.Applied);
+        Assert.Equal((uint)PlayerActions.Attack, client.AppliedCut);
+        // Clearing resets AppliedCut
+        var clear = s1 with { Actions = 0, Revision = 2 };
+        client.Receive(clear, 0);
+        client.Installed(clear, 13, 0);
+        Assert.Null(client.Applied);
+        Assert.Equal(0u, client.AppliedCut);
     }
 
     [Theory]
@@ -227,6 +309,12 @@ public sealed class PlayerHoldProjectionTests
     {
         var reader = new NetReader(bytes);
         return Projection.Snapshot.Decode(ref reader);
+    }
+
+    private static Projection.SnapshotEx DecodeSnapshotEx(byte[] bytes)
+    {
+        var reader = new NetReader(bytes);
+        return Projection.SnapshotEx.Decode(ref reader);
     }
 
     private static Projection.Acknowledgement DecodeAck(byte[] bytes)

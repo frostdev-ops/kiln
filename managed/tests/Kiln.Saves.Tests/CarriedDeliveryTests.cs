@@ -1260,6 +1260,49 @@ public sealed class CarriedDeliveryTests : IDisposable
         }
     }
 
+    /// <summary>A late progress offer newer than the server's copy takes nothing in, so no mod is asked about it. The carried
+    /// values of that visit are not taken either while a mod wants a say: they stay with the player.</summary>
+    [Fact]
+    public void AProgressOfferThatCameLateIsNoAnswerFromAModThatMayRefuseTheVisit()
+    {
+        FirstVisit();
+        try
+        {
+            void Late(object session) => ((StorageOfferWindow)session.GetType().GetField("StorageWindow", AnyHidden)!.GetValue(session)!)
+                .Poll(CharacterSync.Clock(), vanilla: true);
+            var b = Join(Enter(_rootB, "world-b", load: null));
+            var session = Session(b);
+            Late(session);
+            var link = new TestLink(b);
+            var asked = 0;
+            using (Events.On<CharacterImportingEvent>(e => { asked++; e.Reason = "progress is this server's"; e.Cancel(); }))
+            {
+                Assert.False(ProgressOffer(session).Accepted);
+                Assert.Equal(CharacterSync.Progress.Waiting, CharacterSync.ProgressGate(b, Hero, out _));
+                for (var i = 0; i <= CarriedSync.OfferSteps; i++) Step((b, link));
+            }
+            var v = CarriedSync.VisitOf(b)!;
+            Assert.Equal(0, asked);
+            Assert.Equal((true, true, false), (v.Decided, v.TimedOut, v.Participates));
+            Assert.Equal(-1, Travels(_h.World.At(b, 3)));
+            Assert.NotNull(Copy());
+
+            // no mod wants a say: the late offer holds nothing up
+            Sessions.Clear();
+            var c = Join(Enter(_rootC, "world-c", load: null));
+            var second = Session(c);
+            Late(second);
+            ProgressOffer(second);
+            Step((c, new TestLink(c)));
+            Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(c)!.Verdict);
+            Assert.Equal(7, Travels(_h.World.At(c, 3)));
+        }
+        finally
+        {
+            Sessions.Clear();
+        }
+    }
+
     [Fact]
     public void AHostedPlayersVetoedProgressRefusesItsCarriedValuesAndAProgressOfferThatNeverComesTakesNothing()
     {

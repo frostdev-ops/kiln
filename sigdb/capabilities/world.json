@@ -127,7 +127,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:39 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:554",
+          "at": "native/services/world/world.cpp:561",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -139,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:512-561"
+        "native/services/world/world.cpp:519-568"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -207,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:522",
+        "native/services/world/world.cpp:529",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -1268,15 +1268,15 @@
             "keen::WorldTransform.scale",
             "keen::ecs::CurrentTransform@size"
           ],
-          "at": "managed/services/Kiln.World/TransformScale.cs:179"
+          "at": "managed/services/Kiln.World/TransformScale.cs:181"
         }
       ],
       "api": [
         "World.SetTransformScale"
       ],
       "evidence": [
-        "managed/services/Kiln.World/TransformScale.cs:187-248",
-        "managed/services/Kiln.World/TransformScale.cs:257-281"
+        "managed/services/Kiln.World/TransformScale.cs:189-250",
+        "managed/services/Kiln.World/TransformScale.cs:261-285"
       ],
       "confidence": "checked",
       "note": "Fully by name: the field 'transform' of keen::ecs::CurrentTransform, its field 'scale', of an accepted shape (three contiguous float32, 4-aligned, inside the component)."
@@ -1932,7 +1932,7 @@
             "gamedata/tinfo.always_relevant",
             "gamedata/tinfo.far_culling"
           ],
-          "at": "native/services/world/relevance_range_core.h:223"
+          "at": "native/services/world/relevance_range_core.h:245"
         }
       ],
       "api": [
@@ -1948,8 +1948,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world_relevance.h:1-30",
-        "native/services/world/relevance_range.cpp:555-564",
-        "native/services/world/relevance_range.cpp:659-662"
+        "native/services/world/relevance_range.cpp:703-712",
+        "native/services/world/relevance_range.cpp:813-816"
       ],
       "confidence": "checked",
       "note": "Server-only per-template visibility range service table published by kiln-world.dll; nothing is hooked until a mod sets a non-zero range. See docs/re/world.md 'Per-template visibility range'."
@@ -1988,17 +1988,17 @@
         {
           "symbol": "world/ObserverList",
           "mode": "observe",
-          "at": "native/services/world/relevance_range.cpp:397"
+          "at": "native/services/world/relevance_range.cpp:536"
         },
         {
           "symbol": "world/RelevanceScalar",
           "mode": "steer",
-          "at": "native/services/world/relevance_range.cpp:398-399"
+          "at": "native/services/world/relevance_range.cpp:537-538"
         },
         {
           "symbol": "world/RelevanceAvx2",
           "mode": "steer",
-          "at": "native/services/world/relevance_range.cpp:400-401"
+          "at": "native/services/world/relevance_range.cpp:539-540"
         }
       ],
       "writes": [
@@ -2021,11 +2021,11 @@
             "world/observer.normal_radius"
           ],
           "literals": [
-            "native/services/world/relevance_range_core.h:169 EntityTrack.flags bit 0 = alwaysRelevant",
-            "native/services/world/relevance_range_core.h:197-198 +-2 m enter/leave hysteresis deadband",
-            "native/services/world/relevance_range_core.h:223 RelMasks.cur_main_inv at +0"
+            "native/services/world/relevance_range_core.h:186 EntityTrack.flags bit 0 = alwaysRelevant",
+            "native/services/world/relevance_range_core.h:217-218 +-2 m enter/leave hysteresis deadband",
+            "native/services/world/relevance_range_core.h:245 RelMasks.cur_main_inv at +0"
           ],
-          "at": "native/services/world/relevance_range_core.h:223"
+          "at": "native/services/world/relevance_range_core.h:245"
         }
       ],
       "api": [
@@ -2039,9 +2039,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-relevance.json:1-76",
-        "native/services/world/relevance_range.cpp:397-401",
-        "native/services/world/relevance_range.cpp:568-616",
-        "native/services/world/relevance_range_core.h:166-225",
+        "native/services/world/relevance_range.cpp:536-540",
+        "native/services/world/relevance_range.cpp:716-764",
+        "native/services/world/relevance_range_core.h:182-241",
         "managed/services/Kiln.World/RelevanceRange.cs:66-140",
         "managed/services/Kiln.World/WorldRows.cs:40-44"
       ],

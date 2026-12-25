@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Automated bot-runnable lab probe for Part 2: ReadFlight / FlightPhaseChangedEvent / DriveFlightVelocity when the
-// server holds a flying body still because every player is horizontally far (~268 m+ along the ground, while 400 m
-// straight up still moves).
+// server holds a flying body still because every player is horizontally far enough for its 256 m scene cell to unload
+// (all four cell corners > 258 m from every player -> ~258-620 m depending on position in the cell; we move 700 m out,
+// while 400 m straight up still moves).
 //
 // Runs automatically once a player or lab bot joins the server (no human-typed admin command required), and prints
 // PASS / FAIL lines plus a final summary: "flight-suspended-lab done: N PASS, M FAIL".
@@ -19,6 +20,7 @@ public sealed class FlightSuspendedLabMod : Mod
     private const string FlyerTemplate = "Enemy_Vulture_Hover_Roaming_Coldheights";
     private const float CircleSpeedMps = 20f;
     private const float CircleRadiusM = 60f;
+    private const double FarDistanceM = 700.0;
 
     private EntityRef _flyer;
     private ControlLeaseId _lease;
@@ -143,6 +145,8 @@ public sealed class FlightSuspendedLabMod : Mod
         Log.Info($"{Tag}: starting automated trial with player {player.Value}");
         try
         {
+            Combat.SetInvulnerable(player, true);
+
             // Phase 1: +150 m straight above player -> Airborne / Accepted and moving.
             var ok = await SpawnAsync(player, 150.0);
             Check(ok, "spawn flyer 150 m above player and enter hover flight");
@@ -154,14 +158,19 @@ public sealed class FlightSuspendedLabMod : Mod
                 _measuredMps > 5.0, maxSteps: 360);
             Check(airborne, $"phase 1 (+150 m): Airborne/Accepted and moving ({FormatStatus(player)})");
 
-            // Phase 2: teleport player 280 m horizontally aside -> Suspended / NotReady, velocity 0, actual ~0,
-            // InspectFlight still Airborne/Accepted, DriveFlightVelocity still Accepted (old-style caller stays healthy).
-            var farDest = new WorldPosition(_homePlayerPos.X + 280.0, _homePlayerPos.Y + 5.0, _homePlayerPos.Z);
-            await Teleport.To(player, farDest);
+            // Phase 2: teleport player 700 m horizontally aside (past the ~258-620 m worst-case 256 m cell unload
+            // distance) and wait up to 30 s, logging phase, speed, existence and isWorldColliderReady every second.
+            var farDest = new WorldPosition(_homePlayerPos.X + FarDistanceM, _homePlayerPos.Y + 5.0, _homePlayerPos.Z);
+            await Teleport.To(player, farDest, new TeleportOptions { FindGround = true, Checkpoint = true });
             await Context.Scheduler.NextTick();
-            var suspended = await WaitUntil(() => _lastReading.Phase == FlightPhase.Suspended, maxSteps: 480);
-            if (suspended) await Steps(120);  // wait 2 s so 1 s displacement window settles to ~0
-            Check(suspended, $"phase 2 (280 m horizontal): entered FlightPhase.Suspended ({FormatStatus(player)})");
+            var suspended = await WaitFarWithSamplesAsync(player, maxSeconds: 30.0);
+            if (suspended)
+            {
+                // Wait 2 s so the 1 s displacement window settles to ~0, logging once more.
+                await Steps(120);
+                Log.Info($"{Tag}: phase 2 settled: {FormatStatus(player)}");
+            }
+            Check(suspended, $"phase 2 ({FarDistanceM:F0} m horizontal): entered FlightPhase.Suspended ({FormatStatus(player)})");
             Check(_lastReading.Result == FlightResult.NotReady,
                 $"phase 2: ReadFlight.Result is NotReady (got {_lastReading.Result})");
             Check(_lastReading.Velocity == Vector3.Zero && _lastReading.CommandedVelocity == Vector3.Zero,
@@ -176,13 +185,9 @@ public sealed class FlightSuspendedLabMod : Mod
                 "phase 2: FlightPhaseChangedEvent saw Airborne -> Suspended");
 
             // Phase 3: teleport player back -> resumes Airborne / Accepted at full speed without re-acquiring.
-            await Teleport.To(player, _homePlayerPos);
+            await Teleport.To(player, _homePlayerPos, new TeleportOptions { FindGround = true, Checkpoint = true });
             await Context.Scheduler.NextTick();
-            var resumed = await WaitUntil(() =>
-                _lastReading.Phase == FlightPhase.Airborne &&
-                _lastReading.Result == FlightResult.Accepted &&
-                _lastReading.Velocity.Length() > 10.0 &&
-                _measuredMps > 10.0, maxSteps: 480);
+            var resumed = await WaitResumeWithSamplesAsync(player, maxSeconds: 15.0);
             Check(resumed, $"phase 3 (return near): resumed Airborne/Accepted at full speed ({FormatStatus(player)})");
             Check(_phaseEdges.Contains((FlightPhase.Suspended, FlightPhase.Airborne)),
                 "phase 3: FlightPhaseChangedEvent saw Suspended -> Airborne");
@@ -224,6 +229,74 @@ public sealed class FlightSuspendedLabMod : Mod
         return predicate();
     }
 
+    private async Task<bool> WaitFarWithSamplesAsync(EntityId player, double maxSeconds)
+    {
+        var sw = Stopwatch.StartNew();
+        var nextLog = 0.0;
+        while (sw.Elapsed.TotalSeconds < maxSeconds)
+        {
+            var elapsed = sw.Elapsed.TotalSeconds;
+            var exists = _flyer.HasSerial && World.Exists(_flyer.Id);
+            if (elapsed >= nextLog)
+            {
+                Log.Info($"{Tag}: sample t={elapsed:F1}s {FormatStatusLine(player)}");
+                nextLog = Math.Floor(elapsed) + 1.0;
+            }
+            if (_lastReading.Phase == FlightPhase.Suspended)
+            {
+                Log.Info($"{Tag}: entered Suspended at t={elapsed:F2}s {FormatStatusLine(player)}");
+                return true;
+            }
+            if (!exists || _lastReading.Phase == FlightPhase.LostAuthority)
+            {
+                Log.Info($"{Tag}: flyer gone or lost authority at t={elapsed:F2}s {FormatStatusLine(player)}");
+                return false;
+            }
+            await Context.Scheduler.NextTick();
+        }
+        Log.Info($"{Tag}: timeout t={sw.Elapsed.TotalSeconds:F1}s {FormatStatusLine(player)}");
+        return _lastReading.Phase == FlightPhase.Suspended;
+    }
+
+    private async Task<bool> WaitResumeWithSamplesAsync(EntityId player, double maxSeconds)
+    {
+        var sw = Stopwatch.StartNew();
+        var nextLog = 0.0;
+        while (sw.Elapsed.TotalSeconds < maxSeconds)
+        {
+            var elapsed = sw.Elapsed.TotalSeconds;
+            if (elapsed >= nextLog)
+            {
+                Log.Info($"{Tag}: return t={elapsed:F1}s {FormatStatusLine(player)}");
+                nextLog = Math.Floor(elapsed) + 1.0;
+            }
+            if (_lastReading.Phase == FlightPhase.Airborne &&
+                _lastReading.Result == FlightResult.Accepted &&
+                _lastReading.Velocity.Length() > 10.0 &&
+                _measuredMps > 10.0)
+            {
+                Log.Info($"{Tag}: resumed Airborne at t={elapsed:F2}s {FormatStatusLine(player)}");
+                return true;
+            }
+            await Context.Scheduler.NextTick();
+        }
+        return _lastReading.Phase == FlightPhase.Airborne &&
+               _lastReading.Result == FlightResult.Accepted &&
+               _lastReading.Velocity.Length() > 10.0 &&
+               _measuredMps > 10.0;
+    }
+
+    private static string ReadWorldColliderReady(EntityId entity)
+    {
+        if (entity.IsNone || !World.Exists(entity)) return "gone";
+        var mc = GameTypes.Find("keen::ecs::MovementCollider");
+        var field = mc?.Field("isWorldColliderReady");
+        if (field is null) return "no-field";
+        var bytes = World.ReadBytes(entity, "MovementCollider");
+        if (bytes is null || bytes.Length <= field.Value.Offset) return "no-comp";
+        return bytes[field.Value.Offset] != 0 ? "1" : "0";
+    }
+
     private void OnCommand(CommandContext ctx)
     {
         var verb = ctx.Args.Count > 0 ? ctx.Args[0].ToLowerInvariant() : "status";
@@ -248,9 +321,9 @@ public sealed class FlightSuspendedLabMod : Mod
                 if (!player.IsNone && World.Position(player) is { } p)
                 {
                     if (_homePlayerPos == default) _homePlayerPos = p;
-                    var dest = new WorldPosition(_homePlayerPos.X + 280.0, _homePlayerPos.Y + 5.0, _homePlayerPos.Z);
-                    _ = Teleport.To(player, dest);
-                    ctx.Reply("teleporting player 280 m horizontally aside; check /flight-probe status after 2 s");
+                    var dest = new WorldPosition(_homePlayerPos.X + FarDistanceM, _homePlayerPos.Y + 5.0, _homePlayerPos.Z);
+                    _ = Teleport.To(player, dest, new TeleportOptions { FindGround = true, Checkpoint = true });
+                    ctx.Reply($"teleporting player {FarDistanceM:F0} m horizontally aside; check /flight-probe status after a few seconds");
                 }
                 else
                     ctx.Reply("no player position available");
@@ -258,7 +331,7 @@ public sealed class FlightSuspendedLabMod : Mod
             case "back":
                 if (!player.IsNone && _homePlayerPos != default)
                 {
-                    _ = Teleport.To(player, _homePlayerPos);
+                    _ = Teleport.To(player, _homePlayerPos, new TeleportOptions { FindGround = true, Checkpoint = true });
                     ctx.Reply("teleporting player back; check /flight-probe status after 2 s");
                 }
                 else
@@ -372,20 +445,29 @@ public sealed class FlightSuspendedLabMod : Mod
             _oldCallerDriveDrops++;
     }
 
-    private string FormatStatus(EntityId player)
+    private string FormatStatusLine(EntityId player)
     {
         if (!_active) return $"{Tag}: inactive";
         var hdist = double.NaN;
         var vdist = double.NaN;
-        if (!player.IsNone && World.Position(player) is { } p && World.Position(_flyer.Id) is { } f)
+        var exists = _flyer.HasSerial && World.Exists(_flyer.Id);
+        if (!player.IsNone && World.Position(player) is { } p && exists && World.Position(_flyer.Id) is { } f)
         {
             hdist = double.Hypot(f.X - p.X, f.Z - p.Z);
             vdist = f.Y - p.Y;
         }
+        var snap = _lease != default ? CreatureControl.Inspect(_lease) : null;
+        var leaseInfo = snap is null ? "null" : $"{snap.State}/drive={snap.CanDrive}";
+        var wcReady = _flyer.HasSerial ? ReadWorldColliderReady(_flyer.Id) : "none";
         var readSpeed = _lastReading.Velocity.Length();
-        var line = $"{Tag}: phase={_lastReading.Phase} result={_lastReading.Result} drive={_lastDriveResult} " +
-                   $"inspect={_lastInspect.Phase}/{_lastInspect.Result} readVel={readSpeed:F2} m/s actualVel={_measuredMps:F2} m/s " +
-                   $"hdist={hdist:F1} m vdist={vdist:F1} m";
+        return $"phase={_lastReading.Phase} result={_lastReading.Result} drive={_lastDriveResult} " +
+               $"inspect={_lastInspect.Phase}/{_lastInspect.Result} readVel={readSpeed:F2} m/s actualVel={_measuredMps:F2} m/s " +
+               $"hdist={hdist:F1} m vdist={vdist:F1} m exists={exists} lease={leaseInfo} isWorldColliderReady={wcReady}";
+    }
+
+    private string FormatStatus(EntityId player)
+    {
+        var line = $"{Tag}: {FormatStatusLine(player)}";
         Log.Info(line);
         return line;
     }

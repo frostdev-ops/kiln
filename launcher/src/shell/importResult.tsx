@@ -11,6 +11,7 @@ import type { GameInstall, ImportReport, LibraryRef } from "../api/commands";
 import { qk, useProfiles } from "../api/hooks";
 import { Button, Field, Modal, TextInput, toast } from "../ui";
 import { formatLocale, t, useT } from "../i18n";
+import { outsideText, SHARE_AUTHOR_URL } from "./outsideMods";
 
 /** A reason or note as a sentence: one final period (the backend writes none). */
 export function sentence(s: string): string {
@@ -36,6 +37,8 @@ export interface ImportSummary {
   left: { file: string; why: string }[];
   /** Not needed, as sentences. */
   notes: string[];
+  /** What changes the game outside Kiln, by name (taken all the same); absent: none, or an add kept by an older launcher. */
+  outside?: string[];
 }
 
 function visibleNotes(notes: readonly string[]): string[] {
@@ -43,7 +46,7 @@ function visibleNotes(notes: readonly string[]): string[] {
 }
 
 function hasDetails(s: ImportSummary): boolean {
-  return s.left.length > 0 || visibleNotes(s.notes).length > 0;
+  return s.left.length > 0 || visibleNotes(s.notes).length > 0 || !!s.outside?.length;
 }
 
 export function summarize(r: ImportReport): ImportSummary {
@@ -52,6 +55,7 @@ export function summarize(r: ImportReport): ImportSummary {
     taken: [...r.imported, ...r.existing].map(nameOf),
     left: r.skipped.map((s) => ({ file: baseName(s.path), why: sentence(s.reason) })),
     notes: visibleNotes((r.notes ?? []).map((n) => sentence(n.text))),
+    ...(r.outside?.length ? { outside: r.outside } : {}),
   };
 }
 
@@ -59,6 +63,13 @@ export function summarize(r: ImportReport): ImportSummary {
  *  reason inline so long remedies are never hidden behind "X was left out." (Toast clamps long details with "Show all",
  *  and "Details" opens the whole list). */
 export function leftOutLine(s: ImportSummary): string | undefined {
+  const rest = skippedLine(s);
+  // the warning about a mod that changes the game outside Kiln comes first: it is the one to read
+  return s.outside?.length ? [outsideText(s.outside), rest].filter(Boolean).join(" ") : rest;
+}
+
+/** [leftOutLine] without the warning. */
+export function skippedLine(s: ImportSummary): string | undefined {
   if (s.left.length === 1) {
     const file = s.left[0].file.trim();
     const why = s.left[0].why.trim();
@@ -103,7 +114,8 @@ function isRecentAdd(x: unknown): x is RecentAdd {
   return Array.isArray(s.taken) && Array.isArray(s.left) && Array.isArray(s.notes)
     && s.taken.every((item) => typeof item === "string")
     && s.left.every((item) => !!item && typeof item === "object" && typeof item.file === "string" && typeof item.why === "string")
-    && s.notes.every((item) => typeof item === "string");
+    && s.notes.every((item) => typeof item === "string")
+    && (s.outside === undefined || (Array.isArray(s.outside) && s.outside.every((item) => typeof item === "string")));
 }
 
 export function loadRecent(): RecentAdd[] {
@@ -198,6 +210,15 @@ export function ImportDetailsModal({ data, onClose }: { data: DetailsData | null
             {data.summary.taken.length ? <div style={{ overflowWrap: "anywhere" }}>{data.summary.taken.join(", ")}</div> : <div className="k-muted">{t("shell.importResult.nothing")}</div>}
           </div>
           {data.libraryOnly?.trim() && <span className="k-hint" style={{ overflowWrap: "anywhere" }}>{sentence(data.libraryOnly)}</span>}
+          {!!data.summary.outside?.length && (
+            <div className="k-stack" style={{ gap: 4, minWidth: 0 }} data-testid="import-outside">
+              <div className="k-hint k-tone-warn">{t("shell.outside.mark")}</div>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{outsideText(data.summary.outside)}</span>
+              <button type="button" className="k-link" style={{ alignSelf: "flex-start" }} onClick={() => void api.appOpenUrl(SHARE_AUTHOR_URL).catch((e) => toast.error(e))}>
+                {t("shell.outside.ask")}
+              </button>
+            </div>
+          )}
           {data.summary.left.length > 0 && (
             <div className="k-stack" style={{ gap: 4, minWidth: 0 }}>
               <div className="k-hint">{t("shell.importResult.leftOut")}</div>

@@ -150,6 +150,68 @@ public sealed unsafe class PlayerStorageNativeTests : IDisposable
         Assert.Equal(2, carried.Data["current"]!["storages"]!["mod:bag"]!["records"]!.AsArray().Count);
     }
 
+    private static void Dispatch(uint kind, ulong seq, ulong saveSeq = 0, uint unix = 0, uint result = 0) =>
+        typeof(SavesRuntime).GetMethod("Dispatch", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null,
+            [new SavesNative.Event { Kind = kind, Seq = seq, Revision = 1, SaveSeq = saveSeq, WorldUnix = unix, Result = result, Reason = (uint)SaveReason.Autosave }]);
+
+    /// <summary>The game retries a failed world write without a new SAVING event: the second batch of one revision
+    /// replaces the first, in the pending manifest and in what the written world file confirms, with no fault.</summary>
+    [Fact]
+    public void A_retried_save_stages_its_second_batch_over_the_first_without_a_fault()
+    {
+        Register();
+        Join(PlayerStorageDocumentTests.Doc("xxh3:0000000000000123", 1).Write(8));
+        _fake.Put(1, "mod:bag", new StorageFakeRecord(1, 1, 3));
+        Dispatch(SavesNative.EvSaving, 10);
+        Capture(1, 0x456);
+        Dispatch(SavesNative.EvFailed, 11, saveSeq: 10, result: 11);
+        _fake.Put(1, "mod:bag", new StorageFakeRecord(2, 1, 3));   // moved in between
+        Capture(1, 0x789);
+        Assert.True(Capabilities.Is("saves.player_storage"));
+        Assert.Null(Store.Carried(Character));
+        Dispatch(SavesNative.EvWritten, 12, saveSeq: 10, unix: 1001);
+        InstanceHarness.Written();
+        var carried = PlayerStorageDocument.Read(Store.Carried(Character)!, Character.Id);
+        Assert.Equal("xxh3:0000000000000789", carried.Data["current"]!["witness"]!.GetValue<string>());
+        Assert.Equal(3, carried.Data["current"]!["storages"]!["mod:bag"]!["records"]!.AsArray().Count);
+        Assert.True(Capabilities.Is("saves.player_storage"));
+    }
+
+    /// <summary>The player leaves between the tries and the first retry fails too. The game writes the character it captured
+    /// in the first try, so that try's pair stays theirs and goes with the world file, however many batches without them
+    /// follow.</summary>
+    [Fact]
+    public void A_player_who_leaves_between_a_failed_save_and_its_retries_keeps_the_pair_captured_with_them()
+    {
+        Register();
+        Join(PlayerStorageDocumentTests.Doc("xxh3:0000000000000123", 1).Write(8));
+        _fake.JoinRead(1, 2, Guid.Parse("00000000-0000-4000-8000-000000000222"), 0x777);   // someone who stays
+        _fake.JoinApply(1, 2);
+        _fake.Put(1, "mod:bag", new StorageFakeRecord(1, 1, 3));
+        Dispatch(SavesNative.EvSaving, 10);
+        (_fake.SaveRevision, _fake.SavesSeq) = (1, 10);
+        _fake.CaptureOf(1, 0x777);
+        Capture(1, 0x456);
+        for (var retry = 0ul; retry < 2; retry++)
+        {
+            Dispatch(SavesNative.EvFailed, 11 + retry, saveSeq: 10, result: 11);
+            if (retry == 0) _fake.Leave(0);
+            _fake.CaptureOf(1, 0x778 + retry);   // the retry's snapshot has only the other one
+            _fake.CapturesDone();
+            InstanceHarness.Written();
+            Assert.Empty(_fake.BatchTags);
+            Assert.True(Capabilities.Is("saves.player_storage"));
+            Assert.Null(Store.Carried(Character));
+        }
+        Dispatch(SavesNative.EvWritten, 13, saveSeq: 10, unix: 1001);
+        InstanceHarness.Written();
+        var carried = PlayerStorageDocument.Read(Store.Carried(Character)!, Character.Id);
+        Assert.Equal("xxh3:0000000000000456", carried.Data["current"]!["witness"]!.GetValue<string>());
+        Assert.Equal(2, carried.Data["current"]!["storages"]!["mod:bag"]!["records"]!.AsArray().Count);
+        Assert.Equal(carried.Data["current"]!["witness"]!.GetValue<string>(),
+            Store.Read(Character)!.Data["current"]!["witness"]!.GetValue<string>());   // the server's copy says the same
+    }
+
     [Fact]
     public void TestKit_unregistered_bytes_ride_unchanged_and_registration_unparks_without_second_restore()
     {

@@ -446,6 +446,47 @@ def timed(out):
     m("rule14 renamed parameterHash", dict(both, throw=dict(SWAY, loop=False), sway=SWAY), types=tdb, types_name=out.types("renamed-parameter", tdb))
 
 
+def synced(out):
+    """Rule 15: poses that begin in the stride. Synth(main_fill=19)'s SM_Main has 6 free global transitions, main_fill=24's has 1."""
+    s = TP.Synth(main_fill=19, number=True)
+    raw = s.raw()
+    F = base_facts(s)
+    seat = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
+
+    def poses(n, prefix="p", **kw):
+        return {f"{prefix}{i:03d}": dict(seat, **kw) for i in range(n)}
+
+    def case(name, mods, raw=raw, graph="synth19main", **kw):
+        merge_case(out, f"rule15 {name}", graph, raw, mods, F, **kw)
+    few = {"walk": dict(seat, sync=True), "sit": seat, "off": dict(seat, sync=False), "sway": dict(SWAY, sync=True),
+           "slash": {"clip": "x", "like": "Parry_FullBody"}}
+    case("straight in", [mod_input(few)])
+    case("a long fade is said", [mod_input({"long": dict(seat, sync=True, blendIn=0.3), "short": dict(seat, sync=True, blendIn=0.125),
+                                             "off": dict(seat, sync=False, blendIn=1)})])
+    case("nested, a machine for each kind", [mod_input(dict(poses(30, "plain"), **poses(5, "step", sync=True)))])
+    case("nested, the shortest fade of the stride ones", [mod_input(dict(poses(30, "plain", blendIn=0.5), **poses(5, "step", sync=True, blendIn=0.0625),
+                                                                           last=dict(seat, sync=True, blendIn=0.03125)))])
+    case("two levels, the shortest fade of an outer machine's", [mod_input(dict(poses(170, "plain"), **poses(34, "slow", sync=True, blendIn=0.0625),
+                                                                                  walk=dict(seat, sync=True)))])
+    case("only the stride ones nest", [mod_input(poses(40, sync=True))])
+    case("two levels, an outer machine for each kind", [mod_input(dict(poses(170, "plain"), **poses(35, "step", sync=True)))])
+    a = dict(poses(30, "a"), walk=dict(seat, sync=True), trot=dict(seat, sync=True))
+    b = dict(poses(5, "b", sync=True), idle=seat)
+    case("two mods", [mod_input(a, "alpha"), mod_input(b, "beta")])
+    case("two mods, the other order", [mod_input(dict(reversed(list(b.items()))), "beta"), mod_input(dict(reversed(list(a.items()))), "alpha")])
+    case("8 bits for one kind only", [mod_input(dict(poses(30, "plain"), **poses(5, "step", sync=True)))], raw=TP.padded(raw, counted=254),
+         graph="synth19main-counted254")
+    narrow = TP.Synth(main_fill=24)
+    case("no free transition for its own machine", [mod_input(dict(poses(30, "plain"), **poses(5, "step", sync=True)))], raw=narrow.raw(), graph="synth24main")
+    case("one kind in the last free one", [mod_input(poses(5, "step", sync=True))], raw=narrow.raw(), graph="synth24main")
+    dump = json.loads(json.dumps(TYPES.dump))
+    for f in next(x for x in dump["types"] if x["name"] == PG.full_type("StateMachineState"))["fields"]:
+        if f["name"] == "syncStartTime":
+            f["name"] = "syncStart"
+    case("a game without the field", [mod_input({"walk": dict(seat, sync=True), "sit": seat})], types=TypeDb(dump),
+         types_name=out.types("renamed-syncStartTime", TypeDb(dump)))
+
+
 def room(out):
     """Rule 8 past one level of nested machines, and what a graph can hold. Synth(26)'s hammer machine has 6 free global transitions."""
     s = TP.Synth(26)
@@ -488,6 +529,16 @@ def timed_definitions(p):
         "fast": dict(seat, loop=False, speed=2), "fast-loop": dict(seat, timed=True, speed=0), "fast-plain": dict(seat, timed=False, speed=2), "loop-word": dict(seat, loop="no"),
         "blend": dict(SWAY, loop=False), "no-pose": {"like": "Parry_FullBody", "clip": "x", "timed": True}, "no-pose-off": {"like": "Parry_FullBody", "clip": "x", "timed": False},
         "kind": dict(seat, kind="seat", timed=True), "all": {"timed": 1, "kind": "pose", "loop": False, "speed": -1, "blend": {}, "clip": "x"}}}))
+
+
+def sync_definitions(p):
+    seat = {"kind": "pose", "like": "Parry_FullBody", "clip": "x"}
+    p("sync", json.dumps({"format": 1, "states": {
+        "walk": dict(seat, sync=True), "off": dict(seat, sync=False), "word": dict(seat, sync="yes"), "null": dict(seat, sync=None), "one": dict(seat, sync=1),
+        "once": dict(seat, loop=False, sync=True), "once-off": dict(seat, loop=False, sync=False), "timed": dict(seat, timed=True, sync=True),
+        "timed-off": dict(seat, timed=False, sync=True), "no-pose": {"like": "Parry_FullBody", "clip": "x", "sync": True},
+        "no-pose-off": {"like": "Parry_FullBody", "clip": "x", "sync": False}, "blend": dict(SWAY, sync=True), "fast": dict(seat, sync=True, speed=1.5),
+        "all": {"sync": 1, "kind": "pose", "loop": False, "timed": 1, "clip": "x"}}}))
 
 
 def blend_definitions(p):
@@ -557,7 +608,7 @@ def definitions(out):
                                "clips": None if s.blend is None else [[wtf(ref), guid] for ref, guid in s.clips()],
                                "blends": None if s.blend is None else
                                [[wtf(b.name), b.number, b.own, b.smoothing, b.circular, [x[0] for x in b.items]] for b in s.blend.blends()],
-                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed}
+                               "numbers": [[wtf(n), number] for n, number in s.numbers()], "timed": s.timed, "sync": s.sync}
                               for s in ms.states]
         except PS.DefinitionError as e:
             case["error"] = wtf(definition_error(e))
@@ -589,6 +640,7 @@ def definitions(out):
     p("wrong states are refused and named", json.dumps({"format": 1, "states": states}))
     blend_definitions(p)
     timed_definitions(p)
+    sync_definitions(p)
     p("a state twice", '{"format": 1, "states": {"a": {"clip": "x", "like": "L"}, "b": {"clip": "x", "like": "L"}, "a": {"clip": "y", "like": "L"}}}')
     p("a key twice in a state", '{"format": 1, "states": {"a": {"clip": "x", "clip": "y", "like": "L"}}}')
     for i, text in enumerate(["{", '{"format": 1, "states": {},}', '// c\n{"format": 1, "states": {}}', '{"format": 1, "states": {"a": {"clip": "x", "like": "L", "speed": NaN}}}',
@@ -945,6 +997,7 @@ def main():
     _, raw, facts = rules(out)
     blended(out)
     timed(out)
+    synced(out)
     definitions(out)
     texts(out)
     graphgen_graphs(out)

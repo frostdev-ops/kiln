@@ -3,6 +3,7 @@
 // docs/re/vfx.md section 5. The reader and writer round-trip the game's own materials byte for byte, which tools/vfxcook/tests checks when the
 // game is installed; nothing from the game goes into what is built.
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -319,112 +320,169 @@ uint8_t unit_byte(float v) { return static_cast<uint8_t>(std::lround(std::clamp(
 
 }  // namespace
 
-MaterialPlan material_plan(const MaterialDef& d) {
-    // material_maps below, without its pixels: keep the two in step (test_carry.cpp checks them against real builds)
-    MaterialPlan p;
-    const auto input = [&](const std::string& rel) {
-        if (!rel.empty() && std::find(p.inputs.begin(), p.inputs.end(), rel) == p.inputs.end()) p.inputs.push_back(rel);
+// What reaches each map's pixels, and nothing else: a number that changes no pixel is left 0, so that equal pixels have equal keys.
+std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
+    std::vector<MapRecipe> out;
+    const auto add = [&out](MapRecipe::Kind kind, uint32_t slot, const char* what, uint8_t format) -> MapRecipe& {
+        MapRecipe r;
+        r.kind = kind;
+        r.slot = slot;
+        r.what = what;
+        r.format = format;
+        out.push_back(std::move(r));
+        return out.back();
     };
-    if (d.has_emissive) {
-        input(d.emissive_map);
-        p.maps.push_back({kPbrEmissiveMap, "emissive", kFormatBc7Srgb});
-    }
-    input(d.albedo);
-    p.maps.push_back({kPbrAlbedoMap, "albedo", kFormatBc7Srgb});
-    input(d.normal);
-    p.maps.push_back({kPbrNormalMap, "normal", kFormatBc5Unorm});
-    if (!d.params.empty()) {
-        input(d.params);
-    } else {
-        input(d.metallic_roughness);
-        input(d.occlusion);
-    }
-    p.maps.push_back({kPbrParamsMap, "material", d.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm});
-    return p;
-}
-
-bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why) {
-    auto read = [&](const std::string& rel, const char* name, RawImage* img) {
-        if (load(rel, img, why)) return true;
-        *field = name;
-        *why = rel + ": " + *why;
-        return false;
+    const auto read = [](MapRecipe& r, int at, const std::string& file, const char* field) {
+        r.file[at] = file;
+        r.field[at] = field;
     };
     // Emissive first: the game's order. A shader without one skips it.
     if (d.has_emissive) {
-        RawImage img;
-        if (!d.emissive_map.empty()) {
-            if (!read(d.emissive_map, d.kind == "emissive" && d.emissive_map == d.albedo ? "albedo" : "emissive", &img)) return false;
-            multiply_srgb(&img, d.emissive_color);
-        } else {
-            img = solid_image(linear_to_srgb_byte(d.emissive_color[0]), linear_to_srgb_byte(d.emissive_color[1]), linear_to_srgb_byte(d.emissive_color[2]), 255);
-        }
-        out->push_back({kPbrEmissiveMap, "emissive", encode_chain(img, kFormatBc7Srgb, cache)});
+        MapRecipe& r = add(MapRecipe::Kind::emissive, kPbrEmissiveMap, "emissive", kFormatBc7Srgb);
+        if (!d.emissive_map.empty()) read(r, 0, d.emissive_map, d.kind == "emissive" && d.emissive_map == d.albedo ? "albedo" : "emissive");
+        for (int c = 0; c < 3; ++c) r.value[c] = d.emissive_color[c];
     }
     {
-        RawImage img;
-        if (!d.albedo.empty()) {
-            if (!read(d.albedo, "albedo", &img)) return false;
-            multiply_srgb(&img, d.tint);
-            // The game cuts at alpha 0.5, fixed in its shaders. Another cutoff scales alpha so that it falls at 0.5.
-            if ((d.alpha_test || d.hashed) && d.alpha_cutoff != 0.5f)
-                for (size_t i = 3; i < img.px.size(); i += 4) img.px[i] = unit_byte(static_cast<float>(img.px[i]) / 255.0f * 0.5f / d.alpha_cutoff);
-        } else {
-            img = solid_image(linear_to_srgb_byte(d.tint[0]), linear_to_srgb_byte(d.tint[1]), linear_to_srgb_byte(d.tint[2]), 255);
-        }
-        out->push_back({kPbrAlbedoMap, "albedo", encode_chain(img, kFormatBc7Srgb, cache)});
+        MapRecipe& r = add(MapRecipe::Kind::albedo, kPbrAlbedoMap, "albedo", kFormatBc7Srgb);
+        if (!d.albedo.empty()) read(r, 0, d.albedo, "albedo");
+        for (int c = 0; c < 3; ++c) r.value[c] = d.tint[c];
+        // The game cuts at alpha 0.5, fixed in its shaders. Another cutoff scales alpha so that it falls at 0.5.
+        r.value[3] = !d.albedo.empty() && (d.alpha_test || d.hashed) && d.alpha_cutoff != 0.5f ? d.alpha_cutoff : 0.5f;
     }
     {
-        RawImage img;
+        MapRecipe& r = add(MapRecipe::Kind::normal, kPbrNormalMap, "normal", kFormatBc5Unorm);
         if (!d.normal.empty()) {
-            if (!read(d.normal, "normal", &img)) return false;
-            for (size_t i = 0; i < img.px.size(); i += 4) {
-                const float x = (static_cast<float>(img.px[i]) / 255.0f - 0.5f) * d.normal_strength + 0.5f;
-                float y = (static_cast<float>(img.px[i + 1]) / 255.0f - 0.5f) * d.normal_strength + 0.5f;
-                if (d.normal_y_down) y = 1.0f - y;
-                img.px[i] = unit_byte(x);
-                img.px[i + 1] = unit_byte(y);
-                img.px[i + 2] = 0;
-                img.px[i + 3] = 255;
-            }
-        } else {
-            img = solid_image(128, 128, 0, 255);
+            read(r, 0, d.normal, "normal");
+            r.value[0] = d.normal_strength;
+            r.value[1] = d.normal_y_down ? 1.0f : 0.0f;
         }
-        out->push_back({kPbrNormalMap, "normal", encode_chain(img, kFormatBc5Unorm, cache)});
     }
     {
         // The game's channels: R metallic, G roughness, B occlusion, A reflectance. A number is the value without a map and a factor with one, as in glTF.
-        RawImage img;
-        const float metal = d.metallic, rough = d.roughness;
+        const bool packed = d.params.empty() && (!d.metallic_roughness.empty() || !d.occlusion.empty());
+        // BC1 as the game's, or BC7 where alpha holds reflectance.
+        MapRecipe& r = add(packed ? MapRecipe::Kind::packed : MapRecipe::Kind::params, kPbrParamsMap, "material",
+                           d.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm);
+        float metal = d.metallic, rough = d.roughness;  // the constant map's
         if (!d.params.empty()) {
-            if (!read(d.params, "params", &img)) return false;
-            const float fm = d.has_metallic ? metal : 1.0f, fr = d.has_roughness ? rough : 1.0f;
-            for (size_t i = 0; i < img.px.size(); i += 4) {
-                img.px[i] = unit_byte(static_cast<float>(img.px[i]) / 255.0f * fm);
-                img.px[i + 1] = unit_byte(static_cast<float>(img.px[i + 1]) / 255.0f * fr);
+            read(r, 0, d.params, "params");
+            metal = d.has_metallic ? d.metallic : 1.0f;
+            rough = d.has_roughness ? d.roughness : 1.0f;
+        } else if (packed) {
+            read(r, 0, d.metallic_roughness, "metallicRoughness");
+            read(r, 1, d.occlusion, "occlusion");
+            metal = d.metallic_roughness.empty() || d.has_metallic ? d.metallic : 1.0f;
+            rough = d.metallic_roughness.empty() || d.has_roughness ? d.roughness : 1.0f;
+        }
+        r.value[0] = metal;
+        r.value[1] = rough;
+    }
+    return out;
+}
+
+std::string MapRecipe::key() const {
+    std::string s = std::to_string(static_cast<int>(kind)) + " " + std::to_string(format);
+    for (const float v : value) s += " " + std::to_string(std::bit_cast<uint32_t>(v));
+    for (const std::string& f : file) s += '\0' + f;
+    return s;
+}
+
+MaterialPlan material_plan(const MaterialDef& d) {
+    MaterialPlan p;
+    for (const MapRecipe& r : material_recipes(d)) {
+        for (const std::string& rel : r.file)
+            if (!rel.empty() && std::find(p.inputs.begin(), p.inputs.end(), rel) == p.inputs.end()) p.inputs.push_back(rel);
+        p.maps.push_back({r.slot, r.what, r.format});
+    }
+    return p;
+}
+
+bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std::string* field, std::string* why) {
+    auto read = [&](int at, RawImage* img) {
+        if (load(r.file[at], img, why)) return true;
+        *field = r.field[at];
+        *why = r.file[at] + ": " + *why;
+        return false;
+    };
+    RawImage& img = *out;
+    const float* v = r.value;
+    switch (r.kind) {
+        case MapRecipe::Kind::emissive: {
+            if (!r.file[0].empty()) {
+                if (!read(0, &img)) return false;
+                multiply_srgb(&img, v);
+            } else {
+                img = solid_image(linear_to_srgb_byte(v[0]), linear_to_srgb_byte(v[1]), linear_to_srgb_byte(v[2]), 255);
             }
-        } else if (!d.metallic_roughness.empty() || !d.occlusion.empty()) {
+            return true;
+        }
+        case MapRecipe::Kind::albedo: {
+            if (!r.file[0].empty()) {
+                if (!read(0, &img)) return false;
+                multiply_srgb(&img, v);
+                if (v[3] != 0.5f)
+                    for (size_t i = 3; i < img.px.size(); i += 4) img.px[i] = unit_byte(static_cast<float>(img.px[i]) / 255.0f * 0.5f / v[3]);
+            } else {
+                img = solid_image(linear_to_srgb_byte(v[0]), linear_to_srgb_byte(v[1]), linear_to_srgb_byte(v[2]), 255);
+            }
+            return true;
+        }
+        case MapRecipe::Kind::normal: {
+            if (!r.file[0].empty()) {
+                if (!read(0, &img)) return false;
+                for (size_t i = 0; i < img.px.size(); i += 4) {
+                    const float x = (static_cast<float>(img.px[i]) / 255.0f - 0.5f) * v[0] + 0.5f;
+                    float y = (static_cast<float>(img.px[i + 1]) / 255.0f - 0.5f) * v[0] + 0.5f;
+                    if (v[1] != 0) y = 1.0f - y;
+                    img.px[i] = unit_byte(x);
+                    img.px[i + 1] = unit_byte(y);
+                    img.px[i + 2] = 0;
+                    img.px[i + 3] = 255;
+                }
+            } else {
+                img = solid_image(128, 128, 0, 255);
+            }
+            return true;
+        }
+        case MapRecipe::Kind::params: {
+            if (r.file[0].empty()) {
+                img = solid_image(unit_byte(v[0]), unit_byte(v[1]), 255, 255);
+                return true;
+            }
+            if (!read(0, &img)) return false;
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                img.px[i] = unit_byte(static_cast<float>(img.px[i]) / 255.0f * v[0]);
+                img.px[i + 1] = unit_byte(static_cast<float>(img.px[i + 1]) / 255.0f * v[1]);
+            }
+            return true;
+        }
+        case MapRecipe::Kind::packed: {
             RawImage mr, ao;
-            if (!d.metallic_roughness.empty() && !read(d.metallic_roughness, "metallicRoughness", &mr)) return false;
-            if (!d.occlusion.empty() && !read(d.occlusion, "occlusion", &ao)) return false;
+            if (!r.file[0].empty() && !read(0, &mr)) return false;
+            if (!r.file[1].empty() && !read(1, &ao)) return false;
             const uint32_t w = std::max(mr.w, ao.w), h = std::max(mr.h, ao.h);
             if (!mr.px.empty() && (mr.w != w || mr.h != h)) mr = resize_image(mr, w, h);
             if (!ao.px.empty() && (ao.w != w || ao.h != h)) ao = resize_image(ao, w, h);
             img.w = w;
             img.h = h;
             img.px.resize(size_t{w} * h * 4);
-            const float fm = mr.px.empty() || d.has_metallic ? metal : 1.0f, fr = mr.px.empty() || d.has_roughness ? rough : 1.0f;
             for (size_t i = 0; i < img.px.size(); i += 4) {
-                img.px[i] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 2]) / 255.0f) * fm);
-                img.px[i + 1] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 1]) / 255.0f) * fr);
+                img.px[i] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 2]) / 255.0f) * v[0]);
+                img.px[i + 1] = unit_byte((mr.px.empty() ? 1.0f : static_cast<float>(mr.px[i + 1]) / 255.0f) * v[1]);
                 img.px[i + 2] = ao.px.empty() ? 255 : ao.px[i];
                 img.px[i + 3] = 255;
             }
-        } else {
-            img = solid_image(unit_byte(metal), unit_byte(rough), 255, 255);
+            return true;
         }
-        // BC1 as the game's, or BC7 where alpha holds reflectance.
-        out->push_back({kPbrParamsMap, "material", encode_chain(img, d.reflectance_from_params ? kFormatBc7Unorm : kFormatBc1Unorm, cache)});
+    }
+    return false;
+}
+
+bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why) {
+    for (const MapRecipe& r : material_recipes(d)) {
+        RawImage img;
+        if (!map_pixels(r, load, &img, field, why)) return false;
+        out->push_back({r.slot, r.what, encode_chain(img, r.format, cache)});
     }
     return true;
 }

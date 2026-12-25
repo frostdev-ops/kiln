@@ -563,13 +563,8 @@ pub fn backup(inst: &Instance) -> Result<PathBuf> {
         println!("note: {} is running (pid {p}); a save the game is writing right now is retried", inst.name);
     }
     std::fs::create_dir_all(&inst.backup_dir)?;
-    // no restore or reset moves the world while it is read; a running server takes only the shared world read lock so a
-    // crashed server can start again immediately (`before_start` only takes `server_lock`)
-    let _server_lock = match running_now {
-        Some(_) => None,
-        None => Some(kiln_manage::saves::server_lock(&inst.backup_dir, &inst.name)?),
-    };
-    let _world_lock = kiln_manage::saves::server_world_read_lock(&inst.backup_dir, &inst.name)?;
+    // no restore, reset or settling of a cut restore moves the world while it is read; a start is not refused
+    let _world = kiln_manage::saves::server_backup_lock(&inst.backup_dir, &inst.name)?;
     let stamp = util::stamp(SystemTime::now());
     let mut file = inst.backup_dir.join(format!("{}-savegame-{stamp}.tar.gz", inst.name));
     let mut n = 1;
@@ -629,7 +624,7 @@ fn backup_args(file: &Path, save: &Path, inst_dir: &Path, with_data: bool) -> Re
     ];
     // tar stores a link as the link, which would leave the world out: followed when one of the two folders is one (as
     // kiln-manage's server/backup.rs does)
-    if save.is_symlink() || inst_dir.join("kiln").join(KILN_DATA).is_symlink() {
+    if kiln_manage::util::is_link(save) || kiln_manage::util::is_link(&inst_dir.join("kiln").join(KILN_DATA)) {
         a.push("-h".into());
     }
     a.extend(["-C".into(), parent.into(), base.into()]);

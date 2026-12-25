@@ -298,11 +298,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pins.h `KilnPinsApi.remove` @48 `0.2.35`
 
 ## services/kiln_player_action_holds.h — service `kiln.player_action_holds`
-### KilnPlayerActionHoldsApi — 40 bytes
+### KilnPlayerActionHoldsApi — 48 bytes
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.status` @8 `0.2.58`
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire` @16 `0.2.58`
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.release` @24 `0.2.58`
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.is_installed` @32 `0.2.58` — True if this live hold is installed locally or confirmed by its current peer.
+- kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire_ex` @40 `1.0.0` — Appended in 1.0 (check header.size >= 48): acquire with KILN_PLAYER_HOLD_FLAG_* (e.g. cut already-running...
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 192 bytes

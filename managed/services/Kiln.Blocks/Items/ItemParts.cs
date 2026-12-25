@@ -15,29 +15,19 @@ internal static class ItemParts
     public static BlockHandle? Find(this BlockContext ctx, string name, string path)
     {
         var colon = name.IndexOf(':');
-        if (colon > 0)
-        {
-            var modId = name[..colon];
-            var local = name[(colon + 1)..];
-            if (string.Equals(modId, ctx.Mod.Id, StringComparison.Ordinal) && FindLocal(ctx, local, path) is { } own)
-                return own;
-            return Blocks.Find(local, modId)
-                   ?? throw new BlockError(ctx.Block, path, $"no block \"{local}\" in mod {modId} (is it loaded before this one?)");
-        }
-        return FindLocal(ctx, name, path);
+        if (colon <= 0) return FindLocal(ctx, name, path);
+        var (mod, local) = (name[..colon], name[(colon + 1)..]);
+        if (mod == ctx.Mod.Id && FindLocal(ctx, local, path) is { } own) return own;
+        if (Blocks.Find(local, mod) is { } other) return other;
+        ctx.ThrowIfLeftOut(name, path);
+        throw new BlockError(ctx.Block, path, $"no block \"{local}\" in mod {mod} (is it loaded before this one?)");
     }
 
     private static BlockHandle? FindLocal(BlockContext ctx, string name, string path)
     {
         if (ctx.Mod.TryHandle(name, out var h)) return h;
-        var authored = ctx.Mod.Authored;
-        if (authored.Pending.TryGetValue(name, out var pending))
-        {
-            if (!authored.Compiling.Add(name)) throw new BlockError(ctx.Block, path, $"\"{name}\" refers back to itself");
-            try { return pending(); }
-            finally { authored.Compiling.Remove(name); }
-        }
-        return null;
+        ctx.ThrowIfLeftOut(name, path);
+        return ctx.Mod.Authored.Pending.TryGetValue(name, out var pending) ? ctx.Compile(pending, name, path) : null;
     }
 
     /// <summary>What a part-typed field means.</summary>

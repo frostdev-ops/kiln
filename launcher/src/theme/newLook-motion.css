@@ -39,6 +39,13 @@
   body > :not(#root) :is(.k-step.active > i::after, .k-spin, .k-d6-tool-btn.k-d6-upd-pin svg) {
   animation: none !important;
 }
+/* (33.31) In front but untouched for a minute (shell/windowIdle.ts): the decorative loops stop where they are, so no
+   frames are drawn, and go on at the next move. Progress indicators keep going. */
+.k-app[data-window-idle]
+  :is(.k-arch-fire, .k-arch-embers > i, .k-arch-sheen > i, .k-nl-garland i, .k-flame.on svg, .k-niche.hot .k-niche-fire i,
+    .k-chain-link i, .k-arch-stage, .k-arch-snow > i, .k-arch-leaf) {
+  animation-play-state: paused !important;
+}
 /* Play's one-shot sheen (finite, but decoration): not drawn at all there, nor with the hearth's motion off */
 :is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"]) .k-forge-sheen,
 :root[data-hearth-motion="off"] .k-forge-sheen {

@@ -19,6 +19,7 @@
 #include "game_functions/visuals.g.h"
 #include "game_functions/world.g.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_creature_model.h"
 #include "services/kiln_types.h"
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
@@ -1513,7 +1514,7 @@ void KILN_CALL on_ready(void*) {
 } // namespace
 
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\",\"" KILN_CREATURE_MODEL_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1548,5 +1549,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "visuals: kiln.internal.model_ref could not be registered; model references resolve nowhere");
     if (kbp::physics_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.body_physics could not be registered; body colliders, step height and camera stay vanilla");
+    if (kcm::creatures_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.creature_model could not be registered; an unchanged creature is logged without the reason");
     return KILN_OK;
 }

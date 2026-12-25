@@ -109,6 +109,8 @@ void note_added_bytes(uintptr_t at, size_t n, uintptr_t header) {
 
 // sub-sequences whose event times were changed: events header -> (entry id)
 std::map<uintptr_t, uint32_t> g_touched;
+// events header -> the order (its events, first to last) no list of Kiln's could hold: not made again at every changes_tick, said once
+std::map<uintptr_t, std::vector<uintptr_t>> g_order_failed;
 KilnOwner g_internal = 0;
 uint64_t g_seq = 0;
 bool g_modified_stale = true;  // entry_modified's cache
@@ -709,28 +711,36 @@ void reorder(uintptr_t header, uint32_t id) {
             if (match) return;
         }
     }
+    const GEntry* e = greg(KILN_GD_SEQUENCES).get(id);
+    if (!e) return;
+    std::vector<uintptr_t> order;
     uintptr_t lo = header, hi = header;  // the header points at the list, the list at every event, wherever each one is
-    for (const Ev& x : sorted) lo = std::min(lo, x.data), hi = std::max(hi, x.data);
+    for (const Ev& x : sorted) order.push_back(x.data), lo = std::min(lo, x.data), hi = std::max(hi, x.data);
+    const auto failed = g_order_failed.find(header);
+    if (failed != g_order_failed.end() && failed->second == order) return;
+    const auto fail = [&](const char* why) {
+        if (failed == g_order_failed.end())
+            LOGW("gamedata: sequence %s: its events are not put in the order of their new times: %s (an event may come late or not at all)", e->name.c_str(), why);
+        g_order_failed[header] = order;
+    };
     auto* arr = static_cast<uint8_t*>(near_alloc_between(header, lo, hi, n * 12));
-    if (!arr) return;
+    if (!arr) return fail("no memory near the sequence for the list");
     const uintptr_t abase = reinterpret_cast<uintptr_t>(arr);
     note_added_bytes(abase, static_cast<size_t>(n) * 12, header);
     for (uint32_t i = 0; i < n; ++i) {
         const int64_t rel = static_cast<int64_t>(sorted[i].data) - static_cast<int64_t>(abase + i * 12 + 4);
-        if (rel < INT32_MIN || rel > INT32_MAX) return;
+        if (rel < INT32_MIN || rel > INT32_MAX) return fail("the list is out of reach of its events");
         const int32_t r32 = static_cast<int32_t>(rel);
         std::memcpy(arr + i * 12, &sorted[i].hash, 4);
         std::memcpy(arr + i * 12 + 4, &r32, 4);
         std::memcpy(arr + i * 12 + 8, &sorted[i].size, 4);
     }
     const int64_t hrel = static_cast<int64_t>(abase) - static_cast<int64_t>(header);
-    if (hrel < INT32_MIN || hrel > INT32_MAX) return;
+    if (hrel < INT32_MIN || hrel > INT32_MAX) return fail("the list is out of reach of the sequence");
     uint8_t hb[16] = {};
     const int32_t h32 = static_cast<int32_t>(hrel);
     std::memcpy(hb, &h32, 4);
     std::memcpy(hb + 4, &n, 4);
-    const GEntry* e = greg(KILN_GD_SEQUENCES).get(id);
-    if (!e) return;
     Field hf;
     hf.bytes = 8, hf.vt = KILN_CV_NONE, hf.type_name = "keen::SequenceEvents";
     put(g_internal, next_code_seq(), KILN_GD_SEQUENCES, *e, "events", hf, header, hb, "gamedata: event order", kSubOrder);
@@ -1461,6 +1471,7 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
 namespace {
 // Shared strings stay in the base item's blob (nothing writes to them): collect every direct K_BLOBSTRING target
 // inside the block about to be copied so near_alloc_between places it within reach of both its header and its strings.
+// Not a list, optional or variant in it: own_node gives each a copy of its own, near this one.
 void string_span(const TType* decl, uintptr_t src, int depth, uintptr_t* lo, uintptr_t* hi) {
     const TType* t = decl ? decl->resolved() : nullptr;
     if (!t || depth > 12) return;
@@ -2444,6 +2455,7 @@ void changes_world_reset() {
     g_list_failed.clear();
     g_ui_lists.clear();
     g_touched.clear();
+    g_order_failed.clear();
     g_info.clear();
 }
 

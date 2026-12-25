@@ -2,7 +2,9 @@
 // Combat.DamageOfKind (since 0.2.0-dev.33.23): Kiln.Combat asks, this runs the hit. Kiln's program
 // TypedHits/programs/typed_hit.kimp is put into the world's ImpactRegistry (as Harvest's) and run with Abilities.RunProgram at the
 // target, Root = the attacker, its DamageSetup the amount in the kind's place: the game's applyDamage does the rest (resistances,
-// armour, the damage number of the kind). Kiln.Combat TypedHits.cs completes the call's task from the hit's damaged event.
+// armour, guard, the damage number of the kind). A blockable hit (DamageOptions.Blockable, 33.31) runs where the blow comes from
+// instead, and the program's own entity strikes. Kiln.Combat TypedHits.cs completes the call's task from the hit's damaged event,
+// known by its impact id, or from the program's wasBlocked (Read here).
 namespace Kiln;
 
 internal static class TypedHits
@@ -14,8 +16,13 @@ internal static class TypedHits
     internal const string TargetVariable = "Target::value", DamageVariable = "Hit::damageSetup",
         ReactionVariable = "HitReaction::value", PushBackVariable = "Pushback::value";
 
+    /// <summary>The guard's: the three the configs set, and the one Kiln reads.</summary>
+    internal const string CategoryVariable = "AttackCategory::value", CanBeBlockedVariable = "CanBeBlocked::value",
+        StandInVariable = "StandIn::value", BlockedVariable = "Hit::wasBlocked";
+
     private static byte[]? _blob;
     private static string? _refused;
+    private static int _warnedGone;
 
     /// <summary>Kiln.Combat's seam: set at Kiln.Abilities' startup.</summary>
     internal static void Install() => Combat.TypedHitRunner = Run;
@@ -50,13 +57,23 @@ internal static class TypedHits
         [DamageVariable] = Setup(r.Type, r.Amount),
         [ReactionVariable] = (int)r.Reaction,
         [PushBackVariable] = (int)r.PushBack,
+        [CategoryVariable] = (int)(r.Blockable == true ? AttackCategories.Melee : AttackCategories.Other),
+        [CanBeBlockedVariable] = r.Blockable != false,
+        [StandInVariable] = r.Blockable == true,
     };
 
-    /// <summary>Runs the program for <paramref name="r"/> at its target: the impact entity and the program's id. Tick thread.</summary>
-    /// <exception cref="InvalidOperationException">No position for the target, the registry is still loading, or the program was refused.</exception>
-    internal static (EntityId Impact, uint Program) Run(TypedHitRequest r)
+    /// <summary>Runs the program for <paramref name="r"/>: the impact entity, the program's id, and the read of its instance. It runs
+    /// at the target; a blockable hit where the blow comes from (the entity is the striker then). Tick thread.</summary>
+    /// <exception cref="InvalidOperationException">No position for the target, the registry is still loading, or the program was
+    /// refused.</exception>
+    internal static (EntityId Impact, uint Program, Func<TypedHitRead>? Read) Run(TypedHitRequest r)
     {
-        if (World.Position(r.Target) is not { } at) throw new InvalidOperationException($"Combat.DamageOfKind: {r.Target} has no position");
+        if (World.Position(r.Target) is not { } target) throw new InvalidOperationException($"Combat.DamageOfKind: {r.Target} has no position");
+        var asked = r.Blockable;
+        (r, var at) = Place(r, target, World.Position);
+        if (asked != r.Blockable && Interlocked.Exchange(ref _warnedGone, 1) == 0)
+            Backend.Current.Log(0, LogLevel.Warn, $"Combat.DamageOfKind: the attacker {r.Attacker} of a blockable hit on {r.Target} has no position " +
+                "(it is gone), so no guard counts against the hit: name the place the blow comes from in BlockFrom. Said once.");
         if (EnsureProgram() is { } why) throw new InvalidOperationException($"Combat.DamageOfKind: {why}");
         var task = Abilities.RunProgram(Program, at, new ImpactOptions
         {
@@ -65,7 +82,28 @@ internal static class TypedHits
             Tag = "typed hit",
         });
         if (task.IsFaulted) throw new InvalidOperationException($"Combat.DamageOfKind: the hit was not sent: {task.Exception?.GetBaseException().Message}");
-        return (task.Result, Abilities.Programs.IdOf(Program));
+        var (impact, id) = (task.Result, Abilities.Programs.IdOf(Program));
+        return (impact, id, () => Read(impact, id));
+    }
+
+    /// <summary>The hit as it runs, and where its entity is spawned: at the target; for a blockable hit where the blow comes from,
+    /// since the game reads the guard's angle from the striker's place (BlockFrom, else the attacker's). An attacker that is gone
+    /// has no direction: no guard counts then, as the game does it for a striker without a place.</summary>
+    internal static (TypedHitRequest Hit, WorldPosition At) Place(TypedHitRequest r, WorldPosition target, Func<EntityId, WorldPosition?> positionOf) =>
+        r.Blockable != true ? (r, target)
+        : (r.From ?? positionOf(r.Attacker)) is { } from ? (r, from)
+        : (r with { Blockable = false }, target);
+
+    /// <summary>The program instance of <paramref name="impact"/>: its impact id and the game's wasBlocked; nothing until it runs,
+    /// and once the entity is gone.</summary>
+    private static unsafe TypedHitRead Read(EntityId impact, uint program)
+    {
+        if (Abilities.ImpactOf(impact) is not { } i || i.Program != Program || i.ImpactId == 0) return default;
+        var t = AbilitiesNative.T;
+        if (t == null || Abilities.FindVar(Abilities.Programs.Variables(program), BlockedVariable) is not { } v) return new(i.ImpactId, false);
+        byte blocked = 0;
+        uint len;
+        return new(i.ImpactId, t->InstanceRead(i.ImpactId, (uint)v.Index, &blocked, 1, &len) == AbilitiesNative.Ok && blocked != 0);
     }
 
     /// <summary>Kiln's typed hit program, from TypedHits/programs/typed_hit.kimp (assembled with tools/impact).</summary>
@@ -106,6 +144,7 @@ internal static class TypedHits
         }
         var vars = Abilities.Programs.Variables(id);
         return Abilities.FindVar(vars, TargetVariable) is { Size: 4 } && Abilities.FindVar(vars, DamageVariable) is { Size: 52 }
+               && Abilities.FindVar(vars, StandInVariable) is { Size: 1 } && Abilities.FindVar(vars, BlockedVariable) is { Size: 1 }
             ? null
             : "Kiln's typed hit program in this world's registry is not the one Kiln ships (its variables differ)";
     }

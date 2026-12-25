@@ -86,6 +86,19 @@ public sealed class ModAttributeBlockTests : IDisposable
     }
 
     [Fact]
+    public void Unknown_keys_are_reported_after_twenty_seconds_not_a_count_of_steps()
+    {
+        ModAttributeKeys.Check();
+        const string json = """{ "name": "Late", "modifies": { "kiln:typo-late": 1 } }""";
+        JsonSerializer.Deserialize<PerkBlock>(json, BlockJson.SharedOptions);
+        for (var i = 0; i < 1000; i++) ModAttributeKeys.Step(1.0 / 60);  // under 17 s at 60 steps a second
+        Assert.Equal(new[] { "kiln:typo-late" }, ModAttributeKeys.Check());
+        JsonSerializer.Deserialize<PerkBlock>(json, BlockJson.SharedOptions);
+        for (var i = 0; i < 1300; i++) ModAttributeKeys.Step(1.0 / 60);  // over 21 s: checked and done with
+        Assert.Empty(ModAttributeKeys.Check());
+    }
+
+    [Fact]
     public void EquipBonus_Of_carries_the_attribute_and_no_config()
     {
         var b = EquipBonus.Of(_echo);

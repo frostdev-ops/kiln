@@ -420,6 +420,178 @@ void consumers() {
     assert(holds::release(11, build) == KILN_OK);
     frame(0, 0, true, true);
     frame(actions, actions, true, true);
+
+    // 1.0 extended gates: Attack, Cast, Block (LetFinish vs Cut), UseItem, and Cut cancellation
+    constexpr uint64_t BlockBit = 1ull << 30;
+    holds::g_layout.block = BlockBit;
+    holds::g_layout.edges |= BlockBit;
+    holds::g_layout.pcas_ctx = 0;
+    holds::g_layout.pcas_consumed = 8;
+    holds::g_layout.pcas_actor = 16;
+    holds::g_layout.pcas_actor_input = 24;
+    holds::g_layout.pcas_item_reg = 32;
+    holds::g_layout.actor_pb_state = 0;
+    holds::g_layout.actor_trigger_type = 2;
+    holds::g_layout.actor_used_item = 4;
+    holds::g_layout.item_slot = 0;
+    holds::g_layout.weapon_type = 0;
+    holds::g_layout.has_ranged_layout = true;
+    holds::g_layout.has_item_slot = true;
+    holds::g_layout.has_actor_layout = true;
+    holds::g_cut_installed = true;
+    holds::g_consumable_skip = 0x1001;
+    holds::g_weapon_skip = 0x1002;
+    holds::g_special_ability_skip = 0x1003;
+
+    struct FakeActor { uint8_t state; uint8_t pad; uint16_t trigger; uint32_t item_id; } actor{};
+    struct FakeItem { uint8_t slot; } sword{1}, potion{36}, spell{7};
+    uint64_t pcas_logical = 0;
+    static void* fake_ai_ptr = nullptr;
+    static int cancel_calls = 0;
+    int fake_ai_obj = 0;
+    fake_ai_ptr = &fake_ai_obj;
+    holds::g_actor_slot_get = [](void* slot) -> void* { return *static_cast<void**>(slot); };
+    holds::g_actor_input_write = [](void* slot) -> void* { return *static_cast<void**>(slot); };
+    holds::g_cancel_action = [](void* ai) {
+        assert(ai == fake_ai_ptr);
+        ++cancel_calls;
+    };
+    int fake_reg = 0;
+    auto item_find = gf::content::itemRegistryFind::set_fake([&](uint32_t id, void* reg) -> void* {
+        assert(reg == &fake_reg);
+        if (id == 100) return &sword;
+        if (id == 200) return &potion;
+        if (id == 300) return &spell;
+        return nullptr;
+    });
+    uintptr_t pcas_frame[5]{addr(&job), addr(&pcas_logical), addr(&actor), addr(&fake_ai_obj), addr(&fake_reg)};
+
+    // ConsumableStart skipped only when UseItem is held
+    KilnHandle use_hold = 0;
+    assert(holds::acquire_ex(11, 1, stamp, holds::UseItem, KILN_PLAYER_HOLD_FLAG_NONE, &use_hold) == KILN_OK);
+    {
+        KilnRegisters r{};
+        r.rbp = addr(pcas_frame);
+        r.rip = 0x500;
+        holds::on_consumable_start(r);
+        assert(r.rip == holds::g_consumable_skip);
+        // WeaponStart with sword is NOT skipped by UseItem hold
+        r.rip = 0x500;
+        r.rsi = addr(&sword);
+        holds::on_weapon_start(r);
+        assert(r.rip == 0x500);
+    }
+    assert(holds::release(11, use_hold) == KILN_OK);
+
+    // Block LetFinish: active block continues; non-blocking clears Block logical bit; Cut cancels active block
+    KilnHandle blk_let = 0;
+    assert(holds::acquire_ex(11, 1, stamp, holds::Block, KILN_PLAYER_HOLD_FLAG_NONE, &blk_let) == KILN_OK);
+    {
+        actor = {1, 0, holds::g_layout.trigger_ids.block, 0};  // already blocking
+        pcas_logical = BlockBit | Other;
+        KilnRegisters r{};
+        r.rbp = addr(pcas_frame);
+        cancel_calls = 0;
+        holds::on_action_cut(r);
+        assert(pcas_logical == (BlockBit | Other) && cancel_calls == 0);  // LetFinish preserves active block
+
+        actor = {0, 0, 0, 0};  // not blocking -> new block suppressed
+        pcas_logical = BlockBit | Other;
+        holds::on_action_cut(r);
+        assert(pcas_logical == Other && cancel_calls == 0);
+    }
+    assert(holds::release(11, blk_let) == KILN_OK);
+
+    // Cut: cancels running Attack/Cast/Block/UseItem, NEVER cancels HitReaction (20), forces Ranged holster
+    KilnHandle cut_all = 0;
+    assert(holds::acquire_ex(11, 1, stamp, holds::All, KILN_PLAYER_HOLD_FLAG_CUT_RUNNING, &cut_all) == KILN_OK);
+    {
+        KilnRegisters r{};
+        r.rbp = addr(pcas_frame);
+        cancel_calls = 0;
+        actor = {1, 0, holds::g_layout.trigger_ids.primary, 100};  // melee swing -> cancelled
+        holds::on_action_cut(r);
+        assert(cancel_calls == 1);
+
+        actor = {1, 0, holds::g_layout.trigger_ids.primary, 200};  // consumable -> cancelled
+        holds::on_action_cut(r);
+        assert(cancel_calls == 2);
+
+        actor = {1, 0, 20, 0};  // HitReaction (LongStun stagger) -> NEVER cancelled!
+        holds::on_action_cut(r);
+        assert(cancel_calls == 2);
+
+        // RangedUpdate with Staff + Cut -> forces holster (r14b = 1) and clears input
+        uint8_t ranged_state = holds::g_layout.ranged_ids.state_aim_and_charge;
+        uint8_t ranged_in[4] = {1, 1, 1, 1};
+        uint8_t weapon_params = holds::g_layout.ranged_ids.staff;
+        KilnRegisters rr{};
+        rr.r12 = addr(&job);
+        rr.rcx = addr(&ranged_state);
+        rr.rdx = addr(ranged_in);
+        rr.r8 = addr(&weapon_params);
+        rr.r14 = 0;
+        holds::on_ranged(rr);
+        assert((rr.r14 & 0xff) == 1 && ranged_in[0] == 0 && ranged_in[1] == 0);
+
+        r.rip = 0x600;
+        holds::on_special_ability(r);
+        assert(r.rip == holds::g_special_ability_skip);
+    }
+    assert(holds::release(11, cut_all) == KILN_OK);
+
+    // The special ability is Attack's, also after a staff was the last ranged weapon.
+    for (const uint32_t held : {holds::Cast, holds::Attack}) {
+        KilnHandle one = 0;
+        assert(holds::acquire_ex(11, 1, stamp, held, KILN_PLAYER_HOLD_FLAG_NONE, &one) == KILN_OK);
+        KilnRegisters r{};
+        r.rbp = addr(pcas_frame);
+        r.rip = 0x600;
+        holds::on_special_ability(r);
+        assert(r.rip == (held == holds::Attack ? holds::g_special_ability_skip : 0x600));
+        assert(holds::release(11, one) == KILN_OK);
+    }
+
+    // A block turned away by one let-finish hold is not remembered by the next one.
+    for (int round = 0; round < 2; ++round) {
+        KilnHandle one = 0;
+        assert(holds::acquire_ex(11, 1, stamp, holds::Block, KILN_PLAYER_HOLD_FLAG_NONE, &one) == KILN_OK);
+        for (auto& kind : holds::g_keys) assert(!kind[0].block_blocked);
+        actor = {0, 0, 0, 0};
+        pcas_logical = BlockBit | Other;
+        KilnRegisters r{};
+        r.rbp = addr(pcas_frame);
+        holds::on_action_cut(r);
+        assert(pcas_logical == Other);
+        assert(holds::release(11, one) == KILN_OK);
+    }
+    // A remote player whose own game is still connecting: the server holds at once, and that game gets the same hold
+    // when it is ready. A hold their game has to take part in is refused until then.
+    {
+        static uint32_t peer = 0;
+        holds::g_client = nullptr;  // a dedicated server: nobody is local
+        holds::g_peer_mask.store([](KilnEntity, uint32_t) -> uint32_t { return peer; });
+        KilnHandle attack = 0, move = 0;
+        assert(holds::acquire_ex(11, 1, stamp, holds::Move, KILN_PLAYER_HOLD_FLAG_NONE, &move) == KILN_ERR_UNAVAILABLE && !move);
+        assert(holds::acquire_ex(11, 1, stamp, holds::Attack, KILN_PLAYER_HOLD_FLAG_CUT_RUNNING, &attack) == KILN_OK);
+        assert(holds::is_installed(11, attack, &installed) == KILN_OK && installed);  // the server's own gate is all there is
+        holds::g_bridge.store(33);
+        peer = holds::All;
+        uint64_t of_world = 0, newest = 0;
+        uint32_t cut = 0;
+        assert(holds::server_state_ex(33, 1, stamp, machine, &of_world, &newest, &cut) == holds::Attack);
+        assert(of_world == 1 && newest == attack && cut == holds::Attack);
+        assert(holds::is_installed(11, attack, &installed) == KILN_OK && !installed);  // theirs has not said so yet
+        assert(holds::server_confirm(33, 1, stamp, machine, of_world, newest, holds::Attack) == KILN_OK);
+        assert(holds::is_installed(11, attack, &installed) == KILN_OK && installed);
+        assert(holds::release(11, attack) == KILN_OK);
+        holds::g_bridge.store(0);
+        holds::g_peer_mask.store(nullptr);
+        holds::g_client = &client;
+    }
+    // Clean up any rearming state from Block
+    frame(0, 0, true, true);
+    assert(!holds::g_active.load());
 }
 } // namespace
 

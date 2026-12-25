@@ -132,8 +132,11 @@ public sealed record Clip
     /// <c>CubicIn</c>, <c>CubicOut</c>, <c>QuinticIn</c>, <c>QuinticOut</c>, <c>ExponentialIn</c>, <c>ExponentialOut</c>.
     /// Since 0.2.0-dev.33.28.</summary>
     public string? BlendCurve { get; init; }
-    /// <summary>Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a
-    /// trot keeps the stride. For clips that make the same steps in the same order. Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Takes over the place in the stride: the clip begins as far through as the state before it was through its own,
+    /// instead of at its first picture. While the two are being faded, neither moves on, so use it with no fade or a very
+    /// short one (<see cref="BlendIn"/> under about 0.1; without one it is 0.2). For gaits that change while the body keeps
+    /// running, put them into one state with a blend and change its number. For clips that make the same steps in the same
+    /// order. Since 0.2.0-dev.33.28.</summary>
     public bool? Sync { get; init; }
     /// <summary>On a state of <see cref="AnimationBlock.States"/>: the server's clock says where in its clip it is, so every screen shows the
     /// same place, and it can begin at the same moment as a player's pose. Only for a state that a sequence declared with
@@ -741,7 +744,7 @@ public sealed record CreatureBlock : INpcBlock
     /// the server keeps this creature's template replicated. Unset or 0 leaves the game's own rule (100 m normal,
     /// 200 m with <c>farCulling</c>, infinite with <c>alwaysRelevant</c>). Works with older and unmodified clients
     /// (adds no client requirement). Kiln imposes no upper limit of its own; values above 400 m warn once and run as
-    /// asked (see <c>docs/kiln/modding/limits.md</c> for area sleep around 242–258 m, volumetric fog around 350 m, and
+    /// asked (see <c>docs/kiln/modding/limits.md</c> for 256 m cell unload around 258–620 m, volumetric fog around 350 m, and
     /// per-creature/per-player cost). A <c>creatures.visibilityRange</c> registry edit overrides this value.</summary>
     [RequiresCapability("world.relevance_range")]
     public double? VisibilityRange { get; init; }

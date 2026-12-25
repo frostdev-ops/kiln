@@ -13,24 +13,42 @@ namespace kc {
 
 // The entity fields of a HitCandidate: each a u32 entity or impact id. Since 0.2.0-dev.32.16 they come from the build,
 // captured by sigdb from the conclusion's own repeat test and merge key (@combat/HitConclusion.entities:
-// combat/hit.target, .root_target, .source, .root_source, .impact; inputs of combat.hits), with no compiled fallback:
-// -1 until combat.cpp's resolve() reads them, and nothing here runs before it did (combat.hits stays off without them).
+// combat/hit.target, .root_target, .source, .root_source, .impact) plus @combat/ApplyDamage.part (combat/hit.part:
+// original struck child entity saved when applyDamage overwrites target with ImpactHierarchy.parentImpactId; inputs of
+// combat.hits), with no compiled fallback: -1 until combat.cpp's resolve() reads them, and nothing here runs before it
+// did (combat.hits stays off without them).
 struct HitFields {
-    int64_t target = -1, root_target = -1, source = -1, root_source = -1, impact = -1;
-    // every id inside a record of `size` bytes (subtraction, not offset + width: no overflow)
+    int64_t target = -1, part = -1, root_target = -1, source = -1, root_source = -1, impact = -1;
+    // every required id inside a record of `size` bytes, and `part` too when set (subtraction, not offset + width)
     bool fits(int64_t size) const {
         for (const int64_t o : {target, root_target, source, root_source, impact})
             if (o < 0 || size < 4 || o > size - 4) return false;
+        if (part >= 0 && (size < 4 || part > size - 4)) return false;
         return true;
     }
 };
 
+// The entity a hit physically landed on: when applyDamage propagated a hit from a child collider (handleHits == 0,
+// propagateHits == 1 with ImpactHierarchy), it overwrote `target` with the parent and saved the struck child at `part`
+// (+0x148). Ordinary hits leave `part` == 0, so we fall back to `target`.
+inline uint32_t hit_part_id(const uint8_t* rec, const HitFields& f) {
+    if (f.part >= 0) {
+        uint32_t p = 0;
+        std::memcpy(&p, rec + f.part, 4);
+        if (p != 0) return p;
+    }
+    uint32_t t = 0;
+    std::memcpy(&t, rec + f.target, 4);
+    return t;
+}
+
 // The entities a hit names, as kiln.combat's events report them (fill_from_hit) and as the hold filter tests them: one
 // definition for both, so a held hit is always one whose event a filtered handler gets (Kiln.Combat's
 // PendingHitEvent.Involves tests these four). target: the entity whose health the hit changes (the root target when the
-// record has one: a creature, not its weak spot); part: what the hit landed on (a weak spot or the creature itself);
-// attacker: the root source (a player, a creature); source: the direct source (a swing's impact, a projectile, the
-// attacker itself). A creature's own attack on a player names the creature as attacker: it is a hit about it too.
+// record has one: a creature, not its weak spot); part: what the hit landed on (a weak spot, custom hit-shape child
+// collider, or the creature itself); attacker: the root source (a player, a creature); source: the direct source (a
+// swing's impact, a projectile, the attacker itself). A creature's own attack on a player names the creature as
+// attacker: it is a hit about it too.
 struct HitEntities {
     uint32_t target, part, attacker, source;
 };
@@ -41,7 +59,7 @@ inline HitEntities hit_entities(const uint8_t* rec, const HitFields& f) {
     std::memcpy(&rt, rec + f.root_target, 4);
     std::memcpy(&s, rec + f.source, 4);
     std::memcpy(&rs, rec + f.root_source, 4);
-    return HitEntities{rt ? rt : t, t, rs, s};
+    return HitEntities{rt ? rt : t, hit_part_id(rec, f), rs, s};
 }
 
 // The conclusion's merge group of a hit record: its root target (else its target) and its impact. The conclusion applies
@@ -69,21 +87,38 @@ inline bool consecutive_repeat(const uint8_t* rec, const HitFields& f, int64_t i
     return already_hit(imp, t) || (rt && already_hit(imp, rt));
 }
 
-// The repeatable hits kiln.combat still holds or is about to put back (one step late): their impact counts as having hit
-// their target (and root target), as it would have in the game's own step. Without it a zone's next call, made while its
-// tick waits for EntityHurtEvent, is no repeat yet; once the held tick lands in the same conclusion it is one, and the
-// game keeps one of the two by size (docs/kiln/services/combat.md "Zone ticks").
+// The entities one applied hit counts for (docs/re/combat.md "A held hit and the programs' own filter"): what it landed on
+// and, while that passes its hits on (CombatFlags.propagateHits), its parent (ImpactHierarchy; without one the root target),
+// up to the root target. A weak spot's hit counts for its creature; a piece of armour with health of its own keeps it, and
+// the same swing's blow on the body behind is another hit. passes(entity) -> bool, parent(entity) -> id, 0 for none.
+struct CountedEntities {
+    static constexpr uint32_t kMax = 6;  // as many as the conclusion's loop
+    uint32_t id[kMax] = {};
+    uint32_t count = 0;
+};
+template <class Passes, class Parent>
+inline CountedEntities counted_entities(const uint8_t* rec, const HitFields& f, Passes&& passes, Parent&& parent) {
+    uint32_t at = 0, root = 0;
+    std::memcpy(&at, rec + f.target, 4);
+    std::memcpy(&root, rec + f.root_target, 4);
+    CountedEntities c;
+    while (at && c.count < CountedEntities::kMax) {
+        c.id[c.count++] = at;
+        if (at == root || !passes(at)) break;
+        const uint32_t up = parent(at), next = up ? up : root;
+        if (next == at) break;
+        at = next;
+    }
+    return c;
+}
+
+// The hits kiln.combat still holds or is about to put back (one step late): their impact counts as having hit the entities
+// above, as it would have in the game's own step. Without it a zone's next call, made while its tick waits for
+// EntityHurtEvent, is no repeat yet; once the held tick lands in the same conclusion it is one, and the game keeps one of
+// the two by size (docs/kiln/services/combat.md "Zone ticks").
 class PendingImpacts {
 public:
-    void add(const uint8_t* rec, const HitFields& f, int64_t ignore_off) {
-        if (!rec[ignore_off]) return;
-        uint32_t t = 0, rt = 0, imp = 0;
-        std::memcpy(&t, rec + f.target, 4);
-        std::memcpy(&rt, rec + f.root_target, 4);
-        std::memcpy(&imp, rec + f.impact, 4);
-        keys_.insert(key(imp, t));
-        if (rt) keys_.insert(key(imp, rt));
-    }
+    void add(uint32_t impact, uint32_t entity) { keys_.insert(key(impact, entity)); }
     bool contains(uint32_t impact, uint32_t entity) const { return keys_.count(key(impact, entity)) != 0; }
     bool empty() const { return keys_.empty(); }
 

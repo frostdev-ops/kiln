@@ -15,7 +15,7 @@ public sealed class LayoutTests
                     Right(inner) <= Right(outer) && Bottom(inner) <= Bottom(outer));
     }
 
-    private static void CheckGrid(EquipmentLayout plan, bool pack)
+    private static void CheckGrid(EquipmentPageLayout plan, bool pack)
     {
         var title = pack ? plan.PackTitle : plan.SlotTitle;
         var grid = pack ? plan.Pack : plan.Slots;
@@ -74,7 +74,7 @@ public sealed class LayoutTests
             float scale = factor * MathF.Min(w / 1920, h / 1080);
             float font = Math.Clamp(19 * scale * text, 15, Math.Max(20, h / 36));
             float header = lines * MathF.Ceiling(MathF.Max(3 * font, h * .074f));
-            var plan = EquipmentLayout.Create(w, h, header, scale, font, count);
+            var plan = EquipmentPageLayout.Create(w, h, header, scale, font, count);
             Assert.True(plan.Valid, $"Client {w}x{h}, scale {scale}, font {font}, header {header}, slots {count}");
             var body = new UiRect(0, header, w, h - header);
             Inside(body, plan.Left);
@@ -134,7 +134,7 @@ public sealed class LayoutTests
         {
             float fit = Math.Min(w / 1920f, h / 1080f);
             float font = Math.Clamp(Math.Max(18 * dpi, 19 * dpi * text), 15, Math.Max(20, h / 36f));
-            var plan = EquipmentLayout.Create(w, h, lines * MathF.Ceiling(77.5f * fit), dpi, font, slots, slots, EquipmentSheet.MaxPack);
+            var plan = EquipmentPageLayout.Create(w, h, lines * MathF.Ceiling(77.5f * fit), dpi, font, slots, slots, EquipmentSheet.MaxPack);
             Assert.True(plan.Valid, $"{w}x{h}, scale {dpi}, font {font}, {slots} slots");
             Assert.True(plan.Detail.Height >= 8 * font && Right(plan.Right) <= w && Bottom(plan.Footer) <= h);
         }
@@ -143,7 +143,7 @@ public sealed class LayoutTests
     [Fact]
     public void SmallGroupsReturnUnusedRowsToTheBackpackWithoutMovingTheInspector()
     {
-        static EquipmentLayout Layout(int count) => EquipmentLayout.Create(1920, 1080, 80, 1, 19, count);
+        static EquipmentPageLayout Layout(int count) => EquipmentPageLayout.Create(1920, 1080, 80, 1, 19, count);
         var one = Layout(1);
         Assert.Equal(one, Layout(one.SlotColumns));
         var twelve = Layout(12);
@@ -159,7 +159,7 @@ public sealed class LayoutTests
         Assert.Equal(one.Right, full.Right);
         Assert.Equal(one.Action, full.Action);
         Assert.Equal(one.Footer, full.Footer);
-        Assert.Equal(full, EquipmentLayout.Create(1920, 1080, 80, 1, 19));
+        Assert.Equal(full, EquipmentPageLayout.Create(1920, 1080, 80, 1, 19));
     }
 
     [Theory]
@@ -179,9 +179,9 @@ public sealed class LayoutTests
             float scale = factor * h / 1080;
             float font = Math.Clamp(19 * scale * 1.35f, 15, Math.Max(20, h / 36));
             float header = MathF.Ceiling(MathF.Max(6 * font, h * .15f));
-            var plan = EquipmentLayout.Create(w, h, header, scale, font, count, 3, choices);
+            var plan = EquipmentPageLayout.Create(w, h, header, scale, font, count, 3, choices);
             Assert.True(plan.Valid);
-            var single = EquipmentLayout.Create(w, h, header, scale, font, 1, 3, choices);
+            var single = EquipmentPageLayout.Create(w, h, header, scale, font, 1, 3, choices);
             Assert.Equal(single.Left, plan.Left);
             Assert.Equal(single.Right, plan.Right);
             Assert.Equal(single.Action, plan.Action);
@@ -211,8 +211,8 @@ public sealed class LayoutTests
     [InlineData(24)]
     public void AdaptiveHeightAlsoFollowsDemandForMediumAndGroupedCollections(int count)
     {
-        EquipmentLayout Plan(int group, int choices) =>
-            EquipmentLayout.Create(1920, 1080, 80, 1, 19, group, count, choices);
+        EquipmentPageLayout Plan(int group, int choices) =>
+            EquipmentPageLayout.Create(1920, 1080, 80, 1, 19, group, count, choices);
         var first = Plan(count, 8);
         Assert.True(first.Valid);
         Assert.True(first.Left.Height < Plan(count, EquipmentSheet.MaxPack).Left.Height);
@@ -225,7 +225,7 @@ public sealed class LayoutTests
     [Fact]
     public void FourKReferenceKeepsSpaceInsideTheVisibleFrameAndCollapsesUnusedRows()
     {
-        static EquipmentLayout Plan(int choices) => EquipmentLayout.Create(3840, 2160, 160, 1.6f, 30, 1, 1, choices);
+        static EquipmentPageLayout Plan(int choices) => EquipmentPageLayout.Create(3840, 2160, 160, 1.6f, 30, 1, 1, choices);
         var one = Plan(1);
         var full = Plan(EquipmentSheet.MaxPack);
         Assert.Equal(one, Plan(0));
@@ -249,7 +249,7 @@ public sealed class LayoutTests
     [Fact]
     public void WiderDisplaysAddSideMarginsAndExtremeUiScaleStopsGrowingTiles()
     {
-        static EquipmentLayout At(float w, float scale) => EquipmentLayout.Create(w, 1440, 107.5f, scale, 30);
+        static EquipmentPageLayout At(float w, float scale) => EquipmentPageLayout.Create(w, 1440, 107.5f, scale, 30);
         var normal = At(2560, 1.33f);
         foreach (int width in new[] { 3440, 5120 })
         {
@@ -269,12 +269,12 @@ public sealed class LayoutTests
     public void FourKControlsReserveTheActualTextHeight(float font)
     {
         // The previous selector left a 19px strip for a 30px line.
-        var plan = EquipmentLayout.Create(3840, 2160, 160, 1.6f, font);
+        var plan = EquipmentPageLayout.Create(3840, 2160, 160, 1.6f, font);
         Assert.True(plan.Valid);
         Assert.True(font > 19);
         foreach (var r in new[] { plan.SlotTitle, plan.PackTitle, plan.Action, plan.Footer })
             Assert.True(r.Height >= font + 2 * 8 * 1.6f);
-        Assert.False(EquipmentLayout.Create(3840, 2160, 2160 - 19, 1.6f, font).Valid);
+        Assert.False(EquipmentPageLayout.Create(3840, 2160, 2160 - 19, 1.6f, font).Valid);
     }
 
     [Fact]
@@ -282,15 +282,15 @@ public sealed class LayoutTests
     {
         foreach (var invalid in new[] { 0f, -1, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
         {
-            Assert.False(EquipmentLayout.Create(invalid, 1080, 80, 1, 19).Valid);
-            Assert.False(EquipmentLayout.Create(1920, invalid, 80, 1, 19).Valid);
-            Assert.False(EquipmentLayout.Create(1920, 1080, 80, invalid, 19).Valid);
-            Assert.False(EquipmentLayout.Create(1920, 1080, 80, 1, invalid).Valid);
+            Assert.False(EquipmentPageLayout.Create(invalid, 1080, 80, 1, 19).Valid);
+            Assert.False(EquipmentPageLayout.Create(1920, invalid, 80, 1, 19).Valid);
+            Assert.False(EquipmentPageLayout.Create(1920, 1080, 80, invalid, 19).Valid);
+            Assert.False(EquipmentPageLayout.Create(1920, 1080, 80, 1, invalid).Valid);
         }
         foreach (var header in new[] { float.NaN, -1, 900, 1080, 2000 })
-            Assert.False(EquipmentLayout.Create(1920, 1080, header, 1, 19).Valid);
-        Assert.False(EquipmentLayout.Create(1920, 1080, 80, 1, 100).Valid);
-        var hidden = EquipmentLayout.Create(320, 200, 19, 1, 20);
+            Assert.False(EquipmentPageLayout.Create(1920, 1080, header, 1, 19).Valid);
+        Assert.False(EquipmentPageLayout.Create(1920, 1080, 80, 1, 100).Valid);
+        var hidden = EquipmentPageLayout.Create(320, 200, 19, 1, 20);
         Assert.False(hidden.Valid);
         Assert.Equal(default(UiRect), hidden.Cell(false, 0));
         Assert.Equal(default(UiRect), hidden.Cell(true, 0));
@@ -302,11 +302,11 @@ public sealed class GridFocusTests
     [Fact]
     public void FocusedItemsStayInACompleteCellAcrossResizeAndScaleChanges()
     {
-        EquipmentLayout[] plans = [
-            EquipmentLayout.Create(3840, 2160, 160, 1.6f, 30),
-            EquipmentLayout.Create(1280, 720, 120, 1, 20),
-            EquipmentLayout.Create(5120, 1440, 107, 1.33f, 25),
-            EquipmentLayout.Create(1920, 1200, 89, 1.25f, 26)
+        EquipmentPageLayout[] plans = [
+            EquipmentPageLayout.Create(3840, 2160, 160, 1.6f, 30),
+            EquipmentPageLayout.Create(1280, 720, 120, 1, 20),
+            EquipmentPageLayout.Create(5120, 1440, 107, 1.33f, 25),
+            EquipmentPageLayout.Create(1920, 1200, 89, 1.25f, 26)
         ];
         foreach (bool pack in new[] { false, true })
         {
@@ -318,7 +318,7 @@ public sealed class GridFocusTests
                 Assert.True(plan.Valid);
                 int cols = pack ? plan.PackColumns : plan.SlotColumns;
                 int rows = pack ? plan.PackRows : plan.SlotRows;
-                first = EquipmentLayout.Reveal(first, selected, cols, rows, count);
+                first = EquipmentPageLayout.Reveal(first, selected, cols, rows, count);
                 int visible = selected - first * cols;
                 Assert.InRange(visible, 0, cols * rows - 1);
                 Assert.True(plan.Cell(pack, visible).Width > 0);
@@ -337,11 +337,11 @@ public sealed class GridFocusTests
         {
             int x = i % columns;
             int nextRow = i - x + columns;
-            Assert.Equal(x == 0 ? i : i - 1, EquipmentLayout.Step(i, count, columns, -1, 0));
-            Assert.Equal(x == columns - 1 || i + 1 == count ? i : i + 1, EquipmentLayout.Step(i, count, columns, 1, 0));
-            Assert.Equal(i < columns ? i : i - columns, EquipmentLayout.Step(i, count, columns, 0, -1));
+            Assert.Equal(x == 0 ? i : i - 1, EquipmentPageLayout.Step(i, count, columns, -1, 0));
+            Assert.Equal(x == columns - 1 || i + 1 == count ? i : i + 1, EquipmentPageLayout.Step(i, count, columns, 1, 0));
+            Assert.Equal(i < columns ? i : i - columns, EquipmentPageLayout.Step(i, count, columns, 0, -1));
             Assert.Equal(nextRow >= count ? i : Math.Min(count - 1, i + columns),
-                EquipmentLayout.Step(i, count, columns, 0, 1));
+                EquipmentPageLayout.Step(i, count, columns, 0, 1));
         }
     }
 
@@ -366,7 +366,7 @@ public sealed class GridFocusTests
                 int first = Math.Clamp(start, 0, last);
                 int expected = item < first * columns ? item / columns :
                     item >= (first + rows) * columns ? item / columns - rows + 1 : first;
-                int actual = EquipmentLayout.Reveal(start, item, columns, rows, count);
+                int actual = EquipmentPageLayout.Reveal(start, item, columns, rows, count);
                 Assert.Equal(expected, actual);
             }
         }
@@ -375,16 +375,16 @@ public sealed class GridFocusTests
     [Fact]
     public void EmptyListsStaleSelectionAndLargeDeltasCannotEscapeTheCurrentList()
     {
-        Assert.Equal(-1, EquipmentLayout.Step(0, 0, 4, 0, 1));
-        Assert.Equal(-1, EquipmentLayout.Step(0, 7, 0, 1, 0));
-        Assert.Equal(0, EquipmentLayout.Step(-1, 7, 4, 1, 0));
-        Assert.Equal(6, EquipmentLayout.Step(11, 7, 4, 0, -1));
-        Assert.Equal(6, EquipmentLayout.Step(2, 7, 4, int.MaxValue, int.MaxValue));
-        Assert.Equal(0, EquipmentLayout.Step(6, 7, 4, int.MinValue, int.MinValue));
-        Assert.Equal(0, EquipmentLayout.Reveal(5, 5, 3, 2, 0));
-        Assert.Equal(0, EquipmentLayout.Reveal(5, 5, 0, 2, 8));
-        Assert.Equal(0, EquipmentLayout.Reveal(5, 5, 3, 0, 8));
-        Assert.Equal(0, EquipmentLayout.Reveal(5, -1, 3, 2, 8));
-        Assert.Equal(1, EquipmentLayout.Reveal(5, 12, 3, 2, 8));
+        Assert.Equal(-1, EquipmentPageLayout.Step(0, 0, 4, 0, 1));
+        Assert.Equal(-1, EquipmentPageLayout.Step(0, 7, 0, 1, 0));
+        Assert.Equal(0, EquipmentPageLayout.Step(-1, 7, 4, 1, 0));
+        Assert.Equal(6, EquipmentPageLayout.Step(11, 7, 4, 0, -1));
+        Assert.Equal(6, EquipmentPageLayout.Step(2, 7, 4, int.MaxValue, int.MaxValue));
+        Assert.Equal(0, EquipmentPageLayout.Step(6, 7, 4, int.MinValue, int.MinValue));
+        Assert.Equal(0, EquipmentPageLayout.Reveal(5, 5, 3, 2, 0));
+        Assert.Equal(0, EquipmentPageLayout.Reveal(5, 5, 0, 2, 8));
+        Assert.Equal(0, EquipmentPageLayout.Reveal(5, 5, 3, 0, 8));
+        Assert.Equal(0, EquipmentPageLayout.Reveal(5, -1, 3, 2, 8));
+        Assert.Equal(1, EquipmentPageLayout.Reveal(5, 12, 3, 2, 8));
     }
 }

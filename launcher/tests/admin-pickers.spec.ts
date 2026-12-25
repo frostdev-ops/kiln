@@ -52,6 +52,34 @@ test("a session with gamedata_set alone has no reset or first-edit Undo", async 
 });
 
 test.describe("Kilnwarden's Raids > New group", () => {
+  test("a pointer resting where the list opens takes nothing from the keyboard; a pointer that moves takes the row under it", async ({ page }) => {
+    // a phone-sized window: the box moves to the top as its list opens, so the pointer that clicked it rests on a row
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await kilnwardenHost(page);
+    await kapServer(page);
+    await page.goto(HARNESS("raids"));
+    await page.getByRole("button", { name: "Add group" }).click(LOAD);
+    const box = page.locator(".k-card", { hasText: "New group" }).getByRole("combobox", { name: "Creature" });
+    await box.click();
+    const options = page.getByRole("listbox", { name: "Creature" }).getByRole("option");
+    await expect(options.first()).toBeVisible(LOAD);
+    await page.waitForTimeout(300);
+    await expect(options.and(page.locator('[aria-selected="true"]'))).toHaveCount(0);
+    await box.press("ArrowDown");
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    const third = (await options.nth(2).boundingBox())!;
+    await page.mouse.move(third.x + 40, third.y + third.height / 2);
+    await expect(options.nth(2)).toHaveAttribute("aria-selected", "true");
+    // typed: the list is drawn anew under the resting pointer, and the keys still start at its top
+    await box.fill("creature");
+    await box.press("ArrowDown");
+    await page.waitForTimeout(300);
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await box.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  });
+
   test("the open list is not drawn while its box is scrolled out of sight, and comes back with it", async ({ page }) => {
     // the list is on the body: a box scrolled up under the page's head left its list floating there, with no box
     await page.setViewportSize({ width: 1280, height: 480 });

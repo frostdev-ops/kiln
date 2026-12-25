@@ -23,13 +23,13 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp:781"
+          "at": "native/services/visuals/visuals.cpp:782"
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1543",
+        "native/services/visuals/visuals.cpp:1544",
         "native/core/abi/services/kiln_visuals.h:40",
-        "native/services/visuals/visuals.cpp:1519",
+        "native/services/visuals/visuals.cpp:1520",
         "managed/services/Kiln.Visuals/VisualsNative.cs:11"
       ],
       "confidence": "checked",
@@ -52,7 +52,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:781"
+          "at": "native/services/visuals/visuals.cpp:782"
         }
       ],
       "writes": [
@@ -90,9 +90,9 @@
         "Visuals.ClearAllLocalPreview"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:643",
+        "native/services/visuals/visuals.cpp:644",
         "native/services/visuals/visuals_core.cpp:1005",
-        "native/services/visuals/visuals.cpp:548",
+        "native/services/visuals/visuals.cpp:549",
         "native/services/visuals/visuals_core.cpp:1005",
         "native/services/visuals/visuals_core.cpp:1214",
         "managed/services/Kiln.Visuals/Visuals.cs:64"
@@ -117,7 +117,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:812"
+          "at": "native/services/visuals/visuals.cpp:813"
         }
       ],
       "writes": [
@@ -134,7 +134,7 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:668",
+        "native/services/visuals/visuals.cpp:669",
         "native/services/visuals/visuals_core.cpp:1088",
         "native/services/visuals/visuals_core.cpp:1088",
         "managed/services/Kiln.Visuals/Visuals.cs:67"
@@ -193,7 +193,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:769"
+          "at": "native/services/visuals/visuals.cpp:770"
         }
       ],
       "writes": [
@@ -240,11 +240,11 @@
         "Visuals.SetItemColors"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:242",
-        "native/services/visuals/visuals.cpp:655",
+        "native/services/visuals/visuals.cpp:243",
+        "native/services/visuals/visuals.cpp:656",
         "native/services/visuals/visuals_core.cpp:196",
         "native/services/visuals/visuals_core.cpp:1020",
-        "native/services/visuals/visuals.cpp:1347"
+        "native/services/visuals/visuals.cpp:1348"
       ],
       "confidence": "checked",
       "note": "AFTER subscription on preview.appearancePrefix (kiln.gate.functions), subscribed and removed together with the visuals.equipment subscriber: after the real function wrote the 24 appearance records, writes the winning override's colours into the records of the slots ResolveEquipmentVisuals' AFTER just coloured on this thread (same array, same item and dye pointers, record draws a model); nothing on unwind or cancel. The geometry is sigdb's (guards @preview/AppearancePrefix.colors and @preview/Update.colors, static proof on five client builds); off, the preview shows the dye as before. Since char-1b-body, with visuals.body_colors on and body/slot.body_last pinned, an entity's skin, eyebrow and eye colours also go to the body records (docs/re/character-editor-body.md 2.2; host tests only)."
@@ -288,8 +288,8 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1199",
-        "native/services/visuals/visuals.cpp:1452",
+        "native/services/visuals/visuals.cpp:1200",
+        "native/services/visuals/visuals.cpp:1453",
         "native/services/visuals/visuals_core.cpp:863"
       ],
       "confidence": "checked",
@@ -357,8 +357,8 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1243",
-        "native/services/visuals/visuals.cpp:1462",
+        "native/services/visuals/visuals.cpp:1244",
+        "native/services/visuals/visuals.cpp:1463",
         "native/services/visuals/visuals_core.cpp:884",
         "managed/services/Kiln.Visuals/Visuals.cs:99"
       ],
@@ -381,7 +381,7 @@
         {
           "symbol": "looks/BodyColorsTap",
           "mode": "observe",
-          "at": "native/services/visuals/visuals.cpp:720"
+          "at": "native/services/visuals/visuals.cpp:721"
         }
       ],
       "writes": [
@@ -405,7 +405,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1472",
+        "native/services/visuals/visuals.cpp:1473",
         "native/services/visuals/visuals_core.cpp:933"
       ],
       "confidence": "checked",
@@ -427,7 +427,7 @@
         {
           "symbol": "looks/HairGradientTap",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:735"
+          "at": "native/services/visuals/visuals.cpp:736"
         }
       ],
       "writes": [
@@ -454,7 +454,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1479",
+        "native/services/visuals/visuals.cpp:1480",
         "native/services/visuals/visuals_core.cpp:965"
       ],
       "confidence": "checked",
@@ -679,11 +679,37 @@
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
         "native/core/src/api.cpp:452-462",
-        "native/services/visuals/visuals.cpp:1549",
+        "native/services/visuals/visuals.cpp:1550",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (char-1b2-body, kiln/services DLLs of the same build): server and client body shape physics/camera factor tables feeding visuals.body_colliders, visuals.body_step and visuals.body_camera"
+    },
+    "kiln.internal.creature_model": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals"
+        ]
+      },
+      "api": [
+        "KilnCreatureModelApi.why"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_creature_model.h:18",
+        "native/services/visuals/creature_model.cpp:588",
+        "native/core/src/api.cpp:475",
+        "native/services/visuals/visuals.cpp:1548",
+        "managed/services/Kiln.Visuals/CreatureModelNative.cs:10"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table (kiln/services DLLs of the same build): what met a changed creature and what stopped its change, in words, for Kiln.Visuals' log line; reads only"
     },
     "visuals.body_colliders": {
       "kind": "sigdb-feature",
@@ -930,8 +956,8 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:128",
-        "native/services/visuals/model_ref.cpp:414",
-        "native/services/visuals/visuals.cpp:1547"
+        "native/services/visuals/model_ref.cpp:415",
+        "native/services/visuals/visuals.cpp:1548"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -982,15 +1008,15 @@
       ],
       "evidence": [
         "native/services/visuals/model_ref.cpp:84",
-        "native/services/visuals/model_ref.cpp:164",
-        "native/services/visuals/model_ref.cpp:267",
-        "native/services/visuals/model_ref.cpp:345",
-        "native/services/visuals/model_ref.cpp:239",
-        "native/services/visuals/model_ref.cpp:250",
-        "native/services/visuals/model_ref.cpp:493",
-        "native/services/visuals/model_ref_core.h:69",
-        "native/services/visuals/model_ref_core.h:140",
-        "native/services/visuals/visuals.cpp:1060"
+        "native/services/visuals/model_ref.cpp:165",
+        "native/services/visuals/model_ref.cpp:268",
+        "native/services/visuals/model_ref.cpp:346",
+        "native/services/visuals/model_ref.cpp:240",
+        "native/services/visuals/model_ref.cpp:251",
+        "native/services/visuals/model_ref.cpp:497",
+        "native/services/visuals/model_ref_core.h:70",
+        "native/services/visuals/model_ref_core.h:141",
+        "native/services/visuals/visuals.cpp:1061"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
@@ -1032,7 +1058,7 @@
         "native/services/visuals/creature_attachments.cpp:251",
         "native/services/visuals/creature_attachments.cpp:511",
         "native/services/visuals/creature_attachments_core.h:43",
-        "native/services/visuals/visuals.cpp:999",
+        "native/services/visuals/visuals.cpp:1000",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
@@ -1102,7 +1128,7 @@
         {
           "symbol": "visuals/AttachmentHideCall",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:896"
+          "at": "native/services/visuals/visuals.cpp:897"
         }
       ],
       "writes": [
@@ -1124,7 +1150,7 @@
         "KilnVisualsApi.hide_attachments"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1073",
+        "native/services/visuals/visuals.cpp:1074",
         "native/services/visuals/creature_attachments.cpp:481",
         "native/services/visuals/attachment_visibility.h:97",
         "sigdb/symbols/client.d/visual-attachments.json:14"
@@ -1150,7 +1176,7 @@
         {
           "symbol": "visuals/CreatureModelDraw",
           "mode": "steer",
-          "at": "native/services/visuals/creature_model.cpp:222"
+          "at": "native/services/visuals/creature_model.cpp:480"
         }
       ],
       "writes": [
@@ -1164,7 +1190,7 @@
           "constants": [
             "visuals/drm.component"
           ],
-          "at": "native/services/visuals/creature_model_core.h:291"
+          "at": "native/services/visuals/creature_model_core.h:366"
         },
         {
           "what": "RIP: the game's own model-changed branch, for an instance with another model.",
@@ -1180,7 +1206,7 @@
             "visuals/inst.model",
             "visuals/model.guid"
           ],
-          "at": "native/services/visuals/creature_model_core.h:356"
+          "at": "native/services/visuals/creature_model_core.h:467"
         }
       ],
       "api": [
@@ -1190,8 +1216,8 @@
         "CreatureModels.TryGet"
       ],
       "evidence": [
-        "native/services/visuals/creature_model.cpp:333",
-        "sigdb/symbols/client.d/visual-attachments.json:248"
+        "native/services/visuals/creature_model.cpp:677",
+        "sigdb/symbols/client.d/visual-attachments.json:275"
       ],
       "confidence": "checked",
       "note": "No game data is written: only registers at one checked place of the client's drawing program. A dedicated server only keeps and sends the list (its row needs kiln.world). Static checks and host tests only."
@@ -1217,7 +1243,7 @@
           "constants": [
             "visuals/scene.models"
           ],
-          "at": "native/services/visuals/creature_model.cpp:181"
+          "at": "native/services/visuals/creature_model.cpp:230"
         },
         {
           "what": "The same reference given back.",
@@ -1227,19 +1253,85 @@
           "constants": [
             "visuals/scene.models"
           ],
-          "at": "native/services/visuals/creature_model.cpp:185"
+          "at": "native/services/visuals/creature_model.cpp:234"
         }
       ],
       "api": [
         "KilnVisualsApi.creature_models"
       ],
       "evidence": [
-        "native/services/visuals/creature_model.cpp:301",
-        "native/services/visuals/creature_model.cpp:152",
-        "sigdb/symbols/client.d/visual-attachments.json:308"
+        "native/services/visuals/creature_model.cpp:561",
+        "native/services/visuals/creature_model.cpp:201",
+        "sigdb/symbols/client.d/visual-attachments.json:335"
       ],
       "confidence": "checked",
       "note": "Whether a model's mesh is loaded, read from the mesh loader. Without it a new model is swapped in at once. Static checks and host tests only."
+    },
+    "visuals.creature_model_static": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "visuals.creature_model",
+          "kiln.world",
+          "systems.wraps.client"
+        ],
+        "constants": [
+          "visuals/inst.model",
+          "visuals/inst.transform",
+          "visuals/inst.unanimated",
+          "outline/scene.renderer"
+        ],
+        "layouts": [
+          "keen::ecs::ModelComponent.modelHandle",
+          "keen::RenderModel.hierarchy",
+          "keen::RenderModel.jointCount"
+        ]
+      },
+      "writes": [
+        {
+          "what": "For a creature that is drawn once: a new render instance made by the game's own create with the old body's transform and, for a body without an animation graph input, its flag byte (marked dirty for upload); its handle written into the creature's ModelComponent in the client world. The client world's own draw state: never saved, sent or read by the server.",
+          "via": [
+            "visuals/CreateInstance",
+            "outline/Instance",
+            "outline/MarkDirty"
+          ],
+          "constants": [
+            "visuals/inst.transform",
+            "visuals/inst.unanimated",
+            "outline/scene.renderer"
+          ],
+          "layouts": [
+            "keen::ecs::ModelComponent.modelHandle"
+          ],
+          "at": "native/services/visuals/creature_model.cpp:279"
+        },
+        {
+          "what": "The old render instance removed by the game's own remove, once the new one has a handle.",
+          "via": [
+            "visuals/RemoveInstances"
+          ],
+          "constants": [
+            "outline/scene.renderer"
+          ],
+          "at": "native/services/visuals/creature_model.cpp:294"
+        }
+      ],
+      "api": [
+        "KilnVisualsApi.creature_models",
+        "CreatureRef.Model"
+      ],
+      "evidence": [
+        "native/services/visuals/creature_model.cpp:423",
+        "native/services/visuals/creature_model.cpp:566",
+        "sigdb/symbols/client.d/visual-attachments.json:179"
+      ],
+      "confidence": "checked",
+      "note": "Two kiln.world stages (after move_model, before pose_model_2) on the client world's thread, only while the table has rows or references. A static prop with neither movement nor animation is met by neither. Without this feature a creature that is drawn once keeps its look and the log says so. Static checks on the client builds and host tests only; not seen in a real client."
     },
     "visuals.held_glow": {
       "kind": "managed-row",

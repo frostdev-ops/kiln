@@ -495,8 +495,11 @@ public sealed class CreatureHandle : BlockHandle<CreatureBlock>
     }
 
     /// <summary>Spawns one with all its parts. Tick thread.</summary>
+    /// <exception cref="ArgumentException">The block was left out (<see cref="BlockHandle.LeftOut"/>): there is no such creature
+    /// in this game. As every failure of a spawn, it comes out of the task.</exception>
     public async Task<EntityId> Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null)
     {
+        if (LeftOut != null) throw new ArgumentException(LeftOutBlocks.Gone(this));
         var e = await Creatures.Spawn(Info.Variant, at, yawDegrees, options);
         NpcRuntime.Spawned(Info, e);
         AiRuntime.Spawned(Info, e);   // npcai

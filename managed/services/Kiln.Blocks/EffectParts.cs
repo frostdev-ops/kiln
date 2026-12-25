@@ -608,31 +608,31 @@ public sealed record Stat(string Key, Guid Attribute, bool Whole = false, bool S
     }
 }
 
-/// <summary>Mod attribute keys data files named before any mod defined them: once the mods are in (about 20 s of steps
-/// after the first), each one no loaded mod defines is logged once, since it grants nothing (a typo, or the mod that
+/// <summary>Mod attribute keys data files named before any mod defined them: once the mods are in (20 s of steps after
+/// the first), each one no loaded mod defines is logged once, since it grants nothing (a typo, or the mod that
 /// defines it is missing).</summary>
 internal static class ModAttributeKeys
 {
     private static readonly object Gate = new();
     private static readonly HashSet<string> Keys = new(StringComparer.Ordinal);
     private static IDisposable? _tick;
-    private static int _steps;
-    internal const int CheckAfterSteps = 500;
+    private static double _seconds;
+    internal const double CheckAfterSeconds = 20;
 
     internal static void Watch(string key)
     {
         lock (Gate)
         {
             if (!Keys.Add(key) || _tick is not null) return;
-            _steps = 0;
-            try { _tick = ServiceTick.Add("kiln mod attribute keys", static (in TickInfo _) => Step()); }
+            _seconds = 0;
+            try { _tick = ServiceTick.Add("kiln mod attribute keys", static (in TickInfo t) => Step(t.LimitSeconds)); }
             catch (Exception) { /* no tick (a tool or a test): nothing is checked */ }
         }
     }
 
-    private static void Step()
+    internal static void Step(double seconds)
     {
-        if (++_steps < CheckAfterSteps) return;
+        if ((_seconds += seconds) < CheckAfterSeconds) return;
         Check();
     }
 

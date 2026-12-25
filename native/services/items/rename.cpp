@@ -23,6 +23,7 @@
 #include "rename_logic.h"
 #include "services/kiln_world.h"
 #include "xfer.h"
+#include "../play_clock.h"
 
 namespace kitems {
 uint64_t items_next_ticket();
@@ -32,7 +33,7 @@ namespace {
 
 constexpr size_t kMaxPending = 1024;
 constexpr uint32_t kPerStep = 64;
-constexpr uint64_t kTimeoutSteps = 250;  // ~10 s at 24.5 Hz
+constexpr uint64_t kTimeoutMs = 10000;
 
 struct Req {
     uint64_t ticket = 0;
@@ -41,6 +42,7 @@ struct Req {
     uint32_t len = 0;
     char text[KILN_ITEMS_NAME_CAPACITY] = {};
     uint64_t submitted = 0;
+    uint64_t at_ms = 0;  // kiln::play_clock when it was queued
 };
 struct Callback {
     KilnItemsRenameDoneFn fn = nullptr;
@@ -200,6 +202,7 @@ KilnResult rename_submit(KilnOwner owner, const KilnItemsRenameRequest* r, KilnI
     q.len = r->len;
     std::memcpy(q.text, r->text, r->len);
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     {
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return refuse(KILN_ERR_UNAVAILABLE, KILN_ITEMS_RENAME_UNAVAILABLE, "1024 renames are waiting");
@@ -226,7 +229,7 @@ void rename_pre(uint64_t step) {
             g_pending.pop_front();
         }
         if (!world) {
-            while (!g_pending.empty() && step > g_pending.front().submitted + kTimeoutSteps) {
+            while (!g_pending.empty() && kiln::play_clock.ms() - g_pending.front().at_ms > kTimeoutMs) {
                 KilnItemsRenameResult r;
                 fill(&r, KILN_ITEMS_RENAME_DROPPED, g_pending.front().ticket, g_pending.front().entity, "no server world ran for 10 s");
                 r.steps = static_cast<uint32_t>(step - g_pending.front().submitted);

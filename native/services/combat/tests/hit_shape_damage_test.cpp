@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "../hit_shape_damage.h"
+#include "../hold_filter.h"
 
 namespace {
 
@@ -132,6 +133,19 @@ void test_active_propagated_lookup() {
     check(tie_dev.hit_shape_present == 1 && tie_dev.hit_shape_damage_factor == 2.0f &&
               std::strcmp(tie_dev.hit_shape_name, "head") == 0,
           "equal-magnitude tie keeps first staged shape (head), matching game conclusion");
+
+    // Higher-damage non-hit-shape hit (e.g. parent root collider) beating a lower-damage hit shape clears attribution
+    // so EntityDamagedEvent is never mislabeled with the losing hit shape.
+    kc::hitshape::ActiveShapes non_hs_active;
+    const uint64_t non_hs_group = (uint64_t{402} << 32) | 101u;
+    KilnHitShapeHitInfo none{};
+    kc::hitshape::stage_active(non_hs_active, non_hs_group, -25, shell);
+    kc::hitshape::stage_active(non_hs_active, non_hs_group, -100, none);
+    KilnCombatEvent non_hs_dev{};
+    kc::hitshape::populate_event(non_hs_dev, nullptr);
+    kc::hitshape::attach_active(non_hs_active, non_hs_group, non_hs_dev);
+    check(non_hs_dev.hit_shape_present == 0 && non_hs_dev.hit_shape_damage_factor == 1.0f && non_hs_dev.hit_shape_name[0] == '\0',
+          "higher-damage non-hit-shape hit clears losing hit-shape attribution on EntityDamagedEvent");
 }
 
 void test_group_leader_zero_tie() {
@@ -239,6 +253,44 @@ void test_abi_compat_both_ways() {
 
 }  // namespace
 
+void test_propagated_part_attribution() {
+    // Models applyDamage's ImpactHierarchy propagation path (handleHits == 0, propagateHits == 1):
+    // HitCandidate.target (+0x94) is overwritten with parent (6800) while HitCandidate.part (+0x148)
+    // retains the original struck child collider entity (6803 = shell, 6801 = head).
+    kc::HitFields f{};
+    f.target = 0x94;
+    f.part = 0x148;
+    f.root_target = 0xA0;
+    f.source = 0xA4;
+    f.root_source = 0x90;
+    f.impact = 0xD4;
+    check(f.fits(0x150), "real HitCandidate offsets including part fit in 0x150");
+
+    uint8_t rec_shell[0x150]{};
+    const uint32_t parent = 6800, shell_part = 6803, attacker = 1, impact = 777;
+    std::memcpy(rec_shell + f.target, &parent, 4);
+    std::memcpy(rec_shell + f.root_target, &parent, 4);
+    std::memcpy(rec_shell + f.part, &shell_part, 4);
+    std::memcpy(rec_shell + f.source, &impact, 4);
+    std::memcpy(rec_shell + f.root_source, &attacker, 4);
+    std::memcpy(rec_shell + f.impact, &impact, 4);
+
+    check(kc::hit_part_id(rec_shell, f) == shell_part, "hit_part_id recovers child part when target was overwritten");
+    const kc::HitEntities ent = kc::hit_entities(rec_shell, f);
+    check(ent.target == parent && ent.part == shell_part && ent.attacker == attacker && ent.source == impact,
+          "hit_entities keeps target=parent and reports part=child");
+    check(kc::hit_group(rec_shell, f) == ((uint64_t{parent} << 32) | impact),
+          "hit_group still merges all child parts under (parent, impact)");
+
+    // Ordinary hit (plain creature): part == 0 falls back cleanly to target.
+    uint8_t rec_plain[0x150]{};
+    const uint32_t plain = 6825;
+    std::memcpy(rec_plain + f.target, &plain, 4);
+    std::memcpy(rec_plain + f.root_target, &plain, 4);
+    check(kc::hit_part_id(rec_plain, f) == plain, "hit_part_id falls back to target when part == 0");
+    check(kc::hit_entities(rec_plain, f).part == plain, "plain hit reports part == target");
+}
+
 int main() {
     test_abi_layout();
     test_apply_factor();
@@ -246,6 +298,7 @@ int main() {
     test_active_propagated_lookup();
     test_group_leader_zero_tie();
     test_abi_compat_both_ways();
+    test_propagated_part_attribution();
     std::printf("hit-shape-damage-test: %d checks passed, 0 failed\n", g_checks);
     return 0;
 }

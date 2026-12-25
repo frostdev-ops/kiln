@@ -13,6 +13,9 @@ pub const ADMIN: &str = "kiln://admin";
 /// change outside the launcher, the watcher's start-up pass) and what it kept in the game folder waits for the window:
 /// `activation_notices` hands those activations out once (commands::profile::queue_notices).
 pub const ACTIVATION: &str = "kiln://activation";
+/// `kiln://mod-files {}`: files the system handed the launcher (a double-click) wait for the window, which takes them with
+/// `mod_package_files`. Sent by the watcher each second until they are taken.
+pub const MOD_FILES: &str = "kiln://mod-files";
 pub const STATUS_FEED: &str = crate::status_feed::EVENT;
 
 /// `kiln://task` carries a whole [`crate::commands::app::Task`].

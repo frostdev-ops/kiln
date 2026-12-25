@@ -42,10 +42,11 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   `CreatureRef.VisibilityRange` / `CreatureRef.VisibilityRangeInfo`, and `World.RelevanceRangeStatus`. Guard
   `World.RelevanceRangeAvailable` (`world.relevance_range`). No upper limit of Kiln's own: values above 400 m warn once
   per owner and ≥50 live custom creatures or ≥400 creature × player pairs warn once per world, while running as asked.
-  Does not keep entities alive past the game's own limits (scene-placed creatures still unload past ~258 m and
+  Does not keep entities alive past the game's own limits (scene-placed creatures still unload when all four corners of
+  their 256 m cell pass 258 m — roughly 258–620 m depending on position in the cell — and
   `ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; `World.KeepAreaLoaded` without a player
   keeps scene cells/despawn only, not voxel readiness/flight; dynamically spawned creatures survive cell unloads but
-  sleep past ~242–258 m; fog fades around 350 m; 50 far creatures × 16 players can use ~1.2–3.8 MB/s server upload and
+  sleep once their 256 m cell unloads, ~258–620 m; fog fades around 350 m; 50 far creatures × 16 players can use ~1.2–3.8 MB/s server upload and
   ~1.5–4 ms/frame client CPU). Page `docs/kiln/services/world.md` (Per-template visibility range) and
   `docs/kiln/modding/limits.md`.
 - Protected teleport (dev.32.17+, Kiln.Rules, server, tick thread): `ProtectedTeleport.To(player, target, options?)` →

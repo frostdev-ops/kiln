@@ -6535,6 +6535,14 @@
     "mods": "Mods"
   },
   "shell": {
+    "outside": {
+      "mark": "Modifie le jeu en dehors de Kiln",
+      "text": {
+        "one": "{mods} modifie le jeu directement, à des endroits que Kiln et ses mods utilisent aussi. Tant qu'il est activé, certaines fonctions de Kiln ou d'autres mods peuvent cesser de fonctionner, et une mise à jour du jeu peut le casser. Kiln ne s'efface pas devant lui. Vous pouvez continuer à l'utiliser ; en cas de problème, essayez d'abord sans lui. Mieux encore : demandez à son auteur une version pour Kiln.",
+        "other": "{mods} modifient le jeu directement, à des endroits que Kiln et ses mods utilisent aussi. Tant qu'ils sont activés, certaines fonctions de Kiln ou d'autres mods peuvent cesser de fonctionner, et une mise à jour du jeu peut les casser. Kiln ne s'efface pas devant eux. Vous pouvez continuer à les utiliser ; en cas de problème, essayez d'abord sans eux. Mieux encore : demandez à leurs auteurs une version pour Kiln."
+      },
+      "ask": "Comment demander une version pour Kiln"
+    },
     "serverNav": {
       "serverCharacters": "Personnages",
       "groupRun": "Exécution",
@@ -6818,6 +6826,9 @@
       "bootData": "Données du jeu pour les mods OnBoot",
       "notCookedTitle": "Des mods n'ont pas été préparés",
       "startsAnyway": "{error} Le jeu se lance quand même.",
+      "currentTitle": "{name} : déjà préparé",
+      "currentDetail": "Ses fichiers ont été faits pour ce jeu et cette version du mod : il n'y a rien à préparer.",
+      "cookAnyway": "Préparer quand même",
       "bootDataNotMade": "Les données du jeu pour les mods OnBoot n'ont pas été créées",
       "taskMulti": "Préparation de {active} mods ({done} sur {total} terminés)",
       "taskMultiFailed": "Préparation de {active} mods ({done} sur {total} terminés, {failed} en échec)",
@@ -10493,6 +10504,16 @@
     "blocked": "Pas maintenant : {why}",
     "skippedLabel": "Ce que Kiln Doctor n'a pas pu vérifier",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "one": "{mods} modifie le jeu en dehors de Kiln",
+          "other": "{mods} modifient le jeu en dehors de Kiln"
+        },
+        "text": {
+          "one": "{mods} modifie le jeu directement, à des endroits que Kiln et ses mods utilisent aussi. Tant qu'il est activé, certaines fonctions de Kiln ou d'autres mods peuvent cesser de fonctionner, et une mise à jour du jeu peut le casser. Kiln ne s'efface pas devant lui. Vous pouvez continuer à l'utiliser ; en cas de problème, essayez d'abord sans lui. Mieux encore : demandez à son auteur une version pour Kiln.",
+          "other": "{mods} modifient le jeu directement, à des endroits que Kiln et ses mods utilisent aussi. Tant qu'ils sont activés, certaines fonctions de Kiln ou d'autres mods peuvent cesser de fonctionner, et une mise à jour du jeu peut les casser. Kiln ne s'efface pas devant eux. Vous pouvez continuer à les utiliser ; en cas de problème, essayez d'abord sans eux. Mieux encore : demandez à leurs auteurs une version pour Kiln."
+        }
+      },
       "mod-cook": {
         "title": "Kiln n’a pas pu préparer les ressources des mods",
         "text": "Des modèles, des animations ou des sons peuvent manquer ou être obsolètes pour {mods}. Dans Mods, ouvrez le menu du mod et choisissez « Préparer de nouveau ». Kiln réessaie aussi au lancement du jeu."

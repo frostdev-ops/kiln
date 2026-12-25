@@ -112,6 +112,9 @@ void build() {
     add({"keen::ecs::RevivedPlayerEvent", 8, KILN_TYPE_STRUCT, "",
          {{"targetEntityId", "keen::ecs::EntityId", 0}, {"sourceEntityId", "keen::ecs::EntityId", 4}}, {}});
     add({"keen::uint32", 4, KILN_TYPE_U32, "", {}, {}});
+    add({"keen::bool", 1, KILN_TYPE_BOOL, "", {}, {}});
+    add({"keen::ecs::CombatFlags", 13, KILN_TYPE_STRUCT, "", {{"immune", "keen::bool", 0}, {"propagateHits", "keen::bool", 1}}, {}});
+    add({"keen::ecs::ImpactHierarchy", 16, KILN_TYPE_STRUCT, "", {{"parentImpactId", "keen::ecs::EntityId", 0}}, {}});
     add({"keen::ecs::NetworkHealth", 8, KILN_TYPE_STRUCT, "", {{"health", "keen::uint32", 0}, {"healthMax", "keen::uint32", 4}}, {}});
 }
 void drop_value(const std::string& type, const std::string& name) {
@@ -314,6 +317,25 @@ int main() {
         fake::g_types.erase("keen::ecs::NetworkHealth");
         CHECK(!check(&why));
         CHECK(!check_view(nullptr, "keen::ecs::NetworkHealth", 8, {}, &why) && why == "kiln.types is not available");
+        fake::build();
+    }
+
+    // How a hit goes on from a part of a creature to its parent (since 0.2.0-dev.33.31): a bool and an entity id, by name;
+    // missing or of another size: off, and a held hit counts for its target and its root target
+    {
+        std::string why;
+        fake::build();
+        const PartLayout p = check_part_layout(fake::api(), &why);
+        CHECK(p.ok && p.passes == 1 && p.parent == 0 && why.empty());
+        fake::g_types["keen::ecs::CombatFlags"].fields[1].type = "keen::uint32";
+        CHECK(!check_part_layout(fake::api(), &why).ok && why.find("propagateHits") != std::string::npos);
+        fake::build();
+        fake::g_types["keen::ecs::ImpactHierarchy"].fields[0].name = "parent";
+        CHECK(!check_part_layout(fake::api(), &why).ok && why.find("parentImpactId") != std::string::npos);
+        fake::build();
+        fake::g_types.erase("keen::ecs::ImpactHierarchy");
+        CHECK(!check_part_layout(fake::api(), &why).ok);
+        CHECK(!check_part_layout(nullptr, &why).ok);
         fake::build();
     }
 

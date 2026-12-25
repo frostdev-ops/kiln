@@ -94,7 +94,7 @@ public sealed unsafe class EquipmentVisualRefinementTests : IDisposable
     [Theory]
     [InlineData(1f)]
     [InlineData(2f)]
-    public void ReadyMasksKeepWashAndPatternInsideTheOrnament(float scale)
+    public void ReadyMasksKeepTheWashInsideTheOrnamentAndDrawNoRings(float scale)
     {
         ThemeNative.Table theme = default;
         theme.Header = new ServiceHeader { Size = (uint)sizeof(ThemeNative.Table), Version = 1 };
@@ -106,12 +106,10 @@ public sealed unsafe class EquipmentVisualRefinementTests : IDisposable
         {
             EquipmentArt.Panel(_ui, new UiRect(20, 30, 720 * scale, 420 * scale), scale);
             var frame = Slices[UiArt.Frame];
-            foreach (var kind in new[] { UiArt.GradientBottom, UiArt.PanelPattern })
-            {
-                var inside = Slices[kind];
-                Assert.True(inside.X0 >= frame.X0 + 25 * scale && inside.Y0 >= frame.Y0 + 25 * scale);
-                Assert.True(inside.X1 <= frame.X1 - 25 * scale && inside.Y1 <= frame.Y1 - 25 * scale);
-            }
+            var inside = Slices[UiArt.GradientBottom];
+            Assert.True(inside.X0 >= frame.X0 + 25 * scale && inside.Y0 >= frame.Y0 + 25 * scale);
+            Assert.True(inside.X1 <= frame.X1 - 25 * scale && inside.Y1 <= frame.Y1 - 25 * scale);
+            Assert.DoesNotContain(UiArt.PanelPattern, Slices.Keys); // no rings behind the items
             Assert.Empty(Fills); // no extra solid shadow under either texture
             NavigationHeader.KeyBackground(_ui, UiLayer.Foreground, 80, 20, 96, 18);
             Assert.DoesNotContain(UiArt.RoundedBox, Slices.Keys);

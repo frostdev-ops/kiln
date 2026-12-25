@@ -8,7 +8,7 @@
       "file": "blocks/ui.json",
       "line": 11,
       "message": "no window block \"settngs\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:settngs\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -16,7 +16,7 @@
       "file": "blocks/ui.json",
       "line": 12,
       "message": "\"burst\" is an effect block; this field takes a window",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -24,7 +24,7 @@
       "file": "blocks/ui.json",
       "line": 14,
       "message": "\"burst\" is an effect block; this field takes an ability",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -32,7 +32,7 @@
       "file": "blocks/ui.json",
       "line": 16,
       "message": "\"nova\" is an ability block; this field takes an effect",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL108",

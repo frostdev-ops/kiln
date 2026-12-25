@@ -172,6 +172,7 @@ public sealed class TablesTests
         // 1.0.0's client reads: each asks its own side, the APIs carry no capability row
         ["P:Kiln.LocalNpcDialogue.Available"] = "kiln.knowledge's NPC dialogue entries are in the table (KnowledgeNative.NpcDialogue), no row lookup",
         ["P:Kiln.MapCustomPins.Available"] = "a client check (MapCustomPinStore.IsClient), no row lookup",
+        ["P:Kiln.ComboHandover.Available"] = "a native status read (kiln.combat.speed's combo parts: the handover check and the wraps), no row lookup",
     };
 
     [Fact]

@@ -15,7 +15,7 @@ namespace kc::drops {
 
 struct Corpse {
     KilnVec3 at{};
-    uint64_t step = 0;
+    uint64_t at_ms = 0;  // when it died (kiln::play_clock): the newest corpse owns a shared drop
     uint32_t killer = 0;
     bool baseline = true;                     // next scan records what was already there
     std::unordered_set<uint32_t> before;      // loot entities near it at death (never reported)
@@ -45,12 +45,12 @@ inline uint32_t owner(const Corpses& corpses, uint32_t e, const KilnVec3& at) {
     if (taken(corpses, e)) return 0;
     uint32_t best = 0;
     double best_d = 0;
-    uint64_t best_step = 0;
+    uint64_t best_at = 0;
     for (const auto& [id, c] : corpses) {
         if (c.baseline || c.before.count(e)) continue;
         const double dx = at.x - c.at.x, dy = at.y - c.at.y, dz = at.z - c.at.z, d = dx * dx + dy * dy + dz * dz;
         if (d > 16.0) continue;
-        if (!best || d < best_d || (d == best_d && c.step > best_step)) best = id, best_d = d, best_step = c.step;
+        if (!best || d < best_d || (d == best_d && c.at_ms > best_at)) best = id, best_d = d, best_at = c.at_ms;
     }
     return best;
 }

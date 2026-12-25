@@ -154,6 +154,7 @@ internal sealed class PlayerStorageDocument
             if (Pairs(pair, revision).All(p => p.Witness.Length == 0 || known.Contains((p.Witness, p.Revision)))) continue;
             var copy = (JsonObject)pair.DeepClone();
             copy["revision"] = revision;
+            copy[OfferedMark] = true;  // not a pair this document's own line went through (Covers)
             Data["history"]!.AsArray().Add(copy);
             foreach (var p in Pairs(pair, revision)) known.Add((p.Witness, p.Revision));
             added++;
@@ -161,6 +162,52 @@ internal sealed class PlayerStorageDocument
         MergeReturns(other);
         return added;
     }
+
+    /// <summary>On a history pair that came from a late offer (<see cref="KeepAsHistory"/>).</summary>
+    internal const string OfferedMark = "offered";
+
+    /// <summary>Whether putting this document's current storage over the player's copy <paramref name="theirs"/> loses
+    /// nothing they have and brings nothing back: what they hold is what this server restored at the join
+    /// (<paramref name="arrived"/>), what it holds now, or what it had with the same inventory under their number or a later
+    /// one (the same pair saved again; a pair of its own, not one a late offer added). An empty copy is judged the same way:
+    /// emptied elsewhere, items this server still had would come back beside what the player took out. Items count by
+    /// storage and bytes, whatever their slot.</summary>
+    internal bool Covers(PlayerStorageDocument theirs, IReadOnlyList<string> arrived)
+    {
+        if (ReadOnly || theirs.ReadOnly) return false;
+        var isolated = Data["quarantine"]!.AsArray().OfType<JsonObject>().Select(q => q["record"]?.ToJsonString()).ToHashSet();
+        if (theirs.Data["quarantine"]!.AsArray().OfType<JsonObject>().Any(q => !isolated.Contains(q["record"]?.ToJsonString()))) return false;
+        var held = theirs.Held();
+        if (held.SequenceEqual(arrived) || held.SequenceEqual(Held())) return true;
+        var (witness, revision) = (Text(theirs.Data["current"]!["witness"]), theirs.Revision);
+        return Entries().Any(e => e.Pair[OfferedMark] is null && Pairs(e.Pair, e.Revision).Any(p => p.Revision >= revision && p.Witness == witness)
+            && Items(e.Pair).SequenceEqual(held));
+    }
+
+    /// <summary>The items of the current pair, parked ones too, as <see cref="Covers"/> compares them.</summary>
+    internal List<string> Held() => Items(Data["current"]!.AsObject());
+
+    /// <summary>Names one pair as it was sent: its number, its world save and the inventory it goes with. A copy whose current
+    /// pair has that name is what was sent, unchanged since.</summary>
+    internal static long PairId(long revision, long worldRev, string witness) =>
+        BinaryPrimitives.ReadInt64LittleEndian(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{revision} {worldRev} {witness}")));
+
+    internal static long PairId(JsonElement document)
+    {
+        var current = document.GetProperty("current");
+        return PairId(document.GetProperty("revision").GetInt64(), current.GetProperty("worldRev").GetInt64(), current.GetProperty("witness").GetString() ?? "");
+    }
+
+    /// <summary>The current pair's name (<see cref="PairId(long, long, string)"/>).</summary>
+    internal long CurrentPairId => PairId(Revision, Number(Data["current"]!["worldRev"]), Text(Data["current"]!["witness"]));
+
+    /// <summary>Made in a world the player hosted, and never through a server since: no server has sent this copy.</summary>
+    internal bool FromHome => !ReadOnly && Data["current"]?["source"] is JsonValue source && source.TryGetValue<string>(out var name) && name == "local";
+
+    private static List<string> Items(JsonObject pair) => new[] { pair["storages"], pair["parked"] }.OfType<JsonObject>()
+        .SelectMany(bags => bags.SelectMany(bag => (bag.Value?["records"] as JsonArray ?? [])
+            .Select(r => bag.Key + " " + Convert.ToHexString(Convert.FromBase64String(Text(r!["b64"])).AsSpan(1)))))
+        .Order(StringComparer.Ordinal).ToList();
 
     internal bool AcknowledgesAfterReturn(StorageChoice choice)
     {

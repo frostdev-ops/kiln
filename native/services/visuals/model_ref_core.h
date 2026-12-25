@@ -32,6 +32,7 @@ struct ModelLayout {
     uint32_t hierarchy_bytes = 16;           // ObjectReference: a 16-byte GUID
     uint32_t mesh_size = 0, mesh_index_count = 0, mesh_vertex_count = 0, mesh_material = 0;  // RenderModelMesh
     uint32_t lod_size = 0, lod_mesh_offset = 0, lod_mesh_count = 0;  // RenderModelLod
+    uint32_t joint_count = 0;                // RenderModel.jointCount (u16); 0: this build's kiln.types doesn't name it
     bool ok() const {
         auto in = [&](uint32_t off, uint32_t w, uint32_t size) { return size >= w && off <= size - w; };
         return (vector_size == 12 || vector_size == 16) && in(bounds, bounds_size, model_size) &&

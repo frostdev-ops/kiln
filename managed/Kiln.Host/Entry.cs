@@ -1116,9 +1116,10 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
                 Log(LogLevel.Info, $"lifecycle: loading the mods in the game's menu (UI frame {frame})");
                 LoadMods(0);
             }
+            var since = _lastMenuServiceTick == 0 ? 0 : now - _lastMenuServiceTick;
             _lastMenuServiceTick = now;
             _mods.ProcessRequests();
-            var tick = HostAccess.Tick(MenuStepBase + ++_menuStep, 0, 0, 0, 0);
+            var tick = HostAccess.Tick(MenuStepBase + ++_menuStep, 0, 0, 0, since);  // limits in seconds run out here too
             RunServiceTick(in tick);
             _mods.TickRegistry();
         }

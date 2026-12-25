@@ -97,7 +97,7 @@ public enum EquipmentSetStatus
     /// <summary>The game's commit rolled the transaction back by itself, and the inventory was checked to be as before:
     /// nothing changed.</summary>
     CommitRolledBack = 6,
-    /// <summary>Never ran: the server world stopped, the asking mod unloaded first, or the request waited 250 steps.</summary>
+    /// <summary>Never ran: the server world stopped, the asking mod unloaded first, or the request waited 10 s.</summary>
     Dropped = 7,
     /// <summary>After the transaction the inventory was neither as asked nor as before, or the game faulted in the set's
     /// reads or inside its transaction: something may have changed when <see cref="EquipmentSetResult.MayHaveMutated"/> is

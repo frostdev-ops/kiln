@@ -37,7 +37,7 @@ test("a dialog hides the page's scrollbars while it is open, and only then", asy
 test("on the Deck a dialog covers the screen the same way", async ({ page }) => {
   await page.goto("/?deck=steamdeck#/deck/mods");
   const row = page.locator('[data-deck-id="mod-kiln-new-items"]');
-  await expect(row).toBeVisible({ timeout: 10_000 });
+  await expect(row).toBeEnabled({ timeout: 10_000 }); // a disabled row takes no focus
   await row.focus();
   expect(await covered(page)).toBe(false);
   await page.evaluate(() => (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock

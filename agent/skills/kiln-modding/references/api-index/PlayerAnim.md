@@ -99,6 +99,7 @@ enum: Off, Waiting, Untouched, Merged
 - `Clip { get; init; } -> string?` — A clip of this mod's cook by name, or a GUID written out.
 - `Loop { get; init; } -> bool` — Repeats the clip, as every pose did before.
 - `Name { get; init; } -> string` — The pose's name, 1 to 64 characters without `/`, unique among the mod's player states.
+- `Sync { get; init; } -> bool` `0.2.77` — Takes over the place in the stride: the pose begins as far through its clip as the pose before it was through its own.
 - `Timed { get; init; } -> bool` — The server's clock says where in its clip the pose is, so every screen shows the same place.
 
 ## PlayerAnimState `0.2.1` — A state a mod adds to the player's animation graph: the C# form of one entry of `assets/player-states.json`.
@@ -121,6 +122,7 @@ enum: Off, Waiting, Untouched, Merged
 - `Name { get; init; } -> string` — The state's name.
 - `Reason { get; init; } -> string` — Why it is not live; empty when it is.
 - `Status { get; init; } -> PlayerAnimStateStatus` — Live, Refused or Unavailable.
+- `Sync { get; init; } -> bool` `0.2.77` — A pose that begins as far through its clip as the pose before it (`PlayerAnimPose.Sync`, or `"sync"` in the file).
 
 ## PlayerAnimStateKind `0.2.1` — How a sequence enters a state.
 enum: State, Overlay, Pose `0.2.58`

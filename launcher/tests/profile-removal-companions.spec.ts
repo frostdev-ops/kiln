@@ -13,7 +13,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 type Mods = Record<string, { id: string; version: string; enabled: boolean }[]>;
 type ProfileDto = { mods: Mods; companionOptOuts?: string[] };
-type Mock = { __kilnMock: { emit: (n: string, v: unknown) => void } };
+type Mock = { __kilnMock: { emit: (n: string, v: unknown) => void; openGate: (name: string) => void } };
 
 const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
   page.evaluate(async ([f, a]) => {
@@ -31,11 +31,42 @@ async function desktop(page: Page) {
   await expect(page.locator(".k-hero .k-hero-say")).toHaveText(/mods on/, { timeout: 10_000 });
 }
 
+// The Library answers only once the test says so: until then the profile's entries are listed, and nothing says yet which
+// two of them are one mod (settingsFor is in the Library's manifests).
+const holdLibrary = (page: Page) => page.addInitScript(() => {
+  (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = { library_list: Array.from({ length: 50 }, () => ({ gate: "library" })) };
+});
+const giveLibrary = (page: Page) => page.evaluate(() => (window as unknown as Mock).__kilnMock.openGate("library"));
+const mapHalves = async (page: Page) => {
+  const m = await profileMods(page);
+  return [m.greeneye.find((x) => x.id === "unlock-map-markers")?.enabled, m.kiln.find((x) => x.id === "worst-map-controls")?.enabled];
+};
+
 const list = (page: Page) => page.locator(".k-hero").getByRole("list", { name: "Mods" });
 const rowByKey = (page: Page, key: string) => list(page).locator(`li.k-mod:has(button.k-mod-name[data-mod-key="${key}"])`);
 const selbar = (page: Page) => page.getByRole("toolbar", { name: "Selected mods" });
 
 test.describe("desktop", () => {
+  test("no mod switches before the Library says which belong together", async ({ page }) => {
+    await holdLibrary(page);
+    await page.goto("/?companions=1#/");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    const row = rowByKey(page, "greeneye/unlock-map-markers");
+    await expect(row).toBeVisible(); // the profile is read
+    await expect(row.locator("button.k-mod-switch")).toBeDisabled();
+    // it says what it waits for, and Remove waits too: it would take out one half and leave the other
+    await expect(row.locator("button.k-mod-switch")).toHaveAttribute("title", "Reading your mods.");
+    await row.click({ button: "right" });
+    const remove = page.getByRole("menuitem", { name: "Remove", exact: true });
+    await expect(remove).toBeDisabled();
+    await expect(remove).toHaveAttribute("title", "Reading your mods.");
+    await page.keyboard.press("Escape");
+    await giveLibrary(page);
+    await expect(row.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
+    await row.locator("button.k-mod-switch").click();
+    await expect.poll(() => mapHalves(page)).toEqual([false, false]);
+  });
+
   test("paired single-entry rendering, toggle on/off, explicit opt-out, bulk/filtered Undo, and independent Worst Map HD", async ({ page }) => {
     await desktop(page);
 
@@ -320,6 +351,20 @@ test.describe("Deck", () => {
     }
     await page.waitForTimeout(60);
   };
+
+  test("Deck Mods: a row takes no A before the Library says which mods belong together", async ({ page }) => {
+    await holdLibrary(page);
+    await page.goto("/?deck=steamdeck&companions=1#/deck/mods");
+    const geMap = page.locator('[data-deck-id="mod-greeneye-unlock-map-markers"]');
+    await expect(geMap).toBeVisible(); // the profile is read
+    await expect(geMap).toBeDisabled();
+    await giveLibrary(page);
+    await expect(geMap).toContainText("+ Kiln settings");
+    await expect(geMap).toBeEnabled();
+    await geMap.focus();
+    await pad(page, "a");
+    await expect.poll(() => mapHalves(page)).toEqual([false, false]);
+  });
 
   test("Deck Mods collapses paired entries, toggles both on A, manages opt-out on Y, removes cleanly on X, and restores orphan companions", async ({ page }) => {
     await page.goto("/?deck=steamdeck&companions=1#/deck/mods");

@@ -8,6 +8,15 @@ mkdir -p "$KILN_OUT"
 flags=(-std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined)
 g++ "${flags[@]}" -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/outline_test.cpp" -o "$KILN_OUT/outline_test"
 "$KILN_OUT/outline_test"
+# the outline service's stage against a stand-in game (outline_stage_test.cpp), one scenario per process
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined '-D__declspec(x)=' \
+    -I"$here/../../../core/abi" -I"$here/stubs" -I"$here/.." -I"$here/../../../third_party" "$here/outline_stage_test.cpp" \
+    -o "$KILN_OUT/outline_stage_test"
+failed=()
+for scenario in drawn moved_only posed_only stopped; do
+    "$KILN_OUT/outline_stage_test" "$scenario" 2>"$KILN_OUT/outline-$scenario.log" || { failed+=("$scenario"); tail -n 4 "$KILN_OUT/outline-$scenario.log"; }
+done
+if ((${#failed[@]})); then echo "outline stage: FAILED: ${failed[*]}"; exit 1; fi
 [[ ${1:-} != --outline-only ]] || exit 0
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/text_style_test.cpp" -o "$KILN_OUT/text_style_test"
 "$KILN_OUT/text_style_test"

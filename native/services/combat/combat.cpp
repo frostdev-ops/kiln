@@ -72,6 +72,7 @@
 #include "services/kiln_villager_guard.h"
 #include "services/kiln_world.h"
 #include "../world/rider_fall_internal.h"
+#include "../play_clock.h"
 
 using namespace kc;
 namespace kc::speed {  // action_speed.cpp: kiln.combat.speed, published by this plugin too
@@ -118,10 +119,10 @@ namespace {
 
 constexpr const char* kName = "kiln.combat";
 constexpr uint32_t kKilnImpactTag = 0xCB000000u;  // impact ids of damage() hits: 0xCBxxxxxx
-constexpr uint64_t kKillMemorySteps = 750;        // ~30 s: a killing blow names the killer of a death this recent
-constexpr uint64_t kStatusSteps = 1500;           // ~60 s: hit_status keeps finished requests this long
-constexpr uint64_t kDyingSteps = 50;              // a candidate not marked dead within ~2 s survived
-constexpr uint64_t kCorpseSteps = 750;            // ~30 s: loot containers near a corpse count as its drops
+constexpr uint64_t kKillMemoryMs = 30000;         // a killing blow names the killer of a death this recent
+constexpr uint64_t kStatusMs = 60000;             // hit_status keeps finished requests this long
+constexpr uint64_t kDyingMs = 2000;               // a candidate not marked dead within this survived; an unapplied fall is forgotten
+constexpr uint64_t kCorpseMs = 30000;             // loot containers near a corpse count as its drops
 constexpr uint32_t kMaxImpactsPerTarget = 4;      // the conclusion's per-target impact map holds 4 (docs/re/combat.md)
 constexpr uint32_t kPlayerSlots = 16;             // dedicated server: player entities are slot + 1
 constexpr uint32_t kDestroyOnLootHash = fnv1a("keen::ecs::DestroyOnLoot");
@@ -277,6 +278,8 @@ struct Held {
     bool has_damage_parts = false;
     bool was_hurt = false;  // damage hit scaled down to 0 by a hit shape's damage_factor
     float damage_parts[KILN_DAMAGE_TYPES] = {};
+    CountedEntities counted;  // the entities the game will count as hit by it (since 0.2.0-dev.33.31)
+    bool outdone = false;     // a stronger hit of the same blow is put back with it: the game applies that one only
 };
 struct Request {
     uint64_t id;
@@ -287,7 +290,7 @@ struct Request {
 };
 struct Kill {
     uint32_t attacker, source;
-    uint64_t step;
+    uint64_t at_ms;  // kiln::play_clock
     uint8_t origin;
     uint32_t flags;
 };
@@ -295,11 +298,14 @@ struct ReqState {
     KilnHitStatus st;
     uint64_t step_req, step_done;
     KilnOwner owner;
+    uint64_t done_ms = 0;  // kiln::play_clock at the first Pre that found it finished
 };
 
 std::mutex g_mu;  // everything below
 std::vector<Held> g_held_new;  // taken from the pending list during this step's conclusion
 std::vector<Held> g_release;   // decided in Pre; put back in the next conclusion
+PendingImpacts g_waiting;      // what those two count for: the "already hit?" answer (since 0.2.0-dev.33.31)
+std::atomic<bool> g_any_waiting{false};  // read without g_mu: no held hit, no lock
 std::vector<Request> g_requests;
 std::unordered_map<uint64_t, ReqState> g_req_state;
 std::unordered_map<uint32_t, uint64_t> g_req_by_impact;
@@ -311,7 +317,7 @@ std::vector<kc::damaged::DamagedParts> g_damaged_parts;
 std::unordered_map<uint32_t, Kill> g_kills;
 std::vector<uint32_t> g_died;                                           // the game's EntityDiedEvents
 std::vector<kc::RevivePair> g_revived;                                  // the game's RevivedPlayerEvents (player, reviver)
-std::unordered_map<uint32_t, uint64_t> g_dying;                         // may have died (killing blow, set 0) -> step
+std::unordered_map<uint32_t, uint64_t> g_dying;                         // may have died (killing blow, set 0) -> play ms
 std::unordered_map<uint32_t, uint64_t> g_reported;                      // DIED sent -> step (until alive again)
 std::unordered_map<uint32_t, uint64_t> g_watch;                         // dead players -> step they died
 using kc::drops::Corpse;  // drops_core.h
@@ -335,7 +341,7 @@ struct FallDecision {
     bool canceled;
     float orig_pct;   // the game's fraction (restored, negated, after the infliction: the game's "applied" mark)
     float pct;        // the fraction to apply now (orig_pct, or the decided amount converted)
-    uint64_t step;
+    uint64_t at_ms;   // kiln::play_clock
 };
 std::vector<FallHeld> g_fall_held;
 std::unordered_map<uint32_t, FallDecision> g_fall_decided;
@@ -406,10 +412,14 @@ bool add_health_noted(uint32_t entity, uint8_t* comp, int32_t delta) {
 }
 bool is_player_id(uint32_t e) { return e >= 1 && e <= 1023; }
 
+bool god_listed(uint32_t e) {  // g_mu held
+    return g_god.count(e) != 0 && (g_god_off_count.load(std::memory_order_relaxed) == 0 || !g_god_off.count(e));
+}
+
 bool god_has(uint32_t e) {
     if (g_god_count.load(std::memory_order_relaxed) == 0) return false;
     std::lock_guard lock(g_mu);
-    return g_god.count(e) != 0 && (g_god_off_count.load(std::memory_order_relaxed) == 0 || !g_god_off.count(e));
+    return god_listed(e);
 }
 
 // A villager with a combat body: the game's villager component and Health (no vanilla villager has Health). Any thread
@@ -482,12 +492,64 @@ bool inject(void* sys, const HitBuf& r) {
     return copy_bytes(slot, r.b, static_cast<size_t>(H.size));
 }
 
+// Whether a hit on this part of a creature goes on to its parent, and which that is, as the conclusion reads them. Both are
+// asked in the conclusion's thread, only for a hit whose root target is another entity. Without the build's layout a hit
+// counts for its target and its root target.
+constexpr uint32_t kCombatFlagsHash = fnv1a("keen::ecs::CombatFlags"), kImpactHierarchyHash = fnv1a("keen::ecs::ImpactHierarchy");
+PartLayout PL;  // reflected_hit.h, read at on_ready
+bool passes_hits_on(uint32_t e) {
+    if (!PL.ok) return true;
+    uint64_t size = 0;
+    uint8_t v = 0;
+    const auto* c = static_cast<const uint8_t*>(component(world(), kCombatFlagsHash, e, &size));
+    return c && size > static_cast<uint64_t>(PL.passes) && read_u8(c + PL.passes, &v) && v;
+}
+uint32_t parent_of(uint32_t e) {
+    if (!PL.ok) return 0;
+    uint64_t size = 0;
+    uint32_t v = 0;
+    const auto* c = static_cast<const uint8_t*>(component(world(), kImpactHierarchyHash, e, &size));
+    return c && size >= static_cast<uint64_t>(PL.parent) + sizeof v && read_u32(c + PL.parent, &v) ? v : 0;
+}
+
+// What a held hit counts for (g_mu held): fn(entity) for each entity the game will record as hit by it, once it is applied.
+// Not one in god mode: damage is dropped there and the game records nothing; what it landed on in god mode passes nothing on
+// either (on_apply_hit_before).
+template <class Fn>
+void each_counted(const Held& h, Fn&& fn) {
+    if (h.outdone) return;
+    const bool damage = get<int32_t>(h.rec.b, H.health_change) < 0;
+    for (uint32_t i = 0; i < h.counted.count; ++i) {
+        const bool dropped = damage && god_listed(h.counted.id[i]);
+        if (dropped && i == 0) return;
+        if (!dropped) fn(h.counted.id[i]);
+    }
+}
 // The repeatable hits this kiln.combat holds or puts back in this conclusion (g_mu held): their impacts count as having hit.
-PendingImpacts pending_impacts() {
+PendingImpacts pending_impacts(bool repeatable_only = true) {
     PendingImpacts p;
-    for (const auto& h : g_held_new) p.add(h.rec.b, H, HitOffsets::ignore_consecutive);
-    for (const auto& h : g_release) p.add(h.rec.b, H, HitOffsets::ignore_consecutive);
+    for (const auto* list : {&g_held_new, &g_release})
+        for (const Held& h : *list)
+            if (!repeatable_only || h.rec.b[HitOffsets::ignore_consecutive])
+                each_counted(h, [&](uint32_t e) { p.add(get<uint32_t>(h.rec.b, H.impact), e); });
     return p;
+}
+void note_waiting() {  // g_mu held; whenever the two lists changed for the programs of the next step
+    g_waiting = pending_impacts(false);
+    g_any_waiting.store(!g_waiting.empty(), std::memory_order_release);
+}
+// Pre has decided (g_mu held). Of the hits of one blow (hit_group) the conclusion applies the strongest, the first at a tie.
+void settle_release() {
+    std::unordered_map<uint64_t, Held*> applied;
+    for (Held& h : g_release) {
+        auto [it, first] = applied.try_emplace(hit_group(h.rec.b, H), &h);
+        if (first) continue;
+        const auto strength = [](const Held& x) { return std::abs(static_cast<int64_t>(get<int32_t>(x.rec.b, H.health_change))); };
+        const bool stronger = strength(h) > strength(*it->second);
+        (stronger ? *it->second : h).outdone = true;
+        if (stronger) it->second = &h;
+    }
+    note_waiting();
 }
 
 void before_conclusion(void* sys, const kc::damage::Landings& parts) {
@@ -519,24 +581,32 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
                 uint8_t kind = 0xFF;
                 if (!read_u8(rec + H.kind, &kind)) break;
                 if (kind != 0) continue;
-                uint32_t part_id = 0;
-                if (!read_u32(rec + H.target, &part_id) || part_id == 0) continue;
+                uint32_t target_id = 0, part_id = 0;
+                if (!read_u32(rec + H.target, &target_id)) continue;
+                if (H.part >= 0) read_u32(rec + H.part, &part_id);
+                if (part_id == 0) part_id = target_id;
+                if (part_id == 0) continue;
                 KilnHitShapeHitInfo hs{};
                 hs.size = sizeof hs;
-                if (hs_api->lookup_part(part_id, &hs) == 0 || !hs.found) continue;
+                const bool is_hs = hs_api->lookup_part(part_id, &hs) != 0 && hs.found != 0;
                 int32_t orig_hc = 0;
                 if (!read_i32(reinterpret_cast<const int32_t*>(rec + H.health_change), &orig_hc)) continue;
-                bool zh = false;
-                const int32_t scaled_hc = kc::hitshape::apply_factor(orig_hc, hs.damage_factor, &zh);
-                if (scaled_hc != orig_hc) copy_bytes(rec + H.health_change, &scaled_hc, sizeof scaled_hc);
-                if (zh) {
-                    if (zeroed_hurt.empty()) zeroed_hurt.assign(static_cast<size_t>(hs_count), false);
-                    zeroed_hurt[static_cast<size_t>(i)] = true;
+                int32_t scaled_hc = orig_hc;
+                if (is_hs) {
+                    bool zh = false;
+                    scaled_hc = kc::hitshape::apply_factor(orig_hc, hs.damage_factor, &zh);
+                    if (scaled_hc != orig_hc) copy_bytes(rec + H.health_change, &scaled_hc, sizeof scaled_hc);
+                    if (zh) {
+                        if (zeroed_hurt.empty()) zeroed_hurt.assign(static_cast<size_t>(hs_count), false);
+                        zeroed_hurt[static_cast<size_t>(i)] = true;
+                    }
+                } else {
+                    hs = {};
                 }
                 uint32_t root_id = 0, imp_id = 0;
                 read_u32(rec + H.root_target, &root_id);
                 read_u32(rec + H.impact, &imp_id);
-                const uint64_t grp = (static_cast<uint64_t>(root_id ? root_id : part_id) << 32) | imp_id;
+                const uint64_t grp = (static_cast<uint64_t>(root_id ? root_id : target_id) << 32) | imp_id;
                 fresh_shapes.push_back(FreshHitShape{grp, scaled_hc, hs});
             }
         }
@@ -585,6 +655,7 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
                                 std::memcpy(h.damage_parts, p.final_value, sizeof h.damage_parts);
                                 break;
                             }
+                        h.counted = counted_entities(h.rec.b, H, passes_hits_on, parent_of);
                         held_groups.insert(key);
                         g_held_new.push_back(h);
                         c_held.fetch_add(1, std::memory_order_relaxed);
@@ -616,11 +687,11 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
             const uint64_t grp = hit_group(h.rec.b, H);
             if (!h.request) kc::damaged::stage_released(g_active_landings, grp, h.program_id, h.has_damage_parts, h.damage_parts);
             if (hs_active) {
-                const uint32_t part_id = get<uint32_t>(h.rec.b, H.target);
+                const uint32_t part_id = hit_part_id(h.rec.b, H);
                 KilnHitShapeHitInfo hs{};
                 hs.size = sizeof hs;
-                if (part_id != 0 && hs_api->lookup_part(part_id, &hs) != 0 && hs.found)
-                    kc::hitshape::stage_active(g_active_hit_shapes, grp, get<int32_t>(h.rec.b, H.health_change), hs);
+                if (part_id == 0 || hs_api->lookup_part(part_id, &hs) == 0 || !hs.found) hs = {};
+                kc::hitshape::stage_active(g_active_hit_shapes, grp, get<int32_t>(h.rec.b, H.health_change), hs);
             }
         }
         if (h.request) {
@@ -682,6 +753,7 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
         }
     }
     g_requests.swap(later);
+    note_waiting();
 }
 
 void after_conclusion() {
@@ -761,6 +833,20 @@ void on_conclusion_after(gf::combat::hitConclusion::AfterEvent&) {
     void* sys = d < 8 ? t_conclusion_sys[d] : nullptr;
     if (d < 8) t_conclusion_sys[d] = nullptr;
     if (sys) after_conclusion();
+}
+
+// A held hit and the game's "already hit?" (since 0.2.0-dev.33.31). An attack that hits each target once asks, in each
+// step it touches the target, whether its impact already hit it (filterConsecutiveHits, isConsecutiveHit;
+// docs/re/combat.md "A held hit and the programs' own filter"). The game records a hit when it applies it, and a hit held
+// for its handlers is applied a step late: without this answer the attack makes the same hit again in that step, and
+// both land. A canceled hit is in neither list, so it is offered again as before. The answer is the one the game would give
+// had it applied the hit in its own step: yes for the entities each_counted names, and only until the hit is put back.
+void on_already_hit_after(gf::combat::alreadyHit::AfterEvent& ev) {
+    if (!g_any_waiting.load(std::memory_order_acquire)) return;  // nothing held (no mod listens): no lock
+    // Inside the conclusion the game and kiln.combat (g_mu held) ask about the very records being put back: unchanged.
+    if (t_conclusion_depth || ev.unwinding() || ev.result() || ev.impactSystem != g_system.load(std::memory_order_acquire)) return;
+    std::lock_guard lock(g_mu);
+    if (g_waiting.contains(ev.impactId, ev.target)) ev.set_result(true);
 }
 
 // kiln.creature_control's retired-root deny (19d §4.4, §5.2): a hit whose root is a quarantined or retired controlled
@@ -1075,9 +1161,9 @@ void on_apply_hit_after(gf::combat::applyHit::AfterEvent& ev) {
         uint32_t attacker = 0, source = 0;
         read_u32(hit + H.root_source, &attacker);
         read_u32(hit + H.source, &source);
-        g_kills[frame.target] = Kill{attacker, source, g_step.load(),
+        g_kills[frame.target] = Kill{attacker, source, kiln::play_clock.ms(),
                                      static_cast<uint8_t>(frame.kiln ? KILN_ORIGIN_KILN : KILN_ORIGIN_GAME), frame.flags};
-        g_dying[frame.target] = g_step.load();
+        g_dying[frame.target] = kiln::play_clock.ms();
     }
     if (frame.kiln) {
         if (auto r = g_req_by_impact.find(frame.impact); r != g_req_by_impact.end()) {
@@ -1287,6 +1373,7 @@ void reset_world(const char* why) {
                 s.st.state = KILN_HIT_DROPPED, s.step_done = step;
         g_held_new.clear();
         g_release.clear();
+        note_waiting();
         g_requests.clear();
         g_injected.clear();
         g_damaged.clear();
@@ -1521,15 +1608,15 @@ bool is_loot_container(uint32_t e) {
 
 // Watch a non-player's corpse for its drops (under g_mu). Its first scan takes the baseline: what lies near it then is
 // never reported (before 0.2.0-dev.32.37 the brace-initialization left `baseline` false, so it never was).
-void watch_corpse(uint32_t e, const KilnVec3& at, uint64_t step, uint32_t killer) {
+void watch_corpse(uint32_t e, const KilnVec3& at, uint32_t killer) {
     Corpse c;
-    c.at = at, c.step = step, c.killer = killer;
+    c.at = at, c.at_ms = kiln::play_clock.ms(), c.killer = killer;
     g_corpses[e] = std::move(c);
 }
 
 // Loot near watched corpses. Containers must be seen in two scans (>= 12 steps old) before they are reported, so
 // the game's default_inventory init program has filled them.
-void scan_corpses(uintptr_t w, uint64_t step, uint32_t interest, std::vector<KilnCombatEvent>& events) {
+void scan_corpses(uintptr_t w, uint32_t interest, std::vector<KilnCombatEvent>& events) {
     static std::vector<KilnEntity> buf(4096);
     uint32_t n = 0;
     KilnResult rc = g_world_api->find(kDestroyOnLootHash, buf.data(), static_cast<uint32_t>(buf.size()), &n);
@@ -1569,7 +1656,7 @@ void scan_corpses(uintptr_t w, uint64_t step, uint32_t interest, std::vector<Kil
             position_of(e, &ev.position);
             events.push_back(ev);
         }
-        it = step > c.step + kCorpseSteps ? g_corpses.erase(it) : std::next(it);
+        it = kiln::play_clock.ms() > c.at_ms + kCorpseMs ? g_corpses.erase(it) : std::next(it);
     }
 }
 
@@ -1577,6 +1664,7 @@ void resolve_attributes_if_due(uint64_t step);  // attributes (v2) section below
 
 void on_pre_impl(const KilnTickInfo* tick) {
     g_step.store(tick->step);
+    kiln::play_clock.tick();  // the limits meant in seconds
     inline_caps();
     if (g_falls_ok && !g_rider_fall.load(std::memory_order_acquire)) {
         constexpr const char name[] = KILN_RIDER_FALL_SERVICE;
@@ -1618,12 +1706,13 @@ void on_pre_impl(const KilnTickInfo* tick) {
         died.swap(g_died);
         revived.swap(g_revived);
         // Prune memory.
-        const uint64_t step = tick->step;
+        const uint64_t played = kiln::play_clock.ms();
         for (auto it = g_kills.begin(); it != g_kills.end();)
-            it = step > it->second.step + kKillMemorySteps ? g_kills.erase(it) : std::next(it);
+            it = played > it->second.at_ms + kKillMemoryMs ? g_kills.erase(it) : std::next(it);
         for (auto it = g_req_state.begin(); it != g_req_state.end();) {
             const bool done = it->second.st.state == KILN_HIT_APPLIED || it->second.st.state == KILN_HIT_DROPPED;
-            if (done && step > it->second.step_done + kStatusSteps) {
+            if (done && !it->second.done_ms) it->second.done_ms = played;
+            if (done && played > it->second.done_ms + kStatusMs) {
                 g_req_by_impact.erase(static_cast<uint32_t>(kKilnImpactTag | (it->first & 0xFFFFFF)));
                 it = g_req_state.erase(it);
             } else {
@@ -1713,7 +1802,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         attr.swap(g_attr);
         // decisions the program never applied (the entity went away): forget them after ~2 s
         for (auto it = g_fall_decided.begin(); it != g_fall_decided.end();) {
-            if (tick->step > it->second.step + 50) {
+            if (kiln::play_clock.ms() > it->second.at_ms + kDyingMs) {
                 it = g_fall_decided.erase(it);
                 g_fall_pending.fetch_sub(1, std::memory_order_relaxed);
             } else {
@@ -1796,7 +1885,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         for (uint32_t p = 1; p <= kPlayerSlots; ++p)
             if (!g_reported.count(p) && !g_dying.count(p)) {
                 bool has_actor = false;
-                if (actor_dead(w, p, &has_actor)) g_dying[p] = tick->step;
+                if (actor_dead(w, p, &has_actor)) g_dying[p] = kiln::play_clock.ms();
             }
         for (auto it = g_dying.begin(); it != g_dying.end();) {
             bool has_actor = false;
@@ -1804,7 +1893,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             if (dead && !g_reported.count(it->first)) {
                 now_dead.push_back(it->first);
                 it = g_dying.erase(it);
-            } else if (!has_actor || dead || tick->step > it->second + kDyingSteps) {
+            } else if (!has_actor || dead || kiln::play_clock.ms() > it->second + kDyingMs) {
                 it = g_dying.erase(it);  // no actor (a prop), already reported, or it survived
             } else {
                 ++it;
@@ -1839,7 +1928,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             if (read_health(w, registry(), e, &cur, &max)) ev.health_after = cur, ev.health_max = max;
             position_of(e, &ev.position);
             if ((interest & KILN_COMBAT_MASK(KILN_COMBAT_DROPS)) && !ev.is_player && g_world_api)
-                watch_corpse(e, ev.position, tick->step, ev.attacker);
+                watch_corpse(e, ev.position, ev.attacker);
             if (interest & KILN_COMBAT_MASK(KILN_COMBAT_DIED)) events.push_back(ev);
         }
     }
@@ -1900,7 +1989,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         std::lock_guard lock(g_mu);
         for (auto& [e, c] : g_corpses) baseline |= c.baseline;
     }
-    if (!g_corpses.empty() && (baseline || tick->step % 12 == 0)) scan_corpses(w, tick->step, interest, events);
+    if (!g_corpses.empty() && (baseline || tick->step % 12 == 0)) scan_corpses(w, interest, events);
 
     // Deliver. Every step, so the listener can change its interest.
     uint32_t next = interest;
@@ -1926,7 +2015,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         std::lock_guard lock(g_mu);
         for (const auto& ev : events)
             if (ev.kind == KILN_COMBAT_DIED && !ev.is_player && !g_corpses.count(ev.target))
-                watch_corpse(ev.target, ev.position, tick->step, ev.attacker);
+                watch_corpse(ev.target, ev.position, ev.attacker);
     }
 
     // Canceled drops: destroy the container (kiln.spawn, tick thread).
@@ -1940,7 +2029,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
         for (size_t i = 0; i < falls.size(); ++i) {
             const KilnCombatEvent& ev = events[fall_base + i];
             const FallHeld& f = falls[i];
-            FallDecision d{false, f.pct, f.pct, tick->step};
+            FallDecision d{false, f.pct, f.pct, kiln::play_clock.ms()};
             if (ev.canceled) {
                 d.canceled = true;
                 c_falls_canceled.fetch_add(1, std::memory_order_relaxed);
@@ -1956,7 +2045,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
                     d.pct = static_cast<float>((static_cast<double>(ev.amount) - 0.5) / static_cast<double>(ev.health_max));
                     c_falls_modified.fetch_add(1, std::memory_order_relaxed);
                 }
-                if (!d.canceled && ev.health_before > 0 && ev.amount >= ev.health_before) g_dying[f.entity] = tick->step + 2;
+                if (!d.canceled && ev.health_before > 0 && ev.amount >= ev.health_before) g_dying[f.entity] = kiln::play_clock.ms() + 80;  // the fall is applied two steps on
             }
             // the decision replaces the held entry in the pending count
             if (!g_fall_decided.insert_or_assign(f.entity, d).second) g_fall_pending.fetch_sub(1, std::memory_order_relaxed);
@@ -2059,6 +2148,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
             if (m != g.leader) emit_one(m);
         }
     }
+    settle_release();
     uint32_t old;
     bool hold, hold_changed;
     {
@@ -3090,7 +3180,7 @@ KilnResult t_set_health(KilnEntity e, int32_t value, int32_t* applied) {
     {
         std::lock_guard lock(g_mu);
         if (auto f = g_god_floor.find(e); f != g_god_floor.end() && cur > f->second) f->second = cur;
-        if (cur <= 0) g_dying[e] = g_step.load();
+        if (cur <= 0) g_dying[e] = kiln::play_clock.ms();
     }
     if (applied) *applied = cur;
     return KILN_OK;
@@ -3719,13 +3809,14 @@ void resolve() {
         E.attr_min = (std::max)({int64_t{sizeof(uint32_t)}, storage + int64_t{sizeof(uint16_t)}, aflags + 1, count + 1});
     }
     int64_t size = 0, kind = 0, flags = 0, hc = 0;
-    HitFields ent;  // the entity ids (since 0.2.0-dev.32.16 captured: @combat/HitConclusion.entities, inputs of combat.hits)
+    HitFields ent;  // the entity ids (captured: @combat/HitConclusion.entities + @combat/ApplyDamage.part, inputs of combat.hits)
     g_hits_ok = g_health_ok && feat("combat.hits") && gf::combat::allocPendingHit::is_resolved() &&
                 gf::combat::applyHit::is_resolved() && gf::combat::hitConclusion::is_resolved() &&
                 gf::world::getEntityTransform::is_resolved() &&
                 cst("combat/hits.pool", &E.hits_pool) && cst("combat/hits.count", &E.hits_count) &&
                 cst("combat/hit.size", &size) && cst("combat/hit.kind", &kind) && cst("combat/hit.flags", &flags) &&
                 cst("combat/hit.health_change", &hc) && cst("combat/hit.target", &ent.target) &&
+                cst("combat/hit.part", &ent.part) && ent.part >= 0 &&
                 cst("combat/hit.root_target", &ent.root_target) && cst("combat/hit.source", &ent.source) &&
                 cst("combat/hit.root_source", &ent.root_source) && cst("combat/hit.impact", &ent.impact) &&
                 E.hits_count == E.hits_pool + 8 &&
@@ -3867,6 +3958,11 @@ bool install_hooks() {
     c_after.detach();
     a_before.detach();
     a_after.detach();
+    auto hit_after = gf::combat::alreadyHit::after<&on_already_hit_after>(g_owner, 0, 0, "combat/AlreadyHit");
+    if (hit_after)
+        hit_after.detach();
+    else
+        LOGE("hooking alreadyHit failed (%d): with a hit handler, one blow of an attack that hits once can land twice", hit_after.status());
     return true;
 }
 
@@ -3908,6 +4004,9 @@ void resolve_reflected() {
         DL = check_damage_layout(T, E.transform_ok, H.size, &why);
         if (!DL.ok) LOGW("damage requests: off (%s)", why.c_str());
     }
+    why.clear();
+    PL = check_part_layout(T, &why);
+    if (!PL.ok) LOGW("hits on parts of a creature: %s: while a mod's handler has a hit on a part, the whole creature counts as hit by it", why.c_str());
     // a joined client's replicated health (the creatureState binder's replica reads): the build's NetworkHealth
     why.clear();
     const bool net_health = check_view(T, "keen::ecs::NetworkHealth", sizeof(cstate::NetworkHealth),

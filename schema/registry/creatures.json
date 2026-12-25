@@ -489,7 +489,7 @@
       "applies": "now",
       "joinedClient": "serverOnly",
       "unit": "m",
-      "doc": "How far horizontally (X and Z, in metres) the server sends creatures of this entry to players. 0 (the default) uses the game's own rule (100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Scaled by each player's adaptive send factor, with +-2 m enter/leave hysteresis and each player's second streaming point. Works with older and unmodified game clients; hooks install only when a mod sets a non-zero range. Kiln imposes no upper limit, but logs a warning above 400 m: around 242 to 258 m the server's area sleeps (AI and flight pause; see limits.md), and volumetric fog fades contrast around 350 m."
+      "doc": "How far horizontally (X and Z, in metres) the server sends creatures of this entry to players. 0 (the default) uses the game's own rule (100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Scaled by each player's adaptive send factor, with +-2 m enter/leave hysteresis and each player's second streaming point. Works with older and unmodified game clients; hooks install only when a mod sets a non-zero range. Kiln imposes no upper limit, but logs a warning above 400 m: the server unloads 256 m world cells once all four corners are over 258 m from every player (roughly 258 to 620 m depending on position in the cell, pausing AI and flight; see limits.md), and volumetric fog fades contrast around 350 m."
     }
   },
   "entry": {

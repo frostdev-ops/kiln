@@ -35,7 +35,7 @@
             "native/services/repl/layout.h:103 kCtxNewList 0x8dba0",
             "native/services/repl/layout.h:50 Batch.sent at +0x14"
           ],
-          "at": "native/services/repl/loopback.cpp:328-376"
+          "at": "native/services/repl/loopback.cpp:344-392"
         }
       ],
       "api": [
@@ -72,7 +72,7 @@
           "literals": [
             "native/services/repl/layout.h:103 kCtxNewList 0x8dba0"
           ],
-          "at": "native/services/repl/loopback.cpp:328-376"
+          "at": "native/services/repl/loopback.cpp:344-392"
         }
       ],
       "api": [
@@ -373,7 +373,7 @@
           "repl/state_index.whole_set"
         ],
         "literals": [
-          "native/services/repl/loopback.cpp:797 spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
+          "native/services/repl/loopback.cpp:903 spawn/registry.template_map_cap/_values checked as template_map +0x10/+0x40",
           "native/services/repl/layout.h:109 kObjActive 0x0",
           "native/services/repl/layout.h:119 kStoragePlayersMask 0x7ddc0a"
         ],
@@ -395,37 +395,37 @@
         {
           "symbol": "repl/Prepare",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:694"
+          "at": "native/services/repl/loopback.cpp:800"
         },
         {
           "symbol": "repl/ResetMachine",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:698"
+          "at": "native/services/repl/loopback.cpp:804"
         },
         {
           "symbol": "repl/RelevanceDriver",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:700"
+          "at": "native/services/repl/loopback.cpp:806"
         },
         {
           "symbol": "net/RelevanceStep",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:702"
+          "at": "native/services/repl/loopback.cpp:808"
         },
         {
           "symbol": "repl/SendCallback",
           "mode": "steer",
-          "at": "native/services/repl/loopback.cpp:704"
+          "at": "native/services/repl/loopback.cpp:810"
         },
         {
           "symbol": "repl/EntityWriter",
           "mode": "observe",
-          "at": "native/services/repl/loopback.cpp:706"
+          "at": "native/services/repl/loopback.cpp:812"
         },
         {
           "symbol": "repl/DeltaWriter",
           "mode": "observe",
-          "at": "native/services/repl/loopback.cpp:710"
+          "at": "native/services/repl/loopback.cpp:816"
         }
       ],
       "writes": [
@@ -435,10 +435,10 @@
             "repl/Prepare"
           ],
           "literals": [
-            "native/services/repl/loopback.cpp:57 kFakeMax 0x2000 per-message maximum",
+            "native/services/repl/loopback.cpp:58 kFakeMax 0x2000 per-message maximum",
             "native/services/repl/layout.h:16 Item12 layout (machine, slot, pad, max4, ...)"
           ],
-          "at": "native/services/repl/loopback.cpp:220-246"
+          "at": "native/services/repl/loopback.cpp:236-262"
         },
         {
           "what": "forced entities appended to a fake context's newly-relevant list",
@@ -451,7 +451,7 @@
             "native/services/repl/layout.h:105 kCtxNewEntry 0x14",
             "native/services/repl/layout.h:106 kCtxNewMax 1000"
           ],
-          "at": "native/services/repl/loopback.cpp:328-336"
+          "at": "native/services/repl/loopback.cpp:344-352"
         },
         {
           "what": "a fake batch's messages recorded as sent and batch->sent set without a socket; game AckProcess/AckReceive run for fakes",
@@ -464,14 +464,14 @@
           "literals": [
             "native/services/repl/layout.h:50 Batch.sent at +0x14"
           ],
-          "at": "native/services/repl/loopback.cpp:367-375"
+          "at": "native/services/repl/loopback.cpp:383-391"
         },
         {
           "what": "ResetMachine skipped for a fake (returns early)",
           "via": [
             "repl/ResetMachine"
           ],
-          "at": "native/services/repl/loopback.cpp:279"
+          "at": "native/services/repl/loopback.cpp:295"
         }
       ],
       "api": [
@@ -482,8 +482,8 @@
       ],
       "evidence": [
         "native/services/repl/loopback.cpp:1-22",
-        "native/services/repl/loopback.cpp:770-820",
-        "native/services/repl/loopback.cpp:681-706"
+        "native/services/repl/loopback.cpp:876-926",
+        "native/services/repl/loopback.cpp:787-812"
       ],
       "confidence": "checked",
       "note": "lab servers only (kiln.json policy any and kiln.net's lab port); repl.loopback's row is lowered to policy elsewhere"

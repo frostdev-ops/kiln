@@ -25,6 +25,7 @@ namespace kpa {
 constexpr int kFormat = 1;
 constexpr const char* kFileName = "player-states.json";
 constexpr size_t kNameMax = 64;  // code points
+constexpr double kSyncFade = 0.1f;     // a longer blendIn on a pose with "sync" is said; without the key it has no fade
 constexpr double kBlendMax = 5.0;      // known to work; longer blends warn, never refuse
 constexpr double kSmoothing = 0.2;     // playerstates.SMOOTHING, BLEND_DEPTH, POSE_NUMBERS
 constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns, up to kBlendDepthMost
@@ -90,6 +91,7 @@ struct State {
     std::shared_ptr<const Blend> blend;  // instead of the clip: a pose only
     bool pose = false;
     bool timed = false;  // a pose placed by the server's clock: it plays once, or loops from a start the server sets
+    bool sync = false;   // a pose that begins as far through its clip as the pose before it was through its own
     bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
@@ -107,7 +109,8 @@ struct State {
     std::vector<const Blend*> blends() const;
     // (name, id) of the numbers of the mod's own it reads, each once, in the order a server fills them.
     std::vector<std::pair<std::string, uint32_t>> numbers() const;
-    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed.
+    // The report's line: mod, name, guid, id, kind, like, machine, status, reason, "numbers" when it has any, "start" when it is timed,
+    // "sync" when it begins in the stride.
     nlohmann::ordered_json entry() const;
 };
 

@@ -79,7 +79,7 @@ internal sealed class DurabilityLag(Func<TimeSpan> now)
         _caughtSaid = true;
         _lastLine = t;
         return (LogLevel.Info, $"player-storage: generation {generation}'s storage reached the disk {lag.TotalSeconds:F1} s after its world write; " +
-                               "its carried copy waits for the next save, as always");
+                               "its carried copy waits for the next save, as always (a player who left gets it now)");
     }
 
     /// <summary>Late generations still not on disk <see cref="StuckAfter"/> after their world write, each once.</summary>

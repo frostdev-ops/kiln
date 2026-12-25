@@ -278,7 +278,7 @@ void init_types() {
     t_collider_arr_td.inner_rec = rec(t_collider_arr_raw);
 
     t_jolt_setup.name = "keen::ecs::JoltObjectSetup", t_jolt_setup.brief = "JoltObjectSetup", t_jolt_setup.kind = K_STRUCT, t_jolt_setup.size = 16, t_jolt_setup.hash = kc::fnv1a(t_jolt_setup.name);
-    t_jolt_setup.fields = {{"shapeIndexList", rec(t_u8_arr), 0}, {"hash", rec(t_u32), 8}};
+    t_jolt_setup.fields = {{"shapeIndexList", rec(t_u8_arr), 0}, {"hash", rec(t_u32), 8}, {"flags", rec(t_collider_flag_wrap), 12}};
     t_jolt_arr.name = "keen::BlobArray<keen::ecs::JoltObjectSetup>", t_jolt_arr.brief = "BlobArray<JoltObjectSetup>", t_jolt_arr.kind = K_BLOBARRAY, t_jolt_arr.size = 8,
     t_jolt_arr.inner_rec = rec(t_jolt_setup);
 
@@ -2247,6 +2247,25 @@ void test_strip_combat_colliders() {
                     std::memcpy(b.data() + box_at + 40, &shape_masks[i], 4);
                     b[box_at + 44] = 1;  // enabled = true
                 }
+                const size_t jo_at = fake::align16(b.size());
+                b.resize(fake::align16(jo_at + 3 * fake::t_jolt_setup.size), 0);
+                const int32_t jrel = static_cast<int32_t>(jo_at - (col_at + 8));
+                const uint32_t jcnt = 3;
+                std::memcpy(b.data() + col_at + 8, &jrel, 4);
+                std::memcpy(b.data() + col_at + 12, &jcnt, 4);
+                const uint32_t jolt_hashes[3] = {0x11111111u, 0x22222222u, 0x33333333u};
+                for (size_t i = 0; i < 3; ++i) {
+                    const size_t jelem = jo_at + i * fake::t_jolt_setup.size;
+                    const size_t idx_at = fake::align16(b.size());
+                    b.resize(fake::align16(idx_at + 4), 0);
+                    b[idx_at] = static_cast<uint8_t>(i);
+                    const int32_t srel = static_cast<int32_t>(idx_at - jelem);
+                    const uint32_t scnt = 1;
+                    std::memcpy(b.data() + jelem, &srel, 4);
+                    std::memcpy(b.data() + jelem + 4, &scnt, 4);
+                    std::memcpy(b.data() + jelem + 8, &jolt_hashes[i], 4);
+                    std::memcpy(b.data() + jelem + 12, &shape_masks[i], 4);
+                }
             }
         }},
         {&fake::t_current_transform, {}, nullptr},
@@ -2276,6 +2295,17 @@ void test_strip_combat_colliders() {
         check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
               "resolve " + path + ": " + why);
         return *reinterpret_cast<const uint8_t*>(rs[0].node.addr);
+    };
+    auto read_arr_count = [&](const char* guid, const std::string& path) -> uint32_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        uint32_t cnt = 0;
+        std::memcpy(&cnt, reinterpret_cast<const uint8_t*>(rs[0].node.addr) + 4, 4);
+        return cnt;
     };
 
     // Provide ready kiln.world (write_other), kiln.spawn (components), and 1.0 kiln.creatures tables for positive cases.
@@ -2333,11 +2363,26 @@ void test_strip_combat_colliders() {
         check(read_u8_field(kStrippedGuid, pfx + ".dataArray[1].enabled") == 1u, "stripped mixed shape stays enabled");
         check(read_u32_field(kStrippedGuid, pfx + ".dataArray[2].flags.isA") == 6u, "stripped non-combat shape untouched");
         check(read_u8_field(kStrippedGuid, pfx + ".dataArray[2].enabled") == 1u, "stripped non-combat shape stays enabled");
+        // JoltObjects: Combat cleared on [0] and [1], hashes rehashed; Combat-only [0] zeroes shapeIndexList; [2] untouched
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[0].flags.isA") == 0u, "stripped combat-only joltObject isA == 0");
+        const uint32_t h0 = read_u32_field(kStrippedGuid, pfx + ".joltObjects[0].hash");
+        check(h0 != 0u && h0 != 0x11111111u, "stripped combat-only joltObject hash rehashed");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[0].shapeIndexList") == 0u, "stripped combat-only joltObject shapeIndexList zeroed");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[1].flags.isA") == 2u, "stripped mixed joltObject keeps Interaction");
+        const uint32_t h1 = read_u32_field(kStrippedGuid, pfx + ".joltObjects[1].hash");
+        check(h1 != 0u && h1 != 0x22222222u && h1 != h0, "stripped mixed joltObject hash rehashed distinctly");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[1].shapeIndexList") == 1u, "stripped mixed joltObject keeps shapeIndexList");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[2].flags.isA") == 6u, "stripped non-combat joltObject untouched");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[2].hash") == 0x33333333u, "stripped non-combat joltObject hash untouched");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[2].shapeIndexList") == 1u, "stripped non-combat joltObject shapeIndexList untouched");
 
         // Unstripped clone: completely untouched
         check(read_u32_field(kKeptGuid, pfx + ".combinedFlags.isA") == 7u, "unstripped combinedFlags untouched");
         check(read_u32_field(kKeptGuid, pfx + ".dataArray[0].flags.isA") == 1u, "unstripped combat shape untouched");
         check(read_u8_field(kKeptGuid, pfx + ".dataArray[0].enabled") == 1u, "unstripped combat shape enabled");
+        check(read_u32_field(kKeptGuid, pfx + ".joltObjects[0].flags.isA") == 1u, "unstripped joltObject untouched");
+        check(read_u32_field(kKeptGuid, pfx + ".joltObjects[0].hash") == 0x11111111u, "unstripped joltObject hash untouched");
+        check(read_arr_count(kKeptGuid, pfx + ".joltObjects[0].shapeIndexList") == 1u, "unstripped joltObject shapeIndexList untouched");
     }
 
     // 2. When creatures.hit_shapes feature is unavailable on a game build, stripCombatColliders must keep the parent's

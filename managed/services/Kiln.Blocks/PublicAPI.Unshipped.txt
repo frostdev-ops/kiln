@@ -424,3 +424,5 @@ static Kiln.GameTreeBlock.From(System.Collections.Generic.IEnumerable<Kiln.GameN
 static Kiln.GameTreeBlock.FromJson(string! json) -> Kiln.GameTreeBlock!
 static Kiln.GameTreeBlock.operator !=(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
 static Kiln.GameTreeBlock.operator ==(Kiln.GameTreeBlock? left, Kiln.GameTreeBlock? right) -> bool
+Kiln.StatusBlock.StunPlayers.get -> bool?
+Kiln.StatusBlock.StunPlayers.init -> void

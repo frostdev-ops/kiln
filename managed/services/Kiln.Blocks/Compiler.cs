@@ -108,19 +108,45 @@ internal sealed class BlockContext(ModBlocks mod, string block)
             }
         }
         if (colon > 0)
-            return Blocks.Find(name[(colon + 1)..], name[..colon])
-                   ?? throw new BlockError(Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
-        if (Mod.TryHandle(name, out var h)) return h;
-        var authored = Mod.Authored;
-        if (authored.Pending.TryGetValue(name, out var pending))
         {
-            if (!authored.Compiling.Add(name)) throw new BlockError(Block, path, $"\"{name}\" refers back to itself");
-            try { return pending(); }
-            finally { authored.Compiling.Remove(name); }
+            if (Blocks.Find(name[(colon + 1)..], name[..colon]) is { } other) return other;
+            ThrowIfLeftOut(name, path);
+            if (name[..colon] == Mod.Id && Mod.Authored.Pending.TryGetValue(name[(colon + 1)..], out var mine)) return Compile(mine, name[(colon + 1)..], path);
+            throw new BlockError(Block, path, $"no block \"{name[(colon + 1)..]}\" in mod {name[..colon]} (is it loaded before this one?)");
         }
+        if (Mod.TryHandle(name, out var h)) return h;
+        ThrowIfLeftOut(name, path);
+        var authored = Mod.Authored;
+        if (authored.Pending.TryGetValue(name, out var pending)) return Compile(pending, name, path);
         // a committed boot definition of the mod: in the game since the boot generation, before (and after) its runtime activation
         if (BootHandles.Find(authored.Id, name) is { } boot) return boot;
         throw new BlockError(Block, path, $"no block \"{name}\" in this mod; define it first, or say \"other-mod:{name}\"; there are: {string.Join(", ", Mod.Handles.Keys.Order())}");
+    }
+
+    /// <summary>A block of this mod's data files this one names, compiled now: what is wrong with it is why this one can't be.</summary>
+    public BlockHandle Compile(Func<BlockHandle> pending, string name, string path)
+    {
+        var authored = Mod.Authored;
+        if (!authored.Compiling.Add(name)) throw new BlockError(Block, path, $"\"{name}\" refers back to itself");
+        try { return pending(); }
+        catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
+        {
+            throw new BlockError(Block, path, $"needs \"{name}\", which does not compile: {e.Message}") { Needs = name };
+        }
+        finally { authored.Compiling.Remove(name); }
+    }
+
+    /// <summary>A name that is a left-out block's (bare, "mod:name", or an item's "mod.name"): what names it goes with it.</summary>
+    public void ThrowIfLeftOut(string name, string path)
+    {
+        var colon = name.IndexOf(':');
+        var (mod, local) = colon > 0 ? (name[..colon], name[(colon + 1)..])
+            : name.StartsWith(Mod.Id + ".", StringComparison.Ordinal) && !Mod.Authored.Broken.ContainsKey(name) ? (Mod.Id, name[(Mod.Id.Length + 1)..])
+            : (Mod.Id, name);
+        var ledger = mod == Mod.Id ? Mod.Authored : Blocks.AllMods.FirstOrDefault(m => m.Id == mod);
+        if (ledger == null || !ledger.Broken.TryGetValue(local, out var broken)) return;
+        var needs = mod == Mod.Id ? local : $"{mod}:{local}";
+        throw new BlockError(Block, path, $"needs \"{needs}\", which is left out: {broken.Why}") { Needs = needs };
     }
 }
 
@@ -137,7 +163,7 @@ internal static partial class Compiler
     /// <summary>The dmgMod that makes a level's power (with speedMod 1) this number, as the tooltip shows it.</summary>
     public static double DmgModFor(int power, int level) => GearMath.DmgModFor(power, level);
 
-    private static string Label<T>(string name) => $"{typeof(T).Name.Replace("Block", "").ToLowerInvariant()} {name}";
+    internal static string Label<T>(string name) => $"{typeof(T).Name.Replace("Block", "").ToLowerInvariant()} {name}";
 
     public static BlockHandle<T> Define<T>(ModBlocks mod, string name, T block) where T : class, IBlock
     {
@@ -147,6 +173,7 @@ internal static partial class Compiler
         if (KindApply.NameReserved(mod, name)) throw new BlockError(name, null, "the name belongs to a block kind's pending or applied plan");
         var (handle, low, label) = Lower(mod, name, block);
         low.Commit();
+        mod.Broken.TryRemove(name, out _);
         mod.Handles[name] = handle;
         mod.Lowered[name] = low.Json;
         mod.ReportDirty = true;
@@ -825,9 +852,27 @@ internal static partial class Compiler
         foreach (var (k, v) in add) into[k] = v?.DeepClone();
     }
 
-    /// <summary>A status's shield and controls (since 0.2.0-dev.32.37): a root is <c>move-speed: -1</c> in what it modifies (a stun roots too: a player has no hold
-    /// yet); a looping custom VFX, a shield, a stun, <c>invisible</c>, <c>shelter</c> or <c>breakOnAction</c> has its program signal Kiln when it starts and ends
-    /// (<see cref="StatusControls"/>), and a shield's OnAbsorb is a program of its own.</summary>
+    private static readonly Version OwnPlayerStunSince = new(1, 0, 0);
+
+    /// <summary>Whether a stun status also holds a player's actions: what <see cref="StatusBlock.StunPlayers"/> says, else
+    /// true in a mod made for mod API <see cref="OwnPlayerStunSince"/> or later (<c>ModContext.BuiltForApi</c>; not known
+    /// counts as before, which keeps the 0.x root-only behaviour and logs once).</summary>
+    private static bool StunPlayers(BlockContext ctx, Lowered low, StatusBlock s)
+    {
+        if (s.Controls != StatusControl.Stun) return false;
+        if (s.StunPlayers is { } said) return said;
+        var blocks = ctx.Mod;
+        var made = blocks.BootBuiltFor ?? NpcCompiler.ContextOf(blocks.Id)?.BuiltForApi;
+        if (made is { } v && v >= OwnPlayerStunSince) return true;
+        var text = $"block {ctx.Block}: stunPlayers: the mod is made for mod API {(made is null ? "(not known)" : made.ToString())}, before 1.0, so this stun only roots players as before 1.0. " +
+                   $"stunPlayers true enables full player stun, and so does a build for mod API {OwnPlayerStunSince}";
+        low.AfterCommit(() => BlocksBridge.Log(LogLevel.Info, $"blocks: {blocks.Id}: {text}"));
+        return false;
+    }
+
+    /// <summary>A status's shield and controls (since 0.2.0-dev.32.37): a root is <c>move-speed: -1</c> in what it modifies (a stun roots too, and since 1.0.0
+    /// also holds a player's actions when <see cref="StatusBlock.StunPlayers"/> applies); a looping custom VFX, a shield, a stun, <c>invisible</c>, <c>shelter</c>
+    /// or <c>breakOnAction</c> has its program signal Kiln when it starts and ends (<see cref="StatusControls"/>), and a shield's OnAbsorb is a program of its own.</summary>
     private static (StatusBlock Status, uint? Signal) StatusControlsOf(BlockContext ctx, Lowered low, string key, string name, StatusBlock s, Guid buff, StatusControls.Aura? aura)
     {
         if (!Enum.IsDefined(s.Controls)) throw new BlockError(ctx.Block, "controls", $"{s.Controls} is not a control: none, root or stun");
@@ -839,8 +884,9 @@ internal static partial class Compiler
             status = s with { Modifies = new Dictionary<Stat, double>(s.Modifies) { [Stat.MoveSpeed] = -1 } };
         }
         if (!Enum.IsDefined(s.StunImmune)) throw new BlockError(ctx.Block, "stunImmune", $"{s.StunImmune} is not one: none, boss or elite");
-        if (s.Controls != StatusControl.Stun && (s.StunImmune != StunImmunity.None || s.StunDiminish != null))
-            throw new BlockError(ctx.Block, s.StunDiminish != null ? "stunDiminish" : "stunImmune", "only a stun (controls: stun) has diminishing returns and immunity");
+        if (s.Controls != StatusControl.Stun && (s.StunImmune != StunImmunity.None || s.StunDiminish != null || s.StunPlayers != null))
+            throw new BlockError(ctx.Block, s.StunPlayers != null ? "stunPlayers" : s.StunDiminish != null ? "stunDiminish" : "stunImmune",
+                "only a stun (controls: stun) has diminishing returns, immunity and stunPlayers");
         if (s.StunDiminish is { } dr)
         {
             if (!(double.IsFinite(dr.Window) && dr.Window > 0)) throw new BlockError(ctx.Block, "stunDiminish.window", $"{dr.Window} must be more than 0 seconds");
@@ -872,10 +918,11 @@ internal static partial class Compiler
             }
         }
         var tag = StatusControls.TagOf(ctx.Mod.Id, key);
+        var stunPlayers = StunPlayers(ctx, low, s);
         // invisible, shelter, breakOnAction (0.2.0-dev.32.37): the same start and end signals; breakOnAction takes the buff off
         var spec = new StatusControls.Spec(ctx.Mod.Id, name, s.Absorbs?.Amount, types, onAbsorb, s.Controls == StatusControl.Stun, shieldColor)
         {
-            Aura = aura, Invisible = s.Invisible, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish,
+            Aura = aura, Invisible = s.Invisible, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish, StunPlayers = stunPlayers,
         };
         low.AfterCommit(() => StatusControls.Add(tag, spec));
         return (status, tag);

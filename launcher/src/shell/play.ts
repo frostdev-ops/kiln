@@ -19,7 +19,7 @@ import { kilnOldIn } from "../crucible/KilnOld";
 import type { GameInstall, KilnError, LaunchMode, StartTimeline } from "../api/commands";
 import { acceptStatus, invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline, type RuntimeChange } from "../api/hooks";
 import { runTask, toast } from "../ui";
-import { bootSnapshotBeforeOnce, cookBeforePlay, cookingNotice } from "./cook";
+import { bootSnapshotBeforeOnce, canceledWaiting, cookBeforePlay, cookingNotice } from "./cook";
 import { notifyLibraryChanged } from "./libraryChanged";
 import { notifyRuntimeRepair } from "./runtimeChange";
 import { activationBusy } from "../api/oneActivation";
@@ -34,7 +34,7 @@ import { t } from "../i18n";
 import { beforePlay as applyModUpdates } from "../modInstall";
 // the warning before Play
 import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
-import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning } from "./gameActive";
+import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning, onGameStopped } from "./gameActive";
 
 // A shared monotonic clock: changing the system clock while a start is pending cannot restart its grace period.
 const epoch = Date.now(), tick = performance.now();
@@ -87,6 +87,15 @@ function forgetLaunch(gameId: string, opts?: { ifEpoch?: number }): boolean {
   });
   return true;
 }
+
+/** The backend saw the game go (kiln://game "stopped"): the wait for its start is over. A game can close before any
+ *  render saw it running (at once: the status read for "started" already finds it gone), and then nothing else ended the
+ *  wait: "Starting", Play off, until two minutes after Play. A run this window did read (`since`) is left to the
+ *  control's own effect; the late stop of a run from before this Play never comes here (onGameStopped). */
+onGameStopped((gameId) => {
+  const { at, since } = useLaunchMemo.getState();
+  if (at[gameId] !== undefined && since[gameId] === undefined) forgetLaunch(gameId);
+});
 
 export interface PlayControl {
   game: GameInstall | null;
@@ -394,7 +403,7 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
  *  install (its receipt, its backup, its refusals: a running game, Steam updating, a folder that is not Kiln's). When it
  *  cannot, the start goes on with the Kiln the game has and says why. That Kiln may have to be downloaded first: it is
  *  the game's runtime change while it runs, so the Deck shows it as well, with its Cancel, which starts the game with the
- *  Kiln it has. An install that stopped halfway and could not put everything back (halfInstalled) leaves the game without a
+ *  Kiln it has (a Cancel while it still waits for a cook of the game ends the start instead). An install that stopped halfway and could not put everything back (halfInstalled) leaves the game without a
  *  whole Kiln: then the start ends, and the failure stays on Runtime; so it does when the next try is canceled or fails,
  *  until one goes through. Resolves true when it installed. */
 export async function switchBackFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
@@ -408,7 +417,7 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
   put(gameId, change);
   let half: KilnError | null = null;
   try {
-    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, back.to, {}); put(gameId, { ...change, taskId }); return taskId; }, {
+    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, back.to, {}, true); put(gameId, { ...change, taskId }); return taskId; }, {
       done: t("shell.play.kilnInstalled", { version: back.to }), detail: () => t("shell.play.switchBackDetail", { from: back.from }), quiet: true,
     });
     notifyInstall(r);
@@ -422,6 +431,7 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
       toast.error(half, t("shell.play.halfInstalled"));
       throw canceledStart();
     }
+    if (canceledWaiting(err)) throw canceledStart(); // canceled while it waited for a cook: nothing was tried, the start ends
     if (err.code === "canceled") toast.info(title); // the player's own Cancel: what it means for this start, not an error
     else toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, title);
     return false;
@@ -462,7 +472,7 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
   put(gameId, change);
   let half: KilnError | null = null;
   try {
-    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, version, { add: parts }); put(gameId, { ...change, taskId }); return taskId; }, {
+    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, version, { add: parts }, true); put(gameId, { ...change, taskId }); return taskId; }, {
       done: t("shell.play.partsAdded", { parts: names }), detail: () => t("shell.play.partsAddedDetail"), quiet: true,
     });
     notifyInstall(r);
@@ -484,7 +494,7 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
 /** What a start does before launch_play, by its mode: with the profile, its cook and then the boot game-data step
  *  (cook_run); a single start with another profile (`once`), only the boot game-data step for that profile's mods
  *  (boot_snapshot_run: it cooks nothing); vanilla and without mods, nothing. Resolves whatever happened: neither step
- *  stops a start. */
+ *  stops a start, except a Cancel while it waits for another cook of the game (it ends as a canceled start). */
 export async function beforeStart(gameId: string, req: api.LaunchRequest, qc?: QueryClient): Promise<void> {
   // what waited for the game goes in before anything reads its mods: a modpack's update, then mod updates
   if (req.mode === "profile") { await applyQueuedBeforePlay(gameId, qc); await applyModUpdates(gameId, qc); await cookBeforePlay(gameId, cookingNotice); }

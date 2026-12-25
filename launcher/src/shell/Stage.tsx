@@ -465,7 +465,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
         lastStill = "";
         // a focus event that never came (the window had focus before the page listened) must not leave the fire still
         if (!focused && document.hasFocus?.()) focused = true;
-        const away = i.game || !focused;
+        const away = i.game || !focused || app.hasAttribute("data-window-idle");
         const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
         const gap = moving || size !== lastSize ? 0 : away ? Infinity : i.play ? playMs : 110;
         if (gap === Infinity) {

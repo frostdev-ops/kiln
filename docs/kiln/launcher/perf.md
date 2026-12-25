@@ -50,7 +50,12 @@ and `libraryWebgl` show the fire on (their style numbers are the real signal; th
   the launch-options answer while `user.reg`, the Steam users and their `localconfig.vdf` are unchanged.
 - **Process lookups**: on Linux `proc::Finder` reads every process's `comm` and `cmdline` and the rest (state, exe, cwd)
   only for name matches. The watcher, once it found the game, checks only that pid (`proc::still_running`) every
-  second; the full scan runs only to see the game start or a pid end.
+  second. To see a game start it keeps a table of the processes (0.2.0-dev.33.31, `proc::Table`, one look a second for
+  all games): a look lists `/proc` and reads only new processes, for their first ten looks (one that is about to become
+  the game changes its name), and the names of the rest every tenth look; a pid that another process got since is a new
+  one (by the inode of its `/proc` folder). While a start through the launcher waits for its game every process is read
+  each look. A game started outside Kiln by a process older than ten seconds is seen up to ten seconds late. Everything
+  that protects files (install, cook, activation, saves) never asks the table: it scans afresh (`proc::find_game`).
 - **Polls** (`launcher/src/api/hooks.ts`): `usePoll(ms)` polls every `ms` while the window is focused and at most every
   30 s while it is not (the game in front); a hidden window does not poll. Focusing the window again restarts the timer
   at `ms`. Backend events (`kiln://game`, `kiln://last-server`) refresh at once either way. `launch_state` polls only

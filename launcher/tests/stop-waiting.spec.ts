@@ -6,7 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 type Mock = { __kilnMock: { stopGame: () => void; scriptStart: (o: unknown) => void; calls: () => string[]; emit: (n: string, p: unknown) => void;
-  planCommand: (cmd: string, plan: unknown) => void; openGate: (name: string) => void } };
+  planCommand: (cmd: string, plan: unknown) => void; openGate: (name: string) => void; gameRunning: () => boolean } };
 const mock = (page: Page) => ({
   script: (o: unknown) => page.evaluate((x) => (window as unknown as Mock).__kilnMock.scriptStart(x), o),
   stop: () => page.evaluate(() => (window as unknown as Mock).__kilnMock.stopGame()),
@@ -24,6 +24,21 @@ const bar = (page: Page) => page.getByRole("progressbar", { name: "Starting the 
 const mouth = (page: Page) => page.locator(".k-door");
 const stopWaiting = (page: Page) => page.getByRole("button", { name: "Stop waiting" });
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1);
+
+test("a game that closes before the window read it as running ends the wait by itself", async ({ page }) => {
+  await open(page);
+  await mouth(page).click();
+  // it starts and closes at once, before the window's next read of its status (the mock's IPC takes 30 ms): the window
+  // hears only that it has stopped. "Starting" stayed for two minutes after Play.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const m = (window as unknown as Mock).__kilnMock;
+    const t = setInterval(() => { if (!m.gameRunning()) return; clearInterval(t); m.stopGame(); done(); }, 1);
+  }));
+  await expect(page.locator(".k-head-state")).toHaveText("Stopped");
+  await expect(mouth(page)).toHaveAccessibleName(/^Play /);
+  await expect(mouth(page)).toBeEnabled();
+  await expect(stopWaiting(page)).toHaveCount(0);
+});
 
 test("Stop waiting: a Steam start that never comes gives Play back at once, and nothing brings the wait back", async ({ page }) => {
   test.setTimeout(60_000);

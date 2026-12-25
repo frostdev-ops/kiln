@@ -1687,6 +1687,52 @@ void npc_workshop_registry() {
     fake::recipe_rows = was_rows;
 }
 
+// A mod's own workshop (a recipe's "station": "workshop:<guid>" with "menu"): its open menu shows the lists of the workshop it
+// names, but not any more once its mod is unloaded, while another mod's stays as it is.
+void own_workshop_unloaded() {
+    std::printf("== crafting menu: a mod's own workshop, its mod unloaded while the menu is open\n");
+    constexpr uint32_t kFisher = 0xc4acc104;
+    static fake::Craft c{};
+    c.ws[0] = kFisher;
+    c.workshops.point_to(c.ws, 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&c);
+    uintptr_t app = reinterpret_cast<uintptr_t>(&cfg);
+    struct Restore {
+        uintptr_t was_ui_app = kc::N.ui_app;
+        bool was_on = kc::N.on, was_menu = kc::N.menu;
+        ~Restore() { kc::N.ui_app = was_ui_app, kc::N.on = was_on, kc::N.menu = was_menu; }
+    } restore;
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    kc::N.on = kc::N.menu = true;
+    const auto recipe = [](const char* guid, const char* workshop) {
+        return std::string(R"({"guid":")") + guid + R"(","name":"test.)" + guid + R"(","station":"workshop:)" + workshop +
+               R"(","menu":"0xc4acc104","inputs":[{"item":"Material_T1_Wood_Logs","count":1}],"outputs":[{"item":"Material_T1_Wood_Logs","count":1}]})";
+    };
+    const auto id_of = [](const char* workshop) {
+        uint8_t g[16];
+        kc::guid_parse(workshop, g);
+        return kc::fnv1a(g, 16);
+    };
+    const char *rec_a = "44444444-5555-4666-8777-888888888888", *ws_a = "11111111-2222-4333-8444-555555555555";
+    const char *rec_b = "88888888-9999-4aaa-8bbb-cccccccccccc", *ws_b = "22222222-3333-4444-8555-666666666666";
+    const uint32_t a = id_of(ws_a), b = id_of(ws_b);
+    const auto shown = [](uint32_t w) { return static_cast<uint32_t>(kc::shown_workshop(static_cast<int32_t>(w), false)); };
+    std::string report;
+    check(kc::nc_define(11, KILN_CONTENT_RECIPES, recipe(rec_a, ws_a), false, "test", &report) == KILN_OK, "mod A's recipe: " + report);
+    check(kc::nc_define(12, KILN_CONTENT_RECIPES, recipe(rec_b, ws_b), false, "test", &report) == KILN_OK, "mod B's recipe: " + report);
+    check(shown(a) == kFisher && shown(b) == kFisher, "both show the lists of the workshop they name");
+    uint8_t g[16];
+    kc::guid_parse(rec_a, g);
+    {
+        std::lock_guard lock(kc::store_mutex());
+        if (kc::DefPtr p = kc::find_def(KILN_CONTENT_RECIPES, g)) p->orphan = true;  // its mod is unloaded
+    }
+    check(shown(a) == a, "mod A is unloaded: its open menu doesn't turn into the Fisher's");
+    check(shown(b) == kFisher, "mod B's stays");
+    check(kc::nc_define(11, KILN_CONTENT_RECIPES, recipe(rec_a, ws_a), false, "test", &report) == KILN_OK && shown(a) == kFisher,
+          "mod A loaded again: as before: " + report);
+}
+
 }  // namespace
 
 int main() {
@@ -1702,6 +1748,7 @@ int main() {
     craft_tabs_far_apart();
     own_trees_far_apart();
     npc_workshop_registry();
+    own_workshop_unloaded();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -49,6 +49,21 @@ Sessions 3/4 actually observed EntityAttachment on client-world rider, and sessi
 was not explained by the bit census; do not conclude all carry components always arrive or never arrive.
 Real-player character save/restore of carries remains untested; synthetic player bodies do not prove it.
 
+### A rider's size after the ride (0.2.0-dev.33.31) [static]
+
+`server_entity_attachment` copies the target's whole transform, scale included, onto the rider's `CurrentTransform` in
+every step, and nothing gives the old scale back. A write of the old scale holds only once the `EntityAttachment` is
+gone from the rider: the removal is queued, so a write made right after asking to end the ride is copied over by the
+carry of the next steps. That is why a mod had to write it again until it held. Kiln writes it once the attachment
+service has verified the removal (`RiderSizes.cs`), with a tracked write of `CurrentTransform` under kiln.world's own
+name (declared in `world.cpp`'s `on_ready`). A point seat's `ServerSlotAttachment` writes scale 1 on the rider while the
+target's slot is read, so it too is given back.
+
+The size is not saved. A character file holds no component data ([players.md](players.md): `player_character` is
+appearance, level, XP, nodes, equipment and inventory) and a world file nothing about a character but `known_users`
+([characters.md](characters.md)), so a player is made from the template at each join, with the spawn record's identity
+scale. A server stop in the middle of a ride leaves nothing wrong behind. Not tried on a real server.
+
 ### What a player's game draws of it (0.2.0-dev.33.28) [static]
 
 - `client_entity_attachment` (flags 0x201; read `EntityAttachment`, write and other-read `RenderTransform`; the same contract

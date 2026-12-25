@@ -3879,7 +3879,9 @@ pub fn build(input: &ReportInput) -> Report {
             let _ = writeln!(pr, "Active:        kiln/profile.json is broken");
         }
     }
-    check_unlisted(&mut cx, install.as_ref(), dirs.as_ref(), profile.as_ref());
+    let found = found_in_game(install.as_ref(), dirs.as_ref(), profile.as_ref());
+    check_unlisted(&mut cx, install.as_ref(), profile.as_ref(), found.as_ref());
+    check_outside_mods(&mut cx, install.as_ref(), dirs.as_ref(), profile.as_ref(), found.as_ref());
     if let Some(d) = dirs.as_ref() {
         check_runtime_in_library(&mut cx, d);
     }
@@ -6731,13 +6733,28 @@ fn check_loaders_in_folder(cx: &mut Ctx, proxies: &[crate::engines::ProxySlot], 
     }
 }
 
-/// Mods in the game folder the active profile does not load (drop-ins switched off, an engine the profile manages):
-/// [`crate::found::scan`] over the game's profile.json, the same scan as the launcher's Game folder panel.
-fn check_unlisted(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&DataDirs>, profile: Option<&ProfileFile>) {
-    let (Some(p), Some(install)) = (profile, install) else { return };
+/// The mods in the game folder: [`crate::found::scan`] over the game's profile.json, the same scan as the launcher's
+/// Game folder panel. None without a game or a profile.json.
+fn found_in_game(install: Option<&GameInstall>, dirs: Option<&DataDirs>, profile: Option<&ProfileFile>) -> Option<crate::found::FoundReport> {
+    let (Some(p), Some(install)) = (profile, install) else { return None };
     // without the launcher's data folder (a server's report) no Library copy is known: the scan matches by id only
     let none = DataDirs::at(install.path.join(crate::paths::game::KILN).join(".no-launcher-data"));
-    let found = crate::found::scan(dirs.unwrap_or(&none), install, &profile_view(p));
+    Some(crate::found::scan(dirs.unwrap_or(&none), install, &profile_view(p)))
+}
+
+/// Mods that are on and change the game outside Kiln (crate::outside_mods): support sees them at once.
+fn check_outside_mods(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&DataDirs>, profile: Option<&ProfileFile>, found: Option<&crate::found::FoundReport>) {
+    let Some(install) = install else { return };
+    let names = crate::outside_mods::in_game(dirs, &install.path, profile, found);
+    if !names.is_empty() {
+        cx.find("outside-mods", Level::Warning, crate::outside_mods::text(&names));
+    }
+}
+
+/// Mods in the game folder the active profile does not load (drop-ins switched off, an engine the profile manages), of
+/// [`found_in_game`].
+fn check_unlisted(cx: &mut Ctx, install: Option<&GameInstall>, profile: Option<&ProfileFile>, found: Option<&crate::found::FoundReport>) {
+    let (Some(p), Some(install), Some(found)) = (profile, install, found) else { return };
     // Kiln not installed: the not-installed finding says what to do
     if !found.kiln_installed {
         return;

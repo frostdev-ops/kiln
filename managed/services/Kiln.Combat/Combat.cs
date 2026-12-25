@@ -24,7 +24,7 @@ public readonly record struct Health(int Current, int Max, bool Dead, bool HasAc
 }
 
 /// <summary>Options for <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>; a hit with a damage kind (<see cref="Combat.DamageOfKind"/>) takes only
-/// <see cref="Reaction"/> and <see cref="PushBack"/>.</summary>
+/// <see cref="Reaction"/>, <see cref="PushBack"/>, <see cref="Blockable"/> and <see cref="BlockFrom"/>.</summary>
 public sealed record DamageOptions
 {
     /// <summary>Options with every setting at its default.</summary>
@@ -49,6 +49,21 @@ public sealed record DamageOptions
     /// <summary>Treat the hit like one the engine produced: no synchronous <see cref="EntityHurtEvent"/>; it is held and
     /// reported in the next Pre like game hits (when anything subscribes to EntityHurtEvent).</summary>
     public bool AsGameHit { get; init; }
+
+    /// <summary>Whether a guard counts against a hit of a damage kind (<see cref="Combat.DamageOfKind"/>), since 0.2.0-dev.33.31.
+    /// The guard is the game's own: a player or creature that holds its guard towards where the blow comes from loses stamina
+    /// instead of health, as against an enemy's blow, and the answer says so (<see cref="HitResult.Blocked"/>).
+    /// <c>true</c>: the hit is a melee blow that a guard can block, from the attacker, or from <see cref="BlockFrom"/>.
+    /// <c>false</c>: no guard stops it. <c>null</c>, the default, leaves the hit as it was before: the game checks a guard against
+    /// the attacker for it too, and a hit the guard took is <see cref="HitState.Dropped"/>. A hit without a damage kind passes no
+    /// guard check: <c>true</c> is refused there.</summary>
+    public bool? Blockable { get; init; }
+
+    /// <summary>The place a blockable hit comes from, when that is not where the attacker stands (a tail coming over the head),
+    /// or when there is no attacker: the game takes the guard's direction and the push-back from it. The guard check looks only at
+    /// its direction from the target seen from above, so name a place to the side the blow comes from: one straight above has no
+    /// direction, and no guard counts. Only with <see cref="Blockable"/> true. Since 0.2.0-dev.33.31.</summary>
+    public WorldPosition? BlockFrom { get; init; }
 }
 
 /// <summary>Where a hit made by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>, <see cref="Combat.DamageOfKind"/> or
@@ -76,6 +91,18 @@ public enum HitState
 public sealed record HitResult(HitState State, EntityId Target, int Amount, int HealthBefore, int HealthAfter,
     bool KillingBlow, int Steps) : IKilnResult
 {
+    /// <summary>What the game says happened to a hit of a damage kind (<see cref="Combat.DamageOfKind"/>): the flags of its
+    /// <see cref="EntityDamagedEvent"/>, or <see cref="HitFlags.Blocked"/> alone for a hit the target's guard took, which changes no
+    /// health and has no such event. <see cref="HitFlags.None"/> for hits without a damage kind, kills and dropped hits.
+    /// Since 0.2.0-dev.33.31.</summary>
+    public HitFlags Flags { get; init; }
+
+    /// <summary>The target's guard took the hit (<see cref="HitFlags.Blocked"/>): it cost stamina and no health. Such a hit is
+    /// <see cref="HitState.Applied"/> when it asked for the guard (<see cref="DamageOptions.Blockable"/> true), else
+    /// <see cref="HitState.Dropped"/>, as before 33.31. A parry is no answer to a hit: in the game it is something a player does to
+    /// an attacker. Since 0.2.0-dev.33.31.</summary>
+    public bool Blocked => (Flags & HitFlags.Blocked) != 0;
+
     /// <summary>True when the engine applied the hit to the target (<see cref="HitState.Applied"/>).</summary>
     public bool Applied => State == HitState.Applied;
 
@@ -87,12 +114,13 @@ public sealed record HitResult(HitState State, EntityId Target, int Amount, int 
     {
         HitState.Applied => null,
         HitState.Pending => "pending: the engine has not concluded the hit yet",
+        _ when Blocked => "dropped: the target's guard took the hit",
         _ => "dropped: canceled by a handler, the target is invulnerable or gone, or the engine skipped it",
     };
     /// <summary>A short description for logs: the target, the health before and after, and how many steps it took; or the hit's state when it was not applied.</summary>
     public override string ToString() => Applied
-        ? $"hit {Target}: {HealthBefore} -> {HealthAfter}{(KillingBlow ? " (killing blow)" : "")} after {Steps} step(s)"
-        : $"hit {Target} {State}";
+        ? $"hit {Target}: {HealthBefore} -> {HealthAfter}{(Blocked ? " (blocked)" : "")}{(KillingBlow ? " (killing blow)" : "")} after {Steps} step(s)"
+        : $"hit {Target} {State}{(Blocked ? " (blocked)" : "")}";
 }
 
 /// <summary>Counters of kiln.combat (diagnostics).</summary>
@@ -350,6 +378,8 @@ public static unsafe partial class Combat
 
     private static Task<HitResult> Hit(EntityId target, int amount, EntityId attacker, DamageOptions o, bool kill)
     {
+        if (o.Blockable == true || o.BlockFrom is not null)
+            throw new ArgumentException("a guard is checked for the game's own hits only: Blockable and BlockFrom are for a hit with a damage kind (Combat.DamageOfKind)", "options");
         var t = CombatNative.Require(kill ? "Combat.Kill" : "Combat.Damage");
         Services.RequireTickThread(kill ? "Combat.Kill" : "Combat.Damage");
         EnsureListener();
@@ -405,6 +435,36 @@ public static unsafe partial class Combat
         }
         GemKilnHitObserver?.Invoke(id, target, attacker, o.Source, amount);
         return p.Source.Task;
+    }
+
+    /// <summary>The root of a blow no player gets. The game counts a killing blow on a resource node only from an id of its
+    /// player range, 1..1023, but a player's entity is (handle &amp; 0x3f) + 1, so 1..64 at most, and every other entity's
+    /// id starts at 1024: 65..1023 are nobody's, whatever a server's slot count and whoever joins meanwhile. The first of
+    /// them, because the game's own table of players (16 rows, read by that id without a bound in places a node's hit does
+    /// not reach) is nearest to it. Evidence: docs/re/combat.md "A creature's or nobody's blow".</summary>
+    internal static readonly EntityId NoPlayer = new(65);
+
+    /// <summary>(Kiln.Abilities: <c>Harvesting.HitWith</c>) One true-damage hit by a creature, or by nobody (None), handed
+    /// to the game's next hit conclusion as it is, without <see cref="Damage"/>'s health check: a resource node has no
+    /// Health before its first hit (the conclusion adds it from the node's Destructible). Its root is
+    /// <see cref="NoPlayer"/>, which mods never see: their events name the creature, or None. Null when it is queued, else
+    /// why not.</summary>
+    internal static string? RawHit(EntityId target, EntityId by, int amount)
+    {
+        var t = CombatNative.T;
+        if (t == null || Status is not { Hits: true }) return "kiln.combat cannot hit on this build or has no server world";
+        Services.RequireTickThread("Harvesting.HitWith");
+        EnsureListener();
+        CombatNative.DamageRequest req = default;
+        req.Size = (uint)sizeof(CombatNative.DamageRequest);
+        req.Target = target.Value;
+        req.Attacker = NoPlayer.Value;
+        req.Source = (by.IsNone ? NoPlayer : by).Value;
+        req.Amount = amount;
+        req.Flags = CombatNative.DamageAsGameHit;
+        ulong id = 0;
+        var rc = t->Damage(Services.CallerOwner, &req, &id);
+        return rc == CombatNative.Ok ? null : $"the hit was not sent: {CombatNative.Describe(rc)}";
     }
 
     /// <summary>State of a hit by its native id (diagnostics; <see cref="Damage(EntityId, int, EntityId, DamageOptions)"/> already reports it).</summary>
@@ -657,6 +717,7 @@ public static unsafe partial class Combat
             }
             HitBatch++;  // the native listener runs once each Pre, even for an empty batch
             CanceledHits.Clear();
+            ForgetOldBlows();
             if (count == 0 || stride == (uint)sizeof(CombatNative.Event))
             {
                 DispatchBatch(events, count);
@@ -696,6 +757,7 @@ public static unsafe partial class Combat
 
     private static void DispatchBatch(CombatNative.Event* events, uint count)
     {
+        NameWhoStruck(events, count);
         if (count > 0 && GemBatchPreDispatch is { } gemPre && GemHasPendingKilnHits?.Invoke() == true)
         {
             List<GemDamagedCandidate>? candidates = null;
@@ -709,8 +771,21 @@ public static unsafe partial class Combat
             }
             if (candidates is not null) gemPre(candidates);
         }
-        if (Volatile.Read(ref _typedCount) > 0) MatchTyped(events, count);
+        if (Volatile.Read(ref _typedCount) > 0) { ReadTyped(); MatchTyped(events, count); AnswerBlocked(); }
         for (uint i = 0; i < count; ++i) Dispatch(ref events[i]);
+    }
+
+    // A blow no player gets (RawHit) carries NoPlayer as its root: what reads these events sees the creature that struck,
+    // or None, and no owning player. Before anything else looks at them.
+    private static void NameWhoStruck(CombatNative.Event* events, uint count)
+    {
+        for (uint i = 0; i < count; ++i)
+        {
+            ref var e = ref events[i];
+            if (e.Attacker != NoPlayer.Value) continue;
+            if (e.Source == NoPlayer.Value) e.Source = 0;
+            e.Attacker = e.Source;
+        }
     }
 
     private static void Dispatch(ref CombatNative.Event e)
@@ -719,11 +794,13 @@ public static unsafe partial class Combat
         {
             case CombatNative.Hurt when Events.HasSubscribers<EntityHurtEvent>():
             {
-                var ev = Events.Post(new EntityHurtEvent(e));
+                var ev = Events.Post(new EntityHurtEvent(e) { IsRepeat = WasRefused(e.ImpactId, e.Target) });
                 e.Amount = ev.Amount;
                 e.Canceled = ev.Canceled ? (byte)1 : (byte)0;
                 (e.MaterialA, e.MaterialB) = (ev.MaterialA, ev.MaterialB);
                 if (ev.Canceled) CanceledHits.Add(e.Id);
+                // did not land: canceled, nothing left of it, or god mode (which drops it when it is applied)
+                NoteBlow(e.ImpactId, e.Target, ev.Canceled || ev.Amount == 0 || InGodMode(e.Target));
                 GemHurtObserver?.Invoke(ev);
                 break;
             }

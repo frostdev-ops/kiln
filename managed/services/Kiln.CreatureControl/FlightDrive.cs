@@ -310,6 +310,15 @@ public static unsafe partial class CreatureControl
             throw new ArgumentException("the flight attitude must be a finite quaternion of length 1", nameof(velocity));
         if (velocity.Pivot is { } point && !FiniteFlightVector(point))
             throw new ArgumentException("the pivot of a flight attitude must be finite", nameof(velocity));
+        if (velocity.Place is { } goal)
+        {
+            if (!double.IsFinite(goal.X) || !double.IsFinite(goal.Y) || !double.IsFinite(goal.Z))
+                throw new ArgumentException("the place of a flight order must be finite", nameof(velocity));
+            if (velocity.MetresPerSecond != Vector3.Zero)
+                throw new ArgumentException("a flight order with a place has no velocity of its own: MetresPerSecond must be zero", nameof(velocity));
+            if (velocity.MaxMetresPerSecond is { } speed && !(speed > 0))
+                throw new ArgumentException("the greatest speed of a flight order must be above zero", nameof(velocity));
+        }
         if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlightVelocity", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
         if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
@@ -332,6 +341,12 @@ public static unsafe partial class CreatureControl
                 request.Flags |= CreatureControlNative.VelocityHasPivot;
                 request.Pivot = pivot;
             }
+        }
+        if (velocity.Place is { } place)
+        {
+            request.Flags |= CreatureControlNative.VelocityHasPlace;
+            request.Place = new() { X = place.X, Y = place.Y, Z = place.Z };
+            request.MaxSpeed = velocity.MaxMetresPerSecond ?? 0;
         }
         var result = (uint)FlightResult.NotReady;  // an unwritten result is not a yes
         Check(table->DriveVelocity(OwnerOf(mod), &request, &result), "CreatureControl.DriveFlightVelocity");
@@ -657,6 +672,9 @@ public static unsafe partial class CreatureControl
             : null;
         var ground = r.Ground is 1 or 2 ? (FlightGround)r.Ground : FlightGround.Unknown;
         var attitude = new Quaternion(r.Attitude[0], r.Attitude[1], r.Attitude[2], r.Attitude[3]);
+        var ahead = (r.Flags & CreatureControlNative.ReadingHasAhead) != 0;
+        var turned = new Quaternion(r.AheadAttitude[0], r.AheadAttitude[1], r.AheadAttitude[2], r.AheadAttitude[3]);
+        var placed = (r.Flags & CreatureControlNative.ReadingHasPlace) != 0;
         return new FlightReading
         {
             Attitude = read && UnitRotation(attitude) ? attitude : null,  // four zeros: the service couldn't read it
@@ -677,6 +695,11 @@ public static unsafe partial class CreatureControl
             Body = (r.Flags & CreatureControlNative.ReadingHasBody) != 0 ? new FlightBody(r.Body.From, r.Body.To, r.Body.Radius) : null,
             Contact = (r.Flags & CreatureControlNative.ReadingHasContact) != 0 ? ConvertContact(in r.Contact) : null,
             Pivot = (r.Flags & CreatureControlNative.ReadingHasPivot) != 0 ? r.Pivot : null,
+            PositionAhead = ahead ? new WorldPosition(r.Ahead.X, r.Ahead.Y, r.Ahead.Z) : null,
+            AttitudeAhead = ahead && UnitRotation(turned) ? turned : null,
+            SecondsAhead = ahead ? r.AheadSeconds : 0,
+            Place = placed ? new WorldPosition(r.Place.X, r.Place.Y, r.Place.Z) : null,
+            MaxMetresPerSecond = placed && r.MaxSpeed > 0 ? r.MaxSpeed : null,
         };
     }
 

@@ -61,7 +61,16 @@ test("the addon as a profile native that an older Kiln set late is switched back
     const api = await import("/src/api/commands.ts");
     const p = await api.profileGet("ember-run");
     await api.profileSave({ ...p, late: ["shroudlink-client"] });
-    window.dispatchEvent(new Event("visibilitychange"));
+  });
+  // the window goes to the back and comes to the front again: the launcher's own read (api/hooks.ts useRefetchOnFocus);
+  // TanStack's, on "visibilitychange" alone, is switched off (main.tsx)
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hasFocus", { value: () => false, configurable: true });
+    window.dispatchEvent(new Event("blur"));
+  });
+  await page.evaluate(() => {
+    delete (document as unknown as { hasFocus?: unknown }).hasFocus;
+    window.dispatchEvent(new Event("focus"));
   });
   await expect.poll(gets).toBeGreaterThan(before + 1);
   const addon = row(page, "dinput8.dll");

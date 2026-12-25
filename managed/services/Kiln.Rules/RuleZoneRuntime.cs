@@ -15,16 +15,17 @@ internal static class RuleZoneRuntime
     private const int ReconcileEvery = 24;           // about once a second: owners, exemptions, kiln.gameplay's zones
     private const int BasesEvery = 48;               // altar zones follow their base about every two seconds
     private const int StepEvery = 6;                 // about four times a second: who stands where (the glider)
-    private const ulong RespawnHandledSteps = 24 * 20;  // a respawn's teleport moved by Kiln: its PlayerRespawnEvent within ~20 s
+    private const double RespawnHandledSeconds = 20;  // a respawn's teleport moved by Kiln: its PlayerRespawnEvent within this
     internal const double ReviveDistance = 6;        // alive again within this of where they fell: revived, not respawned
 
     private static RuleZoneCore? _core;
     private static IDisposable? _tick;
     private static bool _dirty, _refusals, _respawns;
     private static ulong _step;
+    private static double _seconds;  // how long the zones' tick has run (TickInfo.LimitSeconds)
     private static (EntityId Player, uint Zone, ulong Step) _lastRefusal;
     private static readonly Dictionary<EntityId, WorldPosition> Deaths = new();
-    private static readonly Dictionary<EntityId, ulong> Moved = new();
+    private static readonly Dictionary<EntityId, double> Moved = new();
 
     /// <summary>The rules now (tests, the lab); null before the first use.</summary>
     internal static RuleZoneCore? Core => _core;
@@ -77,7 +78,7 @@ internal static class RuleZoneRuntime
     /// <summary>Kiln.Rules' first service tick (RulesStartup), or the first RuleZones call: the row and the tick.</summary>
     internal static void Boot()
     {
-        _tick ??= ServiceTick.Add("kiln rule zones", static (in TickInfo t) => OnTick(t.Step));
+        _tick ??= ServiceTick.Add("kiln rule zones", static (in TickInfo t) => OnTick(t.Step, t.LimitSeconds));
         Report();
     }
 
@@ -122,9 +123,10 @@ internal static class RuleZoneRuntime
         return row;
     }
 
-    private static void OnTick(ulong step)
+    private static void OnTick(ulong step, double seconds)
     {
         _step = step;
+        _seconds += seconds;
         if (step % RowEvery == 3)
         {
             Report();
@@ -272,7 +274,7 @@ internal static class RuleZoneRuntime
         if (!Combat.TryGetHealth(e.Entity, out var h) || !h.Dead) return;
         var target = e.Target;
         if (_core.Respawn(PlayerOf(e.Entity), target) is not { } r) return;
-        Moved[e.Entity] = _step;
+        Moved[e.Entity] = _seconds;
         if (r.To is { } to) e.Target = to;
         Events.Post(new RuleZoneRefusedEvent
         {
@@ -285,7 +287,7 @@ internal static class RuleZoneRuntime
     private static void OnRespawned(PlayerRespawnEvent e)
     {
         if (_core is null) return;
-        var handled = Moved.Remove(e.Player, out var at) && _step - at <= RespawnHandledSteps;
+        var handled = Moved.Remove(e.Player, out var at) && _seconds - at <= RespawnHandledSeconds;
         var fell = Deaths.Remove(e.Player, out var d) ? d : (WorldPosition?)null;
         if (handled || (fell is { } f && f.DistanceTo(e.Position) < ReviveDistance)) return;
         var p = PlayerOf(e.Player);

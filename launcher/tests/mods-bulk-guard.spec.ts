@@ -38,6 +38,7 @@ async function more(page: Page) {
 const item = async (page: Page, name: string | RegExp) => (await more(page)).getByRole("menuitem", { name });
 
 test("All on and All off are in the More menu only, and the bar's actions stay on one line at any width", async ({ page }) => {
+  // 900: a window on a scaled display, where 1024 px do not fit (from 1024 px on, the next test says what stays)
   for (const width of [1360, 900]) {
     await page.setViewportSize({ width, height: 860 });
     await desktop(page);

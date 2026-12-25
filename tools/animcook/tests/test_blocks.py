@@ -488,6 +488,93 @@ class Blocks(unittest.TestCase):
         doc = R.load(self.mod / "assets" / "cook.json")
         self.assertEqual(doc["steps"], [], "a mod without blocks keeps its recipe as it is")
 
+    # ------------------------------------------------------------------------------------ the player's cook goes on without a block that fails
+
+    def cook_for_a_player(self, leave_out=True):
+        """A cook as the launcher asks for it (KILN_COOK_LEAVE_OUT) -> (the report, {"<kind> <name>": why} of assets/cooked/left-out.json)."""
+        with mock.patch.dict(os.environ, {B.LEAVE_OUT: "1" if leave_out else ""}):
+            rep = B.leaving_out(self.mod, lambda: R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True))
+        said = self.mod / "assets" / "cooked" / "left-out.json"
+        return rep, json.loads(said.read_text()) if said.is_file() else {}
+
+    def graphs(self):
+        return sorted(f.name[6:-4] for f in (self.mod / "assets" / "cooked").glob("graph_*.bin"))
+
+    def test_an_animation_that_names_no_clip_of_the_file_is_left_out_and_no_other(self):
+        small = {"clips": "models/golem.glb", "idle": "Idle"}
+        self.write({"format": 1, "animations": {"good": ANIM, "typo": dict(ANIM, walk="Wlak"), "also": small, "twin": dict(small, run="Wlak")}})
+        with self.assertRaises(R.RecipeError) as e:
+            self.cook_for_a_player(leave_out=False)  # an author's cook
+        self.assertIn("Wlak", str(e.exception))
+        self.assertFalse((self.mod / "assets" / "cooked").exists(), "nothing is written by a cook that fails")
+        rep, said = self.cook_for_a_player()
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual(self.graphs(), ["also", "good"])
+        self.assertEqual(sorted(said), ["animation twin", "animation typo"], "both play the clip that is not there")
+        self.assertIn("Wlak", said["animation typo"])
+        self.assertNotIn("typo", (self.mod / "assets" / "assets.json").read_text())
+
+    def test_a_block_that_cannot_be_read_as_written_is_left_out(self):
+        self.write({"format": 1, "animations": {"good": ANIM, "no-idle": {"clips": "models/golem.glb", "walk": "WalkF"}}})
+        rep, said = self.cook_for_a_player()
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual((self.graphs(), list(said)), (["good"], ["animation no-idle"]))
+        self.assertIn("idle", said["animation no-idle"])
+
+    def test_a_body_whose_model_cannot_be_read_is_left_out_with_its_skeleton(self):
+        (self.mod / "models" / "broken.glb").write_bytes(b"not a model")
+        self.write({"format": 1, "animations": {"good": ANIM}, "bodies": {"golem-body": BODY, "broken-body": {"model": "models/broken.glb"}}})
+        rep, said = self.cook_for_a_player()
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual(list(said), ["body broken-body"])
+        self.assertEqual(self.graphs(), ["good", "good.golem-body"])
+
+    def test_a_body_whose_slot_is_on_no_joint_is_left_out_and_its_animation_stays(self):
+        self.write({"format": 1, "animations": {"good": ANIM}, "bodies": {"golem-body": dict(BODY, slots={"handR": "no_such_joint"})}})
+        rep, said = self.cook_for_a_player()
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual((self.graphs(), list(said)), (["good"], ["body golem-body"]))
+
+    def test_all_graphs_that_fail_are_found_in_one_pass(self):
+        """A big mod's cook takes minutes: thirty bad graphs cost one more pass, not thirty."""
+        bad = {f"bad{i}": dict(ANIM, clips="models/golem.glb") for i in range(30)}
+        self.write({"format": 1, "animations": {"good": ANIM, **bad, "last": ANIM}})
+        passes, real = [], R.Run.graph_step
+
+        def graph_step(run, st):
+            if st["name"].startswith("bad"):
+                raise R.G.GraphError(f"the game has no layer {st['name']}")
+            return real(run, st)
+
+        def cook():
+            passes.append(1)
+            return R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+
+        with mock.patch.object(R.Run, "graph_step", graph_step), mock.patch.dict(os.environ, {B.LEAVE_OUT: "1"}):
+            rep = B.leaving_out(self.mod, cook)
+        self.assertTrue(rep["ok"], rep)
+        self.assertEqual((self.graphs(), len(passes)), (["good", "last"], 2))
+        said = json.loads((self.mod / "assets" / "cooked" / "left-out.json").read_text())
+        self.assertEqual(sorted(said), sorted(f"animation {n}" for n in bad))
+        self.assertIn("no layer bad7", said["animation bad7"])  # each with its own reason
+
+    def test_the_list_of_left_out_blocks_goes_with_the_fault(self):
+        self.write({"format": 1, "animations": {"good": ANIM, "typo": dict(ANIM, walk="Wlak")}})
+        self.assertEqual(list(self.cook_for_a_player()[1]), ["animation typo"])
+        self.write({"format": 1, "animations": {"good": ANIM, "typo": ANIM}})
+        B.whole(self.mod)  # what a cook that leaves nothing out does when it ended well
+        self.assertFalse((self.mod / "assets" / "cooked" / "left-out.json").exists())
+        with mock.patch.dict(os.environ, {B.LEAVE_OUT: "1"}):
+            self.cook_for_a_player()
+            (self.mod / "assets" / "cooked" / "left-out.json").write_text("{}")
+            B.whole(self.mod)
+            self.assertTrue((self.mod / "assets" / "cooked" / "left-out.json").exists(), "a player's cook starts in an empty folder")
+
+    def test_an_error_of_the_machine_leaves_nothing_out(self):
+        self.write({"format": 1, "animations": {"good": ANIM}})
+        with mock.patch.object(R.Run, "graph_step", side_effect=MemoryError("no memory")), self.assertRaises(MemoryError):
+            self.cook_for_a_player()
+
     def test_body_template_cooks_before_its_first_build_writes_a_manifest(self):
         template = ROOT.parents[1] / "templates" / "kiln-body"
         target = self.mod / "fresh-body"

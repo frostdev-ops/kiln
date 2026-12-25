@@ -10,7 +10,7 @@
 #include <sstream>
 
 #include "../shaders/kiln_vfx_params.h"
-#include "vfxcook.h"
+#include "prepare.h"
 
 namespace kvb {
 namespace {
@@ -50,6 +50,27 @@ uint64_t fnv64(const std::string& s) {
     for (unsigned char c : s) h = (h ^ c) * 0x100000001b3ull;
     return h;
 }
+
+struct Block {
+    VfxDef def;
+    uint64_t definition = 0;
+};
+
+// One mod as parsed (all mods are, before anything is built: their materials are built together).
+struct ModWork {
+    const ModInput* mod = nullptr;
+    size_t nth = 0;
+    bool twice = false;  // listed twice: ignored
+    Diagnostics diag;
+    std::vector<Block> blocks;
+    std::vector<MaterialBlock> material_blocks;
+    std::set<Guid> material_ids;
+    size_t first_material = 0;  // where its materials with maps are among all that are built
+};
+
+// A manifest rule (lint KL208 says it first): a new VFX or material has to be on every client that may see it.
+bool server_only(const ModInput& mod) { return mod.side == "server"; }
+bool missing_clients(const ModInput& mod) { return mod.side != "client" && mod.clients != "mod"; }
 
 struct Shared {
     std::set<std::string> blobs;  // content hash text
@@ -115,17 +136,6 @@ ojson parse_relaxed(const std::string& text) {
 
 bool safe_relative_path(const std::string& rel) { return safe_rel(rel); }
 
-// The cache name under which a full build binds one of a material's maps to the chain it made: from everything that makes that map's pixels
-// (the encoder, the definition text, the map's place, slot and format, and every input file of the material with the hash of its bytes, in
-// material_plan's order). A carry looks it up from this start's definition and this start's hashes of the files, so a record of the index
-// cannot point a material at chains another input made; the entry is a cache entry like a chain (its own checksum, rebuilt when wrong).
-std::string bind_key(const std::string& definition, size_t index, uint32_t slot, uint8_t format, const std::vector<std::pair<std::string, ContentHash>>& files) {
-    std::string s = std::string("kiln-vfx material map\n") + kEncoderVersion + "\n" + definition + "\n" + std::to_string(index) + " " + std::to_string(slot) + " " +
-                    std::to_string(format) + "\n";
-    for (const auto& [rel, hash] : files) s += rel + '\0' + content_hash_text(hash) + "\n";
-    return "bind-" + content_hash_text(content_hash(s.data(), s.size()));
-}
-
 CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) {
     CookResult out;
     out.game = opt.game;
@@ -171,29 +181,21 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     std::set<Guid> counted_meshes;
     bool said_no_grass = false;
 
-    size_t nth = 0;
+    std::deque<ModWork> parsed;
     for (const ModInput& mod : mods) {
-        ++nth;
+        ModWork& w = parsed.emplace_back();
+        w.mod = &mod;
+        w.nth = parsed.size();
         if (!seen_mods.insert(mod.id).second) {
-            out.warnings.push_back("mod " + mod.id + ": listed twice, the second is ignored");
+            w.twice = true;
             continue;
         }
-        Diagnostics diag;
-        struct Block {
-            VfxDef def;
-            uint64_t definition = 0;
-        };
-        std::vector<Block> blocks;
+        Diagnostics& diag = w.diag;
+        std::vector<Block>& blocks = w.blocks;
         std::set<std::string> names;
         std::set<Guid> ids;
-        struct MaterialBlock {
-            MaterialDef def;
-            uint64_t definition = 0;
-            std::string definition_text;
-        };
-        std::vector<MaterialBlock> material_blocks;
-        std::map<std::string, const MaterialDef*> material_named;
-        std::set<Guid> material_ids;
+        std::vector<MaterialBlock>& material_blocks = w.material_blocks;
+        std::set<Guid>& material_ids = w.material_ids;
         for (const auto& [file, text] : mod.documents) {
             const ojson doc = parse_relaxed(text);
             if (doc.is_discarded() || !doc.is_object()) {
@@ -262,6 +264,30 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             }
         }
         if (!blocks.empty() || !material_blocks.empty() || !diag.errors.empty()) ++out.mods_with_vfx;
+    }
+
+    // Every material that will be built, checked and built here, on several threads; the loop below takes them in this order. Not a
+    // transparent surface: it has no maps to make, and its tag follows from the order of that loop.
+    std::vector<MaterialWork> work;
+    for (ModWork& w : parsed) {
+        if (w.twice || server_only(*w.mod) || missing_clients(*w.mod)) continue;
+        w.first_material = work.size();
+        for (const MaterialBlock& b : w.material_blocks)
+            if (!is_surface(b.def)) work.push_back({w.mod, w.nth, &b});
+    }
+    std::vector<PreparedMaterial> prepared = prepare_materials(work, mods.size(), opt, read);
+
+    for (ModWork& w : parsed) {
+        const ModInput& mod = *w.mod;
+        if (w.twice) {
+            out.warnings.push_back("mod " + mod.id + ": listed twice, the second is ignored");
+            continue;
+        }
+        Diagnostics& diag = w.diag;
+        std::vector<Block>& blocks = w.blocks;
+        const std::vector<MaterialBlock>& material_blocks = w.material_blocks;
+        std::set<Guid>& material_ids = w.material_ids;
+        std::map<std::string, const MaterialDef*> material_named;
         for (const MaterialBlock& m : material_blocks) material_named[m.def.name] = &m.def;
         // Particle lookup for code or disabled materials follows boot admission. The normal build reports the errors.
         std::deque<MaterialDef> looked_up;
@@ -292,13 +318,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             finish();
             continue;
         }
-        // A manifest rule (lint KL208 says it first): a new VFX or material has to be on every client that may see it.
-        if (mod.side == "server") {
+        if (server_only(mod)) {
             diag.warnings.push_back(mod.id + ": side \"server\": clients never load this mod, so its " + std::to_string(blocks.size()) + " VFX block(s) and " + std::to_string(material_blocks.size()) + " material(s) are skipped");
             finish();
             continue;
         }
-        if (mod.side != "client" && mod.clients != "mod") {
+        if (missing_clients(mod)) {
             refuse_mod(mod.id, mod.id + ": a new VFX or material needs \"clients\": \"mod\" (it has \"" + mod.clients + "\"): players without the mod could be sent an effect their game aborts on");
             finish();
             continue;
@@ -393,12 +418,9 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                                             ": using the fallback sprite. A model learned in a world draws from the next start");
             }
 
-        // PNGs that materials and decals name, decoded once per mod.
+        // PNGs that decals name, decoded once per mod. A material's own are read in prepare.cpp.
         std::map<std::string, RawImage> decoded;
-        std::map<std::string, ContentHash> file_hash;  // the bytes of each file read, by the path a block names
-        std::vector<std::string>* reading = nullptr;   // the files the material being built reads (record_material)
         const ImageLoader load_image = [&](const std::string& rel, RawImage* image, std::string* why) {
-            if (reading) reading->push_back(rel);
             const auto got = decoded.find(rel);
             if (got != decoded.end()) {
                 *image = got->second;
@@ -413,7 +435,6 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 *why = "can't read it (" + *why + ")";
                 return false;
             }
-            if (opt.record_material) file_hash[rel] = content_hash(png.data(), png.size());
             std::string tex_warn;
             if (!decode_png(png, kMaxMaterialTextureHardSide, image, why, kMaxMaterialTextureSide, &tex_warn)) return false;
             if (!tex_warn.empty()) diag.warnings.push_back(mod.id + ": " + rel + ": " + tex_warn);
@@ -435,9 +456,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         };
         std::vector<DecalBuilt> built_decals;
         size_t built_n = 0;
-        const size_t built_total = blocks.size() + material_blocks.size();
+        const size_t built_total =  // the materials with maps have been counted while they were made
+            blocks.size() + static_cast<size_t>(std::count_if(material_blocks.begin(), material_blocks.end(), [](const MaterialBlock& m) { return is_surface(m.def); }));
         const auto say = [&](const char* kind, const std::string& name) {
-            if (opt.progress) opt.progress(mod.id, nth, mods.size(), kind, name, built_n, built_total);
+            if (opt.progress) opt.progress(mod.id, w.nth, mods.size(), kind, name, built_n, built_total);
             ++built_n;
         };
         for (Block& b : blocks) {
@@ -580,7 +602,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             uses_model_module |= std::any_of(b.def.particles.begin(), b.def.particles.end(), [](const ParticleDef& p) { return p.is_model(); });
             vfx_names.push_back(mod.id + ":" + b.def.name);
         }
-        // Materials: their textures are encoded here, and nothing is kept until the budget says yes.
+        // Materials: built above, and nothing is kept until the budget says yes.
         struct MaterialBuilt {
             BuiltMaterial built;
             std::vector<MaterialMap> maps;
@@ -590,88 +612,13 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             std::optional<SurfaceCase> surface;      // a transparent surface whose hook passed: linked once the mod is served
         };
         std::vector<MaterialBuilt> built_materials;
-        // A record of the boot build for this block, whose every file still has the recorded bytes (read and hashed here: an edited, missing
-        // or unreadable file is a miss, and the block is built from its textures as before).
-        const auto reusable = [&](const MaterialBlock& b) -> const MaterialRecord* {
-            if (!opt.known_material) return nullptr;
-            const MaterialRecord* r = opt.known_material(mod.id, b.def.name, b.definition);
-            if (!r || r->mod != mod.id || r->name != b.def.name || r->definition != b.definition) return nullptr;
-            for (const auto& [rel, hash] : r->files) {
-                Bytes png;
-                std::string ignored;
-                if (!safe_rel(rel) || !read(mod.dir + "/" + rel, &png, &ignored) || !(content_hash(png.data(), png.size()) == hash)) return nullptr;
-            }
-            return r;
-        };
-        // A carried record (an earlier start's index; a hint, never trusted): used only when it is exactly what this definition makes in this
-        // start (the files material_plan says it opens, in that order, each with the recorded bytes now; the maps material_plan says it makes,
-        // in that order, slot, name and format) and the texture cache holds every one of its chains. The maps are collected aside and handed
-        // over only when all of them came from the cache: anything less and nothing of the record is kept (the material builds in full, as
-        // without the index). Null: build in full (*note says why). Any failure here, out of memory included, is a miss.
-        const auto carried = [&](const MaterialBlock& b, std::vector<MaterialMap>* maps, std::string* note) -> const MaterialRecord* {
-            if (!opt.carried_material) return nullptr;
-            try {
-                const MaterialRecord* r = opt.carried_material(mod.id, b.def.name, b.definition_text);
-                if (!r) {
-                    *note = "not built at an earlier start (or its definition changed)";
-                    return nullptr;
-                }
-                if (r->mod != mod.id || r->name != b.def.name || r->definition_text != b.definition_text) {
-                    *note = "its record is for another definition";
-                    return nullptr;
-                }
-                const MaterialPlan plan = material_plan(b.def);
-                bool same = r->files.size() == plan.inputs.size() && r->maps.size() == plan.maps.size();
-                for (size_t i = 0; same && i < plan.inputs.size(); ++i) same = r->files[i].first == plan.inputs[i] && safe_rel(plan.inputs[i]);
-                for (size_t i = 0; same && i < plan.maps.size(); ++i)
-                    same = r->maps[i].slot == plan.maps[i].slot && r->maps[i].what == plan.maps[i].what && r->maps[i].format == plan.maps[i].format;
-                if (!same) {
-                    *note = "its record does not match what the definition reads and makes";
-                    return nullptr;
-                }
-                for (const auto& [rel, hash] : r->files) {
-                    Bytes png;
-                    std::string ignored;
-                    if (!read(mod.dir + "/" + rel, &png, &ignored)) {
-                        *note = rel + " cannot be read";
-                        return nullptr;
-                    }
-                    if (!(content_hash(png.data(), png.size()) == hash)) {
-                        *note = rel + " changed";
-                        return nullptr;
-                    }
-                }
-                std::vector<MaterialMap> got;
-                for (size_t i = 0; i < r->maps.size(); ++i) {
-                    const MaterialRecord::Map& rm = r->maps[i];
-                    // The record's key is only a claim: the binding a full build of these very inputs left in the cache must name it.
-                    // It is looked up under a name made from this start's definition and file bytes, never from the record.
-                    Bytes bound;
-                    if (!opt.cache.get || !opt.cache.get(bind_key(b.definition_text, i, plan.maps[i].slot, plan.maps[i].format, r->files), &bound) ||
-                        std::string(bound.begin(), bound.end()) != rm.key) {
-                        *note = "no build of these inputs made its " + rm.what + " map from what the record names";
-                        return nullptr;
-                    }
-                    MaterialMap map;
-                    if (!chain_from_cache(rm.key, rm.width, rm.height, rm.format, opt.cache, &map.chain)) {
-                        *note = "the texture cache no longer holds its " + rm.what + " map";
-                        return nullptr;
-                    }
-                    map.slot = plan.maps[i].slot;
-                    map.what = plan.maps[i].what;  // the plan's own, not the record's
-                    got.push_back(std::move(map));
-                }
-                *maps = std::move(got);
-                return r;
-            } catch (...) {
-                note->clear();  // nothing allocated on this path: the failure may be the allocator's (the note is then left out)
-                return nullptr;
-            }
-        };
-        for (const MaterialBlock& b : material_blocks) {
+        std::set<std::string> large;  // textures already warned about
+        size_t next_prepared = w.first_material;
+        for (size_t n = 0; n < material_blocks.size(); ++n) {
+            const MaterialBlock& b = material_blocks[n];
             MaterialBuilt m;
-            std::string field, why, note;
             if (is_surface(b.def)) {
+                std::string why;
                 // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. A shader that is off (mods' shaders turned
                 // off), missing, unreadable, outside the mod's folder, not SPIR-V or failing its checks leaves the material with the stock pattern in its
                 // tint, with a warning, as a particle falls back to Kiln's sprite (the owner's choice, 2026-12-20: "use the tinted grid and warn"). A path
@@ -734,78 +681,27 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 built_materials.push_back(std::move(m));
                 continue;
             }
-            const MaterialRecord* from_cache = opt.known_material ? nullptr : carried(b, &m.maps, &note);
-            if (!from_cache && opt.carried_material && !note.empty()) try {  // a note for the debug log: losing it costs nothing else
-                out.carry_notes.push_back(mod.id + ": material " + b.def.name + ": " + note);
+            PreparedMaterial& p = prepared[next_prepared++];
+            if (!p.carried && opt.carried_material && !p.note.empty()) try {  // a note for the debug log: losing it costs nothing else
+                out.carry_notes.push_back(mod.id + ": material " + b.def.name + ": " + p.note);
             } catch (...) {
             }
-            say(from_cache ? "material as the last start built it:" : "material", b.def.name);
-            if (from_cache) {
-                if (!build_material(b.def, mod.id, m.maps, &m.built, &why)) {
-                    diag.errors.push_back(b.def.where + ": " + why);
-                    continue;
-                }
-                ++out.materials_carried;
-                for (const MaterialMap& map : m.maps) m.reused_chains.push_back(content_hash(map.chain.data.data(), map.chain.data.size()));
-                if (opt.record_material) try {  // a record is a hint for later: losing it (out of memory) costs only that
-                    MaterialRecord rec = *from_cache;
-                    rec.guid = m.built.guid;
-                    rec.render_flags = m.built.render_flags;
-                    rec.block_flags = m.built.block_flags;
-                    rec.textures = static_cast<uint32_t>(m.maps.size());
-                    rec.chains = m.reused_chains;
-                    rec.definition = b.definition;  // the index keeps the text; define_json's records go by this hash
-                    opt.record_material(rec);       // its files and maps as carried
-                } catch (...) {
-                }
-            } else if (const MaterialRecord* r = reusable(b)) {
-                // the same definition and the same file bytes as a build already done: what material_maps and build_material gave then
-                m.reused = true;
-                m.built.guid = r->guid;
-                m.built.render_flags = r->render_flags;
-                m.built.block_flags = r->block_flags;
-                m.reused_chains = r->chains;
-                ++out.materials_reused;
-            } else {
-                std::vector<std::string> files;
-                reading = opt.record_material ? &files : nullptr;
-                const bool maps_ok = material_maps(b.def, load_image, opt.cache, &m.maps, &field, &why);
-                reading = nullptr;
-                if (!maps_ok) {
-                    diag.errors.push_back(b.def.where + "." + field + ": " + why);
-                    continue;
-                }
-                if (!build_material(b.def, mod.id, m.maps, &m.built, &why)) {
-                    diag.errors.push_back(b.def.where + ": " + why);
-                    continue;
-                }
-                ++out.materials_built;
-                for (const MaterialMap& map : m.maps) m.reused_chains.push_back(content_hash(map.chain.data.data(), map.chain.data.size()));
-                if (opt.record_material) try {
-                    MaterialRecord rec;
-                    rec.mod = mod.id;
-                    rec.name = b.def.name;
-                    rec.definition = b.definition;
-                    for (const std::string& rel : files)
-                        if (std::none_of(rec.files.begin(), rec.files.end(), [&](const auto& f) { return f.first == rel; })) rec.files.emplace_back(rel, file_hash.at(rel));
-                    rec.guid = m.built.guid;
-                    rec.render_flags = m.built.render_flags;
-                    rec.block_flags = m.built.block_flags;
-                    rec.textures = static_cast<uint32_t>(m.maps.size());
-                    rec.chains = m.reused_chains;
-                    rec.definition_text = b.definition_text;
-                    for (const MaterialMap& map : m.maps)
-                        rec.maps.push_back({map.slot, map.what, map.chain.width, map.chain.height, map.chain.format, map.chain.cache_key});
-                    // the binding of this build's inputs to each chain, beside the chains (see bind_key): what a later start's carry checks
-                    if (opt.cache.put)
-                        for (size_t i = 0; i < m.maps.size(); ++i)
-                            if (!m.maps[i].chain.cache_key.empty()) {
-                                const std::string& key = m.maps[i].chain.cache_key;
-                                opt.cache.put(bind_key(b.definition_text, i, m.maps[i].slot, m.maps[i].chain.format, rec.files), Bytes(key.begin(), key.end()));
-                            }
-                    opt.record_material(rec);
-                } catch (...) {
-                }
+            for (const LoadedImage& image : p.loaded)
+                if (std::max(image.w, image.h) > kMaxMaterialTextureSide && large.insert(image.rel).second)
+                    diag.warnings.push_back(mod.id + ": " + image.rel + " is " + std::to_string(image.w) + "x" + std::to_string(image.h) + " (above " +
+                                            std::to_string(kMaxMaterialTextureSide) + ": heavy on memory and cook time; using it anyway)");
+            if (!p.error.empty()) {
+                diag.errors.push_back(p.error);
+                continue;
+            }
+            m.built = std::move(p.built);
+            m.maps = std::move(p.maps);
+            m.reused_chains = std::move(p.chains);
+            m.reused = p.reused;
+            ++(p.carried ? out.materials_carried : p.reused ? out.materials_reused : out.materials_built);
+            if (p.record) try {  // a record is a hint for later: losing it (out of memory) costs only that
+                opt.record_material(*p.record);
+            } catch (...) {
             }
             if (!b.def.replaces) ++need.materials;  // a replacement takes the game material's own slot
             for (const ContentHash& chain : m.reused_chains) need.streamed_textures.insert(content_hash_text(chain));

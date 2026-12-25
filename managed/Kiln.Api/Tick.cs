@@ -37,6 +37,11 @@ public readonly struct TickInfo
 
     /// <summary>Wall time elapsed since the previous step.</summary>
     public TimeSpan WallDelta => TimeSpan.FromMilliseconds(WallDeltaMs);
+
+    /// <summary>The step's wall time for a limit Kiln means in seconds, at most 40 ms (a dedicated server's step). A server
+    /// makes 25 to 60 steps a second, so a step count is no time; one that is slower, or stood still, keeps the 25 steps for
+    /// each second the limit always had, so it is shorter for nobody (native: play_clock.h).</summary>
+    internal double LimitSeconds => Math.Clamp(WallDeltaMs, 0, 40) / 1000;
 }
 
 /// <summary>A handler of <see cref="TickEvents.Pre"/> or <see cref="TickEvents.Post"/>; it gets the step's

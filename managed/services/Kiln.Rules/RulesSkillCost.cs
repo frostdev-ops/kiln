@@ -90,9 +90,9 @@ internal static unsafe class RulesSkillCost
     private static readonly Dictionary<uint, (ulong Steam, string Key)> Owners = new();
     private static readonly Dictionary<uint, float> Factors = new();  // entity -> the factor last given
     // joined players whose saved record could not be read yet (a hosted world's data comes after its host joined): their
-    // join check keeps waiting while this retries every step, up to PendingSteps
-    private static readonly Dictionary<uint, (Player Player, string Key, int Steps)> Pending = new();
-    internal const int PendingSteps = 500;  // ~20 s; kiln.skills judges the tree after 10 s anyway
+    // join check keeps waiting while this retries every step, up to PendingSeconds
+    private static readonly Dictionary<uint, (Player Player, string Key, double Seconds)> Pending = new();
+    internal const double PendingSeconds = 20;  // kiln.skills judges the tree after 10 s anyway
     private static ulong _seq = ulong.MaxValue;
     private static bool _started;
     private static int _ticks;
@@ -150,7 +150,7 @@ internal static unsafe class RulesSkillCost
             Events.On<PlayerJoinedEvent>(e => Joined(e.Player));
             Events.On<PlayerLeftEvent>(e => Left(e.Player));
             Events.On<WorldSavingEvent>(e => Saving(e));
-            ServiceTick.Add("kiln rules skill cost", static (in TickInfo _) => Tick());
+            ServiceTick.Add("kiln rules skill cost", static (in TickInfo t) => Tick(t.LimitSeconds));
             // every player's join check waits for their record (Joined), a step or two: without it, a tree taken under a
             // factor would be judged at the game's prices before the record is in, and the game resets it whole
             T->CostWait(1);
@@ -349,9 +349,9 @@ internal static unsafe class RulesSkillCost
     }
 
     // Every ~1 s: the records that changed are saved (an unlock, an unlearn, a respec).
-    private static void Tick()
+    private static void Tick(double seconds)
     {
-        if (Pending.Count > 0) RetryPending();
+        if (Pending.Count > 0) RetryPending(seconds);
         if (++_ticks % 25 != 0) return;
         var t = T;
         if (t == null) return;
@@ -361,16 +361,16 @@ internal static unsafe class RulesSkillCost
         SaveAll();
     }
 
-    private static void RetryPending()
+    private static void RetryPending(double seconds)
     {
-        KeyValuePair<uint, (Player Player, string Key, int Steps)>[] pending;
+        KeyValuePair<uint, (Player Player, string Key, double Seconds)>[] pending;
         lock (Gate) pending = Pending.ToArray();
-        foreach (var (entity, (p, key, steps)) in pending)
+        foreach (var (entity, (p, key, waited)) in pending)
         {
-            var last = steps + 1 >= PendingSteps;
+            var last = waited + seconds >= PendingSeconds;
             if (!TryLoad(p, key, last, out var rows))
             {
-                lock (Gate) Pending[entity] = (p, key, steps + 1);
+                lock (Gate) Pending[entity] = (p, key, waited + seconds);
                 continue;
             }
             lock (Gate) Pending.Remove(entity);

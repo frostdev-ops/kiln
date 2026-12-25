@@ -61,13 +61,13 @@ pub fn import_shipped(app: &AppHandle) {
     }
     // a game status made before the shipped runtime was known or copied in said "nothing to update": after a launcher
     // update the "Updated to" notice and Play's note waited for the next poll, which an unfocused window never sends.
-    // Fresh game statuses go out now, and the update status with the shipped runtime's version (the only one the window
-    // installs by itself after an update).
+    // Fresh game statuses go out now for the games already looked at (the others are computed with it when asked), and the
+    // update status with the shipped runtime's version (the only one the window installs by itself after an update).
     crate::state::forget_install_states();
     let app = app.clone();
     std::thread::spawn(move || {
         let games = dirs().and_then(|d| kiln_manage::game::known(&d)).unwrap_or_default();
-        for g in games {
+        for g in crate::state::looked_at(games) {
             crate::watch::emit_status(&app, &g.id);
         }
         #[cfg(feature = "self-update")]
@@ -288,8 +288,12 @@ fn ready_for_with(d: &DataDirs, g: &GameInstall, p: &mut dyn Progress, get: impl
     Ok(b)
 }
 
+/// Installs a runtime of the launcher's data folder. `for_start`: a start needs it before its cook (shell/play.ts: a
+/// part a mod needs, the launcher's own Kiln after a test build), so it waits for a cook of the game that runs
+/// (`commands::cook::turn_of`) instead of being refused after [`LOCK_WAIT`], and no "Cook again" gets between it and
+/// the start. An install the player asks for by itself does not wait.
 #[tauri::command]
-pub async fn runtime_install(app: AppHandle, game_id: String, version: String, options: InstallOptions) -> Result<TaskId, Error> {
+pub async fn runtime_install(app: AppHandle, game_id: String, version: String, options: InstallOptions, for_start: Option<bool>) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let (b, manifest) = blocking({ let v = version.clone(); move || crate::pair::find(&dirs()?, &v) }).await?;
     // parts this side cannot take fail now, before the download and the bundle's verify (a minute's work on a slow
@@ -302,6 +306,8 @@ pub async fn runtime_install(app: AppHandle, game_id: String, version: String, o
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_install", title, move |p| {
         let d = dirs()?;
+        // held until the install is done, the download of a runtime that is not here yet included
+        let _turn = if for_start == Some(true) { Some(super::cook::turn_of(&g, p)?) } else { None };
         let b = ready_for(&d, &g, &version, p)?;
         let p = &mut b.rest(p);
         let mut options = b.options(options);

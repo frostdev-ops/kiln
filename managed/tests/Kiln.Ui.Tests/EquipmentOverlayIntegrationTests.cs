@@ -259,7 +259,7 @@ public sealed unsafe partial class EquipmentOverlayIntegrationTests : IStorageMi
     }
     private void PointAt(UiRect r) => (_x, _y) = (r.X + r.Width / 2, r.Y + r.Height / 2);
 
-    private EquipmentLayout ProbeLayout() => EquipmentLayout.Create(_ui.Width, _ui.Height, NavigationHeader.Bottom,
+    private EquipmentPageLayout ProbeLayout() => EquipmentPageLayout.Create(_ui.Width, _ui.Height, NavigationHeader.Bottom,
         _ui.Scale, NavigationHeader.BodyFont(_ui), 1, _sheet.Slots.Length, _sheet.Pack.Length);
 
 

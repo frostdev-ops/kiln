@@ -120,7 +120,7 @@ internal sealed partial class EquipmentView
     private static UiRect End(UiRect r, int index)
         => new(r.X + r.Width - index * r.Height, r.Y, r.Height, r.Height);
 
-    internal Hit Target(EquipmentLayout l, System.Numerics.Vector2? p)
+    internal Hit Target(EquipmentPageLayout l, System.Numerics.Vector2? p)
     {
         if (Inside(l.Action, p)) return new(Zone.Action);
         float fw = l.Footer.Width / (_groups > 1 ? 4 : 3);
@@ -157,20 +157,20 @@ internal sealed partial class EquipmentView
         if (sheet.Slots.Length == 0) return;
         bool changed = Bind(sheet);
         float font = NavigationHeader.BodyFont(ui);
-        var l = EquipmentLayout.Create(ui.Width, ui.Height, NavigationHeader.Bottom, ui.Scale, font, GroupSize, sheet.Slots.Length, sheet.Pack.Length);
+        var l = EquipmentPageLayout.Create(ui.Width, ui.Height, NavigationHeader.Bottom, ui.Scale, font, GroupSize, sheet.Slots.Length, sheet.Pack.Length);
         if (!l.Valid) throw new InvalidOperationException("Cannot fit equipment at this scale");
         bool enabled = MoveStatus(sheet).Enabled;
         Reveal(l);
         var hit = Target(l, pad ? null : ui.Pointer);
         Input(ui, l, hit, pad, active && !changed, enabled, canAct);
-        l = EquipmentLayout.Create(ui.Width, ui.Height, NavigationHeader.Bottom, ui.Scale, font, GroupSize, sheet.Slots.Length, sheet.Pack.Length);
+        l = EquipmentPageLayout.Create(ui.Width, ui.Height, NavigationHeader.Bottom, ui.Scale, font, GroupSize, sheet.Slots.Length, sheet.Pack.Length);
         if (!l.Valid) throw new InvalidOperationException("Cannot fit this group");
         Reveal(l);
         var latest = MoveStatus(sheet);
         Paint(ui, l, font, pad, latest.Enabled, latest.Message);
     }
 
-    internal void Paint(UiDraw ui, EquipmentLayout l, float f, bool pad, bool writable, string message)
+    internal void Paint(UiDraw ui, EquipmentPageLayout l, float f, bool pad, bool writable, string message)
     {
         var sheet = _sheet!;
         Reveal(l);
@@ -316,7 +316,7 @@ internal sealed partial class EquipmentView
         }
     }
 
-    private void Details(UiDraw ui, EquipmentLayout l, float f, ExtraEquipmentSlotView slot, Hit hit, bool pad, bool writable, string note)
+    private void Details(UiDraw ui, EquipmentPageLayout l, float f, ExtraEquipmentSlotView slot, Hit hit, bool pad, bool writable, string note)
     {
         var choice = Choice;
         var item = choice < 0 ? slot.Item : _sheet!.Pack[choice].Item;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder playerState (scoped action holds in the game's input producer and consumers)
-// gate: raw-function checked playerHolds mid-sites use live program frames and paired Build*Next instruction pointers to skip held actions
+// gate: raw-function checked playerHolds mid-sites use live program frames, skip targets, and slot helpers to gate and cut held actions
 #include <windows.h>
 
 #include <atomic>
@@ -15,6 +15,7 @@
 #include "action_holds.h"
 #include "action_holds_link.h"
 #include "action_holds_state.h"
+#include "game_functions/content.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_hook.hpp"
 #include "player_input.h"
@@ -28,7 +29,13 @@ namespace kiln::actionholds {
 namespace {
 
 static_assert(Move == KILN_PLAYER_HOLD_MOVEMENT && Glide == KILN_PLAYER_HOLD_GLIDER &&
-              Dodge == KILN_PLAYER_HOLD_DODGE && Build == KILN_PLAYER_HOLD_BUILDING);
+              Dodge == KILN_PLAYER_HOLD_DODGE && Build == KILN_PLAYER_HOLD_BUILDING &&
+              Attack == KILN_PLAYER_HOLD_ATTACK && Cast == KILN_PLAYER_HOLD_CAST &&
+              Block == KILN_PLAYER_HOLD_BLOCK && UseItem == KILN_PLAYER_HOLD_USE_ITEM &&
+              All == KILN_PLAYER_HOLD_ALL);
+
+using SlotGetFn = void*(__fastcall*)(void* slot);
+using CancelActionFn = void(__fastcall*)(void* actor_input);
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -38,15 +45,23 @@ const KilnWorldApi* g_world = nullptr;
 const KilnPlayersApi* g_players = nullptr;
 int64_t g_storage_kind = -1, g_world_storage = -1;
 uint32_t g_installed = 0;
+bool g_cut_installed = false;
 const char* g_setup_reason = "player hold gates are not initialized";
+
 MidHook2 g_frame, g_movement, g_glider;
 enum BuildingProgram { Blueprint, Prop, Dismantle, Undo, BuildingPrograms };
 MidHook2 g_building[BuildingPrograms];
 uintptr_t g_building_next[BuildingPrograms]{};
 
+MidHook2 g_ranged, g_consumable, g_weapon, g_special_ability, g_action_cut;
+uintptr_t g_consumable_skip = 0, g_weapon_skip = 0, g_special_ability_skip = 0;
+SlotGetFn g_actor_slot_get = nullptr;
+SlotGetFn g_actor_input_write = nullptr;
+CancelActionFn g_cancel_action = nullptr;
+
 std::mutex g_mutex;
 Holds g_holds;
-std::atomic<bool> g_active{false}; // any hold or key waiting for a physical release
+std::atomic<bool> g_active{false};  // any hold or key waiting for a physical release
 std::atomic<bool> g_server_active{false};
 std::atomic<KilnPlayerHoldsPeer> g_peer_mask{nullptr};
 std::atomic<KilnOwner> g_bridge{0};
@@ -58,6 +73,9 @@ std::array<Confirmation, kPlayers> g_confirmed;
 struct Keys {
     PlayerKey player;
     InputRearm input;
+    uint64_t last_raw = 0;
+    uint8_t last_ranged = RangedWeaponIds::Unknown;
+    bool block_blocked = false;
 };
 std::array<std::array<Keys, kPlayers>, KILN_WORLD_KINDS> g_keys;
 uint32_t g_rearming = 0;
@@ -67,8 +85,19 @@ struct FrameLayout {
     size_t digital_input = 0, logical_states = 0;
     size_t cursor_slot = 0, building_item = 0, dismantle_method = 0;
     uint8_t no_dismantle = 0;
-    uint64_t move = 0, glide = 0, dodge = 0, edges = 0;
+    uint64_t move = 0, glide = 0, dodge = 0, block = 0, edges = 0;
     uint64_t building = 0, building_primary = 0, building_context = 0;
+
+    // 1.0 extended gates (Attack, Cast, Block, UseItem, Cut)
+    size_t pcas_ctx = 0, pcas_consumed = 0, pcas_actor = 0, pcas_actor_input = 0, pcas_item_reg = 0;
+    size_t actor_pb_state = 0, actor_trigger_type = 0, actor_used_item = 0;
+    size_t item_slot = 0, weapon_type = 0;
+    bool has_ranged_layout = false;
+    bool has_item_slot = false;
+    bool has_actor_layout = false;
+    EquipmentSlotIds equip_ids{};
+    RangedWeaponIds ranged_ids{};
+    ActionTriggerIds trigger_ids{};
 };
 FrameLayout g_layout;
 
@@ -81,7 +110,7 @@ template <class T> const T* service(const char* name, uint32_t version, size_t n
 
 bool layout_constant(const char* name, size_t& offset) {
     int64_t value = -1;
-    if (g_api->constant(str(name), &value) != KILN_OK || value < 0 || value > 4096) return false;
+    if (g_api->constant(str(name), &value) != KILN_OK || value < 0 || value > 8192) return false;
     offset = static_cast<size_t>(value);
     return true;
 }
@@ -111,15 +140,26 @@ bool field(const KilnTypesApi& types, const KilnType* type, std::string_view nam
     return false;
 }
 
+bool nested_offset(const KilnTypesApi& types, const char* root, std::initializer_list<const char*> path,
+                   size_t& offset, size_t bytes, const KilnType** out_type = nullptr) {
+    const KilnType* cur = types.type_by_name(str(root));
+    size_t total = 0;
+    KilnTypeInfo last{};
+    for (const char* seg : path) {
+        KilnTypeField f{};
+        if (!field(types, cur, seg, f, last)) return false;
+        total += f.offset;
+        cur = f.type;
+    }
+    if (last.type_size != bytes) return false;
+    if (out_type) *out_type = cur;
+    offset = total;
+    return true;
+}
+
 bool input_offset(const KilnTypesApi& types, const char* root, const char* group, const char* name, size_t& offset,
                   size_t bytes, const KilnType** out_type = nullptr) {
-    KilnTypeField outer{}, inner{};
-    KilnTypeInfo group_type{}, bits_type{};
-    if (!field(types, types.type_by_name(str(root)), group, outer, group_type) ||
-        !field(types, outer.type, name, inner, bits_type) || bits_type.type_size != bytes) return false;
-    if (out_type) *out_type = inner.type;
-    offset = static_cast<size_t>(outer.offset + inner.offset);
-    return true;
+    return nested_offset(types, root, {group, name}, offset, bytes, out_type);
 }
 
 bool enum_value(const KilnTypesApi& types, const KilnType* type, uint32_t count, std::string_view lookup, int64_t& value) {
@@ -129,6 +169,80 @@ bool enum_value(const KilnTypesApi& types, const KilnType* type, uint32_t count,
             std::string_view(name.ptr, name.len) == lookup) return true;
     }
     return false;
+}
+
+template <class Int>
+bool enum_entry(const KilnTypesApi& types, const KilnType* type, uint32_t count, const char* name, Int& out) {
+    int64_t v = -1;
+    if (!enum_value(types, type, count, name, v) || v < 0 || v > int64_t{static_cast<Int>(~Int{0})}) return false;
+    out = static_cast<Int>(v);
+    return true;
+}
+
+bool bind_extended_layout(const KilnTypesApi& types, FrameLayout& layout) {
+    // RangedWeapon layout (Bow / Staff / Wand state machine)
+    KilnTypeField wt_field{};
+    KilnTypeInfo wt_info{}, state_info{};
+    const auto* state_type = types.type_by_name(str("keen::ranged_weapon::State"));
+    if (field(types, types.type_by_name(str("keen::ranged_weapon::WeaponParameters")), "weaponType", wt_field, wt_info) &&
+        wt_info.kind == KILN_TYPE_ENUM && wt_info.type_size == sizeof(uint8_t) &&
+        type_info(types, state_type, state_info) && state_info.kind == KILN_TYPE_ENUM &&
+        state_info.type_size == sizeof(uint8_t) &&
+        enum_entry(types, wt_field.type, wt_info.field_count, "Bow", layout.ranged_ids.bow) &&
+        enum_entry(types, wt_field.type, wt_info.field_count, "Staff", layout.ranged_ids.staff) &&
+        enum_entry(types, wt_field.type, wt_info.field_count, "Wand", layout.ranged_ids.wand) &&
+        enum_entry(types, state_type, state_info.field_count, "Holster", layout.ranged_ids.state_holster) &&
+        enum_entry(types, state_type, state_info.field_count, "Aim", layout.ranged_ids.state_aim) &&
+        enum_entry(types, state_type, state_info.field_count, "AimAndCharge", layout.ranged_ids.state_aim_and_charge) &&
+        enum_entry(types, state_type, state_info.field_count, "Fire", layout.ranged_ids.state_fire) &&
+        enum_entry(types, state_type, state_info.field_count, "FireEaseOut", layout.ranged_ids.state_fire_ease_out)) {
+        layout.weapon_type = wt_field.offset;
+        layout.has_ranged_layout = true;
+    }
+
+    // ItemInfo.equipment.slot + keen::EquipmentSlotType
+    const KilnType* slot_type = nullptr;
+    KilnTypeInfo slot_info{};
+    if (input_offset(types, "keen::ItemInfo", "equipment", "slot", layout.item_slot, sizeof(uint8_t), &slot_type) &&
+        type_info(types, slot_type, slot_info) && slot_info.kind == KILN_TYPE_ENUM &&
+        slot_info.type_size == sizeof(uint8_t) &&
+        enum_entry(types, slot_type, slot_info.field_count, "Invalid", layout.equip_ids.invalid) &&
+        enum_entry(types, slot_type, slot_info.field_count, "MeleeWeapon", layout.equip_ids.melee_weapon) &&
+        enum_entry(types, slot_type, slot_info.field_count, "Tool", layout.equip_ids.tool) &&
+        enum_entry(types, slot_type, slot_info.field_count, "BuildTool", layout.equip_ids.build_tool) &&
+        enum_entry(types, slot_type, slot_info.field_count, "MidRangeWeapon", layout.equip_ids.mid_range_weapon) &&
+        enum_entry(types, slot_type, slot_info.field_count, "RangeWeapon", layout.equip_ids.range_weapon) &&
+        enum_entry(types, slot_type, slot_info.field_count, "Spell", layout.equip_ids.spell) &&
+        enum_entry(types, slot_type, slot_info.field_count, "Consumable", layout.equip_ids.consumable)) {
+        layout.has_item_slot = true;
+    }
+
+    // Actor.currentAction layout (for Cut & Block LetFinish)
+    const KilnType* trig_type = nullptr;
+    KilnTypeInfo trig_info{};
+    if (nested_offset(types, "keen::ecs::Actor", {"currentAction", "playbackContext", "state"}, layout.actor_pb_state,
+                      sizeof(uint8_t)) &&
+        nested_offset(types, "keen::ecs::Actor", {"currentAction", "triggerContext", "triggerType"},
+                      layout.actor_trigger_type, sizeof(uint16_t), &trig_type) &&
+        nested_offset(types, "keen::ecs::Actor", {"currentAction", "triggerContext", "usedItem", "itemId"},
+                      layout.actor_used_item, sizeof(uint32_t)) &&
+        type_info(types, trig_type, trig_info) && trig_info.kind == KILN_TYPE_ENUM &&
+        trig_info.type_size == sizeof(uint16_t) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Primary", layout.trigger_ids.primary) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Primary_Tap", layout.trigger_ids.primary_tap) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Primary_Hold", layout.trigger_ids.primary_hold) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Heavy", layout.trigger_ids.heavy) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Secondary", layout.trigger_ids.secondary) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Tool", layout.trigger_ids.tool) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Evade", layout.trigger_ids.evade) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Block", layout.trigger_ids.block) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Parry", layout.trigger_ids.parry) &&
+        enum_entry(types, trig_type, trig_info.field_count, "Glider", layout.trigger_ids.glider) &&
+        enum_entry(types, trig_type, trig_info.field_count, "SpecialAbility", layout.trigger_ids.special_ability)) {
+        layout.has_actor_layout = true;
+    }
+
+    return true;
 }
 
 bool bind_frame_layout(FrameLayout& layout) {
@@ -169,7 +283,9 @@ bool bind_frame_layout(FrameLayout& layout) {
     }
     layout.dodge = bit("Evade");
     if (layout.dodge & (layout.move | layout.glide)) layout.dodge = 0;
-    layout.edges = jump | layout.glide | layout.dodge;
+    layout.block = bit("Block");
+    if (layout.block & (layout.move | layout.glide | layout.dodge)) layout.block = 0;
+    layout.edges = jump | layout.glide | layout.dodge | layout.block;
     KilnTypeField method{};
     KilnTypeInfo method_type{};
     int64_t none = -1;
@@ -193,6 +309,7 @@ bool bind_frame_layout(FrameLayout& layout) {
             layout.edges |= layout.building | layout.building_primary | layout.building_context;
         }
     }
+    bind_extended_layout(*types, layout);
     return true;
 }
 
@@ -252,15 +369,19 @@ uint32_t mask(const ProgramPlayer& p) {
     return p.key.connection ? g_holds.mask(p.key) : g_projection.mask(p.key.world, p.key.entity, g_client_link);
 }
 
+uint32_t cut_mask(const ProgramPlayer& p) {
+    return p.key.connection ? g_holds.cut_mask(p.key) : g_projection.cut_mask(p.key.world, p.key.entity, g_client_link);
+}
+
 template <class T> T read(uintptr_t p) {
     T value;
     std::memcpy(&value, reinterpret_cast<const void*>(p), sizeof value);
     return value;
 }
 
-uint64_t suppressed_inputs(uint32_t actions, uintptr_t cursor) {
+uint64_t suppressed_inputs(uint32_t actions, uintptr_t cursor, bool suppress_block) {
     uint64_t result = ((actions & Move) ? g_layout.move : 0) | ((actions & Glide) ? g_layout.glide : 0) |
-                      ((actions & Dodge) ? g_layout.dodge : 0);
+                      ((actions & Dodge) ? g_layout.dodge : 0) | (suppress_block ? g_layout.block : 0);
     if (!(actions & Build)) return result;
     result |= g_layout.building;
     if (!cursor) return result;
@@ -286,9 +407,13 @@ void on_frame(KilnRegisters& r) {
         auto& keys = g_keys[p.kind][p.key.entity - 1];
         const bool was_latched = !keys.input.empty();
         if (keys.player != p.key) keys = {p.key, {}};
+        keys.last_raw = held;
         const auto actions = mask(p);
+        const auto cut = cut_mask(p);
+        if (!(actions & Block)) keys.block_blocked = false;
+        const bool suppress_block = (cut & Block) != 0 || ((actions & Block) != 0 && keys.block_blocked);
         const auto cursor = (actions & Build) ? read<uintptr_t>(r.rbp + g_layout.cursor_slot) : 0;
-        const auto suppressed = suppressed_inputs(actions, cursor);
+        const auto suppressed = suppressed_inputs(actions, cursor, suppress_block);
         const auto passed = keys.input.filter(held, suppressed, g_layout.edges, {g_layout.building_primary, g_layout.building_context});
         const bool latched = !keys.input.empty();
         if (was_latched != latched) {
@@ -334,6 +459,146 @@ void on_prop(KilnRegisters& r) { on_building(r, r.r15, Prop); }
 void on_dismantle(KilnRegisters& r) { on_building(r, r.r13, Dismantle); }
 void on_undo(KilnRegisters& r) { on_building(r, r.rsi, Undo); }
 
+void on_ranged(KilnRegisters& r) {
+    if (!g_active.load(std::memory_order_acquire)) return;
+    if (!r.rcx || !r.rdx || !r.r8) return;
+    ProgramPlayer p{};
+    if (!program_player(r.r12, p)) return;
+    const uint8_t state = read<uint8_t>(r.rcx);
+    const uint8_t wtype = read<uint8_t>(r.r8 + g_layout.weapon_type);
+
+    uint32_t actions = 0, cut = 0;
+    {
+        std::lock_guard lock(g_mutex);
+        auto& keys = g_keys[p.kind][p.key.entity - 1];
+        if (keys.player == p.key) keys.last_ranged = wtype;
+        actions = mask(p);
+        cut = cut_mask(p);
+    }
+    if (!(actions & (Attack | Cast))) return;
+    uint8_t input[4];
+    std::memcpy(input, reinterpret_cast<const void*>(r.rdx), sizeof input);
+    uint8_t force_holster = static_cast<uint8_t>(r.r14 & 0xffu);
+    apply_ranged_hold(state, wtype, actions, cut, g_layout.ranged_ids, input, force_holster);
+    std::memcpy(reinterpret_cast<void*>(r.rdx), input, sizeof input);
+    r.r14 = (r.r14 & ~uintptr_t{0xff}) | force_holster;
+}
+
+void on_consumable_start(KilnRegisters& r) {
+    if (!(g_installed & UseItem) || !g_active.load(std::memory_order_acquire)) return;
+    const auto ctx = read<uintptr_t>(r.rbp + g_layout.pcas_ctx);
+    ProgramPlayer p{};
+    if (!program_player(ctx, p)) return;
+    std::lock_guard lock(g_mutex);
+    if (mask(p) & UseItem) r.rip = g_consumable_skip;
+}
+
+void on_weapon_start(KilnRegisters& r) {
+    if (!(g_installed & (Attack | Cast)) || !g_active.load(std::memory_order_acquire)) return;
+    const auto ctx = read<uintptr_t>(r.rbp + g_layout.pcas_ctx);
+    ProgramPlayer p{};
+    if (!program_player(ctx, p)) return;
+    const uint8_t slot = r.rsi ? read<uint8_t>(r.rsi + g_layout.item_slot) : g_layout.equip_ids.invalid;
+    std::lock_guard lock(g_mutex);
+    const auto& keys = g_keys[p.kind][p.key.entity - 1];
+    const uint8_t last_ranged = keys.player == p.key ? keys.last_ranged : RangedWeaponIds::Unknown;
+    const uint32_t act = classify_equipment_slot(slot, last_ranged, g_layout.equip_ids, g_layout.ranged_ids);
+    if (act && (mask(p) & act)) r.rip = g_weapon_skip;
+}
+
+void on_special_ability(KilnRegisters& r) {
+    if (!(g_installed & (Attack | Cast)) || !g_active.load(std::memory_order_acquire)) return;
+    const auto ctx = read<uintptr_t>(r.rbp + g_layout.pcas_ctx);
+    ProgramPlayer p{};
+    if (!program_player(ctx, p)) return;
+    std::lock_guard lock(g_mutex);
+    // The game's special abilities are the melee classes' and the bow's: Attack. The weapon in hand is not known here,
+    // and the last ranged weapon would turn a sword's special into Cast for anyone who had held a staff.
+    if (mask(p) & Attack) r.rip = g_special_ability_skip;
+}
+
+void on_action_cut(KilnRegisters& r) {
+    if (!g_active.load(std::memory_order_acquire)) return;
+    const auto ctx = read<uintptr_t>(r.rbp + g_layout.pcas_ctx);
+    ProgramPlayer p{};
+    if (!program_player(ctx, p)) return;
+
+    uint32_t actions = 0, cut = 0;
+    uint8_t last_ranged = RangedWeaponIds::Unknown;
+    {
+        std::lock_guard lock(g_mutex);
+        actions = mask(p);
+        cut = cut_mask(p);
+        const auto& keys = g_keys[p.kind][p.key.entity - 1];
+        if (keys.player == p.key) last_ranged = keys.last_ranged;
+    }
+    const bool check_block_let_finish = (actions & Block) != 0 && (cut & Block) == 0 && (g_installed & Block) != 0;
+    const bool check_cut = cut != 0 && g_cut_installed;
+    if (!check_block_let_finish && !check_cut) return;
+
+    const auto* actor = static_cast<const uint8_t*>(
+        g_actor_slot_get(reinterpret_cast<void*>(r.rbp + g_layout.pcas_actor)));
+    if (!actor) return;
+
+    const uint8_t pb_state = read<uint8_t>(reinterpret_cast<uintptr_t>(actor) + g_layout.actor_pb_state);
+    uint32_t running = 0;
+    if ((pb_state & 1u) != 0) {
+        const uint16_t trigger = read<uint16_t>(reinterpret_cast<uintptr_t>(actor) + g_layout.actor_trigger_type);
+        uint8_t item_slot = g_layout.equip_ids.invalid;
+        bool has_item = false;
+        if (g_layout.has_item_slot && g_layout.pcas_item_reg && gate::functions::content::itemRegistryFind::is_resolved()) {
+            const uint32_t item_id = read<uint32_t>(reinterpret_cast<uintptr_t>(actor) + g_layout.actor_used_item);
+            if (item_id != 0) {
+                void* item_reg = read<void*>(r.rbp + g_layout.pcas_item_reg);
+                if (item_reg) {
+                    const auto found = gate::functions::content::itemRegistryFind::call(g_owner, item_id, item_reg);
+                    if (found.ok() && found.value) {
+                        item_slot = read<uint8_t>(reinterpret_cast<uintptr_t>(found.value) + g_layout.item_slot);
+                        has_item = true;
+                    }
+                }
+            }
+        }
+        running = classify_running_action(trigger, item_slot, has_item, last_ranged, g_layout.trigger_ids,
+                                          g_layout.equip_ids, g_layout.ranged_ids);
+    }
+
+    if (check_cut && (running & cut) != 0) {
+        void* actor_input = g_actor_input_write(reinterpret_cast<void*>(r.rbp + g_layout.pcas_actor_input));
+        if (actor_input) g_cancel_action(actor_input);
+    }
+
+    if (check_block_let_finish) {
+        if (running == Block) {
+            std::lock_guard lock(g_mutex);
+            auto& keys = g_keys[p.kind][p.key.entity - 1];
+            if (keys.player == p.key) keys.block_blocked = false;
+        } else {
+            auto* consumed = static_cast<uint8_t*>(
+                g_actor_slot_get(reinterpret_cast<void*>(r.rbp + g_layout.pcas_consumed)));
+            if (consumed) {
+                auto logical = read<uint64_t>(reinterpret_cast<uintptr_t>(consumed) + g_layout.logical_states);
+                const auto filtered = logical & ~g_layout.block;
+                if (filtered != logical)
+                    std::memcpy(consumed + g_layout.logical_states, &filtered, sizeof filtered);
+            }
+            std::lock_guard lock(g_mutex);
+            auto& keys = g_keys[p.kind][p.key.entity - 1];
+            if (keys.player == p.key) {
+                keys.block_blocked = true;
+                if (keys.last_raw & g_layout.block) {
+                    const bool was_latched = !keys.input.empty();
+                    keys.input.latch(g_layout.block);
+                    if (!was_latched && !keys.input.empty()) {
+                        ++g_rearming;
+                        refresh_active();
+                    }
+                }
+            }
+        }
+    }
+}
+
 void clear_keys(uint32_t kind, KilnEntity entity = 0, uint64_t connection = 0) {
     const auto clear = [connection](Keys& keys) {
         if (connection && keys.player.connection != connection) return;
@@ -347,6 +612,14 @@ void clear_keys(uint32_t kind, KilnEntity entity = 0, uint64_t connection = 0) {
 void clear_client_keys() {
     clear_keys(KILN_WORLD_CLIENT);
     clear_keys(KILN_WORLD_PREDICTION);
+}
+
+// A block that a let-finish hold turned away is forgotten when holds change. The callbacks can't do it: they stop
+// running with the last hold, and the next hold would drop a block the player is allowed to finish. A hold that
+// stays turns a new block away again in the same step.
+void unblock_keys() {
+    for (auto& kind : g_keys)
+        for (auto& keys : kind) keys.block_blocked = false;
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* event, void*) {
@@ -392,6 +665,7 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
         clear_client_keys();
     }
     g_holds.retire(owner);
+    unblock_keys();
     refresh_active();
 }
 
@@ -440,7 +714,7 @@ bool in_server_tick() {
 }
 
 KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint32_t actions,
-                               PlayerKey& key, uint32_t& available, const char*& reason, bool& remote) {
+                               PlayerKey& key, uint32_t& available, const char*& reason, bool& remote, bool& projected) {
     if (!in_server_tick())
         return KILN_ERR_WRONG_THREAD;
     if (!g_installed) { reason = g_setup_reason; return KILN_OK; }
@@ -455,11 +729,12 @@ KilnResult player_availability(KilnEntity entity, uint64_t requested_stamp, uint
         client.session == KILN_SESSION_HOST && client.local_player == entity;
     remote = !local_host && !lab_bot(player);
     const auto peer = remote ? projected_peer_mask(entity, machine) : g_installed;
-    available = g_installed & peer & actions;
+    available = effective_available(g_installed, peer, remote, actions);
+    projected = remote && (actions & peer) != 0;
     if ((actions & Build) && !(g_installed & Build)) reason = "building hold requires qualified placement, removal, and undo gates";
     else if ((actions & Dodge) && !(g_installed & Dodge)) reason = "dodge hold has no qualified pre-cost gate";
     else if (actions & ~g_installed) reason = "a required game action gate is unavailable on this build";
-    else if (actions & ~peer) reason = "the player's connection lacks a ready projection for the requested actions";
+    else if (actions & ~available) reason = "the player's connection lacks a ready projection for the requested actions";
     return KILN_OK;
 }
 
@@ -470,8 +745,8 @@ KilnResult KILN_CALL status(KilnEntity entity, uint64_t player_stamp, uint32_t a
     result.size = sizeof result;
     PlayerKey key{};
     const char* reason = "";
-    bool remote = false;
-    const auto rc = player_availability(entity, player_stamp, actions, key, result.available, reason, remote);
+    bool remote = false, projected = false;
+    const auto rc = player_availability(entity, player_stamp, actions, key, result.available, reason, remote, projected);
     if (rc != KILN_OK) return rc;
     std::lock_guard lock(g_mutex);
     result.held = g_holds.mask(key);
@@ -480,29 +755,39 @@ KilnResult KILN_CALL status(KilnEntity entity, uint64_t player_stamp, uint32_t a
     return KILN_OK;
 }
 
-KilnResult KILN_CALL acquire(KilnOwner owner, KilnEntity entity, uint64_t player_stamp, uint32_t actions, KilnHandle* out) {
+KilnResult KILN_CALL acquire_ex(KilnOwner owner, KilnEntity entity, uint64_t player_stamp, uint32_t actions,
+                                uint32_t flags, KilnHandle* out) {
     if (out) *out = 0;
-    if (!owner || !entity || !player_stamp || !actions || (actions & ~All) || !out)
+    if (!owner || !entity || !player_stamp || !actions || (actions & ~All) ||
+        (flags & ~KILN_PLAYER_HOLD_FLAG_CUT_RUNNING) || !out)
         return KILN_ERR_INVALID_ARGUMENT;
+    const bool cut_running = (flags & KILN_PLAYER_HOLD_FLAG_CUT_RUNNING) != 0;
     PlayerKey key{};
     uint32_t available = 0;
     const char* reason = "";
-    bool remote = false;
-    const auto rc = player_availability(entity, player_stamp, actions, key, available, reason, remote);
+    bool remote = false, projected = false;
+    const auto rc = player_availability(entity, player_stamp, actions, key, available, reason, remote, projected);
     if (rc != KILN_OK) return rc;
     if (available != actions) return KILN_ERR_UNAVAILABLE;
+    if (cut_running && !g_cut_installed) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mutex);
     uint32_t grants = 0;
     if (g_owners->grants(owner, &grants) != KILN_OK) return KILN_ERR_REVOKED;
-    if (remote && !g_bridge.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
-    *out = g_holds.acquire(owner, key, actions, available, remote);
+    if (projected && !g_bridge.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    // A remote player's hold is a remote one from the start: a game that is still connecting gets it once it is ready.
+    *out = g_holds.acquire(owner, key, actions, available, remote, cut_running);
     refresh_active();
     return *out ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+}
+
+KilnResult KILN_CALL acquire(KilnOwner owner, KilnEntity entity, uint64_t player_stamp, uint32_t actions, KilnHandle* out) {
+    return acquire_ex(owner, entity, player_stamp, actions, KILN_PLAYER_HOLD_FLAG_NONE, out);
 }
 
 KilnResult KILN_CALL release(KilnOwner owner, KilnHandle hold) {
     std::lock_guard lock(g_mutex);
     if (!g_holds.release(owner, hold)) return KILN_ERR_INVALID_ARGUMENT;
+    unblock_keys();
     refresh_active();
     return KILN_OK;
 }
@@ -522,15 +807,22 @@ KilnResult KILN_CALL is_installed(KilnOwner owner, KilnHandle handle, uint32_t* 
     KilnPlayer player{};
     uint32_t machine = 0;
     if (!server_key(hold.player.entity, hold.player.connection, key, player, machine) || key != hold.player) return KILN_OK;
-    if (hold.remote && (projected_peer_mask(player.entity, machine) & hold.actions) != hold.actions)
-        return KILN_OK;
+    uint32_t projected_needed = 0;
+    if (hold.remote) {
+        const auto peer = projected_peer_mask(player.entity, machine);
+        const uint32_t client_needed = hold.actions & ClientRequired;
+        if ((peer & client_needed) != client_needed) return KILN_OK;
+        projected_needed = hold.actions & peer;
+    }
     std::lock_guard lock(g_mutex);
-    *out = g_holds.find(owner, handle) && (!hold.remote || g_confirmed[key.entity - 1].covers(hold, machine));
+    *out = g_holds.find(owner, handle) &&
+           (!hold.remote || projected_needed == 0 || g_confirmed[key.entity - 1].covers(hold, machine, projected_needed));
     return KILN_OK;
 }
 
 const KilnPlayerActionHoldsApi kTable{
-    {sizeof(KilnPlayerActionHoldsApi), KILN_PLAYER_ACTION_HOLDS_VERSION}, &status, &acquire, &release, &is_installed
+    {sizeof(KilnPlayerActionHoldsApi), KILN_PLAYER_ACTION_HOLDS_VERSION},
+    &status, &acquire, &release, &is_installed, &acquire_ex
 };
 
 uint32_t KILN_CALL installed() { return g_installed; }
@@ -553,8 +845,9 @@ uint32_t KILN_CALL server_active(KilnOwner owner) {
     return linked(owner) && g_server_active.load(std::memory_order_acquire);
 }
 
-uint32_t KILN_CALL server_state(KilnOwner owner, KilnEntity entity, uint64_t stamp, uint32_t machine,
-                                uint64_t* world, uint64_t* newest) {
+uint32_t KILN_CALL server_state_ex(KilnOwner owner, KilnEntity entity, uint64_t stamp, uint32_t machine,
+                                   uint64_t* world, uint64_t* newest, uint32_t* cut_out) {
+    if (cut_out) *cut_out = 0;
     if (!world || !newest) return 0;
     *world = *newest = 0;
     if (!linked(owner) || !in_server_tick()) return 0;
@@ -567,7 +860,13 @@ uint32_t KILN_CALL server_state(KilnOwner owner, KilnEntity entity, uint64_t sta
     const auto snapshot = g_holds.snapshot(key);
     *world = key.world;
     *newest = snapshot.newest;
+    if (cut_out) *cut_out = snapshot.cut;
     return snapshot.actions;
+}
+
+uint32_t KILN_CALL server_state(KilnOwner owner, KilnEntity entity, uint64_t stamp, uint32_t machine,
+                                uint64_t* world, uint64_t* newest) {
+    return server_state_ex(owner, entity, stamp, machine, world, newest, nullptr);
 }
 
 KilnResult KILN_CALL server_confirm(KilnOwner owner, KilnEntity entity, uint64_t stamp, uint32_t machine,
@@ -591,6 +890,7 @@ void KILN_CALL server_peer_ended(KilnOwner owner, KilnEntity entity, uint64_t di
     g_holds.remove_remote(entity, disconnected);
     auto& confirmation = g_confirmed[entity - 1];
     if (confirmation.player.connection == disconnected) confirmation = {};
+    unblock_keys();
     refresh_active();
 }
 
@@ -601,19 +901,21 @@ uint64_t client_session_for(KilnEntity entity) {
            entity && client.local_player == entity ? client.client_session : 0;
 }
 
-KilnResult KILN_CALL client_replace(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity, uint32_t actions,
-                                    uint64_t* out) {
+KilnResult KILN_CALL client_replace_ex(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity,
+                                       uint32_t actions, uint32_t cut, uint64_t* out) {
     if (!linked(owner)) return KILN_ERR_REVOKED;
-    if (!out || !link || !revision || !entity || (actions & ~g_installed)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || !link || !revision || !entity || (actions & ~g_installed) || (cut & ~actions))
+        return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
     const auto session = client_session_for(entity);
     if (!session) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mutex);
     const auto previous_player = g_projection.entity();
-    if (!g_projection.update(session, entity, link, revision, actions, g_installed) &&
-        !g_projection.matches(session, entity, link, revision, actions))
+    if (!g_projection.update(session, entity, link, revision, actions, g_installed, cut) &&
+        !g_projection.matches(session, entity, link, revision, actions, cut))
         return KILN_ERR_NOT_FOUND;
     if (link != g_client_link || previous_player != entity) clear_client_keys();
+    if (!(actions & Block)) unblock_keys();
     g_client_link = link;
     g_projecting = actions != 0;
     refresh_active();
@@ -621,11 +923,21 @@ KilnResult KILN_CALL client_replace(KilnOwner owner, uint64_t link, uint64_t rev
     return KILN_OK;
 }
 
-uint32_t KILN_CALL client_installed(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity, uint32_t actions,
-                                    uint64_t session) {
+KilnResult KILN_CALL client_replace(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity, uint32_t actions,
+                                    uint64_t* out) {
+    return client_replace_ex(owner, link, revision, entity, actions, 0, out);
+}
+
+uint32_t KILN_CALL client_installed_ex(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity,
+                                       uint32_t actions, uint32_t cut, uint64_t session) {
     if (!linked(owner) || !session || client_session_for(entity) != session) return 0;
     std::lock_guard lock(g_mutex);
-    return g_projection.matches(session, entity, link, revision, actions);
+    return g_projection.matches(session, entity, link, revision, actions, cut);
+}
+
+uint32_t KILN_CALL client_installed(KilnOwner owner, uint64_t link, uint64_t revision, KilnEntity entity, uint32_t actions,
+                                    uint64_t session) {
+    return client_installed_ex(owner, link, revision, entity, actions, 0, session);
 }
 
 void KILN_CALL client_clear(KilnOwner owner, uint64_t link) {
@@ -641,12 +953,31 @@ void KILN_CALL client_clear(KilnOwner owner, uint64_t link) {
 
 const KilnPlayerHoldsLink kLink{
     {sizeof(KilnPlayerHoldsLink), 2}, &installed, &attach, &server_active, &server_state, &server_confirm, &server_peer_ended,
-    &client_replace, &client_installed, &client_clear
+    &client_replace, &client_installed, &client_clear, &server_state_ex, &client_replace_ex, &client_installed_ex
 };
+
+bool lookup_symbol(const char* name, uintptr_t& addr) {
+    addr = 0;
+    return g_api->symbol(str(name), &addr) == KILN_OK && addr != 0;
+}
+
+template <class Fn> bool lookup_fn(const char* name, Fn& out) {
+    uintptr_t addr = 0;
+    if (!lookup_symbol(name, addr)) return false;
+    out = reinterpret_cast<Fn>(addr);
+    return true;
+}
 
 bool hook(MidHook2& h, const char* name, void (*fn)(KilnRegisters&)) {
     uintptr_t site = 0;
-    return g_api->symbol(str(name), &site) == KILN_OK && site && h.install(g_api, g_owner, site, fn, name);
+    return lookup_symbol(name, site) && h.install(g_api, g_owner, site, fn, name);
+}
+
+bool hook_checked(MidHook2& h, const char* name, void (*fn)(KilnRegisters&), uintptr_t* out_site = nullptr) {
+    uintptr_t site = 0;
+    if (!lookup_symbol(name, site) || !h.install_checked(g_api, g_owner, site, fn, name)) return false;
+    if (out_site) *out_site = site;
+    return true;
 }
 
 bool install_building() {
@@ -665,15 +996,60 @@ bool install_building() {
     };
     for (size_t i = 0; i < std::size(sites); ++i) {
         const auto& s = sites[i];
-        uintptr_t entry = 0;
-        if (g_api->symbol(str(s.name), &entry) != KILN_OK || !entry ||
-            g_api->symbol(str(s.next), &g_building_next[i]) != KILN_OK || !g_building_next[i] ||
-            !g_building[i].install_checked(g_api, g_owner, entry, s.callback, s.name)) {
+        if (!lookup_symbol(s.next, g_building_next[i]) || !hook_checked(g_building[i], s.name, s.callback)) {
             for (auto& installed : g_building) installed.revoke();
             return false;
         }
     }
     return true;
+}
+
+void install_extended() {
+    if (!layout_constant("playerHolds/pcas.ctx", g_layout.pcas_ctx)) return;
+
+    // UseItem: ConsumableStart -> ConsumableSkip
+    if (g_api->feature(str("players.action_hold_use_item")) &&
+        lookup_symbol("playerHolds/ConsumableSkip", g_consumable_skip) &&
+        hook_checked(g_consumable, "playerHolds/ConsumableStart", &on_consumable_start)) {
+        g_installed |= UseItem;
+    }
+
+    // Attack & Cast: RangedUpdate + WeaponStart + SpecialAbility -> SpecialAbilitySkip
+    const bool want_attack = g_api->feature(str("players.action_hold_attack")) != 0;
+    const bool want_cast = g_api->feature(str("players.action_hold_cast")) != 0;
+    if ((want_attack || want_cast) && g_layout.has_ranged_layout && g_layout.has_item_slot) {
+        uintptr_t weapon_site = 0;
+        if (lookup_symbol("playerHolds/SpecialAbilitySkip", g_special_ability_skip) &&
+            hook(g_ranged, "playerHolds/RangedUpdate", &on_ranged) &&
+            hook_checked(g_weapon, "playerHolds/WeaponStart", &on_weapon_start, &weapon_site) &&
+            hook_checked(g_special_ability, "playerHolds/SpecialAbility", &on_special_ability)) {
+            g_weapon_skip = weapon_site + 16;  // right after `call weapon_start` (mov/lea/lea/call = 16 B)
+            if (want_attack) g_installed |= Attack;
+            if (want_cast) g_installed |= Cast;
+        } else {
+            g_ranged.revoke();
+            g_weapon.revoke();
+            g_special_ability.revoke();
+        }
+    }
+
+    // Shared ActionCut hook for Block LetFinish + Cut (ExternalAbortAndOverride)
+    const bool want_block = g_layout.block && g_layout.has_actor_layout &&
+                            g_api->feature(str("players.action_hold_block")) &&
+                            layout_constant("playerHolds/pcas.actor", g_layout.pcas_actor) &&
+                            layout_constant("playerHolds/pcas.consumed", g_layout.pcas_consumed) &&
+                            lookup_fn("playerHolds/ActorSlotGet", g_actor_slot_get);
+    const bool want_cut = g_layout.has_actor_layout && g_api->feature(str("players.action_hold_cut")) &&
+                          layout_constant("playerHolds/pcas.actor", g_layout.pcas_actor) &&
+                          layout_constant("playerHolds/pcas.actor_input", g_layout.pcas_actor_input) &&
+                          layout_constant("playerHolds/pcas.item_reg", g_layout.pcas_item_reg) &&
+                          lookup_fn("playerHolds/ActorSlotGet", g_actor_slot_get) &&
+                          lookup_fn("playerHolds/ActorInputWrite", g_actor_input_write) &&
+                          lookup_fn("playerHolds/CancelAction", g_cancel_action);
+    if ((want_block || want_cut) && hook(g_action_cut, "playerHolds/ActionCut", &on_action_cut)) {
+        if (want_block) g_installed |= Block;
+        if (want_cut) g_cut_installed = true;
+    }
 }
 
 void install() {
@@ -717,10 +1093,11 @@ void install() {
         g_installed |= Glide;
     if (g_layout.dodge && g_api->feature(str("players.action_hold_dodge"))) g_installed |= Dodge;
     if (install_building()) g_installed |= Build;
-    if (!g_installed) g_setup_reason = "the movement, glider, dodge and building gates are unavailable";
+    install_extended();
+    if (!g_installed) g_setup_reason = "the player action hold gates are unavailable";
 }
 
-} // namespace
+}  // namespace
 
 void ready(const KilnApi* api, KilnOwner owner) {
     g_api = api;

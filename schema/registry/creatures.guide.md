@@ -23,9 +23,11 @@ in the world (kiln.creatures keeps its per-creature setters for that). Select by
   `0` leaves the game's own rule: 100 m, 200 m with `farCulling`, or infinite with `alwaysRelevant`). Takes effect at
   once for existing and new creatures. Kiln sets no upper limit: values above 400 m log one warning per owner, and
   50+ live custom creatures or 400+ creature × player pairs log one warning per world, while running as asked. It does
-  not keep creatures alive past the game's own limits (scene-placed creatures still unload with their 256 m cell past
-  ~258 m and `ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; dynamically spawned creatures
-  survive cell unloads, but past ~242–258 m from every player the server's area sleeps so AI and flight pause). Around
+  not keep creatures alive past the game's own limits (scene-placed creatures still unload with their 256 m cell once
+  all four corners are over 258 m from every player — roughly 258–620 m depending on position in the cell — and
+  `ConditionalDespawn` creatures still despawn past 180 m unless kept loaded; dynamically spawned creatures survive
+  cell unloads, but once their 256 m cell unloads — roughly 258–620 m from every player — the server's area sleeps so
+  AI and flight pause). Around
   350 m volumetric fog fades contrast, and 50 far creatures × 16 players can add ~1.2–3.8 MB/s server upload and
   ~1.5–4 ms/frame client animation CPU
   ([limits](../limits.md#known-to-work-and-above-it), [world](../../services/world.md#per-template-visibility-range-since-10)).

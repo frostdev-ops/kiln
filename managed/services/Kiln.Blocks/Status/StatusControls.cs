@@ -3,6 +3,7 @@
 //  - an absorb shield (StatusBlock.Absorbs): a pool per holder and status that each hit's damage comes out of first, in Kiln.Combat's EntityHurtEvent (the hit's
 //    damage after armour and resistances, before it applies). What it absorbed from a hit runs OnAbsorb on whoever dealt it.
 //  - a stun (StatusBlock.Controls = Stun) on a creature: the game's long stun as it starts, then a Kiln.CreatureControl hold (AI off, the body stands) until it ends.
+//    On a player, with StunPlayers (since 1.0.0): the game's trap stagger as it starts and a Kiln.Players action hold (everything, cut) until it ends.
 // Who has which: the status's program signals its holder when it starts and when it ends (kiln.Signal, one tag for the status and one for its end), so creatures and
 // NPCs count as players do, with no watch and no poll. A refresh of a running status (Refreshes, the game's ResetTime) is no new start: its pool is what is left.
 // A holder that dies, leaves (a player) or is gone from the world (unloaded, despawned) is let go even when no end signal comes: ids are reused.
@@ -48,6 +49,8 @@ internal static class StatusControls
         public StunImmunity Immune { get; init; }
         /// <summary>Diminishing returns (since 0.2.0-dev.32.37).</summary>
         public StunDiminish? Diminish { get; init; }
+        /// <summary>Whether a stun also holds a player's actions (since 1.0.0; <see cref="StatusBlock.StunPlayers"/>).</summary>
+        public bool StunPlayers { get; init; }
         public Aura? Aura { get; init; }
     }
 
@@ -84,6 +87,8 @@ internal static class StatusControls
     private static readonly Dictionary<uint, Dictionary<uint, Held>> Holders = new();
     /// <summary>One Kiln.CreatureControl hold per stunned creature, whichever of its stuns took it.</summary>
     private static readonly Dictionary<uint, ControlLeaseId> Holds = new();
+    /// <summary>One Kiln.Players action hold per stunned player (since 1.0.0), shared across overlapping stuns.</summary>
+    private static readonly Dictionary<uint, IDisposable> PlayerHolds = new();
     /// <summary>When each creature's recent stuns with diminishing returns started (milliseconds of <see cref="Now"/>), oldest first.</summary>
     private static readonly Dictionary<uint, List<long>> Stuns = new();
     /// <summary>A diminished stun's end, before its status's own: (holder, tag) to the time it ends.</summary>
@@ -104,6 +109,9 @@ internal static class StatusControls
 
     /// <summary>Tests: lets a hold go (Kiln.CreatureControl by default).</summary>
     internal static Action<ControlLeaseId> Release { get; set; } = Let;
+
+    /// <summary>Tests: takes an action hold on a player (Kiln.Players by default); null when none is taken.</summary>
+    internal static Func<EntityId, Spec, IDisposable?> AcquirePlayer { get; set; } = AcquirePlayerHold;
 
     /// <summary>Tests: the game's long stun as a stun starts (Kiln.Combat by default).</summary>
     internal static Action<EntityId, Spec> LongStun { get; set; } = GameLongStun;
@@ -160,6 +168,7 @@ internal static class StatusControls
     internal static void Forget(string mod)
     {
         List<ControlLeaseId> release;
+        List<IDisposable> releasePlayers;
         List<(uint Entity, uint Tag, Spec Spec)> ends = [];
         lock (Gate)
         {
@@ -181,9 +190,11 @@ internal static class StatusControls
                 if (Holders.TryGetValue(e, out var left) && left.Count == 0) Holders.Remove(e);
             foreach (var k in Ends.Keys.Where(k => gone.ContainsKey(k.Tag)).ToList()) Ends.Remove(k);
             release = Unwanted(entities);
+            releasePlayers = UnwantedPlayers(entities);
             foreach (var t in gone.Keys) ShieldBarsRuntime.RemoveSource(ShieldBarsRuntime.StatusSource(t));
         }
         foreach (var l in release) Release(l);
+        foreach (var h in releasePlayers) h.Dispose();
         EndExtras(ends);
         StatusAuras.ForgetMissing();
     }
@@ -230,6 +241,12 @@ internal static class StatusControls
     internal static ControlLeaseId? HoldOf(EntityId entity)
     {
         lock (Gate) return Holds.TryGetValue(entity.Value, out var l) ? l : null;
+    }
+
+    /// <summary>Whether a player stun action hold is in place for <paramref name="entity"/>.</summary>
+    internal static bool HasPlayerHold(EntityId entity)
+    {
+        lock (Gate) return PlayerHolds.ContainsKey(entity.Value);
     }
 
     private static void OnTick(ulong step)
@@ -286,6 +303,7 @@ internal static class StatusControls
     {
         List<(EntityId Holder, Spec Spec)>? due = null;
         List<ControlLeaseId>? release = null;
+        List<IDisposable>? releasePlayers = null;
         lock (Gate)
         {
             ForgetOldStuns();
@@ -298,9 +316,11 @@ internal static class StatusControls
                 if (!RemoveHeld(key.Entity, key.Tag) || !Specs.TryGetValue(key.Tag, out var spec)) continue;
                 (due ??= []).Add((new EntityId(key.Entity), spec));
                 (release ??= []).AddRange(Unwanted([key.Entity]));
+                (releasePlayers ??= []).AddRange(UnwantedPlayers([key.Entity]));
             }
         }
         if (release != null) foreach (var l in release) Release(l);
+        if (releasePlayers != null) foreach (var h in releasePlayers) h.Dispose();
         if (due != null) foreach (var (holder, spec) in due) TakeOff(holder, spec);
     }
 
@@ -347,6 +367,7 @@ internal static class StatusControls
     {
         if (entity.IsNone) return;
         ControlLeaseId? release = null;
+        IDisposable? releasePlayer = null;
         List<(uint Entity, uint Tag, Spec Spec)> ends = [];
         lock (Gate)
         {
@@ -359,8 +380,10 @@ internal static class StatusControls
             foreach (var k in Ends.Keys.Where(k => k.Entity == entity.Value).ToList()) Ends.Remove(k);
             Stuns.Remove(entity.Value);
             if (Holds.Remove(entity.Value, out var l)) release = l;
+            if (PlayerHolds.Remove(entity.Value, out var ph)) releasePlayer = ph;
         }
         if (release is { } lease) Release(lease);
+        releasePlayer?.Dispose();
         EndExtras(ends);
     }
 
@@ -386,12 +409,31 @@ internal static class StatusControls
         return release;
     }
 
+    // The player action holds of these entities that no running StunPlayers status wants any more (under Gate).
+    private static List<IDisposable> UnwantedPlayers(IEnumerable<uint> entities)
+    {
+        List<IDisposable> release = [];
+        foreach (var e in entities)
+            if (!WantsPlayerHold(e) && PlayerHolds.Remove(e, out var h)) release.Add(h);
+        return release;
+    }
+
     // Under Gate: a stun status of this entity still runs.
     private static bool WantsHold(uint entity)
     {
         if (!Holders.TryGetValue(entity, out var mine)) return false;
         foreach (var tag in mine.Keys)
             if (Specs.TryGetValue(tag, out var s) && s.Stun)
+                return true;
+        return false;
+    }
+
+    // Under Gate: a stun status with StunPlayers still runs on this player.
+    private static bool WantsPlayerHold(uint entity)
+    {
+        if (!Holders.TryGetValue(entity, out var mine)) return false;
+        foreach (var tag in mine.Keys)
+            if (Specs.TryGetValue(tag, out var s) && s.Stun && s.StunPlayers)
                 return true;
         return false;
     }
@@ -418,6 +460,7 @@ internal static class StatusControls
         if (holder.IsNone) return;
         Spec? spec;
         List<ControlLeaseId>? release = null;
+        List<IDisposable>? releasePlayers = null;
         lock (Gate)
         {
             if (!Specs.TryGetValue(tag, out spec)) return;
@@ -428,6 +471,7 @@ internal static class StatusControls
                 Ends.Remove((holder.Value, tag));
                 // one stun of several ending leaves the hold to the others
                 release = Unwanted([holder.Value]);
+                releasePlayers = UnwantedPlayers([holder.Value]);
             }
             else
             {
@@ -444,6 +488,7 @@ internal static class StatusControls
             }
         }
         if (release != null) foreach (var l in release) Release(l);
+        if (releasePlayers != null) foreach (var h in releasePlayers) h.Dispose();
         if (ended)
         {
             EndExtras([(holder.Value, tag, spec)]);
@@ -536,11 +581,41 @@ internal static class StatusControls
     }
 
 
-    // A creature (not a player: the game has no hold for a player's input yet, and its status roots it) stands still: the game's long stun now, the hold from when its
-    // current action has ended until the last of its stuns does. A second stun while held re-stuns and shares the hold.
+    // A creature stands still: the game's long stun now, the hold from when its current action has ended until the last of its
+    // stuns does. A player with StunPlayers gets the game's trap stagger and one action hold over every action their
+    // connection can have held, running ones cut, until the last such stun ends. A second stun staggers again and shares it.
     private static void Stun(EntityId holder, Spec spec, uint tag)
     {
-        if (holder.IsPlayer || holder.Value > 0x7fffffff) return;   // a player's id, or a reserved one: no body Kiln can hold
+        if (holder.IsPlayer)
+        {
+            if (!spec.StunPlayers) return;
+            if (Diminished(holder, spec, tag) is <= 0)
+            {
+                List<IDisposable> releasePlayers;
+                lock (Gate)
+                {
+                    RemoveHeld(holder.Value, tag);
+                    Ends.Remove((holder.Value, tag));
+                    releasePlayers = UnwantedPlayers([holder.Value]);
+                }
+                foreach (var h in releasePlayers) h.Dispose();
+                TakeOff(holder, spec);
+                return;
+            }
+            LongStun(holder, spec);
+            lock (Gate)
+                if (PlayerHolds.ContainsKey(holder.Value)) return;
+            if (AcquirePlayer(holder, spec) is not { } hold) return;
+            bool keepPlayer;
+            lock (Gate)
+            {
+                keepPlayer = WantsPlayerHold(holder.Value) && !PlayerHolds.ContainsKey(holder.Value);
+                if (keepPlayer) PlayerHolds[holder.Value] = hold;
+            }
+            if (!keepPlayer) hold.Dispose();
+            return;
+        }
+        if (holder.Value > 0x7fffffff) return;   // a reserved id: no body Kiln can hold
         // a boss or an elite that shrugs it off, or a stun diminished to nothing: the status comes off as it starts (since 0.2.0-dev.32.37)
         if (Immune(spec.Immune, holder) || Diminished(holder, spec, tag) is <= 0)
         {
@@ -635,11 +710,40 @@ internal static class StatusControls
     {
         try
         {
-            _ = Combat.Damage(holder, 0, options: new DamageOptions { Reaction = HitReaction.LongStun, ForceInterrupt = true, Aggro = 0 });
+            // Creatures use LongStun (Enemy_Hit_Reaction_Stun5s_Long, 5.0 s). On 1_Player, LongStun also points to that
+            // 5.0 s enemy sequence (which would outlive a 1-3 s player stun and runs a late SpawnEntityEvent), whereas
+            // TrapStun points to Player_Hit_Reaction5_TrapStun (1.1 s, unconditional stun enter/loop/exit animations).
+            var reaction = holder.IsPlayer ? HitReaction.TrapStun : HitReaction.LongStun;
+            _ = Combat.Damage(holder, 0, options: new DamageOptions { Reaction = reaction, ForceInterrupt = true, Aggro = 0 });
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {
-            BlocksBridge.Log(LogLevel.Debug, $"blocks: {spec.Mod}: status {spec.Status}: no long stun on {holder}: {e.Message}");
+            BlocksBridge.Log(LogLevel.Debug, $"blocks: {spec.Mod}: status {spec.Status}: no stun reaction on {holder}: {e.Message}");
+        }
+    }
+
+    // A player stun acquires a shared Cut hold over all PlayerActions available for that player's connection (falling back to
+    // LetFinish if the build lacks qualified cancel gates).
+    private static IDisposable? AcquirePlayerHold(EntityId holder, Spec spec)
+    {
+        try
+        {
+            if (Players.Find(holder) is not { InGame: true } player) return null;
+            var available = player.GetActionHoldAvailability(PlayerActions.All).Available;
+            if (available == PlayerActions.None) return null;
+            try
+            {
+                return PlayerActionHoldsNative.AcquireForService("kiln.blocks.stun", player, available, PlayerActionHoldInProgress.Cut);
+            }
+            catch (KilnUnavailableException)
+            {
+                return PlayerActionHoldsNative.AcquireForService("kiln.blocks.stun", player, available, PlayerActionHoldInProgress.LetFinish);
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException)
+        {
+            BlocksBridge.Log(LogLevel.Debug, $"blocks: {spec.Mod}: status {spec.Status}: player {holder} action hold not taken: {e.Message}");
+            return null;
         }
     }
 
@@ -757,8 +861,8 @@ internal static class StatusControls
 
 /// <summary>What Kiln keeps for one holder of a status with a shield or a stun (<see cref="Blocks.StatusOn"/>). Since 0.2.0-dev.32.37.</summary>
 /// <param name="ShieldLeft">What is left of its <see cref="StatusBlock.Absorbs"/> pool; null for a status with no shield.</param>
-/// <param name="Held">A stun's Kiln.CreatureControl hold is in place (the broker admitted it; the body stands once its current action has ended). A creature's stuns
-/// share one hold.</param>
+/// <param name="Held">A stun's hold is in place: for a creature, a Kiln.CreatureControl hold (the broker admitted it; the body stands once its current action has ended);
+/// for a player (since 1.0.0 with <see cref="StatusBlock.StunPlayers"/>), a Kiln.Players action hold. Overlapping stuns share one hold.</param>
 public sealed record StatusHold(int? ShieldLeft, bool Held);
 
 public static partial class Blocks
@@ -775,6 +879,7 @@ public static partial class Blocks
         var tag = StatusControls.TagOf(s.Mod, s.Block.Was ?? s.Name);
         var spec = StatusControls.SpecOf(tag);
         var held = StatusControls.HeldOf(entity, tag);
-        return spec == null || held == null ? null : new StatusHold(spec.Absorb != null ? held.Pool : null, spec.Stun && StatusControls.HoldOf(entity) != null);
+        return spec == null || held == null ? null : new StatusHold(spec.Absorb != null ? held.Pool : null,
+            spec.Stun && (StatusControls.HoldOf(entity) != null || StatusControls.HasPlayerHold(entity)));
     }
 }

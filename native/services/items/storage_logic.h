@@ -3,6 +3,7 @@
 // Player storage's bounded, engine-independent state and KPS1 encoding. All callers serialize Model access.
 #pragma once
 #include "services/kiln_items_storage.h"
+#include "services/kiln_saves.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -451,6 +452,36 @@ struct Frozen {
     std::vector<KilnStorageCapture> captures;
     std::vector<KilnStorageEntry> entries;
     std::vector<KilnStorageRecord> records;
+};
+// The save a frozen batch belongs to, as kiln.saves' events name it. All zero: none. It is the newest SAVING event's
+// until that save's world file is written: the game retries a failed write without a new SAVING event and captures the
+// characters again, and that batch is the same save's.
+struct SaveIdentity {
+    uint64_t seq = 0;
+    uint32_t revision = 0;
+    uint8_t guid[16]{};
+};
+class SaveWatch {
+    uint64_t cursor_ = 0;
+    SaveIdentity save_{};
+
+  public:
+    // Reads the events since the last call; next(after, &event) is true while there is a newer one.
+    template <class Next> const SaveIdentity& collect(Next&& next) {
+        KilnSaveEvent ev{};
+        ev.size = sizeof ev;
+        while (next(cursor_, &ev)) {
+            cursor_ = ev.seq;
+            if (ev.kind == KILN_SAVE_EVENT_SAVING) {
+                save_.seq = ev.seq;
+                save_.revision = ev.revision;
+                std::memcpy(save_.guid, ev.world_guid, 16);
+            } else if (ev.kind == KILN_SAVE_EVENT_WRITTEN && save_.seq && ev.save_seq == save_.seq)
+                save_ = {};
+        }
+        return save_;
+    }
+    void forget() { save_ = {}; }
 };
 class Model {
     std::map<uint64_t, Frozen> batches_;

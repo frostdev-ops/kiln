@@ -103,6 +103,9 @@ internal enum RoutineRestore
     NotDefined,
     /// <summary>The book is another world's: removed, at the next revision.</summary>
     Remove,
+    /// <summary>The plan is not defined, and its mod is here with a block that is broken or left out in this start (LeftOut.cs):
+    /// the row stays saved as it is and nothing is bound. No event.</summary>
+    LeftOut,
 }
 
 /// <summary>The decision for one saved assignment.</summary>
@@ -113,8 +116,8 @@ internal enum RoutineRestore
 /// <param name="Reason">For the event and the log; null for a plain rebind.</param>
 internal readonly record struct RoutineRestoreDecision(RoutineRestore Action, RoutineAssignmentState State, RoutinePlan? Plan, bool NewRevision, string? Reason)
 {
-    /// <summary>An event tells subscribers: every outcome but the plain rebind and the wait for a mod, which change nothing.</summary>
-    public bool Announced => Action is not (RoutineRestore.Rebind or RoutineRestore.Wait);
+    /// <summary>An event tells subscribers: every outcome but the plain rebind and the two that wait, which change nothing.</summary>
+    public bool Announced => Action is not (RoutineRestore.Rebind or RoutineRestore.Wait or RoutineRestore.LeftOut);
 }
 
 internal static class RoutineStore
@@ -125,11 +128,14 @@ internal static class RoutineStore
         ReasonOwnerMissing = "OwnerMissing", ReasonDefinitionMissing = "DefinitionMissing", ReasonOtherWorld = "OtherWorld";
 
     /// <summary>The decision table. <paramref name="ownerLoaded"/>: the owner mod is loaded and enabled now;
-    /// <paramref name="current"/>: the plan defined under the saved key now, or null.</summary>
-    public static RoutineRestoreDecision Decide(SavedRoutine saved, bool ownerLoaded, RoutinePlan? current)
+    /// <paramref name="current"/>: the plan defined under the saved key now, or null; <paramref name="blocksMissing"/>: the
+    /// owner mod could not make all its blocks in this start, so a plan that is not defined may be back in the next.</summary>
+    public static RoutineRestoreDecision Decide(SavedRoutine saved, bool ownerLoaded, RoutinePlan? current, bool blocksMissing = false)
     {
         // a mod that is missing once (an update, a Kiln too old for it, a switched-off mod) must not cost its villagers their work
         if (!ownerLoaded) return new(RoutineRestore.Wait, RoutineAssignmentState.PendingSpawn, null, false, ReasonOwnerMissing);
+        if (current == null && blocksMissing && RoutineIdentity.ModOf(saved.Key) == saved.Owner)
+            return new(RoutineRestore.LeftOut, AfterRestart, null, false, ReasonDefinitionMissing);
         // a key of another mod under this owner cannot be bound: the service refuses it, so it is as if not defined
         if (current == null || RoutineIdentity.ModOf(current.Key) != saved.Owner || current.Key != saved.Key)
             return new(RoutineRestore.NotDefined, RoutineAssignmentState.VersionMismatch, null, false, ReasonDefinitionMissing);
@@ -148,7 +154,8 @@ internal static class RoutineStore
     /// <summary>Decides every assignment of a book against the definitions of now and applies it to the book: another world's
     /// rows go, migrated rows take the new version, hash and revision, every other row stays as it is. Returns each row (as it was saved) with its decision, in
     /// the book's order. <paramref name="world"/>: the world's id now; a book of another world loses all its rows.</summary>
-    public static IReadOnlyList<(SavedRoutine Saved, RoutineRestoreDecision Decision)> Restore(RoutineBook book, string? world, Func<string, bool> ownerLoaded, Func<string, RoutinePlan?> definition)
+    public static IReadOnlyList<(SavedRoutine Saved, RoutineRestoreDecision Decision)> Restore(RoutineBook book, string? world, Func<string, bool> ownerLoaded, Func<string, RoutinePlan?> definition,
+        Func<string, bool>? blocksMissing = null)
     {
         var otherWorld = book.World != null && world != null && !string.Equals(book.World, world, StringComparison.Ordinal);
         book.Jobs ??= [];
@@ -163,7 +170,7 @@ internal static class RoutineStore
             };
             var d = otherWorld
                 ? new RoutineRestoreDecision(RoutineRestore.Remove, RoutineAssignmentState.Removed, null, true, ReasonOtherWorld)
-                : Decide(saved, ownerLoaded(saved.Owner), definition(saved.Key));
+                : Decide(saved, ownerLoaded(saved.Owner), definition(saved.Key), blocksMissing?.Invoke(saved.Owner) == true);
             switch (d.Action)
             {
                 case RoutineRestore.Remove:

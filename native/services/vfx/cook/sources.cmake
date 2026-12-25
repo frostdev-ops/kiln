@@ -13,6 +13,7 @@ set(KILN_VFX_COOK_SOURCES
     ${KILN_VFX_COOK_DIR}/build.cpp
     ${KILN_VFX_COOK_DIR}/texture.cpp
     ${KILN_VFX_COOK_DIR}/material.cpp
+    ${KILN_VFX_COOK_DIR}/prepare.cpp
     ${KILN_VFX_COOK_DIR}/pack.cpp
     ${KILN_VFX_COOK_DIR}/fingerprint.cpp
     ${KILN_VFX_COOK_DIR}/bindings.cpp

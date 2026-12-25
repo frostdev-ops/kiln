@@ -29,7 +29,8 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
 {
     // owner decisions in DESIGN 2.7 and the pets-2 model: rate-limited, the sender's view of 64 m, 4 KiB/s a peer
     internal const double RequestsPerSecond = 32, RequestBurst = 64;
-    internal const long PendingTimeoutMs = 10_000, ViewEveryMs = 250, ResyncEveryMs = 1_000;
+    // longer than the 10 s a native write waits for the game: one that was dropped is told as that, not as uncertain
+    internal const long PendingTimeoutMs = 12_000, ViewEveryMs = 250, ResyncEveryMs = 1_000;
     internal const long AnswerTimeoutMs = 2 * PendingTimeoutMs; // allows the server its own timeout and time to deliver it
     private const int MaxUnsentReplies = (int)(RequestBurst + RequestsPerSecond * AnswerTimeoutMs / 1000);
     internal const double InterestRadius = 64;
@@ -148,7 +149,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             if (outcome is Queued or PendingOutcome)
             {
                 if (now - since < PendingTimeoutMs) continue;
-                (outcome, reason) = (Uncertain, "gate:uncertain: the server's Gate gave no outcome within 10 s");
+                (outcome, reason) = (Uncertain, $"gate:uncertain: the server's Gate gave no outcome within {PendingTimeoutMs / 1000} s");
             }
             _pending.Remove(ticket);
             Reply(peer, clientTicket, now, outcome, reason);

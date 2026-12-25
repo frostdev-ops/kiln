@@ -10,6 +10,7 @@ import * as api from "../../api/commands";
 import * as nx from "../../api/nexus";
 import type { CatalogFilter, CatalogMod, CatalogSort, InstallReport } from "../../api/nexus";
 import { offered, useCatalogInstall, useNexusAccount, useNxmLinks } from "../../shell/catalogInstall";
+import { outsideText } from "../../shell/outsideMods";
 import { removedLine } from "../../shell/addWords";
 import { toast } from "../../ui";
 import type { DeckAction } from "../layers";
@@ -162,6 +163,7 @@ export function AddedDialog({ report, onClose, onGet }: { report: InstallReport;
         {need.map((q) => <DeckButton key={q.modId} id={`added-get-${q.modId}`} onClick={() => onGet(q.modId)}>{t("deck.catalog.get", { name: q.name })}</DeckButton>)}
         {report.add.changes.length > 0 && <DeckButton id="added-undo" onClick={() => { void undo(report); onClose(); }}>{t("common.undo")}</DeckButton>}
       </>}>
+      {!!report.add.import.outside?.length && <p data-testid="added-outside">{outsideText(report.add.import.outside)}</p>}
       {removedLine(report.add) && <p>{removedLine(report.add)}</p>}
     </Dialog>
   );

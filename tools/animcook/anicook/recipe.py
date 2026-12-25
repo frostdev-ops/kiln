@@ -652,18 +652,31 @@ class Run:
                 CP.npc_manifest(self.p)  # all paths checked before the first output is written
             except CP.Refused as e:
                 raise RecipeError(str(e)) from e
+        failed = []  # graphs of blocks a player's cook goes on without: none needs another, so all that fail are found in this pass
         for i, st in own_steps(self.doc):
+            if failed and st["op"] != "graph":
+                continue
             before = len(self.entries)
             fn = {"skeleton": self.skeleton_step, "clips": self.clips_step, "graph": self.graph_step}[st["op"]]
             try:
                 deferred = B.body_step(self.p, st, body_specs)
                 r = fn(st)
-            except (B.BlocksError, K.SkeletonError, G.GraphError, ValueError) as e:
-                raise RecipeError(f"step {i} ({st['op']}): {e}") from e
+            except (RecipeError, B.BlocksError, K.SkeletonError, G.GraphError, ValueError) as e:
+                error = e
+                if not isinstance(e, RecipeError):
+                    error = RecipeError(f"step {i} ({st['op']}): {e}")
+                    error.__cause__ = e
+                error.blocks = B.blame(self.doc, st, str(e))
+                if st["op"] != "graph" or not error.blocks or not B.may_leave_out():
+                    raise error
+                failed.append(error)
+                continue
             if deferred:
                 deferred_files.update(e["file"] for e in self.entries[before:])
             r["step"] = i
             self.reports.append(r)
+        if failed:
+            raise B.all_failed(failed)
         out_dir = self.dir / self.out
         self.files[f"{self.out}/clips.json"] = json.dumps(self.side, indent=1).encode() + b"\n"
         # every file is checked before anything is made: a name with ".." or a "/" in it, or a link, would lead out of assets/cooked

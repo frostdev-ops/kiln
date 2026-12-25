@@ -109,6 +109,15 @@ KilnHandle g_wrap = 0;
 std::atomic<bool> g_wrapped{false};
 std::atomic<int32_t> g_scene_slot{-1};
 uint32_t g_wrap_tries = 0;
+// The stage needs only the RenderScene. dynamic_render_model has no slice in a world where no body has one of its five
+// components, so the two programs that run over bodies every step give it then (docs/re/models.md section 10).
+struct Spare {
+    const char* program;
+    int32_t when;
+    std::atomic<int32_t> scene{-1};
+    KilnHandle wrap = 0;  // as g_wrap
+};
+Spare g_spares[2] = {{"move_model", KILN_WRAP_AFTER}, {"pose_model_2", KILN_WRAP_BEFORE}};
 std::mutex g_plan_mu;
 std::shared_ptr<const kout::Plan> g_plan;
 std::mutex g_res_mu;
@@ -120,6 +129,12 @@ std::atomic<uint32_t> g_applied_count{0};
 std::atomic<bool> g_stage_fault{false};
 kout::Applied g_applied;  // the world's thread only
 std::atomic<uint64_t> g_off_thread{0};  // slices the stage left because they ran off the world's thread
+void unwrap_spares() {
+    for (Spare& s : g_spares) {
+        if (s.wrap) g_world->game_program_unwrap(s.wrap);
+        s.wrap = 0;
+    }
+}
 // the client world's entities (main thread)
 struct Seen {
     KilnObjectRef ref{};
@@ -159,6 +174,7 @@ void fail(const std::string& why) {
         g_wrap = 0;
         g_wrapped.store(false);
     }
+    unwrap_spares();  // also when check_stage has let go of a stopped g_wrap
     if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
         caps->report(g_owner, ks("ui.world_outline"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
 }
@@ -330,22 +346,26 @@ void on_palette(EventT& ev) {
 struct Grab {
     KilnGameSlice* slice;
     void* scene;
+    int32_t slot;  // of RenderScene in this program's lists
 };
 uint32_t KILN_CALL grab_scene(uint64_t* iter, uint32_t, KilnEntity, void* user) {
     auto* g = static_cast<Grab*>(user);
     uint32_t size = 0;
     uint8_t writable = 0;
-    g->scene = g_world->game_slice_slot(g->slice, iter, KILN_GAME_LIST_SYS_WRITE, g_scene_slot.load(), &size, &writable);
+    g->scene = g_world->game_slice_slot(g->slice, iter, KILN_GAME_LIST_SYS_WRITE, g->slot, &size, &writable);
     return 1;  // the first entity is enough: the RenderScene is the program's singleton
 }
 
-void KILN_CALL stage(KilnGameSlice* slice, void*) {
+void KILN_CALL stage(KilnGameSlice* slice, void* user) {  // user: the Spare, or null on dynamic_render_model
     if (!slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count || g_phase.load() != kReady) return;
+    const auto* spare = static_cast<const Spare*>(user);
+    // a spare only stands in for a step the drawing program's stage didn't run in
+    if (spare && g_last_step.load(std::memory_order_relaxed) == slice->step) return;
     // g_applied is the world thread's alone. dynamic_render_model is PINNED (descriptor flag 0x400: its slices run one
     // after another on the client world's thread, docs/re/world.md), so this holds on 26430625; a build that ran its
     // slices on the workers gets no outlines (Pre logs it) instead of two slices in g_applied at once.
     if (!slice->thread_is_world) {
-        g_off_thread.fetch_add(1, std::memory_order_relaxed);
+        if (!spare) g_off_thread.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     std::shared_ptr<const kout::Plan> plan;
@@ -364,7 +384,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void*) {
         kout::slice_targets(*plan, slice->entity_ids, slice->count, slice->entity_stride, which);
         if (which.empty()) return;
     }
-    Grab g{slice, nullptr};
+    Grab g{slice, nullptr, spare ? spare->scene.load() : g_scene_slot.load()};
     if (g_world->game_slice_iterate(slice, &grab_scene, &g) != KILN_OK || !g.scene) return;  // the next slice tries
     uintptr_t renderer = 0;
     if (!seh_ptr(reinterpret_cast<uintptr_t>(g.scene) + g_renderer_off, &renderer)) {
@@ -434,6 +454,20 @@ void install_step() {
     g_phase.store(kReady);
 }
 
+// As far as this build lets them in; without them the stage still runs wherever the drawing program does.
+void wrap_spares() {
+    for (Spare& s : g_spares) {
+        const int32_t idx = g_world->game_program_find(KILN_WORLD_CLIENT, ks(s.program));
+        if (s.wrap || idx < 0) continue;
+        KilnStr names[16];
+        const int32_t n = g_world->game_program_list(KILN_WORLD_CLIENT, idx, KILN_GAME_LIST_SYS_WRITE, names, 16);
+        for (int32_t i = 0; i < n && i < 16; ++i)
+            if (names[i].len == 11 && std::memcmp(names[i].ptr, "RenderScene", 11) == 0) s.scene.store(i);
+        if (s.scene.load() < 0) continue;
+        if (g_world->game_program_wrap(g_owner, KILN_WORLD_CLIENT, idx, s.when, 0, &stage, &s, &s.wrap) != KILN_OK) s.wrap = 0;
+    }
+}
+
 bool wrap_stage() {
     const int32_t idx = g_world->game_program_find(KILN_WORLD_CLIENT, ks("dynamic_render_model"));
     if (idx < 0) return false;  // the client world's directory is not read yet
@@ -464,6 +498,7 @@ bool wrap_stage() {
     g_wrap = h;
     g_wrapped.store(true);
     g_wrap_tries = 0;
+    wrap_spares();
     return true;
 }
 
@@ -472,6 +507,7 @@ void unwrap_stage() {
     g_world->game_program_unwrap(g_wrap);
     g_wrap = 0;
     g_wrapped.store(false);
+    unwrap_spares();
 }
 
 void check_stage() {

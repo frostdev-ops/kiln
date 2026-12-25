@@ -38,6 +38,14 @@ public sealed class HarvestTests : IDisposable
         public readonly HashSet<EntityId> Planted = [];  // a planted crop's stage or root, as Crops.IsPlanted answers
         public bool PlantedUnknown;  // queries.crops is off here: Crops cannot tell
         public readonly List<(EntityId Target, EntityId Player)> Hits = [];
+        public string? StrikeFails;
+        public readonly List<(EntityId Target, EntityId By)> Strikes = [];  // a creature's or nobody's blow
+        public readonly HashSet<EntityId> Teachers = [];  // MiningNodeKnowledge
+        public readonly HashSet<EntityId> LootBreakers = [];  // RandomLootOnDestroy
+        public readonly HashSet<EntityId> Holders = [];  // DefaultInventory
+        public readonly Dictionary<EntityId, NodeDrops> Left = [];  // DynamicMiningNode
+        public readonly HashSet<EntityId> Felled = [];
+        public readonly List<NodeDrops?> LeftAtHit = [];  // what the node had when the blow was sent
 
         public bool IsJoinedClient => Joined;
         public string? Unavailable() => Off;
@@ -67,10 +75,33 @@ public sealed class HarvestTests : IDisposable
         public bool? IsPlanted(EntityId e) => PlantedUnknown ? null : Planted.Contains(e);
         public bool HasOffer(EntityId e) => Offers.Contains(e);
 
+        public bool Teaches(EntityId e) => Teachers.Contains(e);
+        public bool LootsOnDestroy(EntityId e) => LootBreakers.Contains(e);
+        public bool HoldsInventory(EntityId e) => Holders.Contains(e);
+        public NodeDrops? ReadDrops(EntityId node) => Left.TryGetValue(node, out var d) ? d : null;
+
+        public bool WriteDrops(EntityId node, NodeDrops drops)
+        {
+            if (!Left.ContainsKey(node)) return false;
+            Left[node] = drops;
+            return true;
+        }
+
+        public bool? Standing(EntityId node) => Names.ContainsKey(node) ? !Felled.Contains(node) : null;
+
+        public string? Strike(EntityId target, EntityId by)
+        {
+            if (StrikeFails is not null) return StrikeFails;
+            Strikes.Add((target, by));
+            LeftAtHit.Add(ReadDrops(target));
+            return null;
+        }
+
         public string? Hit(EntityId target, EntityId player, out EntityId impact)
         {
             impact = EntityId.None;
             if (HitFails is not null) return HitFails;
+            LeftAtHit.Add(ReadDrops(target));
             Hits.Add((target, player));
             impact = new EntityId(900u + (uint)Hits.Count);
             return null;
@@ -84,6 +115,7 @@ public sealed class HarvestTests : IDisposable
     {
         Backend.Current = new TickBackend(true);
         Harvesting.Backend = _w;
+        HarvestWithheld.Clear();
         _w.Players.Add(Player);
         _w.Names[Player] = "Player";
         _w.Names[Aloe] = "T4_Plant_Growth_Aloe";
@@ -104,6 +136,7 @@ public sealed class HarvestTests : IDisposable
 
     public void Dispose()
     {
+        HarvestWithheld.Clear();
         Harvesting.Backend = _world;
         Backend.Current = _backend;
     }
@@ -183,6 +216,32 @@ public sealed class HarvestTests : IDisposable
         Assert.Equal(HarvestTargets.ByHandText, Harvesting.TargetOf(Aloe).Reason);
         _w.Stages[Aloe] = EntityId.None;
         Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.TargetOf(Aloe).Status);
+    }
+
+    [Fact]
+    public void A_node_that_keeps_its_yield_in_its_own_inventory_is_not_hit_harvested()
+    {
+        // the game's node program leaves such a node alone: nothing falls, whoever hits it
+        _w.Holders.Add(Tree);
+        foreach (var r in new[] { Harvesting.TargetOf(Tree), Harvesting.Hit(Tree, Player), Harvesting.HitWith(Tree, new HarvestHit()) })
+            Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.OwnInventoryText), (r.Status, r.Reason));
+        _w.Offers.Add(Tree);  // hazelnuts, coffee: gathered with E
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.ByHandText),
+            (Harvesting.Hit(Tree, Player).Status, Harvesting.Hit(Tree, Player).Reason));
+        Assert.Empty(_w.Hits);
+        Assert.Empty(_w.Strikes);
+    }
+
+    [Fact]
+    public void A_crops_stage_that_keeps_its_yield_in_its_own_inventory_is_not_hit_harvested()
+    {
+        _w.Holders.Add(AloeStage);
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.OwnInventoryText),
+            (Harvesting.TargetOf(Aloe).Status, Harvesting.TargetOf(Aloe).Reason));
+        _w.Offers.Add(AloeStage);
+        var r = Harvesting.Hit(Aloe, Player);
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.ByHandText), (r.Status, r.Reason));
+        Assert.Empty(_w.Hits);
     }
 
     [Fact]
@@ -345,6 +404,241 @@ public sealed class HarvestTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Harvesting.Hit(Rock, Player));
         Assert.Throws<InvalidOperationException>(() => Harvesting.TargetOf(Rock));
         Assert.Empty(_w.Hits);
+    }
+
+    // ---- HitWith: a creature or nobody, and without drops ----
+
+    private static readonly EntityId Dragon = new(5000), Stranger = new(3), LongGone = new(6000);
+
+    private void WithDragon()
+    {
+        _w.Names[Dragon] = "Creature_Dragon";
+        _w.Actors.Add(Dragon);
+    }
+
+    private static NodeDrops Set(int left) => new(true, (byte)left);
+
+    private void StepTo(ulong after) => HarvestWithheld.Step(_w, AbilitiesDispatch.Step + after);
+
+    [Fact]
+    public void HitWith_a_player_is_the_same_hit_as_Hit()
+    {
+        var r = Harvesting.HitWith(Aloe, new HarvestHit { By = Player });
+        Assert.Equal((HarvestStatus.Ok, Player, HarvestDrops.Normal), (r.Status, r.By, r.Drops));
+        Assert.Equal((AloeStage, new EntityId(901), true), (r.Target, r.Impact, r.Planted));
+        var released = Harvesting.Hit(Aloe, Player);
+        Assert.Equal((Player, HarvestDrops.Normal), (released.By, released.Drops));
+        Assert.Equal(new[] { (AloeStage, Player), (AloeStage, Player) }, _w.Hits);
+        Assert.Empty(_w.Strikes);
+    }
+
+    [Fact]
+    public void A_creature_fells_a_tree_with_a_blow_of_its_own()
+    {
+        WithDragon();
+        var r = Harvesting.HitWith(Tree, new HarvestHit { By = Dragon });
+        Assert.Equal((HarvestStatus.Ok, Dragon, HarvestDrops.Normal, Tree), (r.Status, r.By, r.Drops, r.Target));
+        Assert.True(r.Impact.IsNone);
+        Assert.StartsWith("harvest hit on", r.ToString());
+        Assert.Equal((Tree, Dragon), Assert.Single(_w.Strikes));
+        Assert.Empty(_w.Hits);
+    }
+
+    [Fact]
+    public void Nobody_is_the_default_and_hits_nothing_for_a_player()
+    {
+        var r = Harvesting.HitWith(Rock, new HarvestHit());
+        Assert.Equal((HarvestStatus.Ok, EntityId.None, HarvestDrops.Normal), (r.Status, r.By, r.Drops));
+        Assert.Equal((Rock, EntityId.None), Assert.Single(_w.Strikes));
+        Assert.Empty(_w.Hits);
+    }
+
+    [Fact]
+    public void Who_struck_must_be_a_player_or_something_in_the_server_world()
+    {
+        WithDragon();
+        var left = Harvesting.HitWith(Tree, new HarvestHit { By = Stranger });  // a player's id with no player
+        Assert.Equal((HarvestStatus.NotAPlayer, Stranger), (left.Status, left.By));
+        var gone = Harvesting.HitWith(Tree, new HarvestHit { By = LongGone });
+        Assert.Equal((HarvestStatus.NotLoaded, LongGone), (gone.Status, gone.By));
+        Assert.Contains("struck", gone.Reason);
+        // the released call still credits a player and nothing else
+        Assert.Equal(HarvestStatus.NotAPlayer, Harvesting.Hit(Tree, Dragon).Status);
+        Assert.Equal(HarvestStatus.NotAPlayer, Harvesting.Hit(Tree, EntityId.None).Status);
+        _w.PlayersMissing = "kiln.players is not loaded";
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.HitWith(Tree, new HarvestHit { By = Dragon }).Status);
+        Assert.Empty(_w.Strikes);
+        Assert.Empty(_w.Hits);
+    }
+
+    [Fact]
+    public void Without_drops_the_node_has_none_left_when_the_blow_is_sent()
+    {
+        WithDragon();
+        _w.Left[Tree] = Set(4);
+        var r = Harvesting.HitWith(Tree, new HarvestHit { By = Dragon, Drops = HarvestDrops.None });
+        Assert.Equal((HarvestStatus.Ok, HarvestDrops.None), (r.Status, r.Drops));
+        Assert.Contains("no drops", r.ToString());
+        Assert.Equal(new NodeDrops?[] { Set(0) }, _w.LeftAtHit);
+        _w.Felled.Add(Tree);
+        StepTo(HarvestWithheld.Steps + 1);
+        Assert.Equal(Set(0), _w.Left[Tree]);  // a felled node never gets its drops back: a later hit would pay them
+    }
+
+    [Fact]
+    public void Without_drops_by_a_player_is_the_players_hit()
+    {
+        _w.Left[Tree] = Set(4);
+        var r = Harvesting.HitWith(Tree, new HarvestHit { By = Player, Drops = HarvestDrops.None });
+        Assert.Equal((HarvestStatus.Ok, Player, HarvestDrops.None), (r.Status, r.By, r.Drops));
+        Assert.Equal((Tree, Player), Assert.Single(_w.Hits));
+        Assert.Equal(new NodeDrops?[] { Set(0) }, _w.LeftAtHit);
+        Assert.Empty(_w.Strikes);
+    }
+
+    [Fact]
+    public void A_normal_hit_leaves_the_drops_alone()
+    {
+        _w.Left[Tree] = Set(4);
+        Harvesting.HitWith(Tree, new HarvestHit());
+        Harvesting.Hit(Tree, Player);
+        Assert.Equal(new NodeDrops?[] { Set(4), Set(4) }, _w.LeftAtHit);
+    }
+
+    [Fact]
+    public void A_node_that_still_stands_after_the_blow_gets_its_drops_back()
+    {
+        _w.Left[Tree] = Set(3);  // hit before: one drop given
+        Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        StepTo(HarvestWithheld.Steps - 1);
+        Assert.Equal(Set(0), _w.Left[Tree]);
+        StepTo(HarvestWithheld.Steps);
+        Assert.Equal(Set(3), _w.Left[Tree]);
+        _w.Left[Tree] = Set(0);  // the game's own change afterwards is not undone
+        StepTo(HarvestWithheld.Steps * 3);
+        Assert.Equal(Set(0), _w.Left[Tree]);
+    }
+
+    [Fact]
+    public void A_second_blow_before_that_keeps_the_first_count()
+    {
+        _w.Left[Tree] = Set(3);
+        Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        Assert.Equal(new NodeDrops?[] { Set(0), Set(0) }, _w.LeftAtHit);
+        StepTo(HarvestWithheld.Steps);
+        Assert.Equal(Set(3), _w.Left[Tree]);
+    }
+
+    [Fact]
+    public void A_count_the_game_wrote_meanwhile_is_left_as_it_is()
+    {
+        _w.Left[Tree] = Set(3);
+        Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        _w.Left[Tree] = Set(2);  // the game set it (a new node at the same id, or its own program)
+        StepTo(HarvestWithheld.Steps);
+        Assert.Equal(Set(2), _w.Left[Tree]);
+    }
+
+    [Fact]
+    public void A_blow_that_was_not_sent_leaves_the_node_as_it_was()
+    {
+        _w.Left[Tree] = Set(3);
+        _w.StrikeFails = "kiln.combat cannot hit on this build";
+        var r = Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        Assert.Equal((HarvestStatus.Unavailable, _w.StrikeFails, HarvestDrops.None), (r.Status, r.Reason, r.Drops));
+        Assert.Equal(Set(3), _w.Left[Tree]);
+        _w.HitFails = "no registry";
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.HitWith(Tree, new HarvestHit { By = Player, Drops = HarvestDrops.None }).Status);
+        Assert.Equal(Set(3), _w.Left[Tree]);
+    }
+
+    [Fact]
+    public void A_failed_blow_does_not_give_back_what_an_earlier_one_holds()
+    {
+        _w.Left[Tree] = Set(3);
+        Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        _w.StrikeFails = "not now";
+        Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        Assert.Equal(Set(0), _w.Left[Tree]);  // the first blow is still on its way
+        StepTo(HarvestWithheld.Steps);
+        Assert.Equal(Set(3), _w.Left[Tree]);
+    }
+
+    [Fact]
+    public void Drops_that_cannot_be_withheld_hit_nothing()
+    {
+        var r = Harvesting.HitWith(Tree, new HarvestHit { Drops = HarvestDrops.None });
+        Assert.Equal((HarvestStatus.Unavailable, HarvestWithheld.UnreadableText), (r.Status, r.Reason));
+        Assert.Empty(_w.Strikes);
+    }
+
+    [Fact]
+    public void Without_drops_a_planted_crop_is_emptied_at_its_stage()
+    {
+        _w.Left[AloeStage] = Set(1);
+        var r = Harvesting.HitWith(Aloe, new HarvestHit { Drops = HarvestDrops.None });
+        Assert.Equal((HarvestStatus.Ok, AloeStage), (r.Status, r.Target));
+        Assert.Equal((AloeStage, EntityId.None), Assert.Single(_w.Strikes));
+        Assert.Equal(Set(0), _w.Left[AloeStage]);
+    }
+
+    [Fact]
+    public void A_skill_point_plant_is_only_a_players()
+    {
+        WithDragon();
+        _w.Teachers.Add(Tree);
+        foreach (var by in new[] { EntityId.None, Dragon })
+        {
+            var no = Harvesting.HitWith(Tree, new HarvestHit { By = by });
+            Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.TeachesText, by), (no.Status, no.Reason, no.By));
+        }
+        Assert.Empty(_w.Strikes);
+        Assert.Equal(HarvestStatus.Ok, Harvesting.HitWith(Tree, new HarvestHit { By = Player }).Status);
+        Assert.Equal(HarvestStatus.Ok, Harvesting.TargetOf(Tree).Status);
+    }
+
+    [Fact]
+    public void A_node_that_breaks_into_random_loot_cannot_be_felled_without_it()
+    {
+        _w.Left[Rock] = Set(3);
+        _w.LootBreakers.Add(Rock);
+        var no = Harvesting.HitWith(Rock, new HarvestHit { Drops = HarvestDrops.None });
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestTargets.BreaksIntoLootText), (no.Status, no.Reason));
+        Assert.Equal(Set(3), _w.Left[Rock]);
+        Assert.Empty(_w.Strikes);
+        Assert.Equal(HarvestStatus.Ok, Harvesting.HitWith(Rock, new HarvestHit()).Status);
+    }
+
+    [Fact]
+    public void HitWith_refuses_like_Hit_and_reads_back_what_was_asked()
+    {
+        var hit = new HarvestHit { Drops = HarvestDrops.None };
+        var no = Harvesting.HitWith(Crate, hit);
+        Assert.Equal((HarvestStatus.NotHarvestable, HarvestDrops.None), (no.Status, no.Drops));
+        Assert.Equal(HarvestStatus.NotHarvestable, Harvesting.HitWith(Wolf, hit).Status);
+        Assert.Equal(HarvestStatus.NotLoaded, Harvesting.HitWith(Gone, hit).Status);
+        _w.Joined = true;
+        var joined = Harvesting.HitWith(Tree, hit);
+        Assert.Equal((HarvestStatus.WrongSide, HarvestDrops.None), (joined.Status, joined.Drops));
+        _w.Joined = false;
+        _w.Off = "pending";
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.HitWith(Tree, hit).Status);
+        _w.Off = null;
+        _w.Throws = new KilnUnavailableException("kiln.spawn", "gone");
+        Assert.Equal(HarvestStatus.Unavailable, Harvesting.HitWith(Tree, hit).Status);
+        Assert.Empty(_w.Strikes);
+        Assert.Empty(_w.Hits);
+    }
+
+    [Fact]
+    public void A_wrong_call_throws_rather_than_reads_as_unavailable()
+    {
+        Assert.Throws<ArgumentNullException>(() => Harvesting.HitWith(Tree, null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Harvesting.HitWith(Tree, new HarvestHit { Drops = (HarvestDrops)7 }));
+        Backend.Current = new TickBackend(false);
+        Assert.Throws<InvalidOperationException>(() => Harvesting.HitWith(Tree, new HarvestHit()));
+        Assert.Empty(_w.Strikes);
     }
 
     // ---- the game's data ----

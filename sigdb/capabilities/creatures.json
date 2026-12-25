@@ -252,7 +252,7 @@
         {
           "symbol": "anim/ExportJoints",
           "mode": "observe",
-          "at": "native/services/creatures/hit_shapes.cpp:197"
+          "at": "native/services/creatures/hit_shapes.cpp:207"
         }
       ],
       "writes": [
@@ -275,7 +275,7 @@
             "keen::ecs::ServerToggleState@size",
             "keen::ecs::Faction@size"
           ],
-          "at": "native/services/creatures/hit_shapes.cpp:262-306"
+          "at": "native/services/creatures/hit_shapes.cpp:272-316"
         }
       ],
       "api": [
@@ -286,8 +286,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/hit-shapes.json:67-76",
-        "native/services/creatures/hit_shapes.cpp:197",
-        "native/services/creatures/hit_shapes.cpp:262-306"
+        "native/services/creatures/hit_shapes.cpp:207",
+        "native/services/creatures/hit_shapes.cpp:272-316"
       ],
       "confidence": "checked",
       "note": "Reads arbitrary skeleton joint poses via anim/ExportJoints After hook and drives child hit-shape collider entities in kiln.world ECS program kiln_hit_shapes without consuming AttachmentSlots."

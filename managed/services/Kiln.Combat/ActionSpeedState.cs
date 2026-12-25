@@ -711,27 +711,47 @@ internal static unsafe class ActionSpeedState
                 var now = after.Rate(e, k);
                 if (now == before.Rate(e, k)) continue;
                 var ev = new ActionSpeedChanged(new EntityId(e), (ActionKind)k, now);
-                foreach (var (fn, mod) in handlers)
-                {
-                    if (ModContext.Skips("ActionSpeed.Changed", mod)) continue;  // a gone mod runs none of its code
-                    using var admission = ModAttribution.Admit(mod);
-                    if (admission.Refused) continue;
-                    var outer = ModAttribution.Capture();
-                    outer.SwitchTo(mod);
-                    try
-                    {
-                        fn(ev);
-                    }
-                    catch (Exception ex)
-                    {
-                        SpeedLog.Warn($"a Changed handler{(mod is null ? "" : $" of {mod.Info.Id}")} threw: {ex.Message}");
-                    }
-                    finally
-                    {
-                        outer.Restore();
-                    }
-                }
+                foreach (var (fn, mod) in handlers) Call("ActionSpeed.Changed", "Changed", mod, fn, ev);
             }
+    }
+
+    /// <summary>Runs one mod's change handler as that mod; ActionSpeed's and ComboHandover's.</summary>
+    internal static void Call<T>(string api, string what, ModContext? mod, Action<T> fn, T ev)
+    {
+        if (ModContext.Skips(api, mod)) return;  // a gone mod runs none of its code
+        using var admission = ModAttribution.Admit(mod);
+        if (admission.Refused) return;
+        var outer = ModAttribution.Capture();
+        outer.SwitchTo(mod);
+        try
+        {
+            fn(ev);
+        }
+        catch (Exception ex)
+        {
+            SpeedLog.Warn($"a {what} handler{(mod is null ? "" : $" of {mod.Info.Id}")} threw: {ex.Message}");
+        }
+        finally
+        {
+            outer.Restore();
+        }
+    }
+
+    /// <summary>Runs a start step of this service or ComboHandover as Kiln's own: no mod on the thread and none in its flow,
+    /// so what it subscribes is not the first setting mod's, whose unload would take it away.</summary>
+    internal static void AsKiln(Action start)
+    {
+        using var noModFlow = ModAttribution.WithoutModFlow();
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            start();
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
     }
 
     // ---- handlers, unload, departures ----
@@ -799,20 +819,12 @@ internal static unsafe class ActionSpeedState
     {
         lock (Gate)
         {
-            // Kiln's own, for every mod's values: not the first setting mod's, whose unload would take them away
-            using var noModFlow = ModAttribution.WithoutModFlow();
-            var outer = ModContext.CurrentMod;
-            ModContext.CurrentMod = null;
-            try
+            AsKiln(static () =>  // Kiln's own, for every mod's values
             {
                 _leftSub ??= Events.On<PlayerLeftEvent>(static e => Departed(e.Player.Entity.Value));
                 // a client that joins, leaves or hosts: the view that applies here changes with it
                 _tick ??= ServiceTick.Add("kiln action speed", static (in TickInfo _) => CheckSide());
-            }
-            finally
-            {
-                ModContext.CurrentMod = outer;
-            }
+            });
         }
     }
 

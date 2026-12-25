@@ -298,8 +298,13 @@ internal sealed partial class InstanceStore
         if (CarriedSync.VisitOf(live.Place.Holder) is not { Decided: true, Imports: true, TimedOut: false, ServerHeld: false } visit ||
             visit.Key != character || visit.Join is not { Complete: true } || !CarriedSync.Current(visit))
             return "no current visit with a confirmed character and import decision";
-        if (CharacterSync.ProgressGate(live.Place.Holder, character, out var vetoed) != CharacterSync.Progress.Open)
-            return $"a mod refused this visit's progress import ({vetoed}): no carried values are taken in it";
+        switch (CharacterSync.ProgressGate(live.Place.Holder, character, out var vetoed))
+        {
+            case CharacterSync.Progress.Vetoed:
+                return $"a mod refused this visit's progress import ({vetoed}): no carried values are taken in it";
+            case CharacterSync.Progress.Waiting:
+                return "a mod may refuse this visit's progress import and was not asked: the player's progress did not come in time";
+        }
         var declarations = new List<InstanceKeyInfo>();
         foreach (var (mod, keys) in parts)
         {

@@ -14,6 +14,7 @@ import * as api from "../api/commands";
 import type { DoctorChange, DoctorFinding, DoctorRecord, DoctorScan, GameInstall } from "../api/commands";
 import { useGame, usePoll } from "../api/hooks";
 import { useT, hasKey, type TFunction } from "../i18n";
+import { SHARE_AUTHOR_URL } from "../shell/outsideMods";
 import { RestoreDataSection } from "./doctor/RestoreDataSection";
 import { doctorAdminKey, WindowsSection } from "./doctor/WindowsSection";
 import { doctorSteps, doctorWords as words } from "./doctor/words";
@@ -131,6 +132,9 @@ function DoctorFor({ game }: { game: GameInstall }) {
   const canOpenWindowsSettings = !!adminScan.data?.supported;
 
   const fixButton = (f: DoctorFinding) => {
+    // nothing to repair: the way out is the mod's author (kiln_manage::outside_mods)
+    if (f.id === "outside-mods")
+      return <Button data-menu-action="" onClick={() => void api.appOpenUrl(SHARE_AUTHOR_URL).catch((e) => toast.error(api.toKilnError(e)))}>{t("shell.outside.ask")}</Button>;
     const fix = f.fix;
     if (!fix) return null;
     if (fix.kind === "advice") {

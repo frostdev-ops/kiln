@@ -26,14 +26,16 @@ static int g_fail = 0;
 // layout, not a game's: the filter reads where the fields say, so any layout inside the record does.
 constexpr HitFields kF = [] {
     HitFields f;
-    f.target = 0x14, f.root_target = 0x28, f.source = 0x3C, f.root_source = 0x08, f.impact = 0x50;
+    f.target = 0x14, f.part = 0x54, f.root_target = 0x28, f.source = 0x3C, f.root_source = 0x08, f.impact = 0x50;
     return f;
 }();
 
 struct Rec {
     uint8_t b[0x200] = {};
-    Rec(uint32_t target, uint32_t root_target, uint32_t source, uint32_t root_source, uint32_t impact = 0) {
+    Rec(uint32_t target, uint32_t root_target, uint32_t source, uint32_t root_source, uint32_t impact = 0,
+        uint32_t part = 0) {
         std::memcpy(b + kF.target, &target, 4);
+        std::memcpy(b + kF.part, &part, 4);
         std::memcpy(b + kF.root_target, &root_target, 4);
         std::memcpy(b + kF.source, &source, 4);
         std::memcpy(b + kF.root_source, &root_source, 4);
@@ -62,6 +64,8 @@ static const Shape kShapes[] = {
     {"Kiln's Combat.Damage on the doll (AsGameHit)", Rec(kDoll, kDoll, kPlayer, kPlayer), {kDoll, kDoll, kPlayer, kPlayer}},
     {"the player's swing on the other", Rec(kOther, kOther, kSwing, kPlayer), {kOther, kOther, kPlayer, kSwing}},
     {"the other's attack on the player", Rec(kPlayer, kPlayer, kOtherClaw, kOther), {kPlayer, kPlayer, kOther, kOtherClaw}},
+    {"the player's hit propagated from a child hit-shape collider (applyDamage overwrote target to root, saved child at part)",
+     Rec(kDoll, kDoll, kArea, kPlayer, 0x1234, kWeakSpot), {kDoll, kWeakSpot, kPlayer, kArea}},
 };
 
 static bool names(const HitEntities& e, uint32_t id) {
@@ -78,16 +82,33 @@ static void repeats() {
     CHECK(!consecutive_repeat(next.b, kF, kIgnore, none));
     PendingImpacts held;
     CHECK(held.empty());
-    held.add(swing.b, kF, kIgnore);  // not repeatable: never counts
-    CHECK(held.empty());
-    held.add(tick.b, kF, kIgnore);  // the zone's tick, held for EntityHurtEvent
+    held.add(0xABC, kDoll);  // the zone's tick, held for EntityHurtEvent
     auto pending = [&](uint32_t imp, uint32_t e) { return held.contains(imp, e); };
     CHECK(consecutive_repeat(next.b, kF, kIgnore, pending));    // the zone's next call on the doll: a repeat
     CHECK(!consecutive_repeat(other.b, kF, kIgnore, pending));  // another target of the zone: no repeat
-    PendingImpacts w;
-    w.add(weak.b, kF, kIgnore);  // a weak spot's hit counts for its creature (the root target) too
-    CHECK(w.contains(0xABC, kOther) && w.contains(0xABC, kWeakSpot) && !w.contains(0xDEF, kOther));
+    CHECK(!held.contains(0xDEF, kDoll) && !held.contains(0xABC, kOther));
     std::printf("repeats: done\n");
+}
+
+// What one applied hit counts for: the conclusion's walk from the part it landed on up to its creature.
+static void counted() {
+    constexpr uint32_t kLimb = 4001;
+    const auto walk = [](const Rec& r, uint32_t keeps, uint32_t above_weak_spot) {
+        return counted_entities(r.b, kF, [&](uint32_t e) { return e != keeps; }, [&](uint32_t e) { return e == kWeakSpot ? above_weak_spot : 0; });
+    };
+    const Rec whole(kDoll, kDoll, kArea, kPlayer), alone(kDoll, 0, kArea, kPlayer), weak(kWeakSpot, kOther, kArea, kPlayer);
+    const CountedEntities a = walk(whole, 0, 0), b = walk(alone, 0, 0), c = walk(weak, 0, 0), d = walk(weak, 0, kLimb);
+    CHECK(a.count == 1 && a.id[0] == kDoll);
+    CHECK(b.count == 1 && b.id[0] == kDoll);
+    CHECK(c.count == 2 && c.id[0] == kWeakSpot && c.id[1] == kOther);  // no hierarchy of its own: the root target is next
+    CHECK(d.count == 3 && d.id[0] == kWeakSpot && d.id[1] == kLimb && d.id[2] == kOther);
+    CHECK(walk(weak, kWeakSpot, kLimb).count == 1);  // a piece of armour that keeps its hits
+    CHECK(walk(weak, kLimb, kLimb).count == 2);
+    const CountedEntities loop = counted_entities(weak.b, kF, [](uint32_t) { return true; }, [](uint32_t e) { return e == kWeakSpot ? kLimb : kWeakSpot; });
+    CHECK(loop.count == CountedEntities::kMax);  // a broken hierarchy ends where the game's loop does
+    const Rec nobody(0, 0, kArea, kPlayer);
+    CHECK(walk(nobody, 0, 0).count == 0);
+    std::printf("counted: done\n");
 }
 
 // The fields are read only once every one of them is inside the record (combat.cpp's resolve(), damage_core.h's land):
@@ -95,13 +116,19 @@ static void repeats() {
 static void fields() {
     const HitFields unset;
     CHECK(!unset.fits(0x150));
-    CHECK(kF.fits(0x54) && !kF.fits(0x53));  // the last byte of the last id inside the record, and one past it
+    CHECK(kF.fits(0x58) && !kF.fits(0x57));  // the last byte of `part` (0x54..0x57) inside the record, and one past it
+    HitFields no_part = kF;
+    no_part.part = -1;
+    CHECK(no_part.fits(0x54) && !no_part.fits(0x53));  // optional part unset falls back to target
     HitFields lost = kF;
     lost.impact = -1;  // one capture missing is enough
     CHECK(!lost.fits(0x200));
     HitFields far = kF;
     far.source = INT64_MAX;  // no overflow on a wild offset
     CHECK(!far.fits(0x200));
+    HitFields far_part = kF;
+    far_part.part = INT64_MAX;
+    CHECK(!far_part.fits(0x200));
     CHECK(!kF.fits(0) && !kF.fits(-1));
     std::printf("fields: done\n");
 }
@@ -109,6 +136,7 @@ static void fields() {
 int main() {
     fields();
     repeats();
+    counted();
     HoldFilter f;
     const Rec doll(100, 100, 7, 7), weakspot(101, 100, 7, 7), other(200, 200, 7, 7), byDoll(200, 200, 100, 100), nothing(0, 0, 0, 0);
     // off (the default, and count 0): every hit is held

@@ -6495,6 +6495,13 @@
     "mods": "模组"
   },
   "shell": {
+    "outside": {
+      "mark": "在 Kiln 之外修改游戏",
+      "text": {
+        "other": "{mods} 会直接修改游戏，改动的位置 Kiln 及其模组也在使用。启用期间，Kiln 的部分功能或其他模组可能失效，游戏更新也可能让它出问题。Kiln 不会为它让开。你可以继续使用；如果出现异常，先停用它试试。更好的办法是请作者做一个 Kiln 版本。"
+      },
+      "ask": "如何请求 Kiln 版本"
+    },
     "serverNav": {
       "serverCharacters": "服务器角色",
       "groupRun": "运行",
@@ -6770,6 +6777,9 @@
       "bootData": "OnBoot 模组所需的游戏数据",
       "notCookedTitle": "部分模组资源未能构建",
       "startsAnyway": "{error} 游戏仍会启动。",
+      "currentTitle": "{name} 的资源已构建",
+      "currentDetail": "这些文件已针对当前游戏和该版本的模组生成，无需再次构建。",
+      "cookAnyway": "仍要构建",
       "bootDataNotMade": "未能生成 OnBoot 模组所需的游戏数据",
       "taskMulti": "正在为 {active} 个模组构建资源（已完成 {done}/{total}）",
       "taskMultiFailed": "正在为 {active} 个模组构建资源（已完成 {done}/{total}，失败 {failed} 个）",
@@ -10416,6 +10426,14 @@
     "blocked": "暂时不能操作：{why}",
     "skippedLabel": "Kiln Doctor 无法检查的内容",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "other": "{mods} 在 Kiln 之外修改游戏"
+        },
+        "text": {
+          "other": "{mods} 会直接修改游戏，改动的位置 Kiln 及其模组也在使用。启用期间，Kiln 的部分功能或其他模组可能失效，游戏更新也可能让它出问题。Kiln 不会为它让开。你可以继续使用；如果出现异常，先停用它试试。更好的办法是请作者做一个 Kiln 版本。"
+        }
+      },
       "mod-cook": {
         "title": "Kiln 无法准备模组资源",
         "text": "{mods} 的模型、动画或声音可能缺失或已过时。请在模组列表中打开该模组的菜单，选择「重新构建资源」。启动游戏时也会自动重试。"

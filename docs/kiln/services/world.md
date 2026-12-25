@@ -383,11 +383,13 @@ if (World.RelevanceRangeAvailable)
 - **No upper limit, entity lifetime, and cost.** Kiln enforces no upper cap: values above 400 m log one warning per
   owner, and 50+ live custom creatures or 400+ creature × player pairs log one warning per world, while still running as
   asked. Setting `visibilityRange` does **not** keep a creature alive past the game's own lifetime limits: scene-placed
-  creatures still unload with their 256 m scene cell past ~258 m and `ConditionalDespawn` creatures still despawn past
+  creatures still unload with their 256 m scene cell once all four corners are over 258 m from every player (roughly
+  258–620 m horizontally depending on position in the cell), and `ConditionalDespawn` creatures still despawn past
   180 m unless kept loaded (`World.KeepAreaLoaded` without a player keeps scene cells and prevents despawn, but does not
   pin 128 m voxel tiles or keep `actor_is_ready_for_gameplay` / `CreatureControl` flight running; with a `playerSlot`,
   `KeepAreaParts.Relevance` occupies that player's single hot point). Dynamically spawned creatures survive cell
-  unloads, but past about 242–258 m from every player the server's area sleeps so AI and flight pause. Volumetric fog
+  unloads, but once their cell unloads (roughly 258–620 m horizontally from every player depending on position in the
+  256 m cell) the server's area sleeps so AI and flight pause. Volumetric fog
   fades contrast around 350 m. Replication and client animation cost scale with creature count × players: roughly
   1.5–4.8 KB/s per moving creature per player (around 75–240 KB/s per player, 1.2–3.8 MB/s server upload, and
   1.5–4 ms/frame client animation CPU with 50 far creatures and 16 players;

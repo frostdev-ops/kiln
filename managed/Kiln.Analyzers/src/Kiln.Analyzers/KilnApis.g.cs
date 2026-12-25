@@ -334,6 +334,16 @@ internal static partial class KilnApis
         "M:Kiln.CombatPreview.Context(Kiln.EntityId)", // CombatPreview.Context(EntityId): Services.RequireTickThread
         "M:Kiln.CombatPreview.PreviewSpell(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.ItemId,System.Int32,Kiln.SpellTargetProfile,System.UInt64)", // CombatPreview.PreviewSpell(EntityId, ItemInstanceRef, ItemId, int, SpellTargetProfile, ulong): Services.RequireTickThread
         "M:Kiln.CombatPreview.PreviewSpellInstance(Kiln.EntityId,Kiln.ItemInstanceRef,Kiln.ItemInstanceRef,Kiln.SpellTargetProfile,System.UInt64)", // CombatPreview.PreviewSpellInstance(EntityId, ItemInstanceRef, ItemInstanceRef, SpellTargetProfile, ulong): Services.RequireTickThread
+        "M:Kiln.ComboHandover.Clear(Kiln.EntityId,Kiln.ComboHandoverTrigger)", // ComboHandover.Clear(EntityId, ComboHandoverTrigger): via ComboHandoverState.ClearPlayer(EntityId, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.ClearCategory(Kiln.EntityId,Kiln.WeaponCategory,Kiln.ComboHandoverTrigger)", // ComboHandover.ClearCategory(EntityId, WeaponCategory, ComboHandoverTrigger): via ComboHandoverState.WriteClass(string, WeaponCategory, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.ClearCategoryDefault(Kiln.WeaponCategory,Kiln.ComboHandoverTrigger)", // ComboHandover.ClearCategoryDefault(WeaponCategory, ComboHandoverTrigger): via ComboHandoverState.WriteClass(string, WeaponCategory, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.ClearDefault(Kiln.ComboHandoverTrigger)", // ComboHandover.ClearDefault(ComboHandoverTrigger): via ComboHandoverState.Write(string, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.ClearItem(Kiln.ItemId,Kiln.ComboHandoverTrigger)", // ComboHandover.ClearItem(ItemId, ComboHandoverTrigger): via ComboHandoverState.WriteItem(string, ItemId, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.Set(Kiln.EntityId,System.Double,Kiln.ComboHandoverTrigger)", // ComboHandover.Set(EntityId, double, ComboHandoverTrigger): via ComboHandoverState.Write(string, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.SetCategory(Kiln.EntityId,Kiln.WeaponCategory,System.Double,Kiln.ComboHandoverTrigger)", // ComboHandover.SetCategory(EntityId, WeaponCategory, double, ComboHandoverTrigger): via ComboHandoverState.WriteClass(string, WeaponCategory, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.SetCategoryDefault(Kiln.WeaponCategory,System.Double,Kiln.ComboHandoverTrigger)", // ComboHandover.SetCategoryDefault(WeaponCategory, double, ComboHandoverTrigger): via ComboHandoverState.WriteClass(string, WeaponCategory, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.SetDefault(System.Double,Kiln.ComboHandoverTrigger)", // ComboHandover.SetDefault(double, ComboHandoverTrigger): via ComboHandoverState.Write(string, EntityId?, double?, ComboHandoverTrigger, Assembly?)
+        "M:Kiln.ComboHandover.SetItem(Kiln.ItemId,System.Double,Kiln.ComboHandoverTrigger)", // ComboHandover.SetItem(ItemId, double, ComboHandoverTrigger): via ComboHandoverState.WriteItem(string, ItemId, double?, ComboHandoverTrigger, Assembly?)
         "M:Kiln.CommandContext.Reply(System.String)", // CommandContext.Reply(string): via CommandContext.Reply(string, bool)
         "M:Kiln.CommandContext.ReplyRich(Kiln.ChatText)", // CommandContext.ReplyRich(ChatText): via CommandContext.ReplyRich(ChatText, bool)
         "M:Kiln.Commands.Execute(Kiln.CommandSource,System.String)", // Commands.Execute(CommandSource, string): Services.RequireTickThread
@@ -650,6 +660,7 @@ internal static partial class KilnApis
         "M:Kiln.Gems.get_Catalog", // Gems.Catalog.get: Services.RequireTickThread
         "M:Kiln.GroundMover.Retire", // GroundMover.Retire(): via CreatureControl.RetireGroundMover(ControlBodyKey)
         "M:Kiln.Harvesting.Hit(Kiln.EntityId,Kiln.EntityId)", // Harvesting.Hit(EntityId, EntityId): Game.AssertTickThread
+        "M:Kiln.Harvesting.HitWith(Kiln.EntityId,Kiln.HarvestHit)", // Harvesting.HitWith(EntityId, HarvestHit): Game.AssertTickThread
         "M:Kiln.Harvesting.TargetOf(Kiln.EntityId)", // Harvesting.TargetOf(EntityId): Game.AssertTickThread
         "M:Kiln.ImpactInstance.Info", // ImpactInstance.Info(): via Abilities.Impacts.Get(uint)
         "M:Kiln.ImpactInstance.Release", // ImpactInstance.Release(): via Abilities.Impacts.Release(uint)
@@ -851,9 +862,11 @@ internal static partial class KilnApis
         "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.List", // Offers.List(): Services.RequireTickThread
         "M:Kiln.Offers.Remove(Kiln.EntityId)", // Offers.Remove(EntityId): Services.RequireTickThread
+        "M:Kiln.Offers.Replace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Replace(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): via Offers.SpawnWithOfferAs(ModContext?, string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
         "M:Kiln.Offers.Status(Kiln.EntityId)", // Offers.Status(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.TryReplace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryReplace(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
         "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
         "M:Kiln.Overrides.RestoreAll", // Overrides.RestoreAll(): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
@@ -1266,7 +1279,7 @@ internal static partial class KilnApis
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Numerics.Vector3)", // Vfx.Set(VfxHandle, string, Vector3): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Single)", // Vfx.Set(VfxHandle, string, float): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Stop(Kiln.VfxHandle,System.Boolean)", // Vfx.Stop(VfxHandle, bool): via VfxRelay.Stop(VfxHandle, bool)
-        "M:Kiln.VfxTestSeams.LoopbackPlay(System.Guid,Kiln.WorldPosition,System.Single,Kiln.EntityId,Kiln.Slot,Kiln.Offset,System.Int64,Kiln.VfxParams)", // VfxTestSeams.LoopbackPlay(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?): via VfxRelay.Loopback(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?)
+        "M:Kiln.VfxTestSeams.LoopbackPlay(System.Guid,Kiln.WorldPosition,System.Single,Kiln.EntityId,Kiln.Slot,Kiln.Offset,System.Int64,Kiln.VfxParams)", // VfxTestSeams.LoopbackPlay(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?): via VfxRelay.Loopback(Guid, WorldPosition, float, EntityId, Slot, Offset, long, VfxParams?, float)
         "M:Kiln.VfxTestSeams.LoopbackStop(Kiln.VfxHandle)", // VfxTestSeams.LoopbackStop(VfxHandle): via VfxRelay.LoopbackStop(VfxHandle)
         "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)
         "M:Kiln.Villager.HoldAtWith(Kiln.WorldPosition,System.TimeSpan,Kiln.VillagerHoldOptions)", // Villager.HoldAtWith(WorldPosition, TimeSpan, VillagerHoldOptions): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan, bool)

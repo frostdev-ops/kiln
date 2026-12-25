@@ -47,6 +47,7 @@
 #include "equip.h"
 #include "equip_logic.h"
 #include "gems_logic.h"
+#include "../play_clock.h"
 #include "instances.h"
 #include "xfer.h"
 #include "services/kiln_caps.h"
@@ -90,7 +91,8 @@ constexpr uint32_t kMaxPayers = 64;
 constexpr uint64_t kSourceGraceMs = 10000;  // a lapsed offer's page is still refused (not passed on) this long
 constexpr uint32_t kMaxPending = 256;
 constexpr uint32_t kPerPlayerStep = 4;
-constexpr uint64_t kTimeoutSteps = 250;
+constexpr uint64_t kTimeoutMs = 10000;       // a request the program did not run is answered DROPPED
+constexpr uint64_t kBookSteps = 250;         // what the hold book remembers of an action, in steps
 constexpr uint32_t kMaxCrafted = 1024;
 constexpr uint32_t kInputBytes = 0x1000;     // our request's PlayerInput stand-in (the handler reads up to +0x27c)
 constexpr uint32_t kConsumedBytes = 0x200;   // our consumed record's stand-in (it reads and writes +0x98)
@@ -166,7 +168,7 @@ struct Request {
     uint64_t ticket = 0;
     KilnOwner owner = 0;
     KilnGemRequest r{};
-    uint64_t submitted = 0;
+    uint64_t submitted = 0, at_ms = 0;  // the step, and kiln::play_clock then
     bool session = false;
     uint32_t handle = 0;
     uint64_t verified_step = 0;
@@ -950,6 +952,7 @@ bool queue_offered(const HookCall& h, const gems::SourceEntry& e) {
     q.r.return_to = e.s.return_to;
     if (!gems::request_valid(q.r)) return false;
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     q.source = true;
     q.token = e.s.token;
     q.want_item = e.s.item;
@@ -1935,6 +1938,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnGemRequest* in, KilnGem
     q.r = *r;
     q.r.size = sizeof(KilnGemRequest);
     q.submitted = current_step();
+    q.at_ms = kiln::play_clock.ms();
     if (r->player >= 1 && r->player <= 1023 && g_players) {
         q.session = true;
         KilnPlayer p{};
@@ -2266,12 +2270,12 @@ void gems_pre(uint64_t step) {
     {
         std::lock_guard lock(g_mu);
         if (!holding) g_book.release_all();
-        g_book.expire(step, kTimeoutSteps);
+        g_book.expire(step, kBookSteps);
         book_count();
         const int state = g_state.load();
         for (auto i = g_pending.begin(); i != g_pending.end();) {
             const bool off = g_off.load() || g_layout.load() == 2 || state == KILN_ITEMS_PROGRAM_NONE;
-            const bool stale = step > i->submitted + kTimeoutSteps;
+            const bool stale = kiln::play_clock.ms() - i->at_ms > kTimeoutMs;
             if (off || stale) {
                 KilnGemCraft c = result_base(*i);
                 finish_status(&c, off ? KILN_GEM_UNAVAILABLE : KILN_GEM_DROPPED,

@@ -905,7 +905,6 @@ void test_noop_changes_keep_a_raised_max_health() {
     CHECK(ent.health_cur == ent.health_max);
 }
 
-
 // ---- the chase leash (EnemySettings.maxTargetDistanceToHomeZone), and what enemy01's first step writes over
 
 constexpr uint32_t kCombat = 1u << 12, kPatrol = 1u << 7, kRun = 1u << 16;  // keen::ecs::EnemyFeature bits
@@ -1115,9 +1114,27 @@ void test_soft_limits_and_level_max_warning() {
     CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, 1e39) == KILN_ERR_INVALID_ARGUMENT);
 }
 
+// A copy that was given up is freed after 10 s of play, at 25 steps a second as at 60 (kiln::play_clock).
+uint64_t g_fake_ms = 1000;
+void test_a_copy_waits_ten_seconds_at_any_step_rate() {
+    kiln::play_clock.now = +[]() -> uint64_t { return g_fake_ms; };
+    kcr::layers_pre();  // the clock's first look
+    for (const uint64_t step_ms : {16u, 40u}) {  // about 60 and 25 steps a second
+        kcr::test::free_all_copies();
+        kcr::g_free.push_back({static_cast<uint8_t*>(std::malloc(16)), kiln::play_clock.ms() + kcr::kFreeDelayMs, false});
+        const uint64_t from = g_fake_ms;
+        while (g_fake_ms - from < 9900) g_fake_ms += step_ms, kcr::layers_pre();
+        CHECK(kcr::g_free.size() == 1);
+        while (g_fake_ms - from < 10100) g_fake_ms += step_ms, kcr::layers_pre();
+        CHECK(kcr::g_free.empty());
+    }
+    kiln::play_clock.now = &kiln::PlayClock::steady_ms;
+}
+
 }  // namespace
 
 int main() {
+    test_a_copy_waits_ten_seconds_at_any_step_rate();
     test_same_level_health_factor_change_and_reset_to_one();
     test_stand_then_fight_same_tick_and_later_tick();
     test_proportional_health_no_heal_to_full_and_never_scaled_init();

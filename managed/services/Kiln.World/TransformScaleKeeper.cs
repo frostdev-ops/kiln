@@ -84,7 +84,13 @@ internal static class TransformScaleKeeper
 
     private static bool CanSetAny() =>
         Capabilities.Is(TransformScale.Capability) && Capabilities.Is(World.TrackedWritesCapability) &&
-        WorldWrites.Info(TransformScale.Component, null).State is WorldWriteState.Ready or WorldWriteState.Pending;
+        AModLists(Mods.All.Where(static m => m.State == ModState.Loaded).Select(static m => m.Info.Id),
+            static mod => WorldWrites.Info(TransformScale.Component, mod).State);
+
+    /// <summary>Asked for each mod by name: since 0.2.0-dev.33.31 Kiln itself lists the type on every server, for the size of
+    /// who got off a ride seat, and keeps none of those.</summary>
+    internal static bool AModLists(IEnumerable<string> mods, Func<string, WorldWriteState> of) =>
+        mods.Any(mod => of(mod) is WorldWriteState.Ready or WorldWriteState.Pending);
 
     private static ServiceEntityData.IStore? Register()
     {

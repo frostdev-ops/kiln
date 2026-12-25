@@ -31,6 +31,9 @@ public sealed partial class PlayerStorageStoreTests
             type.GetField("Speaks", Hidden)!.SetValue(Session, true);
             Sessions.Clear();
             Sessions[1u] = Session;
+            // closed sessions of earlier tests have this same character: a world save would still send to them
+            ((System.Collections.IList)typeof(CharacterSync).GetField("Leaving", Hidden)!.GetValue(null)!).Clear();
+            ((System.Collections.IList)typeof(CharacterSync).GetField("Closed", Hidden)!.GetValue(null)!).Clear();
         }
 
         internal static System.Collections.IDictionary Sessions =>
@@ -68,10 +71,10 @@ public sealed partial class PlayerStorageStoreTests
 
     private static NetPeer ReadyPeer() => (NetPeer)Activator.CreateInstance(typeof(NetPeer), Hidden, null, [7u], null)!;
 
-    /// <summary>A joined client's session over 30 s of checks, two a second: the seconds after the join at which a hello
+    /// <summary>A joined client's session over 30 s (<c>seconds</c>) of checks, two a second: the seconds after the join at which a hello
     /// was put on the wire. The peer is ready from <paramref name="readyFrom"/> on.</summary>
     private static List<double> Hellos(Action<HostedSession, double>? meanwhile = null, double readyFrom = 0,
-        Func<double, bool>? delivers = null, bool imports = true, bool serverOwned = false)
+        Func<double, bool>? delivers = null, bool imports = true, bool serverOwned = false, int seconds = 30)
     {
         using var h = new InstanceHarness();
         var clock = CharacterSync.Clock;
@@ -100,7 +103,7 @@ public sealed partial class PlayerStorageStoreTests
                 hosted.Session.GetType().GetField("ImportRule")!.SetValue(hosted.Session, new PartRule(PartMode.Keep));
                 WindowOf(hosted).Poll(now, true);
             }
-            for (var check = 0; check <= 60; check++)
+            for (var check = 0; check <= seconds * 2; check++)
             {
                 var at = check * 0.5;
                 now = joined + TimeSpan.FromSeconds(at);
@@ -135,6 +138,7 @@ public sealed partial class PlayerStorageStoreTests
     {
         Assert.Equal<double>([0, 3, 6, 9, 12], Hellos(serverOwned: true));
         Assert.Equal<double>([0], Hellos(serverOwned: true, imports: false));
+        Assert.Equal<double>([5, 8, 11, 14], Hellos(serverOwned: true, readyFrom: 5));  // a channel that opens late
         Assert.Equal<double>([20], Hellos(serverOwned: true, readyFrom: 20));
     }
 

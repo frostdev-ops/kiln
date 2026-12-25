@@ -18,7 +18,7 @@ public sealed class EquipmentPreservationTests : IStorageMirrorLink, IDisposable
         static () => new(ClientState.Remote, 1, 0, new(9)), static () => 100,
         static (_, _, _, _) => throw new InvalidOperationException("Remote pick reached the host path"));
     private readonly EquipmentView _view = new();
-    private EquipmentLayout Layout => EquipmentLayout.Create(1920, 1080, 108, 1, 20, _view.GroupSize,
+    private EquipmentPageLayout Layout => EquipmentPageLayout.Create(1920, 1080, 108, 1, 20, _view.GroupSize,
         PlayerStorageMirror.Sheet?.Slots.Length ?? 0, PlayerStorageMirror.Sheet?.Pack.Length ?? 0);
 
     public EquipmentPreservationTests()

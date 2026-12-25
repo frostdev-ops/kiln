@@ -407,11 +407,18 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
     let mut quiet = |_: Option<f32>, _: &str| {};
     // an add-on (crate::addons) names no title or version of its own: the page's and the file's
     let hints = crate::library::ImportHints { title: Some(name.clone()), version: Some(version.version.clone()), ..Default::default() };
-    let add = crate::library::with_import_hints(hints, || match running {
+    let mut add = crate::library::with_import_hints(hints, || match running {
         Some(r) => crate::quick::add_with(dirs, game, std::slice::from_ref(&path), r, &mut quiet),
         None => crate::quick::add(dirs, game, std::slice::from_ref(&path), &mut quiet),
     })?;
     let refs: Vec<_> = add.import.imported.iter().chain(add.import.existing.iter()).cloned().collect();
+    // a file that says nothing of itself is still known by the page it came from (crate::outside_mods)
+    if add.import.outside.is_empty()
+        && let Ok(page) = req.mod_id.parse()
+        && let Some(found) = refs.iter().find_map(|r| crate::outside_mods::recognise(r.kind, &[], None, Some(page)))
+    {
+        crate::outside_mods::say(&mut add.import.outside, found);
+    }
     if !refs.is_empty() {
         record(catalog, dirs, &req.mod_id, &name, &version, refs, &req.source)?;
     }

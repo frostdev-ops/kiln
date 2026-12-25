@@ -80,6 +80,7 @@ internal static class CharacterSync
     private static CharacterSettings _settings = new();
     private sealed record ClientHelloState(NetPeer Server, Guid Character, string? World);
     private static ClientHelloState? _clientHello;
+    private static bool _clientSaid;  // client: the first update written in this visit was said
     private static long _imports, _refused, _kept, _dropped, _updates, _updateBytes, _sidecarWrites;
     private static readonly Dictionary<uint, Session> Sessions = new();
     private static readonly Dictionary<uint, Session> LabSessions = new();
@@ -89,12 +90,23 @@ internal static class CharacterSync
     private static readonly List<Session> Leaving = new();
     internal static readonly TimeSpan LeavingTime = TimeSpan.FromSeconds(120);
 
+    /// <summary>What a closed visit's acknowledgements are matched to, also after this server stopped sending to it: the
+    /// newest 32. <see cref="Waiting"/> is the session's own list, so what goes out after the close is in it.</summary>
+    private sealed record ClosedVisit(int Number, string Who, Guid Character, uint Peer, List<long> Waiting);
+    private static readonly List<ClosedVisit> Closed = new();
+    private static int _visits;
+
     /// <summary>How long a restore waits before its cause is said.</summary>
     internal static readonly TimeSpan StorageWaitReport = TimeSpan.FromSeconds(30);
 
     /// <summary>How often a hello is sent again while the client's offer is awaited. Longer than the 2 s after which
     /// kiln.net drops a queued message, so one waits at a time.</summary>
     internal static readonly TimeSpan HelloRepeat = TimeSpan.FromSeconds(3);
+
+    /// <summary>Asking on after the offer window, when the storage decision is taken without the offer: this often, and at
+    /// most <see cref="HelloLateTries"/> times (a client whose file is too large never answers and warns each time).</summary>
+    internal static readonly TimeSpan HelloLate = TimeSpan.FromSeconds(30);
+    internal const int HelloLateTries = 10;
 
     /// <summary>The monotonic clock of the time limits here (the offer window, <see cref="HelloRepeat"/>, <see cref="LeavingTime"/>,
     /// <see cref="StorageWaitReport"/>): a count of steps is not one, a server runs more than a hosted game's 25 a second.
@@ -104,6 +116,9 @@ internal static class CharacterSync
     /// <summary>Puts a hello on the wire; false when it did not go out. Tests set their own.</summary>
     internal static Func<NetPeer, CharHello, bool> HelloSender { get; set; } = static (peer, hello) => _channel!.SendTo(peer, hello);
 
+    /// <summary>Puts an update on the wire; false when it did not go out. Tests set their own.</summary>
+    internal static Func<NetPeer, CharUpdate, bool> UpdateSender { get; set; } = static (peer, update) => _channel?.SendTo(peer, update) ?? false;
+
     private sealed class Session(CharacterKey key, EntityId entity, string name)
     {
         public readonly CharacterKey Key = key;
@@ -112,7 +127,7 @@ internal static class CharacterSync
         public NetPeer? Peer;
         public bool Local, HelloTried, HelloSent, Speaks, Offered;
         public uint Handle;
-        public ulong Visit;
+        public ulong Serial;  // the player entity's: another one is another visit
         public bool ServerOwned, ValuesOffered;
         public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
@@ -121,6 +136,22 @@ internal static class CharacterSync
         public string? Veto;
         public readonly StorageOfferWindow StorageWindow = new(Clock());
         public TimeSpan? HelloAgain;  // when a hello that went out is sent again; null: it asks for no answer
+        public TimeSpan HelloAt;      // the last try
+        public int LateHellos;        // tries after the window
+        /// <summary>A late offer with a newer revision: the number the player's copy keeps, and only storage and give numbers
+        /// go to it (null: the usual updates).</summary>
+        public long? KeptRevision;
+        /// <summary>This server's storage does not go to the player's copy this visit: it came too late and holds what this
+        /// server has not had (or is not judged yet).</summary>
+        public bool StorageKept;
+        public bool StorageRestored;  // this visit's Join ran
+        public string? LateCopy;      // a late offer's storage that waits for it
+        /// <summary>The revision of the last update that went out, and the one the client said it has written (0: none).</summary>
+        public long LastSent, Confirmed;
+        /// <summary>Which visit this is since Kiln started: kiln.log tells a closed one from the next by it.</summary>
+        public readonly int Visit = ++_visits;
+        /// <summary>The revisions sent to a remote player that no acknowledgement has named yet (the newest 8).</summary>
+        public readonly List<long> Waiting = new();
         public readonly StorageOfferWindow HelloWindow = new(Clock());  // server-owned: its StorageWindow is decided at the join; stops during a freeze
         public string? StorageOffer;
         public TimeSpan? StorageWaitSince;
@@ -201,7 +232,7 @@ internal static class CharacterSync
         /// <summary>The visit's progress import let its carried values be decided (taken, refused for itself, or none came).</summary>
         Open,
 
-        /// <summary>The player's progress offer is still due: a mod may yet refuse the visit's import.</summary>
+        /// <summary>The player's progress offer is still due, or came late and asked no mod: one may yet refuse the visit's import.</summary>
         Waiting,
 
         /// <summary>A <see cref="CharacterImportingEvent"/> handler refused the visit's progress import.</summary>
@@ -213,7 +244,8 @@ internal static class CharacterSync
     /// <see cref="CharacterImportingEvent"/> handler holds for the whole session (<paramref name="reason"/>). Open with no
     /// such session (none of this file's), for a hosted game's own player (its sidecar is decided at the session's start),
     /// a server-owned one, one whose imports are off here (its carried values are refused by the same setting), one
-    /// whose offer came, and a player whose game has no kiln:character. Tick thread.</summary>
+    /// whose offer came, and a player whose game has no kiln:character. A late offer newer than this server's copy takes
+    /// nothing in (<see cref="Decide"/>), so no handler was asked: with one there, it is no answer. Tick thread.</summary>
     internal static Progress ProgressGate(EntityId player, CharacterKey character, out string reason)
     {
         reason = "";
@@ -223,7 +255,9 @@ internal static class CharacterSync
             reason = veto;
             return Progress.Vetoed;
         }
-        if (s.Local || s.ServerOwned || !s.ProgressAllowed || s.Offered) return Progress.Open;
+        if (s.Local || s.ServerOwned || !s.ProgressAllowed) return Progress.Open;
+        if (s.KeptRevision is not null && Events.HasSubscribers<CharacterImportingEvent>()) return Progress.Waiting;
+        if (s.Offered) return Progress.Open;
         var peer = s.Peer ?? (Network.Available ? Network.PeerOf(s.Entity) : null);
         return peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName) ? Progress.Open : Progress.Waiting;
     }
@@ -234,7 +268,7 @@ internal static class CharacterSync
         if (!_started || ServerCharacters.Status is { Requested: true, Enabled: false }) return false;
         if (!Sessions.TryGetValue(player.Value, out var s)) return true;  // not looked at yet: within a second of joining
         if (s.ServerOwned || s.Local || s.Offered || _channel is null || !(s.ProgressAllowed || s.StorageTrusted)) return false;
-        return !s.StorageWindow.TimedOut && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
+        return !s.StorageWindow.Missed && !(Network.PeerOf(s.Entity) is { State: NetPeerState.Ready } peer && !peer.HasChannel(ChannelName));
     }
 
     private static ClientHelloState? ActiveClientHello()
@@ -291,7 +325,7 @@ internal static class CharacterSync
             var key = CharacterStore.KeyOf(p);
             if (Sessions.TryGetValue(p.Entity.Value, out var s))
             {
-                if (s.Key == key && s.Handle == p.Handle && s.Visit == ((PlayerRef)p).Entity.Serial) continue;
+                if (s.Key == key && s.Handle == p.Handle && s.Serial == ((PlayerRef)p).Entity.Serial) continue;
                 Close(s);
                 Sessions.Remove(p.Entity.Value);
             }
@@ -302,9 +336,10 @@ internal static class CharacterSync
             CharacterStore.RememberLast(key, CharacterStore.LegacyIds(p));
             if (key.IsAccountOnly) continue;  // no character id on this build: nothing can travel
             _settings = CharacterSettings.Load();
-            Leaving.RemoveAll(l => l.Key == key);  // the character is back: its new session carries storage from now on
+            Returned(key);
+            SavesRuntime.Store.Storage.NewVisit(key);
             s = Sessions[p.Entity.Value] = new Session(key, p.Entity, p.Name)
-            { Handle = p.Handle, Visit = ((PlayerRef)p).Entity.Serial, ProgressAllowed = _settings.ImportProgress,
+            { Handle = p.Handle, Serial = ((PlayerRef)p).Entity.Serial, ProgressAllowed = _settings.ImportProgress,
                 StorageTrusted = _settings.Storage?.TrustClient ?? false };
             if (ServerCharacters.Enabled)
             {
@@ -315,7 +350,7 @@ internal static class CharacterSync
                 s.StorageWindow.Poll(Clock(), true);  // server storage only, no client decision to wait for
             }
             s.Local = !s.ServerOwned && Client.Available && Client.IsHosting && (p.Slot == 0 || Client.LocalPlayer == p.Entity);
-            SavesRuntime.Log(LogLevel.Info, $"characters: {s} in game{(s.Local ? " (this machine's player)" : "")}; imports {(s.ProgressAllowed ? "allowed" : "refused here")}");
+            SavesRuntime.Log(LogLevel.Info, $"characters: {s} (visit {s.Visit}) in game{(s.Local ? " (this machine's player)" : "")}; imports {(s.ProgressAllowed ? "allowed" : "refused here")}");
             if (s.Local) OfferSidecar(s);
         }
         foreach (var gone in Sessions.Keys.Where(e => !present.Contains(e)).ToArray())
@@ -331,15 +366,28 @@ internal static class CharacterSync
                 var peer = Network.PeerOf(s.Entity);
                 var vanilla = peer is { State: NetPeerState.Ready } && !peer.HasChannel(ChannelName);
                 if (s.StorageWindow.Poll(Clock(), vanilla) && s.StorageWindow.TimedOut)
-                    SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: client offer late (15 second timeout); using server candidates, late storage offers ignored this session");
-                if (s.ServerOwned) s.HelloWindow.Poll(Clock(), vanilla);
+                    SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: client offer late (15 second timeout); using server candidates, a later offer is not loaded this session");
+                if (s.ServerOwned) s.HelloWindow.Poll(Clock(), false);  // only its time counts: no hello goes to a vanilla peer
                 if (_channel is not null && peer is { State: NetPeerState.Ready } && !vanilla) Greet(s, peer);
             }
             RestoreStorage(s);
         }
     }
 
-    internal static void DropExpiredLeaving() => Leaving.RemoveAll(l => Clock() > l.LeavingUntil);
+    internal static void DropExpiredLeaving() => Retire(l => Clock() > l.LeavingUntil);
+
+    /// <summary>The character is back: its new session carries storage from now on.</summary>
+    internal static void Returned(CharacterKey key) => Retire(l => l.Key == key);
+
+    /// <summary>Stops sending to closed visits. Which of their updates no acknowledgement has named is said; one that
+    /// comes later is still matched to its visit (<see cref="Closed"/>).</summary>
+    private static void Retire(Predicate<Session> which)
+    {
+        foreach (var s in Leaving)
+            if (which(s) && s.Waiting.Count > 0)
+                SavesRuntime.Log(LogLevel.Info, $"characters: {s} (visit {s.Visit}): no acknowledgement from its game for revision {string.Join(", ", s.Waiting)} so far; whether it wrote that is not known here");
+        Leaving.RemoveAll(which);
+    }
 
     /// <summary>A hosted game: this machine's player. Client and server are one process, so the sidecar is read directly.</summary>
     private static void OfferSidecar(Session s)
@@ -350,15 +398,25 @@ internal static class CharacterSync
     }
 
     /// <summary>Says hello to a ready Kiln peer: without it the client offers nothing. While the offer window is open (a
-    /// character this server owns: for the same fifteen seconds after the join, its profile's kept mod data is asked for
-    /// at this one join only), a hello that did not go out is tried again at the next check, and one that asks for the
-    /// offer is sent again every <see cref="HelloRepeat"/> until the offer is here: kiln.net can report a message sent and
-    /// still drop it. After that nothing is repeated; a peer that is ready only then gets one try.</summary>
+    /// character this server owns: for the fifteen seconds of its <see cref="Session.HelloWindow"/>, its profile's kept mod
+    /// data is asked for at this one join only), a hello that did not go out is tried again at the next check, and one that
+    /// asks for the offer is sent again every <see cref="HelloRepeat"/> until the offer is here: kiln.net can report a message sent and
+    /// still drop it. After the window a hello that asks for the offer goes on every <see cref="HelloLate"/>, at most
+    /// <see cref="HelloLateTries"/> times: the offer comes too late to restore from, but it turns the updates on
+    /// (<see cref="Decide"/>). Not for a character this server owns: it has no updates to send back.</summary>
     private static void Greet(Session s, NetPeer peer)
     {
         var over = (s.ServerOwned ? s.HelloWindow : s.StorageWindow).Decided;
-        if (s.HelloTried && (s.Offered || over)) return;
-        if (s.HelloSent && (s.HelloAgain is not { } again || Clock() < again)) return;
+        if (s.HelloTried)
+        {
+            if (s.Offered) return;
+            if (!over)
+            {
+                if (s.HelloSent && (s.HelloAgain is not { } again || Clock() < again)) return;
+            }
+            else if (s.ServerOwned || s.HelloAgain is null || s.LateHellos >= HelloLateTries || Clock() < s.HelloAt + HelloLate) return;
+        }
+        if (over) s.LateHellos++;
         s.Peer = peer;
         SendHello(s);
     }
@@ -366,6 +424,7 @@ internal static class CharacterSync
     private static void SendHello(Session s)
     {
         s.HelloTried = true;
+        s.HelloAt = Clock();
         // Even an untrusted copy may withhold stale server storage, but can never add records here.
         var imports = s.ProgressAllowed || (!s.ServerOwned && SavesRuntime.Store.Storage.Native is not null);
         s.HelloSent = HelloSender(s.Peer!, new CharHello(s.Key.Id, SavesRuntime.WorldId, imports, _settings.MaxImportBytes, CharacterStore.RevisionOf(s.Key))
@@ -379,29 +438,56 @@ internal static class CharacterSync
     {
         try
         {
+            if (s.Speaks && !s.ServerOwned) SavesRuntime.Store.Storage.PublishLanded(s.Key);
             Push(s, final: true);
         }
         catch (Exception e)
         {
             SavesRuntime.Log(LogLevel.Warn, $"characters: closing {s}: {e.Message}");
         }
-        if (s.Speaks && s.StorageTrusted && SavesRuntime.Store.Storage.Native is not null)
+        // (a session that sent something is kept for its acknowledgements, too)
+        if (s.Speaks && (s.LastSent > 0 || (s.StorageTrusted && SavesRuntime.Store.Storage.Native is not null)))
         {
-            Leaving.RemoveAll(l => l.Key == s.Key);
+            Returned(s.Key);  // an earlier visit of the same character that is still kept
             s.LeavingUntil = Clock() + LeavingTime;
             Leaving.Add(s);
+            if (!s.Local && s.Peer is { } peer)
+            {
+                Closed.Add(new ClosedVisit(s.Visit, s.ToString(), s.Key.Id, peer.Id, s.Waiting));
+                if (Closed.Count > 32) Closed.RemoveAt(0);
+            }
         }
-        SavesRuntime.Log(LogLevel.Info, $"characters: {s} left");
+        // one line a visit: how far the player's copy got
+        var sent = s.LastSent > 0 ? $"; the last revision sent to its copy: {s.LastSent}{(s.Confirmed == s.LastSent ? "" : " (not confirmed yet)")}"
+            : !s.ServerOwned && (s.HelloTried || s.Local) ? $"; its copy was never updated in this visit{(s.Offered || s.Local ? "" : " (its game offered nothing)")}"
+            : "";
+        if (s.StorageKept) sent += "; its own extra storage was left as it came";
+        SavesRuntime.Log(LogLevel.Info, $"characters: {s} (visit {s.Visit}) left{sent}");
+    }
+
+    /// <summary>An update went out: what the end of the visit, a late acknowledgement and the next join go by.</summary>
+    private static void Went(Session s, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes)
+    {
+        s.LastSent = revision;
+        if (changes.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key) is { } storage)
+            CharacterStore.SetStorageSent(s.Key, PlayerStorageDocument.PairId(storage));
+        if (s.Local) s.Confirmed = revision;  // written here, no acknowledgement comes
+        else if (!s.Waiting.Contains(revision))
+        {
+            s.Waiting.Add(revision);
+            if (s.Waiting.Count > 8) s.Waiting.RemoveAt(0);
+        }
+        CharacterStore.SetSent(s.Key, revision);
     }
 
     /// <summary>A closed session's storage pair that committed after it closed (its leave save): sent once, alone. Nothing
     /// else of the character is sent or deleted, since the session no longer follows the character's progress.</summary>
     private static void PushLeavingStorage(Session s)
     {
-        if (s.ServerOwned || s.Key.Id == Guid.Empty || SavesRuntime.Store.Storage.Carried(s.Key) is not { } storage) return;
+        if (s.ServerOwned || s.StorageKept || !s.StorageTrusted || s.Key.Id == Guid.Empty || SavesRuntime.Store.Storage.Carried(s.Key) is not { } storage) return;
         var at = (Mod: PlayerStorageStore.Mod, Key: PlayerStorageStore.Key);
         if ((s.Sent is not null && s.Sent.TryGetValue(at, out var sent) && sent == storage) || (s.Acked.TryGetValue(at, out var acked) && acked == storage)) return;
-        var revision = CharacterStore.RevisionOf(s.Key) + 1;
+        var revision = s.KeptRevision ?? CharacterStore.RevisionOf(s.Key) + 1;
         var changes = new Dictionary<string, Dictionary<string, JsonElement?>>(StringComparer.Ordinal)
         { [at.Mod] = new(StringComparer.Ordinal) { [at.Key] = Parse(storage) } };
         (s.Sent ??= new())[at] = storage;
@@ -409,21 +495,46 @@ internal static class CharacterSync
         _updateBytes += storage.Length;
         if (s.Local)
         {
-            CharacterStore.SetRevision(s.Key, revision);
+            if (s.KeptRevision is null) CharacterStore.SetRevision(s.Key, revision);
             CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
             _sidecarWrites++;
             s.Acked[at] = storage;
-            SavesRuntime.Log(LogLevel.Info, $"characters: {s}: its leave save's storage written to the sidecar (revision {revision})");
+            Went(s, revision, changes);
+            SavesRuntime.Log(LogLevel.Info, $"characters: {s} (visit {s.Visit}): its leave save's storage written to the sidecar (revision {revision})");
             return;
         }
-        if (s.Peer is null || _channel is null) return;
-        var delivered = _channel.SendTo(s.Peer, new CharUpdate(s.Key.Id, revision, changes, true));
+        if (s.Peer is null) return;
+        var delivered = UpdateSender(s.Peer, new CharUpdate(s.Key.Id, revision, changes, true));
         // Only an update that went out moves this server's counter. One the player never got must not make this server's
         // copy look as new as theirs: their next server's first update would tie it, and on the way back this server's
         // older progress would win over what they made there (Decide keeps the server's copy on a tie).
-        if (delivered) CharacterStore.SetRevision(s.Key, revision);
+        if (delivered && s.KeptRevision is null) CharacterStore.SetRevision(s.Key, revision);
+        if (delivered) Went(s, revision, changes);
         SavesRuntime.Log(delivered ? LogLevel.Info : LogLevel.Warn,
-            $"characters: {s}: its leave save's storage {(delivered ? "sent after the session closed" : "could not be sent: the player is gone; the server keeps its copy")}");
+            $"characters: {s} (visit {s.Visit}): its leave save's storage (revision {revision}) {(delivered ? "sent after the session closed" : "could not be sent: the player is gone; the server keeps its copy")}");
+    }
+
+    /// <summary>The character left and has not joined again.</summary>
+    internal static bool HasLeft(CharacterKey key)
+    {
+        DropExpiredLeaving();
+        return Leaving.Any(l => l.Key == key) && !(Players.Available && Players.All.Any(p => p.InGame && CharacterStore.KeyOf(p) == key));
+    }
+
+    /// <summary>A leaver's storage pair reached the disk after its world write (PlayerStorageStore): it goes now.</summary>
+    internal static void SendLeft(CharacterKey key)
+    {
+        foreach (var s in Leaving.Where(l => l.Key == key).ToArray())
+        {
+            try
+            {
+                PushLeavingStorage(s);
+            }
+            catch (Exception e)
+            {
+                SavesRuntime.Log(LogLevel.Warn, $"characters: sending {s}'s late storage: {e.Message}");
+            }
+        }
     }
 
     /// <summary>A world save: where the game sends each character back. Tick thread.</summary>
@@ -522,12 +633,35 @@ internal static class CharacterSync
             SavesRuntime.Log(LogLevel.Error, $"player-storage: {s}: restore failed, storage stays as stored: {e.Message}");
             return;
         }
-        s.StorageJoined = true;
+        s.StorageJoined = s.StorageRestored = true;
+        s.StorageKept = SavesRuntime.Store.Storage.Apart(s.Key);
+        if (s.LateCopy is { } copy)
+        {
+            s.LateCopy = null;
+            KeepLate(s, copy);
+        }
+        Notify(s);
+    }
+
+    private static void Notify(Session s)
+    {
         if (SavesRuntime.Store.Storage.Notice(s.Key) is { } notice)
         {
             TellStorageNotice(s.Entity, notice); // Plain server chat also reaches vanilla peers without kiln:character.
             if (s.Local) ShowStorageNotice(notice);
             else if (s.Peer is not null && _channel is not null) _channel.SendTo(s.Peer, Answer(s, false, "player-storage: " + notice));
+        }
+    }
+
+    /// <summary>Too late to restore from. This server's updates would replace that copy on the player's side, so keep its
+    /// pairs, and send nothing over storage this server has not had.</summary>
+    private static void KeepLate(Session s, string copy)
+    {
+        try { s.StorageKept = !SavesRuntime.Store.Storage.KeepLate(s.Key, copy); }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or FormatException or OverflowException or JsonException)
+        {
+            s.StorageKept = true;
+            SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: late client copy not kept, the player keeps it: {e.Message}");
         }
     }
 
@@ -540,24 +674,44 @@ internal static class CharacterSync
                 return Answer(s, false, "server characters keep their own mod data");
             offered = offered.Where(kv => ServerModData.Keeps(rule, kv.Key)).ToDictionary();
         }
+        // once a join: whether the copy that came is the one this world last sent
+        if (!s.ServerOwned && CharacterStore.SentOf(s.Key) is var last && last > 0 && last != revision)
+            SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offers revision {revision}, this server last sent revision {last} " +
+                                            (revision < last ? "(its copy is older: it did not get that one, or was restored)" : "(its copy is newer: changed elsewhere since)"));
+        var late = !s.ServerOwned && s.StorageWindow.Missed;
+        var storage = offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key);
+        if (s.StorageTrusted && storage is null) CharacterStore.SetKept(s.Key, 0);  // the player has no copy of their own left
         // ItemCosts.Give's numbers say what is in the bag that came, so the character's own copy of them counts, older or
-        // newer than ours (ItemGives.cs, 0.2.0-dev.33.28)
+        // newer than ours (ItemGives.cs, 0.2.0-dev.33.28). A late one is added to ours: gives were made in between.
         if (s.ServerOwned) offered.Remove(ItemGives.Mod);
-        else if (s.ProgressAllowed || s.StorageTrusted) ItemGives.Offered(s.Key, offered);
+        else if (s.ProgressAllowed || s.StorageTrusted)
+        {
+            if (late) ItemGives.OfferedLate(s.Key, offered);
+            else ItemGives.Offered(s.Key, offered);
+        }
         if (s.StorageWindow.Offer())
         {
-            s.StorageOffer = offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key);
+            s.StorageOffer = storage;
             RestoreStorage(s);
         }
-        else if (s.StorageWindow.TimedOut && s.StorageTrusted
-                 && offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key) is { } late)
+        else if (late && s.StorageTrusted && storage is not null)
         {
-            // Too late to restore from; this server's updates will replace that copy on the player's side, so keep its pairs.
-            try { SavesRuntime.Store.Storage.KeepLate(s.Key, late); }
-            catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or JsonException)
+            if (s.StorageRestored)
             {
-                SavesRuntime.Log(LogLevel.Warn, $"player-storage: {s}: late client copy not kept: {e.Message}");
+                KeepLate(s, storage);
+                if (s.StorageKept) Notify(s);
             }
+            else (s.LateCopy, s.StorageKept) = (storage, true);  // judged when the storage is restored (RestoreStorage)
+        }
+        // A late offer newer than our copy takes nothing in: what was earned in this visit stays, the player's copy keeps its
+        // number (so the next join decides about progress as after a visit with no offer), and only storage and give
+        // numbers go to it.
+        if (late && revision > CharacterStore.RevisionOf(s.Key))
+        {
+            s.Speaks = s.ProgressAllowed || s.StorageTrusted;
+            s.KeptRevision = revision;
+            s.Acked = Canon(Flat(offered));
+            return Answer(s, false, $"it came late: this server sends {(s.StorageKept ? "" : "extra storage and ")}give numbers only (revision {CharacterStore.RevisionOf(s.Key)} vs {revision})");
         }
         if (!s.ProgressAllowed)
         {
@@ -572,7 +726,8 @@ internal static class CharacterSync
             // Our copy stays: the client missed something (a crash, a lost sidecar), or there is nothing new. It gets what it lacks.
             s.Speaks = true;
             s.Acked = Canon(Flat(offered));
-            Push(s, final: false);
+            // A late one waits for the next world save: a give made in between is in the player's bag only with that save.
+            if (!late) Push(s, final: false);
             return Answer(s, false, $"the server's copy is as new or newer (revision {serverRevision} vs {revision})");
         }
         var clean = Validate(s, offered, out var dropped, out var refusal);
@@ -688,15 +843,16 @@ internal static class CharacterSync
     private static void Push(Session s, bool final)
     {
         if (s.ServerOwned || !s.Speaks || s.Key.Id == Guid.Empty) return;
-        var mine = s.ProgressAllowed ? Flat(CharacterStore.Snapshot(s.Key)) : new Dictionary<(string Mod, string Key), string>();
+        var progress = s.ProgressAllowed && s.KeptRevision is null;
+        var mine = progress ? Flat(CharacterStore.Snapshot(s.Key)) : new Dictionary<(string Mod, string Key), string>();
         // a server that keeps its own progress still sends ItemCosts.Give's numbers: they belong to the bag (ItemGives.cs)
-        if (!s.ProgressAllowed && CharacterStore.CarriedJson(s.Key, ItemGives.Mod, ItemGives.Key) is { } given) mine[(ItemGives.Mod, ItemGives.Key)] = given;
+        if (!progress && CharacterStore.CarriedJson(s.Key, ItemGives.Mod, ItemGives.Key) is { } given) mine[(ItemGives.Mod, ItemGives.Key)] = given;
         var snap = Canon(mine);
         var storageAt = (Mod: PlayerStorageStore.Mod, Key: PlayerStorageStore.Key);
         snap.Remove(storageAt);
-        var storage = s.StorageTrusted ? SavesRuntime.Store.Storage.Carried(s.Key) : null;
+        var storage = s.StorageTrusted && !s.StorageKept ? SavesRuntime.Store.Storage.Carried(s.Key) : null;
         if (storage is not null) snap[storageAt] = storage;
-        bool MayDelete((string Mod, string Key) at) => at == storageAt ? storage is not null : s.ProgressAllowed;
+        bool MayDelete((string Mod, string Key) at) => at == storageAt ? storage is not null : progress;
         var changes = new Dictionary<string, Dictionary<string, JsonElement?>>(StringComparer.Ordinal);
         long bytes = 0;
         void Add((string Mod, string Key) at, JsonElement? v)
@@ -718,8 +874,8 @@ internal static class CharacterSync
             SavesRuntime.Log(LogLevel.Error, $"characters: {s}: {bytes} bytes of changes exceed the limit {_settings.MaxImportBytes}; they stay on this server");
             return;
         }
-        var revision = s.SentRevision;
-        if (s.Sent is null || !Same(s.Sent, snap))
+        var revision = s.KeptRevision ?? s.SentRevision;
+        if (s.KeptRevision is null && (s.Sent is null || !Same(s.Sent, snap)))
         {
             revision = CharacterStore.RevisionOf(s.Key) + 1;
             CharacterStore.SetRevision(s.Key, revision);
@@ -733,11 +889,13 @@ internal static class CharacterSync
             CharacterSidecar.ApplyLater(s.Key.Id, revision, changes, SavesRuntime.WorldId);  // off the tick (saves-io)
             _sidecarWrites++;
             s.Acked = snap;
+            Went(s, revision, changes);
             SavesRuntime.Log(LogLevel.Debug, $"characters: {s}: sidecar at revision {revision}");
             return;
         }
-        if (s.Peer is null || _channel is null) return;
-        var sent = _channel.SendTo(s.Peer, new CharUpdate(s.Key.Id, revision, changes, final));
+        if (s.Peer is null) return;
+        var sent = UpdateSender(s.Peer, new CharUpdate(s.Key.Id, revision, changes, final));
+        if (sent) Went(s, revision, changes);
         SavesRuntime.Log(LogLevel.Debug, $"characters: {s}: update revision {revision}, {changes.Sum(c => c.Value.Count)} key(s), {bytes} bytes{(final ? ", final" : "")}{(sent ? "" : " (not sent)")}");
     }
 
@@ -780,8 +938,18 @@ internal static class CharacterSync
 
     private static void OnAck(CharAck m, NetContext ctx)
     {
-        if (SessionOf(ctx) is not { } s || m.Character != s.Key.Id || s.Sent is null) return;
-        if (m.Revision == s.SentRevision) s.Acked = s.Sent;
+        if (SessionOf(ctx) is { } s && m.Character == s.Key.Id)
+        {
+            if (m.Revision == s.LastSent) s.Confirmed = m.Revision;
+            // (a kept number: every update has it, so an ack says nothing about which one; what differs from the offer goes again)
+            if (s.KeptRevision is null && s.Sent is not null && m.Revision == s.SentRevision) s.Acked = s.Sent;
+            if (s.Waiting.Remove(m.Revision) || m.Revision == s.LastSent) return;
+        }
+        // Not this session's: a closed visit's, matched by character, connection and revision, each exactly. Said once, and
+        // nothing else follows from it: a late acknowledgement changes no storage.
+        if (Closed.FindLast(v => v.Character == m.Character && v.Peer == ctx.Sender.Id && v.Waiting.Contains(m.Revision)) is not { } gone) return;
+        gone.Waiting.Remove(m.Revision);
+        SavesRuntime.Log(LogLevel.Info, $"characters: {gone.Who} (visit {gone.Number}): the player's game confirmed revision {m.Revision} after the session closed");
     }
 
     private static void OnLabJoin(CharLabJoin m, NetContext ctx)
@@ -807,6 +975,7 @@ internal static class CharacterSync
     private static void OnHello(CharHello m, NetContext ctx)
     {
         Volatile.Write(ref _clientHello, new ClientHelloState(ctx.Sender, m.Character, string.IsNullOrWhiteSpace(m.World) ? null : m.World.Trim()));
+        _clientSaid = false;
         if (!m.Imports)
         {
             SavesRuntime.Log(LogLevel.Info, $"characters: this server keeps its own copy of character {m.Character}'s progress; your sidecar stays as it is");
@@ -880,8 +1049,21 @@ internal static class CharacterSync
     private static void OnUpdate(CharUpdate m, NetContext ctx)
     {
         if (ActiveClientHello() is not { } h || !ReferenceEquals(ctx.Sender, h.Server) || m.Character != h.Character || m.Changes is null) return;
-        CharacterSidecar.Apply(m.Character, m.Revision, m.Changes, null);
+        try
+        {
+            CharacterSidecar.Apply(m.Character, m.Revision, m.Changes, null);
+        }
+        catch (Exception e)
+        {
+            // no acknowledgement: the server's log then says it had none
+            SavesRuntime.Log(LogLevel.Error, $"characters: character {m.Character}: revision {m.Revision} from the server could not be written ({e.GetType().Name}: {e.Message}); not acknowledged");
+            return;
+        }
         _sidecarWrites++;
+        // the first and the last update of a visit are said, so a log tells how far this copy got; the saves between go at Debug
+        SavesRuntime.Log(!_clientSaid || m.Final ? LogLevel.Info : LogLevel.Debug,
+            $"characters: character {m.Character}: revision {m.Revision} from the server is on disk{(m.Final ? " (the server's last)" : "")}");
+        _clientSaid = true;
         ctx.Reply(new CharAck(m.Character, m.Revision));
     }
 }

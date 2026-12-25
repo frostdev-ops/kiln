@@ -40,7 +40,7 @@ KilnResult vox_write(const KilnBuildWrite* q,KilnBuildResult* r,uint32_t){
 }
 bool block_config_read(bool,uintptr_t,uint8_t,int64_t,int64_t,int32_t* h,int32_t* hp,KilnOwner){*h=0;*hp=100;return true;}
 bool block_drop_read(bool,uintptr_t,uint8_t,const DropFields&,uint8_t guid[16],int32_t* rate,KilnOwner){guid[0]=42;*rate=2;return drop_known;}
-int block_base_brick(uintptr_t,const int32_t*,KilnVoxel*,KilnOwner){return 0;}
+int block_base_brick(uintptr_t,const int32_t*,KilnVoxel*,KilnOwner,bool*){return 0;}
 bool block_damage_read(uintptr_t,const int32_t*,uint8_t*,KilnOwner){return false;}
 bool block_damage_apply(uintptr_t,int64_t,uint32_t,const int32_t*,uint8_t,uint8_t*,KilnOwner){return false;}
 }

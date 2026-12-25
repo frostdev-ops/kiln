@@ -1435,6 +1435,48 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     say(g_state == KILN_PA_MERGED && !player_put.empty() && player_put != from_file && g_hash != file_hash,
         "graph fixture: the OnBoot definition's speed is in the graph it puts");
 
+    // A pose declared from C# and its player-states.json twin. The text is what Kiln.PlayerAnim writes for
+    // new PlayerAnimPose("walk") { Clip = "x", Sync = true } (PoseInputTests pins it). The service publishes a live pose's own
+    // animation sequence too and leaves the pose out where it can't, as on this host: the merge is asked directly, with the
+    // definitions the service read.
+    const auto merged_now = [] {
+        ClipFactsProvider::Game game;
+        game.read = [](const Guid& g, uint32_t type, Bytes* out) { return read_resource(g, type, out); };
+        game.has = [](const Guid& g, uint32_t type) { return has_resource(g, type); };
+        ClipFactsProvider provider(*g_db, {}, [](const std::string&, Bytes*) { return false; }, game);
+        GraphSource src;
+        src.bytes = &player_bin;
+        const MergeResult res = merge(src, *g_db, g_mods, [&](const std::string& guid) { return provider(guid); });
+        return res.graph ? *res.graph : Bytes{};
+    };
+    const std::string from_csharp =
+        R"({"mod":"b","generation":7,"name":"walk","pose":{"clip":"x","like":"SM_Main/Parry_FullBody","kind":"pose","blendIn":0,"sync":true}})";
+    write_mod("b", R"({"format":1,"states":{"walk":{"clip":"x","like":"SM_Main/Parry_FullBody","kind":"pose","sync":true}}})");
+    player_start([] { boot_owner_states.erase("b"); });
+    const Bytes pose_file = merged_now();
+    write_mod("b", nullptr);
+    player_start([&] {
+        staged = define_text(from_csharp);
+        boot_committed_mods["b"] = 7;
+    });
+    const Bytes pose_code = merged_now();
+    say(staged.status == "pending" && !pose_file.empty() && pose_code == pose_file,
+        "graph fixture: a synced pose from C# merges to the very graph its player-states.json twin does");
+    // The lookup says "sync"; a caller built before that field gets the record as it was, and nothing behind it is written.
+    KilnPaState before{};
+    before.size = offsetof(KilnPaState, sync);
+    before.sync = 0xC0FFEEu;
+    const KilnPaState now = lookup("b", "walk");
+    say(now.sync == 1 && t_mod_state(KilnStr{"b", 1}, KilnStr{"walk", 4}, &before) == KILN_OK && before.status == now.status && before.id == now.id &&
+            before.sync == 0xC0FFEEu && before.size == offsetof(KilnPaState, sync),
+        "graph fixture: the lookup says a state is synced, to a caller that has the field");
+    player_start([&] {
+        define_text(std::string(from_csharp).replace(from_csharp.find(",\"sync\":true"), 12, ""));
+        boot_committed_mods["b"] = 7;
+    });
+    const Bytes plain = merged_now();
+    say(!plain.empty() && plain != pose_file && lookup("b", "walk").sync == 0, "graph fixture: without \"sync\" the same pose is another graph");
+
     // Not committed: an author whose generation is another (stale) or absent (its OnBoot failed): nothing is merged.
     for (const int committed : {8, 0}) {
         player_start([&] {

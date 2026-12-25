@@ -48,7 +48,7 @@
       "file": "blocks/items.json",
       "line": 13,
       "message": "\"burst\" is an effect block; this field takes a status",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -56,7 +56,7 @@
       "file": "blocks/items.json",
       "line": 15,
       "message": "no station block \"anvil\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:anvil\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL105",
@@ -80,7 +80,7 @@
       "file": "blocks/items.json",
       "line": 24,
       "message": "no weapon class block \"spear\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:spear\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -88,7 +88,7 @@
       "file": "blocks/items.json",
       "line": 25,
       "message": "\"strong\" is a weapon stats block; this field takes a look",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -96,7 +96,7 @@
       "file": "blocks/items.json",
       "line": 25,
       "message": "\"warm\" is a status block; this field takes an effect or an on-hit",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL406",
@@ -120,7 +120,7 @@
       "file": "blocks/items.json",
       "line": 30,
       "message": "no effect block \"gone\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:gone\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL104",
@@ -136,7 +136,7 @@
       "file": "blocks/items.json",
       "line": 35,
       "message": "no armor slot block \"neck\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:neck\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -144,7 +144,7 @@
       "file": "blocks/items.json",
       "line": 35,
       "message": "no armor set block \"pirate\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:pirate\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL105",

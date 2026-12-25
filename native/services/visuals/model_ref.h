@@ -15,9 +15,13 @@ void model_ref_unload();                                              // on_unlo
 KilnResult resolve(const KilnModelRef* ref, KilnModelDescriptor* out);
 // The model a template names, without reading the model itself. KILN_ERR_NOT_FOUND: no such template, or it names none.
 KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]);
-// A resident model's skeleton (RenderModel.hierarchy; all zero: a rigid model). KILN_ERR_NOT_FOUND: no such model in
-// this game. KILN_ERR_UNAVAILABLE: this process can't tell (no model data, or not ready).
-KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]);
+// A resident model's skeleton (RenderModel.hierarchy; all zero: a rigid model) and how many joints its skin uses (-1: not
+// known on this build). KILN_ERR_NOT_FOUND: no such model in this game; KILN_ERR_UNAVAILABLE: it can't be read (now).
+struct Skeleton {
+    uint8_t guid[16];
+    int32_t joints;
+};
+KilnResult skeleton(const uint8_t model_guid[16], Skeleton* out);
 // The world this thread steps the mods for: the server world's while this game has one, else the client world's (a
 // player who joined a server: on_tick_thread() knows only server worlds, and keeps the last one's thread after it
 // ended). KILN_WORLD_KINDS: another thread.

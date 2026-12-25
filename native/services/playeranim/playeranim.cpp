@@ -484,6 +484,7 @@ void keep_states() {
         s.like = keep_str(st.like ? *st.like : "");
         s.machine = keep_str(st.machine ? *st.machine : "");
         s.reason = keep_str(live || !st.reason ? std::string() : *st.reason);
+        s.sync = st.sync ? 1u : 0u;
         g_kept.push_back(s);
     }
 }
@@ -1131,15 +1132,20 @@ KilnResult KILN_CALL t_game_state_ids_at(KilnStr name, uint32_t index, uint32_t*
     return ids_of(*s, out, capacity, out_count);
 }
 
+// A state into the caller's record, as much of it as the size the caller states holds (KilnPaState grew with "sync").
+constexpr size_t kStateSizeFirst = offsetof(KilnPaState, sync);
+void give_state(const KilnPaState& s, KilnPaState* out) {
+    const uint32_t size = out->size;
+    std::memcpy(out, &s, std::min<size_t>(size, sizeof s));
+    out->size = size;
+}
 KilnResult KILN_CALL t_mod_state(KilnStr mod, KilnStr name, KilnPaState* out) {
-    if (!mod.ptr || !name.ptr || !out || out->size < sizeof(KilnPaState)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!mod.ptr || !name.ptr || !out || out->size < kStateSizeFirst) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
     const std::string_view m(mod.ptr, mod.len), n(name.ptr, name.len);
     for (const KilnPaState& s : g_kept)
         if (std::string_view(s.mod.ptr, s.mod.len) == m && std::string_view(s.name.ptr, s.name.len) == n) {
-            const uint32_t size = out->size;
-            *out = s;
-            out->size = size;
+            give_state(s, out);
             return KILN_OK;
         }
     return KILN_ERR_NOT_FOUND;
@@ -1171,12 +1177,10 @@ kiln::clientgate::Kind& gate_kind() {
 }
 
 KilnResult KILN_CALL t_state_at(uint32_t index, KilnPaState* out) {
-    if (!out || out->size < sizeof(KilnPaState)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < kStateSizeFirst) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
     if (index >= g_kept.size()) return KILN_ERR_NOT_FOUND;
-    const uint32_t size = out->size;
-    *out = g_kept[index];
-    out->size = size;
+    give_state(g_kept[index], out);
     return KILN_OK;
 }
 
@@ -1305,7 +1309,7 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         if (const auto pose = doc.find("pose"); pose != doc.end()) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
-            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed");  // DefinePlayerPose
+            const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed") || pose->contains("sync");  // DefinePlayerPose
             return more ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))

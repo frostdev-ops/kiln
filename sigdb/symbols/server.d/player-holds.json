@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Player action holds, statically matched in exact builds 27054986 and 27235125 (server) and 27063612 and 27234833 (client).",
+  "comment": "Player action holds, statically matched in exact builds 27054986, 27235125, and 27410843 (server) and 27063612, 27234833, and 27410447 (client).",
   "symbols": {
     "playerHolds/Frame": {
       "comment": "server_player_input_begin_frame after writing ServerInputConsumer.logicalStates, before any action reader. rbx = ProgramContext, rbp+0x1f = ServerConsumedPlayerInput, rbp+7 = PlayerInput. The matched setup and consumer call prepare logical bits from raw input.",
@@ -56,6 +56,66 @@
       "find": [
         { "pattern": "48 8B 85 88 02 00 00 48 83 78 28 00 0F 85 63 01 00 00 B2 25 49 8B CD E8 ?? ?? ?? ?? 84 C0 0F 84 4A 01 00 00 48 8B 8D D0 00 00 00", "offset": 23 }
       ]
+    },
+    "playerHolds/RangedUpdate": {
+      "comment": "server_player_ranged_weapon call to RangedWeaponStateMachine::update. r12 = ProgramContext, rcx = state machine (byte 0 = keen::ranged_weapon::State), rdx = RangedWeaponInput (4 B), r8 = WeaponParameters (+0 = WeaponType), r14b = forceHolster.",
+      "find": [
+        { "pattern": "48 8B 8D 98 00 00 00 4C 8D 85 38 02 00 00 40 88 74 24 28 48 8D 95 80 01 00 00 4C 8B CB 44 88 74 24 20 E8 ?? ?? ?? ??", "offset": 29 }
+      ]
+    },
+    "playerHolds/ConsumableStart": {
+      "comment": "player_control_action_sequence branch that starts a consumable action (hotbar mainhand, QuickUse0..7, or inventory use). [rbp+pcas.ctx] = ProgramContext; ConsumableSkip is the shared post-start landing.",
+      "find": [
+        { "pattern": "4D 8B C6 48 8D 55 F0 48 8D 4D D0 E8 ?? ?? ?? ?? E9 {playerHolds/ConsumableSkip:rel32}" }
+      ]
+    },
+    "playerHolds/WeaponStart": {
+      "comment": "player_control_action_sequence branch that starts a weapon/tool/unarmed action. [rbp+pcas.ctx] = ProgramContext, rsi = ItemInfo*; site+16 is the shared post-start landing.",
+      "find": [
+        { "pattern": "4D 8B C6 48 8D 55 F0 48 8D 4D D0 E8 ?? ?? ?? ?? 48 8B 85 88 02 00 00 F7 40 34 00 08 00 00" }
+      ]
+    },
+    "playerHolds/SpecialAbility": {
+      "comment": "player_control_action_sequence branch that queries and starts the special ability. [rbp+pcas.ctx] = ProgramContext; SpecialAbilitySkip bypasses the branch.",
+      "find": [
+        { "pattern": "80 7D C8 00 0F 85 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 48 85 C9 74 31 0F B6 85 ?? ?? ?? ?? 4C 8B 8D ?? ?? ?? ?? 4C 8B 85 ?? ?? ?? ?? 48 8B 95 ?? ?? ?? ?? 88 44 24 28 0F B7 85 ?? ?? ?? ?? 66 89 44 24 20 E8 ?? ?? ?? ?? 48 8B 8D {playerHolds/pcas.consumed:d32} B2 09 E8 ?? ?? ?? ?? 84 C0 0F 84 {playerHolds/SpecialAbilitySkip:rel32}", "offset": 71 }
+      ]
+    },
+    "playerHolds/BlockQuery": {
+      "comment": "Qualification anchor only. Block eligibility helper queries PlayerInputType::Block (0x1e) from ServerConsumedPlayerInput.logicalStates via the same derived-input predicate.",
+      "find": [
+        { "pattern": "49 8B 8F F8 02 00 00 B2 1E 48 89 B4 24 00 02 00 00 E8 ?? ?? ?? ?? 49 8D 9F {playerHolds/block.actor_slot:d32} 88 85 38 01 00 00", "offset": 17 }
+      ]
+    },
+    "playerHolds/ActionCut": {
+      "comment": "player_control_action_sequence common pre-dispatch point before SpecialAbility, ConsumableStart, WeaponStart, and Block helpers. [rbp+pcas.ctx] = ProgramContext, rbp+pcas.actor = Actor read slot, rbp+pcas.actor_input = ActorInput write slot, rbp+pcas.consumed = ServerConsumedPlayerInput read slot, [rbp+pcas.item_reg] = ItemRegistry*.",
+      "find": [
+        { "pattern": "4C 8B C6 48 8D 55 F0 48 8D 4D C8 E8 ?? ?? ?? ?? 80 7D C8 00 0F 85 ?? ?? ?? ??" }
+      ]
+    },
+    "@playerHolds/ActionCut.ctx": {
+      "comment": "Captures player_control_action_sequence's ProgramContext stack slot at its IterNext call.",
+      "find": [
+        { "pattern": "48 8B 9D {playerHolds/pcas.ctx:d32} 48 8D 55 F0 48 8B CB 41 B8 C8 05 00 00 E8 ?? ?? ?? ??" }
+      ]
+    },
+    "@playerHolds/ActionCut.actor": {
+      "comment": "Captures player_control_action_sequence's Actor read slot offset and lazy-load getter.",
+      "find": [
+        { "pattern": "48 8D 8D {playerHolds/pcas.actor:d32} E8 {playerHolds/ActorSlotGet:rel32} 48 8B C8 B2 02 E8 ?? ?? ?? ?? 84 C0 74 14 48 8D 8D ?? ?? ?? ?? E8" }
+      ]
+    },
+    "@playerHolds/ActionCut.cancel": {
+      "comment": "Captures player_control_action_sequence's ActorInput write slot offset, dirty-write getter, and ExternalAbortAndOverride cancel helper.",
+      "find": [
+        { "pattern": "48 8D 8D {playerHolds/pcas.actor_input:d32} E8 {playerHolds/ActorInputWrite:rel32} 48 8B C8 E8 {playerHolds/CancelAction:rel32} 48 8B 5D D0 48 8D 8D 18 03 00 00" }
+      ]
+    },
+    "@playerHolds/ActionCut.items": {
+      "comment": "Captures player_control_action_sequence's ItemRegistry stack slot.",
+      "find": [
+        { "pattern": "48 8B 95 {playerHolds/pcas.item_reg:d32} 8B 4D D8 E8 ?? ?? ?? ?? 48 8B F0 48 85 C0 0F 84 ?? ?? ?? ?? 0F B6 4D E8 80 F9 39" }
+      ]
     }
   },
   "constants": {
@@ -78,6 +138,30 @@
     "playerHolds/job.slice_storage": {
       "value": 0,
       "comment": "The game job's slice storage; IterNext reads [ctx+0] then [job+0] before accessing its storage member. kiln.world uses the same slot in slice_kind_of."
+    },
+    "playerHolds/pcas.ctx": {
+      "min_votes": 1,
+      "comment": "player_control_action_sequence's ProgramContext pointer stack slot, relative to rbp."
+    },
+    "playerHolds/pcas.consumed": {
+      "min_votes": 1,
+      "comment": "player_control_action_sequence's ServerConsumedPlayerInput read slot, relative to rbp."
+    },
+    "playerHolds/pcas.actor": {
+      "min_votes": 1,
+      "comment": "player_control_action_sequence's Actor read slot, relative to rbp."
+    },
+    "playerHolds/pcas.actor_input": {
+      "min_votes": 1,
+      "comment": "player_control_action_sequence's ActorInput write slot, relative to rbp."
+    },
+    "playerHolds/pcas.item_reg": {
+      "min_votes": 1,
+      "comment": "player_control_action_sequence's ItemRegistry pointer stack slot, relative to rbp."
+    },
+    "playerHolds/block.actor_slot": {
+      "min_votes": 1,
+      "comment": "Block helper's Actor read slot offset inside the player_control_action_sequence slice struct."
     }
   },
   "features": {
@@ -90,32 +174,32 @@
           {
             "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
             "steam_build": 27054986,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0, "playerHolds/pcas.ctx": 2640, "playerHolds/pcas.consumed": 744, "playerHolds/pcas.actor": 168, "playerHolds/pcas.actor_input": 216, "playerHolds/pcas.item_reg": 1040, "playerHolds/block.actor_slot": 184}
           },
           {
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0, "playerHolds/pcas.ctx": 2640, "playerHolds/pcas.consumed": 744, "playerHolds/pcas.actor": 168, "playerHolds/pcas.actor_input": 216, "playerHolds/pcas.item_reg": 1040, "playerHolds/block.actor_slot": 184}
           },
           {
             "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
             "steam_build": 27235125,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0, "playerHolds/pcas.ctx": 2640, "playerHolds/pcas.consumed": 744, "playerHolds/pcas.actor": 168, "playerHolds/pcas.actor_input": 216, "playerHolds/pcas.item_reg": 1040, "playerHolds/block.actor_slot": 184}
           },
           {
             "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
             "steam_build": 27410843,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0, "playerHolds/pcas.ctx": 2640, "playerHolds/pcas.consumed": 744, "playerHolds/pcas.actor": 168, "playerHolds/pcas.actor_input": 216, "playerHolds/pcas.item_reg": 1040, "playerHolds/block.actor_slot": 184}
           },
           {
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0, "playerHolds/pcas.ctx": 2640, "playerHolds/pcas.consumed": 744, "playerHolds/pcas.actor": 168, "playerHolds/pcas.actor_input": 216, "playerHolds/pcas.item_reg": 1040, "playerHolds/block.actor_slot": 184}
           },
           {
             "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
             "steam_build": 27410447,
-            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0}
+            "constants": {"playerHolds/frame.raw_slot": 7, "playerHolds/frame.consumed_slot": 31, "playerHolds/frame.cursor_slot": 23, "playerHolds/context.job": 0, "playerHolds/job.slice_storage": 0, "playerHolds/pcas.ctx": 2640, "playerHolds/pcas.consumed": 744, "playerHolds/pcas.actor": 168, "playerHolds/pcas.actor_input": 216, "playerHolds/pcas.item_reg": 1040, "playerHolds/block.actor_slot": 184}
           }
         ]
       }
@@ -133,6 +217,26 @@
     },
     "players.action_hold_glider": {
       "symbols": ["playerHolds/GliderHint", "playerHolds/GliderDeployQuery"]
+    },
+    "players.action_hold_attack": {
+      "symbols": ["playerHolds/RangedUpdate", "playerHolds/WeaponStart", "playerHolds/SpecialAbility", "playerHolds/SpecialAbilitySkip"],
+      "constants": ["playerHolds/pcas.ctx"]
+    },
+    "players.action_hold_cast": {
+      "symbols": ["playerHolds/RangedUpdate", "playerHolds/WeaponStart", "playerHolds/SpecialAbility", "playerHolds/SpecialAbilitySkip"],
+      "constants": ["playerHolds/pcas.ctx"]
+    },
+    "players.action_hold_block": {
+      "symbols": ["playerHolds/BlockQuery", "playerHolds/ActionCut", "playerHolds/ActorSlotGet"],
+      "constants": ["playerHolds/pcas.ctx", "playerHolds/pcas.actor", "playerHolds/pcas.consumed", "playerHolds/block.actor_slot"]
+    },
+    "players.action_hold_use_item": {
+      "symbols": ["playerHolds/ConsumableStart", "playerHolds/ConsumableSkip"],
+      "constants": ["playerHolds/pcas.ctx"]
+    },
+    "players.action_hold_cut": {
+      "symbols": ["playerHolds/ActionCut", "playerHolds/ActorSlotGet", "playerHolds/ActorInputWrite", "playerHolds/CancelAction"],
+      "constants": ["playerHolds/pcas.ctx", "playerHolds/pcas.actor", "playerHolds/pcas.actor_input", "playerHolds/pcas.item_reg"]
     }
   }
 }

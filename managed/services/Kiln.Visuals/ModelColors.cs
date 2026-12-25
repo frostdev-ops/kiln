@@ -64,10 +64,10 @@ public static partial class Visuals
     /// Kiln; a game without Kiln, or with an older one, shows it as usual. It replaces what the calling mod had set for
     /// this entity. It stays until <see cref="ClearModelColors"/>, its <see cref="ModelColors.Duration"/>, the mod's
     /// unload, or the entity is gone (a dead creature's body keeps it); a later entity with the same id does not get it.
-    /// Nothing is saved: set it again after a load. It does not show on a player's or a villager's body, nor on things
-    /// attached to the creature. May be called every step: clients are sent at most about four changes a second for one
-    /// entity and fade between them. A late call (code of a mod that already unloaded: its own thread, a timer or an await
-    /// that resumed after it) changes nothing. Since 0.2.0-dev.33.28.</summary>
+    /// Nothing is saved: set it again after a load. It does not show on a player's or a villager's body, on things
+    /// attached to the creature, on a plain prop or on a voxel build. May be called every step: clients are sent at most
+    /// about four changes a second for one entity and fade between them. A late call (code of a mod that already unloaded: its
+    /// own thread, a timer or an await that resumed after it) changes nothing. Since 0.2.0-dev.33.28.</summary>
     /// <param name="entity">The creature.</param>
     /// <param name="colors">The colours.</param>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is none, or a value of <paramref name="colors"/> is
@@ -90,8 +90,9 @@ public static partial class Visuals
     public static void ClearModelColors(EntityId entity, float fadeSeconds = 0f) => VisualsRuntime.ClearModelColors(entity, fadeSeconds);
 
     /// <summary>The colours that show on <paramref name="entity"/> now, and whether they are the calling mod's; null when
-    /// it is drawn as the game draws it. On a joined client: what the server sent. A late call
-    /// (code of a mod that already unloaded) answers null. Any thread. Since 0.2.0-dev.33.28.</summary>
+    /// nothing is set. On a joined client: what the server sent. On something that can't show them (a plain prop, a voxel
+    /// build) they are given back all the same. A late call (code of a mod that already unloaded) answers null. Any thread.
+    /// Since 0.2.0-dev.33.28.</summary>
     /// <param name="entity">The creature or object.</param>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: whose colours are "mine"

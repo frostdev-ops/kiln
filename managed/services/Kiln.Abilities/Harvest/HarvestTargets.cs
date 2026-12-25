@@ -10,6 +10,9 @@ namespace Kiln;
 /// <summary>An entity as Harvest describes it: its template and the name players see.</summary>
 internal readonly record struct HarvestEntity(Guid? Template, string? TemplateName, string DisplayName, DisplayNameSource Source);
 
+/// <summary>A node's live drop state (the game's DynamicMiningNode): set up, and the drops it has left.</summary>
+internal readonly record struct NodeDrops(bool Initialized, byte Left);
+
 /// <summary>What Harvest asks of the running game (a seam: tests answer it themselves).</summary>
 internal interface IHarvestWorld
 {
@@ -46,6 +49,31 @@ internal interface IHarvestWorld
     /// <summary>Sends one harvesting hit from <paramref name="player"/> at <paramref name="target"/>; null when it went,
     /// else why not (nothing was hit).</summary>
     string? Hit(EntityId target, EntityId player, out EntityId impact);
+
+    /// <summary>Sends one blow at <paramref name="target"/> that no player gets: <paramref name="by"/> is the creature
+    /// that struck, or None for nobody; null when it went, else why not.</summary>
+    string? Strike(EntityId target, EntityId by);
+
+    /// <summary>The node teaches the one who harvests it (the game's MiningNodeKnowledge: a skill-point plant).</summary>
+    bool Teaches(EntityId node);
+
+    /// <summary>The node breaks into random loot of its own (the game's RandomLootOnDestroy), which is not its
+    /// drops.</summary>
+    bool LootsOnDestroy(EntityId node);
+
+    /// <summary>The node keeps what it gives in an inventory of its own (the game's DefaultInventory): the game's node
+    /// program passes it by, so a hit pays nothing.</summary>
+    bool HoldsInventory(EntityId node);
+
+    /// <summary>The node's live drop state, or null when it cannot be read here.</summary>
+    NodeDrops? ReadDrops(EntityId node);
+
+    /// <summary>Writes it; false when it did not take.</summary>
+    bool WriteDrops(EntityId node, NodeDrops drops);
+
+    /// <summary>The node still stands (no health yet, or some left); false: it was felled; null: it is gone, or that
+    /// cannot be told.</summary>
+    bool? Standing(EntityId node);
 }
 
 /// <summary>Which entity a harvesting hit lands on. Pure over <see cref="IHarvestWorld"/>.</summary>
@@ -57,6 +85,12 @@ internal static class HarvestTargets
     internal const string GrowingText = "the crop's current growth stage gives nothing to a hit (it is still growing)";
     internal const string ActorText = "a creature or a character: hit those with Combat, not Harvest";
     internal const string UnreadableText = "the game's resource-node data cannot be read on this build";
+    internal const string TeachesText =
+        "it teaches the one who harvests it (a skill-point plant): only a player's hit, or the lesson is lost";
+    internal const string OwnInventoryText =
+        "it keeps what it gives in an inventory of its own: the game pays nothing for a hit on it";
+    internal const string BreaksIntoLootText =
+        "it breaks into random loot of its own, which is not the node's drops and cannot be held back: hit it with its drops";
 
     internal static HarvestResult Resolve(IHarvestWorld w, EntityId entity)
     {
@@ -67,6 +101,8 @@ internal static class HarvestTargets
         switch (w.Node(entity, out var resource))
         {
             case null: return No(HarvestStatus.Unavailable, entity, self, UnreadableText);
+            case true when w.HoldsInventory(entity):
+                return No(HarvestStatus.NotHarvestable, entity, self, w.HasOffer(entity) ? ByHandText : OwnInventoryText);
             // a node asked about as it is: a wild one, or a planted crop's stage given as the stage itself (the crop answer decides)
             case true: return Found(entity, entity, self, resource, planted: w.IsPlanted(entity) == true);
         }
@@ -79,6 +115,9 @@ internal static class HarvestTargets
         switch (w.Node(stage, out resource))
         {
             case null: return No(HarvestStatus.Unavailable, entity, self, UnreadableText);
+            case true when w.HoldsInventory(stage):
+                return No(HarvestStatus.NotHarvestable, entity, self,
+                    w.HasOffer(stage) || w.HasOffer(entity) ? ByHandText : OwnInventoryText);
             case true: return Found(entity, stage, staged, resource, planted: true);
         }
         return No(HarvestStatus.NotHarvestable, entity, self, w.HasOffer(stage) || w.HasOffer(entity) ? ByHandText : GrowingText);
@@ -156,6 +195,42 @@ internal sealed class KilnHarvestWorld : IHarvestWorld
 
     public bool HasOffer(EntityId entity) => World.Has(entity, "InteractionOfferRuntime");
 
+    public string? Strike(EntityId target, EntityId by) => Combat.RawHit(target, by, HarvestCaps.FellingDamage);
+
+    public bool Teaches(EntityId node) => Has(node, "MiningNodeKnowledge");
+
+    public bool LootsOnDestroy(EntityId node) => Has(node, "RandomLootOnDestroy");
+
+    public bool HoldsInventory(EntityId node) => Has(node, "DefaultInventory");
+
+    private static bool Has(EntityId entity, string component) =>
+        World.Has(entity, component) || World.ReadTemplateBytes(entity, component) is not null;
+
+    public NodeDrops? ReadDrops(EntityId node)
+    {
+        if (HarvestCaps.DropFields() is not { } f) return null;
+        var bytes = World.ReadBytes(node, HarvestCaps.DropsComponent);
+        if (bytes is null || f.Initialized >= bytes.Length || f.Left >= bytes.Length) return null;
+        return new NodeDrops(bytes[f.Initialized] != 0, bytes[f.Left]);
+    }
+
+    public bool WriteDrops(EntityId node, NodeDrops drops)
+    {
+        if (HarvestCaps.DropFields() is not { } f) return false;
+        if (!World.WriteRaw(node, HarvestCaps.DropsComponent, f.Initialized, (byte)(drops.Initialized ? 1 : 0)) ||
+            !World.WriteRaw(node, HarvestCaps.DropsComponent, f.Left, drops.Left))
+            return false;
+        HarvestWithheld.Watch();  // what was taken is given back by the server world's steps
+        return true;
+    }
+
+    public bool? Standing(EntityId node)
+    {
+        // no Health yet: never hit. Without kiln.combat a felled node could not be told from a standing one.
+        if (Describe(node) is null || !Combat.Available) return null;
+        return Combat.GetHealth(node) is not { Current: <= 0 };
+    }
+
     public string? Hit(EntityId target, EntityId player, out EntityId impact)
     {
         impact = EntityId.None;
@@ -183,8 +258,9 @@ internal static class HarvestCaps
 
     // The game's names Kiln reads by (kiln.types' reflection): the components and fields, the item registry's
     // weapon categories and the category type Harvest's hit carries.
-    internal const string NodeComponent = "MiningNode", StageComponent = "DynamicUpgrade";
+    internal const string NodeComponent = "MiningNode", StageComponent = "DynamicUpgrade", DropsComponent = "DynamicMiningNode";
     private const string NodeType = "keen::ecs::MiningNode", StageType = "keen::ecs::DynamicUpgrade";
+    private const string DropsType = "keen::ecs::DynamicMiningNode";
     private const string ItemRegistryType = "keen::ItemRegistryResource", SkillName = "Skill";
 
     internal static Func<bool> IsJoinedClient = static () =>
@@ -245,6 +321,23 @@ internal static class HarvestCaps
         if (buffs.State == CapabilityState.Pending || skill is null) return (CapabilityState.Pending, CapabilityReason.Session, AbilitiesCaps.WaitingText);
         return (CapabilityState.Available, CapabilityReason.None, "");
     }
+
+    // The game's own number, as its programs test it (docs/re/combat.md "Resource nodes and harvest hits").
+    private const uint PlayerRange = 1023;
+
+    /// <summary>What a felling blow takes: more than any node's Destructible.maxHealth (16 bits).</summary>
+    internal const int FellingDamage = 1_000_000;
+
+    /// <summary>The id is one of the game's player ids (a player's, or nobody's).</summary>
+    internal static bool IsPlayerId(EntityId entity) => entity.Value is >= 1 and <= PlayerRange;
+
+    /// <summary>DynamicMiningNode's isInitialized and remainingDropCount offsets (one byte each), or null when kiln.types
+    /// does not have them.</summary>
+    internal static (int Initialized, int Left)? DropFields() =>
+        Field(DropsType, "isInitialized") is { Offset: >= 0 } a && a.Type.Resolved.Size == 1
+        && Field(DropsType, "remainingDropCount") is { Offset: >= 0 } b && b.Type.Resolved.Size == 1
+            ? (a.Offset, b.Offset)
+            : null;
 
     /// <summary>MiningNode's resourceType field (its offset and enum type), or null when kiln.types does not have it.</summary>
     internal static GameField? NodeField() => Field(NodeType, "resourceType");

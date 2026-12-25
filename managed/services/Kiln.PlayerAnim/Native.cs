@@ -23,7 +23,7 @@ internal static unsafe class PlayerAnimNative
         public NativeStr Machine, Name;
     }
 
-    /// <summary>KilnPaState: 112 bytes.</summary>
+    /// <summary>KilnPaState: 120 bytes.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct State
     {
@@ -33,6 +33,7 @@ internal static unsafe class PlayerAnimNative
         public uint Id;
         public fixed byte Guid[16];  // game byte order (= Guid.ToByteArray())
         public NativeStr Mod, Name, Like, Machine, Reason;
+        public uint Sync, Reserved;  // since 0.2.0-dev.33.31; an older native side leaves them 0
     }
 
     [StructLayout(LayoutKind.Sequential)]

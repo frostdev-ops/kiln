@@ -135,6 +135,7 @@ test.describe("the focus ring", () => {
     expect(across).toEqual([]);
 
     // within Mods it travels again, and follows a right-stick scroll at once
+    await expect(page.locator('[data-deck-id^="mod-"]').first()).toBeEnabled(); // there is a list to travel in
     const n = (await anims(page, "deck-ring")).length;
     await pad(page, "down");
     await ringFits(page);

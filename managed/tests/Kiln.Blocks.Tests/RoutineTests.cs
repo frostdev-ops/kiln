@@ -486,6 +486,12 @@ public sealed class RoutineTests : IDisposable
         var undefined = RoutineStore.Decide(saved, true, null);
         Assert.Equal((RoutineRestore.NotDefined, RoutineAssignmentState.VersionMismatch, false, true, "DefinitionMissing"),
             (undefined.Action, undefined.State, undefined.NewRevision, undefined.Announced, undefined.Reason));
+        // its mod could not make all its blocks in this start: it waits too, and nobody is told
+        var left = RoutineStore.Decide(saved, true, null, blocksMissing: true);
+        Assert.Equal((RoutineRestore.LeftOut, RoutineAssignmentState.PendingSpawn, false, false, "DefinitionMissing"), (left.Action, left.State, left.NewRevision, left.Announced, left.Reason));
+        Assert.Null(left.Plan);
+        Assert.Equal(RoutineRestore.Wait, RoutineStore.Decide(saved, false, null, blocksMissing: true).Action);      // no mod at all
+        Assert.Equal(RoutineRestore.Rebind, RoutineStore.Decide(saved, true, Plan(Day), blocksMissing: true).Action);  // this plan is there
         // a plan of another key cannot stand in
         Assert.Equal(RoutineRestore.NotDefined, RoutineStore.Decide(saved, true, Plan(Day, "night")).Action);
     }

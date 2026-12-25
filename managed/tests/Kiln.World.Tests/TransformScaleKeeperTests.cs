@@ -50,6 +50,16 @@ public sealed class TransformScaleKeeperTests : IDisposable
         TransformScaleKeeper.Parse(_store.Get(new EntityId(e), TransformScaleKeeper.Scope, TransformScaleKeeper.Key));
 
     [Fact]
+    public void A_server_whose_mods_scale_nothing_needs_no_store()
+    {
+        // Kiln lists the type itself (ride seats): each mod is told that another one does
+        Assert.False(TransformScaleKeeper.AModLists(["a", "b"], _ => WorldWriteState.NotListed));
+        Assert.False(TransformScaleKeeper.AModLists([], _ => WorldWriteState.Ready));
+        Assert.True(TransformScaleKeeper.AModLists(["a", "b"], m => m == "b" ? WorldWriteState.Pending : WorldWriteState.NotListed));
+        Assert.True(TransformScaleKeeper.AModLists(["a", "b"], m => m == "b" ? WorldWriteState.Ready : WorldWriteState.NotListed));
+    }
+
+    [Fact]
     public void A_set_scale_is_kept_with_the_game_scale_from_before_the_first_write_and_forgotten_when_set_back()
     {
         var e = new EntityId(1311);

@@ -42,6 +42,8 @@ pub struct KilnPaState {
     pub like: KilnStr,
     pub machine: KilnStr,
     pub reason: KilnStr,
+    pub sync: u32,
+    pub reserved: u32,
 }
 
 #[repr(C)]

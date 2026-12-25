@@ -68,7 +68,7 @@ test("a move: the confirmation, the task's progress (not dismissable), then the 
   await confirm.getByRole("button", { name: "Move", exact: true }).click();
   const moving = page.getByRole("dialog", { name: "Moving the data folder" });
   await expect(moving).toBeVisible();
-  await expect(moving.getByRole("status", { name: "Move the data folder" })).toContainText("copying");
+  await expect(moving.getByRole("status", { name: "Moving the data folder" })).toContainText("copying");
   await expect(moving.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
   await cannotDismiss(page, "Moving the data folder");
   await expect(moving.locator(".k-task-msg")).toHaveText(/^checking /, { timeout: 6000 });
@@ -307,7 +307,7 @@ test.describe("an unfinished move's partial copy is removed at start", () => {
     await expect(d).toBeVisible({ timeout: 10_000 });
     await expect(d.getByTestId("data-folder-undo-path")).toHaveText("/mnt/games/Kiln");
     await expect(d).toContainText("Cancel leaves the rest for the next start; Kiln opens as usual.");
-    await expect(d.getByRole("status", { name: "Remove the unfinished copy" })).toContainText("checking ", { timeout: 6000 });
+    await expect(d.getByRole("status", { name: "Removing the unfinished copy" })).toContainText("checking ", { timeout: 6000 });
     await cannotDismiss(page, TITLE);
     await expect(page.locator(".k-app, .deck")).toHaveCount(0);
     for (const c of await calls(page)) expect(allowed.has(c), `${c} ran while the folder was held`).toBe(true);

@@ -295,34 +295,32 @@ impl Backend for Kilnctl {
                     )),
                     None => Ok(()),
                 };
-                stopped().map_err(OpError::from)?;
-                // A cut restore must be settled before the safety backup: otherwise a missing savegame skips the
-                // safety backup, or restoring the cut restore's `before-restore-` folder fails after create() settles it.
-                let was_listed = crate::server::backup::list(&me.si).is_ok_and(|bs| bs.iter().any(|b| b.name == name));
-                let settled = me.si.local_dir().ok().zip(me.si.backups()).map(|(dir, backups)| {
-                    crate::server::backup::settle_restore_checked(dir, &backups, crate::server::backup::mods_off_id(&me.si), &stopped)
-                }).transpose().map_err(OpError::from)?.flatten();
-                if settled.is_some() && was_listed && !crate::server::backup::list(&me.si).is_ok_and(|bs| bs.iter().any(|b| b.name == name)) {
-                    if was_up && let Err(mut e) = me.start_now() {
-                        e.message = format!("{name} was restored, but the server did not start again: {}", e.message);
-                        return Err(e);
+                let listed = || crate::server::backup::list(&me.si).is_ok_and(|bs| bs.iter().any(|b| b.name == name));
+                // an error anywhere in here leaves by the one way below, which starts a server that ran again
+                let restore = || -> std::result::Result<Option<String>, OpError> {
+                    stopped().map_err(OpError::from)?;
+                    // A cut restore must be settled before the safety backup: otherwise a missing savegame skips the
+                    // safety backup, or restoring the cut restore's `before-restore-` folder fails after create() settles it.
+                    let was_listed = listed();
+                    if let (Ok(dir), Some(backups)) = (me.si.local_dir(), me.si.backups()) {
+                        let id = crate::server::backup::mods_off_id(&me.si);
+                        let settled = crate::server::backup::settle_restore_checked(dir, &backups, id, &stopped).map_err(OpError::from)?;
+                        if settled.is_some() && was_listed && !listed() {
+                            return Ok(None); // asked for was what that restore had put aside: it is back in place
+                        }
                     }
-                    return Ok(json!({"restored": name, "safety": null, "started": was_up}));
-                }
-                // the safety backup of what the restore replaces comes first: without it nothing is replaced (a server
-                // with no save yet has nothing to keep), and a server that ran is started again as it was
-                let has_save = crate::server::run::save_dir(&me.si).is_ok_and(|p| p.is_dir());
-                let safety = match has_save.then(|| crate::server::backup::create(&me.si, &mut NoProgress)) {
-                    None => Ok(None),
-                    Some(Ok(b)) => Ok(Some(b.name)),
-                    Some(Err(e)) => {
+                    // the safety backup of what the restore replaces comes first: without it nothing is replaced (a server
+                    // with no save yet has nothing to keep)
+                    let has_save = crate::server::run::save_dir(&me.si).is_ok_and(|p| p.is_dir());
+                    let safety = has_save.then(|| crate::server::backup::create(&me.si, &mut NoProgress)).transpose().map_err(|e| {
                         let mut oe = OpError::from(e);
                         oe.message = format!("the safety backup failed, so nothing was restored: {}", oe.message);
-                        Err(oe)
-                    }
+                        oe
+                    })?;
+                    crate::server::backup::restore(&me.si, &name, &mut NoProgress).map_err(OpError::from)?;
+                    Ok(safety.map(|b| b.name))
                 };
-                let restored = safety.and_then(|safety| crate::server::backup::restore(&me.si, &name, &mut NoProgress).map(|()| safety).map_err(OpError::from));
-                match restored {
+                match restore() {
                     Ok(safety) => {
                         // the restore is done whatever the start does: say so, and where the replaced save went
                         if was_up && let Err(mut e) = me.start_now() {
@@ -333,7 +331,7 @@ impl Backend for Kilnctl {
                         Ok(json!({"restored": name, "safety": safety, "started": was_up}))
                     }
                     Err(mut e) => {
-                        if was_up && let Err(s) = me.start_now() {
+                        if was_up && stopped().is_ok() && let Err(s) = me.start_now() {
                             e.message = format!("{} (and the server did not start again: {})", e.message, s.message);
                         }
                         Err(e)

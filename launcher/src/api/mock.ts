@@ -314,6 +314,16 @@ if (EMF_DEPS_SEED) {
     { id: "pet-tricks", name: "Pet Tricks", version: "0.2.0", side: "both", depends: { "pet-core": { version: "^2.0", url: "https://www.nexusmods.com/enshrouded/mods/9001" } } },
   );
 }
+/** `?outside`: two mods that change the game outside Kiln (kiln_manage::outside_mods), Wayfarer on and Rusty Core off in
+ *  Ember run. Off by default so existing specs keep their exact mod counts. Lantern Glow stands for one that is added: it
+ *  is in the Deck's Downloads and in the catalog, and a drop can bring it. With `?companions`, Map is one that has a Kiln
+ *  settings companion. */
+const OUTSIDE_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("outside");
+const OUTSIDE_NAMES: Record<string, string> = OUTSIDE_SEED ? { "wayfarer-pack": "Wayfarer", rusty_core: "Rusty Core", "lantern-glow": "Lantern Glow", "unlock-map-markers": "Map" } : {};
+if (OUTSIDE_SEED) {
+  seedMods.greeneye.push({ id: "wayfarer-pack", name: "Wayfarer", version: "0.2.0", side: "client", clients: "none" });
+  seedMods.eml.push({ id: "rusty_core", name: "Rusty Core", version: "0.1.4", side: "both", clients: "mod" });
+}
 /** EMF's own mods (kiln_manage::emf_deps::EMF_RELEASE_MODS) and EMF's page. */
 const EMF_RELEASE: Record<string, string> = { lua: "EMF's lua mod", beastmaster: "Beastmaster", bounty: "Bounty Board", champion: "Wandering Champion",
   grave: "Grave Keeper", handover: "Hand-over", kill_counter: "Kill Counter", life_skills: "Life Skills", minimap: "Minimap", necromancer: "Necromancer" };
@@ -406,6 +416,7 @@ if (COMPANIONS_SEED) {
     { kind: "kiln", id: "legacy-map-ui", name: "Legacy Map", versions: [kilnLegacy] },
   );
 }
+for (const e of library) if (OUTSIDE_NAMES[e.id]) for (const v of e.versions) v.outside = OUTSIDE_NAMES[e.id];
 
 /** library_rollback and an Undo of one (profile_revert): the version left is kept, a kept one that comes back is not;
  *  kept versions after the others (kiln_manage::kept::follow). */
@@ -490,9 +501,9 @@ const profiles = new Map<string, Profile>(FRESH ? [] : [
       native: [pm("native", "fps-unlock"), pm("native", "creative-mode"), pm("native", "hud-tweaks"), pm("native", "free-cam", false)],
       plugin: [],
       emf: [pm("emf", "beastmaster"), ...(EMF_DEPS_SEED ? [pm("emf", "mage_skills"), pm("emf", "pet-tricks")] : [])],
-      xhl: [], eml: [pm("eml", "loot-tables-x", false)], shroudforge: [pm("shroudforge", "better-chests")], set: [],
+      xhl: [], eml: [pm("eml", "loot-tables-x", false), ...(OUTSIDE_SEED ? [pm("eml", "rusty_core", false)] : [])], shroudforge: [pm("shroudforge", "better-chests")], set: [],
       greeneye: [
-        pm("greeneye", "zoom-out"),
+        pm("greeneye", "zoom-out"), ...(OUTSIDE_SEED ? [pm("greeneye", "wayfarer-pack")] : []),
         ...(COMPANIONS_SEED ? [
           { id: "unlock-map-markers", version: "1.0.0", hash: kdh("greeneyeunlock-map-markers1.0.0"), enabled: true },
           { id: "legacy-map-core", version: "1.0.0", hash: kdh("greeneyelegacy-map-core1.0.0"), enabled: true },
@@ -2460,6 +2471,8 @@ function doctorScanOf(gameId: string): DoctorScan {
       args: { reason: "overVanilla", version: "0.2.0-dev.33.10", worldCount: String(worlds.length), worlds: names.join(", ") } });
   }
   if (DOCTOR_MISSING && gameId === steamGame.id) findings.push(doctorMissingContent());
+  if (OUTSIDE_SEED && gameId === steamGame.id) findings.push({ id: "outside-mods", check: "outside-mods", level: "warning",
+    title: "Wayfarer changes the game outside Kiln", text: "Wayfarer changes the game directly.", args: { mods: "Wayfarer", count: "1" } });
   return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings,
     history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying && !live(gameId) ? { ...r, state: "done" } : { ...r }) : [],
     skipped: live(gameId) ? ["Close the game to check its data files."]
@@ -4827,6 +4840,8 @@ function importPaths(paths: string[]): ImportReport {
     if (!kind || !d.id) { report.skipped.push({ path: p, reason: d.reason }); continue; }
     addVersion(report, kind, d.id, d.version ?? "1.0.0", p);
   }
+  const outside = [...report.imported, ...report.existing].flatMap((r) => OUTSIDE_NAMES[r.id] ?? []);
+  if (outside.length) report.outside = outside;
   return report;
 }
 
@@ -4840,6 +4855,7 @@ function addVersion(report: ImportReport, kind: ModKind, id: string, version: st
   const seed = seedMods[kind].find((x) => x.id === id);
   const m: MockManifest = seed ? { ...seed, version } : { id, name: id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), version, side: "both", phase: kind === "native" ? "early" : undefined };
   const fresh = entryFor(kind, m, now(), from);
+  if (OUTSIDE_NAMES[id]) fresh.versions[0].outside = OUTSIDE_NAMES[id];
   if (ex) ex.versions.unshift(fresh.versions[0]);
   else {
     // library::list's order: kind (ModKind::ALL), then id; a new Kiln mod lands among the Kiln mods, not at the end

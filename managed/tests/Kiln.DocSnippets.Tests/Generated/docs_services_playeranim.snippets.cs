@@ -85,7 +85,23 @@ public sealed class Thrown : Mod
 
 namespace DocSnippets.docs_services_playeranim_7
 {
-#line 380 "docs/kiln/services/playeranim.md"
+#line 382 "docs/kiln/services/playeranim.md"
+public sealed class Riding : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var walk = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("walk") { Clip = "walk", Sync = true });
+        var carry = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("carry") { Clip = "walk-carrying", Sync = true });
+        if (walk.Status == PlayerAnimStateStatus.Refused || carry.Status == PlayerAnimStateStatus.Refused)
+            throw new InvalidOperationException(walk.Reason ?? carry.Reason);
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_services_playeranim_8
+{
+#line 432 "docs/kiln/services/playeranim.md"
 public sealed class Bucking : Mod
 {
     public override void OnBoot(BootContext boot)

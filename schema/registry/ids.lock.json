@@ -36328,7 +36328,7 @@
         },
         "characters.decodeEntity": {
           "id": 652,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "server",
           "stability": "internal",
@@ -36355,7 +36355,7 @@
         },
         "decisions.buildBlockLoop": {
           "id": 653,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36400,7 +36400,7 @@
         },
         "decisions.buildPropLoop": {
           "id": 654,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36444,7 +36444,7 @@
         },
         "decisions.buildCursorTransform": {
           "id": 655,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -36470,7 +36470,7 @@
         },
         "render.allocateBindlessRange": {
           "id": 656,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -36911,7 +36911,7 @@
         },
         "markers.mapIconDraw": {
           "id": 674,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -36938,7 +36938,7 @@
         },
         "creatures.exportJoints": {
           "id": 676,
-          "since": "0.1.49",
+          "since": "0.1.50",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -37018,6 +37018,57 @@
           "stackArgs": 1,
           "tapMasks": [],
           "capability": "world.relevance_range",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.createInstance": {
+          "id": 683,
+          "since": "0.1.49",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/CreateInstance",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "guid:opaquePtr@rdx",
+            "transform:opaquePtr@r8"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.removeInstances": {
+          "id": 684,
+          "since": "0.1.49",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/RemoveInstances",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "handles:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

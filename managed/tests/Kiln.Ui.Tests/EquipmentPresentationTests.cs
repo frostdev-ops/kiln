@@ -51,7 +51,7 @@ public sealed partial class PresentationTests
     public void InspectorOmitsRepeatedSlotWithoutHidingTheGridLabelOrLevel(int width, int height, bool pad) => WithUi(ui =>
     {
         var view = new EquipmentView { Name = _ => "Travel Bag", Description = _ => "", Bonuses = _ => "" };
-        var plan = EquipmentLayout.Create(width, height, 80, 1, 18, 2, 2, 0);
+        var plan = EquipmentPageLayout.Create(width, height, 80, 1, 18, 2, 2, 0);
         foreach (var level in new[] { 0, 8 })
         {
             var sheet = new EquipmentSheet(1, (uint)(level + 1),
@@ -100,7 +100,7 @@ public sealed partial class PresentationTests
         void Inspect(string state, string action)
         {
             FakeUiTable.Texts.Clear();
-            var plan = EquipmentLayout.Create(1920, 1080, 80, 1, 19, 1, 1, sheet.Pack.Length);
+            var plan = EquipmentPageLayout.Create(1920, 1080, 80, 1, 19, 1, 1, sheet.Pack.Length);
             view.Paint(ui, plan, 19, pad, true, "");
             var text = FakeUiTable.Texts;
             Assert.Contains("Compatible Equipment", text);
@@ -146,7 +146,7 @@ public sealed partial class PresentationTests
         var visited = new List<int>();
         for (int group = 0; group < 2; group++)
         {
-            var l = EquipmentLayout.Create(1280, 720, 120, 1, 20, view.GroupSize, sheet.Slots.Length, 0);
+            var l = EquipmentPageLayout.Create(1280, 720, 120, 1, 20, view.GroupSize, sheet.Slots.Length, 0);
             for (int i = 0; i < view.GroupSize; i++)
             {
                 if (i > 0)

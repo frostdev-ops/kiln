@@ -184,6 +184,56 @@ void capture_range_tests() {
     CHECK(!page_ranges_ok(0, 12, 12, 0, 13));  // a record in no range
     CHECK(!page_ranges_ok(0, 12, 12, 1, 12));  // more records than the vector holds
 }
+// The game retries a failed world write without a new SAVING event. The retry's captures belong to the same save, or the
+// batch has no revision and the persistence stage refuses it (player report: "frozen batch incomplete or untagged").
+void retried_save_tests() {
+    std::vector<KilnSaveEvent> log;
+    const uint8_t world[16]{7, 7, 7};
+    const auto push = [&](uint32_t kind, uint32_t revision, uint64_t save_seq) {
+        KilnSaveEvent e{};
+        e.size = sizeof e;
+        e.kind = kind;
+        e.seq = log.size() + 1;
+        e.revision = revision;
+        e.save_seq = save_seq;
+        std::memcpy(e.world_guid, world, 16);
+        log.push_back(e);
+        return e.seq;
+    };
+    const auto next = [&](uint64_t after, KilnSaveEvent* out) {
+        for (const auto& e : log)
+            if (e.seq > after) {
+                *out = e;
+                return true;
+            }
+        return false;
+    };
+    SaveWatch watch;
+    Model m;
+    const auto saving = push(KILN_SAVE_EVENT_SAVING, 4869, 0);
+    SaveIdentity first = watch.collect(next);
+    auto tag = m.begin_batch(first.seq, first.revision, 1);
+    m.complete();
+    CHECK(first.seq == saving && first.revision == 4869 && std::memcmp(first.guid, world, 16) == 0);
+    push(KILN_SAVE_EVENT_FAILED, 4869, saving);
+    for (int attempt = 0; attempt < 2; ++attempt) {  // two tries, two batches of the one save
+        const SaveIdentity again = watch.collect(next);
+        CHECK(again.seq == saving && again.revision == 4869 && std::memcmp(again.guid, world, 16) == 0);
+        const auto second = m.begin_batch(again.seq, again.revision, 2);
+        m.complete();
+        Frozen copy;
+        CHECK(second != tag && m.take(second, &copy) == KILN_OK && copy.header.revision == 4869 && copy.header.saves_seq == saving);
+    }
+    push(KILN_SAVE_EVENT_WRITTEN, 4869, saving);
+    CHECK(watch.collect(next).revision == 0);  // the save is over: a later capture belongs to none
+    const auto later = push(KILN_SAVE_EVENT_SAVING, 4870, 0);
+    CHECK(watch.collect(next).seq == later);
+    push(KILN_SAVE_EVENT_WRITTEN, 4869, saving);  // the completion of an older save does not end the newer one
+    CHECK(watch.collect(next).seq == later && watch.collect(next).revision == 4870);
+    watch.forget();
+    CHECK(watch.collect(next).seq == 0);
+}
+
 int main(int argc, char** argv) {
     if (argc != 2)
         return 2;
@@ -612,6 +662,7 @@ int main(int argc, char** argv) {
     }
     left_capture_tests();
     capture_range_tests();
+    retried_save_tests();
     std::printf("storage logic: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

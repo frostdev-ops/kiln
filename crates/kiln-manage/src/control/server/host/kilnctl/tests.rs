@@ -170,3 +170,41 @@ async fn deleting_a_world_a_restore_put_aside_is_refused_as_what_it_is() {
     assert!(e.message.contains("that a restore replaced") && !e.message.contains("rotates"), "{}", e.message);
     assert_eq!(std::fs::read(&world).unwrap(), b"world");
 }
+
+/// A cut restore that cannot be settled (its folder is on a disk that is not there) ends the restore before it began: the
+/// server that ran, and was stopped for it, is started again.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_that_cannot_begin_starts_the_server_again() {
+    use std::os::unix::process::CommandExt;
+    let s = setup("restore-unsettled", "not-found", false);
+    let server = s.dir.join("server");
+    std::fs::write(server.join("enshrouded_server.json"), r#"{"name": "x", "saveDirectory": "./savegame", "logDirectory": "./logs", "queryPort": 15637}"#).unwrap();
+    let marker = json!({
+        "backup": "old.tar.gz",
+        "save": "savegame",
+        "aside": s.dir.join("unplugged/before-restore-20261224T000000Z"),
+        "began": crate::util::now_unix(),
+        "paths": [{"at": "savegame", "was": true}]
+    });
+    std::fs::write(server.join(".kiln-restore.json"), marker.to_string()).unwrap();
+    // a server that runs until kilnctl is asked to stop it
+    let mut child = std::process::Command::new("sh").arg0(crate::server::game::EXE)
+        .arg("-c").arg(format!("until grep -q 'kilnctl stop' '{}' 2>/dev/null; do sleep 0.05; done", s.log.display()))
+        .current_dir(&server).spawn().unwrap();
+    let reaper = std::thread::spawn(move || child.wait());
+    let up = std::time::Instant::now();
+    while crate::server::run::pid(&s.b.si).is_none() {
+        assert!(up.elapsed() < Duration::from_secs(5), "the server that stands in was never seen");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // the stand-in for kilnctl does not wait for the end of the server
+    let wait = s.dir.join("kilnctl");
+    let script = std::fs::read_to_string(&wait).unwrap().replace("echo 'last line", "sleep 1\necho 'last line");
+    std::fs::write(&wait, script).unwrap();
+    let e = s.b.backup_restore("srv-savegame-x.tar.gz".into(), "ann (control port)".into()).await.unwrap_err();
+    assert!(e.message.contains("is its disk connected"), "{}", e.message);
+    reaper.join().unwrap().unwrap();
+    let acts: Vec<String> = calls(&s).into_iter().filter(|l| l.starts_with("kilnctl ")).collect();
+    assert_eq!(acts, ["kilnctl stop srv", "kilnctl start srv"], "{}", e.message);
+}

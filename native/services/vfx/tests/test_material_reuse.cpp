@@ -13,6 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
+#include <set>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -85,14 +88,19 @@ struct Records {
 };
 
 static kvb::TextureCache memory_cache(std::map<std::string, kvb::Bytes>* store) {
+    static std::mutex mu;  // the cook calls from several threads
     kvb::TextureCache c;
     c.get = [store](const std::string& k, kvb::Bytes* out) {
+        std::lock_guard lk(mu);
         const auto it = store->find(k);
         if (it == store->end()) return false;
         *out = it->second;
         return true;
     };
-    c.put = [store](const std::string& k, const kvb::Bytes& d) { (*store)[k] = d; };
+    c.put = [store](const std::string& k, const kvb::Bytes& d) {
+        std::lock_guard lk(mu);
+        (*store)[k] = d;
+    };
     return c;
 }
 
@@ -226,6 +234,33 @@ int main(int argc, char** argv) {
     same_as_today("unchanged (two files, one shared)", dir.string(), "m2", m2, recs, &cache, 0, 1);
     same_as_today("unchanged (no file)", dir.string(), "m3", m3, recs, &cache, 0, 1);
     same_as_today("the same again (a second world)", dir.string(), "m1", m1, recs, &cache, 0, 1);
+    {
+        // a pack defines hundreds of these one by one while it loads: a block the boot build made starts no thread
+        std::mutex mu;
+        std::set<std::thread::id> on;
+        kvb::CookOptions opt;
+        opt.threads = 8;
+        opt.cache = memory_cache(&cache);
+        opt.read_file = [&](const std::string& path, kvb::Bytes* out, std::string* why) {
+            std::lock_guard lk(mu);
+            on.insert(std::this_thread::get_id());
+            std::ifstream f(path, std::ios::binary);
+            out->assign(std::istreambuf_iterator<char>(f), {});
+            return f.good() || f.eof() || (*why = "can't read it", false);
+        };
+        opt.known_material = [&recs](const std::string& m, const std::string& n, uint64_t) -> const kvb::MaterialRecord* {
+            const auto it = recs.by_block.find({m, n});
+            return it == recs.by_block.end() ? nullptr : &it->second;
+        };
+        kvb::ModInput one = mod;
+        ojson only = ojson::object();
+        only["format"] = 1;
+        only["materials"] = ojson::object();
+        only["materials"]["m1"] = m1;
+        one.documents = {{"code", only.dump()}};
+        CHECK(kvb::cook_mods({one}, opt).materials_reused == 1);
+        CHECK(on.size() == 1 && on.count(std::this_thread::get_id()));
+    }
     // a definition changed in code: its hash differs
     ojson m1b = m1;
     m1b["roughness"] = 0.25;

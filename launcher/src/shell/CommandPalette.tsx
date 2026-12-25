@@ -465,7 +465,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
       });
     }
     // Turn a mod in the loaded profile on or off (paired settings companions follow their mod)
-    if (mods.profile && mods.installed) {
+    if (mods.profile && mods.paired && mods.installed) {
       for (const r of mods.rows) {
         if (!r.kind || r.found || r.pairedInto) continue;
         const verb = r.on ? t("newLook.palette.toggleOff") : t("newLook.palette.toggleOn");
@@ -505,7 +505,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
     }
 
     return items;
-  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.paired, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recentGroup = t("newLook.palette.groupRecent");
   // (33.12 Round 4 E2) a forge secret, typed exactly (in English or the player's language): never in the empty list, never

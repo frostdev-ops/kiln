@@ -83,8 +83,8 @@ internal static class EquipmentArt
         var frame = openSides ? UiArt.Frame : UiArt.FrameFull;
         // At a 48-unit frame edge with six units of overhang, the visible
         // rule in 43-arcanist is 19 units inside the body's texture box.
-        // Neither the gradient nor the rings inherit the body's alpha mask.
-        // Keep both inside that rule, including while the body art loads.
+        // The gradient doesn't inherit the body's alpha mask: keep it inside that rule,
+        // also while the body art loads.
         bool framed = Art(frame) is { State: UiArtState.Ready };
         var inside = Inset(r, (framed ? 20 : 5) * u);
         if (!(inside.Width > 0 && inside.Height > 0)) return;
@@ -96,7 +96,7 @@ internal static class EquipmentArt
             for (int i = 0; i < 12; i++)
                 Box(ui, new(inside.X, inside.Y, inside.Width, inside.Height * (.96f - .078f * i)), Silver.WithAlpha(2), 5 * u);
         }
-        Pattern(ui, inside, u, hair);
+        // No ring pattern behind the tiles: the items are what the page is about.
         if (Mask(ui, frame, Inset(r, -6 * u), Color.White, Cuts(frame, 48 * u))) return;
 
         // Open sides, paired fillets and asymmetric ring finials like the Character pane.
@@ -119,55 +119,29 @@ internal static class EquipmentArt
         }
     }
 
-    // Two panels (three sets of cuts each) and two button sizes. Keep only the geometry,
+    // Two panels (two sets of cuts each) and two button sizes. Keep only the geometry,
     // never a texture, sheet or item reference. Reuse it on subsequent renders at this size.
     [ThreadStatic] private static (UiArt Kind, UiNineSliceOptions? Options)[]? _cuts;
     [ThreadStatic] private static int _next;
 
-    private static UiNineSliceOptions? Cuts(UiArt kind, float edge = 0, float half = 0,
-        (float, float, float, float) source = default)
+    private static UiNineSliceOptions? Cuts(UiArt kind, float edge = 0, float half = 0)
     {
         if (PreviewIcon != null || !UiGameLook.Available) return null;
         var cuts = _cuts ??= new (UiArt Kind, UiNineSliceOptions? Options)[8];
         var y = kind == UiArt.Button ? half : edge;
         var bounds = (edge, y, edge, y);
         foreach (var slot in cuts)
-            if (slot.Kind == kind && slot.Options is { } found && found.Edge == bounds && found.Source == source)
+            if (slot.Kind == kind && slot.Options is { } found && found.Edge == bounds)
                 return found;
         var options = new UiNineSliceOptions
         {
             Border = kind == UiArt.Button ? (.25f, .47f, .25f, .47f) : default,
             Edge = bounds,
-            NoCenter = kind is UiArt.FrameFull or UiArt.Frame,
-            Stretch = kind == UiArt.PanelPattern,
-            Source = source
+            NoCenter = kind is UiArt.FrameFull or UiArt.Frame
         };
         cuts[_next] = (kind, options);
         _next = (_next + 1) % cuts.Length;
         return options;
-    }
-
-    private static void Pattern(UiDraw ui, UiRect r, float u, float hair)
-    {
-        // Crop instead of stretching the rings into ellipses on an ultrawide layout.
-        if (Art(UiArt.PanelPattern) is { State: UiArtState.Ready, Width: > 0, Height: > 0 } art)
-        {
-            float width = MathF.Max(r.Width, r.Height * art.Width / art.Height);
-            var source = ConfirmPanel.PatternCrop(r.Width, r.Height, width, art.Width, art.Height);
-            if (ui.NineSlice(art, r.X, r.Y, r.X + r.Width, r.Y + r.Height, Quiet.WithAlpha(56), Layer,
-                Cuts(UiArt.PanelPattern, source: source))) return;
-        }
-        // Overlapping, offset circles at a fixed aspect even on the short single-slot pane.
-        float span = MathF.Min(r.Width, r.Height);
-        for (int i = 0; i < 7; i++)
-        {
-            float radius = MathF.Min(.46f * span, (110 + (i * 61 % 108)) * u);
-            float x = r.X + radius + (r.Width - 2 * radius) * (i / 6f);
-            float y = r.Y + radius + (r.Height - 2 * radius) * (i * 3 % 7) / 6;
-            Ring(ui, x, y, radius, Silver.WithAlpha(14), hair);
-            Ring(ui, x + radius * .26f, y - radius * .24f, radius * .66f, Silver.WithAlpha(11), hair);
-            Ring(ui, x, y, radius * .46f, Silver.WithAlpha(19), hair);
-        }
     }
 
     internal static void Tile(UiDraw ui, UiRect r, ItemId icon, bool equipped, bool empty, bool selected,

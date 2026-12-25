@@ -84,6 +84,8 @@ test.describe("Hearth Dusk Mods list (R4, R7, R16)", () => {
     });
     const first = list(page).locator('li.k-mod[aria-posinset="1"]');
     await expect(first).toBeVisible({ timeout: 10_000 });
+    // the switch is on once the Library is read: until then it takes no focus, and the list still lacks the Library's rows
+    await expect(first.locator("button.k-mod-switch")).toBeEnabled();
     const size = Number(await first.getAttribute("aria-setsize"));
     expect(size).toBeGreaterThanOrEqual(60);
     await expect(list(page).locator(".k-mods-virtual")).toHaveAttribute("role", "presentation");

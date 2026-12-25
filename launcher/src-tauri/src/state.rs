@@ -139,6 +139,8 @@ use kiln_manage::install::InstallState;
 /// there (a player's report 2026-11-20). `fresh` true (Runtime, after an install): always the full check.
 pub fn install_state(install: &GameInstall, fresh: bool) -> Result<InstallState, Error> {
     let d = dirs()?;
+    // before it is computed: an answer still being made counts as looked at
+    ASKED.lock().unwrap_or_else(|e| e.into_inner()).insert(install.path.clone());
     let key = StatusKey::of(&d, install);
     let mut cache = INSTALL_STATUS.lock().unwrap_or_else(|e| e.into_inner());
     if !fresh
@@ -155,6 +157,17 @@ pub fn install_state(install: &GameInstall, fresh: bool) -> Result<InstallState,
     cache = INSTALL_STATUS.lock().unwrap_or_else(|e| e.into_inner());
     cache.insert(install.path.clone(), CachedStatus { key, at: std::time::Instant::now(), state: st.clone() });
     Ok(st)
+}
+
+/// The game folders whose status somebody asked for in this run.
+static ASKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> = std::sync::LazyLock::new(Default::default);
+
+/// The games among `games` whose status somebody asked for: when something every status is made of arrives (the shipped
+/// runtime), only those hold an answer that may be out of date. 33.30 computed one for every registered install at every
+/// start, a full check each.
+pub fn looked_at(games: Vec<GameInstall>) -> Vec<GameInstall> {
+    let asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    games.into_iter().filter(|g| asked.contains(&g.path)).collect()
 }
 
 /// How long [`install_state`] answers from its cache at most.
@@ -599,6 +612,20 @@ mod tests {
         assert_eq!(fresh.as_ref().unwrap().last_start, Some(kiln_manage::game::LastStart::NotLoaded));
         assert_eq!(launch_options(&g, &roots), fresh, "the window passed with no file changed");
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// A player with many installs registered (the owner's PC: 25): at a start nothing has been looked at when the shipped
+    /// runtime arrives, so nothing is computed for it. 33.30 computed 25 full checks there.
+    #[test]
+    fn the_shipped_runtimes_arrival_asks_again_only_for_games_looked_at() {
+        let games: Vec<GameInstall> = (0..25).map(|i| GameInstall {
+            id: format!("g{i}"), kind: GameKind::Client, path: std::env::temp_dir().join(format!("kl-looked-{}-{i}", std::process::id())),
+            exe: "enshrouded.exe".into(), app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Windows,
+            prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+        }).collect();
+        assert!(looked_at(games.clone()).is_empty());
+        ASKED.lock().unwrap().insert(games[3].path.clone());
+        assert_eq!(looked_at(games).iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["g3"]);
     }
 
     #[test]

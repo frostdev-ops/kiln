@@ -60,14 +60,18 @@ internal readonly record struct TripStep(TripAction Action, ProtectedTeleportOut
 /// <summary>The decisions of one protected teleport, one call per server step. Pure: the runtime reads and acts.</summary>
 internal sealed class ProtectedTripTrack(uint id, ProtectedTeleportOptions options, bool clientReports)
 {
-    /// <summary>Server steps in a row with the ground ready (about half a second).</summary>
+    /// <summary>Server steps in a row with the ground ready, and at least <see cref="SteadySeconds"/>.</summary>
     public const int ServerReadySteps = 12;
-    /// <summary>Server steps in a row on the ground before the trip settles (as Kiln.Rules' landing grace).</summary>
+    /// <summary>Server steps in a row on the ground before the trip settles, and at least <see cref="SteadySeconds"/> (as
+    /// Kiln.Rules' landing grace).</summary>
     public const int GroundedSteps = 12;
+    /// <summary>How long those steps must span: a server at 60 steps a second makes twelve in a fifth of a second.</summary>
+    public const double SteadySeconds = 0.4;
     /// <summary>The longest the game's teleport may take before the trip gives up on it (its own watchdog is 10 s).</summary>
     public const double MoveSeconds = 20;
 
     private double _confirmBy = ProtectedTeleport.ConfirmTimeout.TotalSeconds, _deadline, _moveBy, _settleUntil;
+    private double _readyFrom, _groundedFrom;  // since when the run of ready (on the ground) steps lasts
     private uint? _teleports;         // the server's teleport count: the first read, then after each of the trip's moves
     private uint _clientTeleports;    // the player's game's teleport count when it confirmed the protection
     private int _serverReady, _grounded;
@@ -144,8 +148,9 @@ internal sealed class ProtectedTripTrack(uint id, ProtectedTeleportOptions optio
             return End(ProtectedTeleportOutcome.Interrupted, "the protection was taken away: " + s.Missing());
         if (v.Server is { TeleportsKnown: true } c) _teleports ??= c.Teleports;
         _serverReady = v.Server is { Ready: true } ? _serverReady + 1 : 0;
+        if (_serverReady == 1) _readyFrom = v.Seconds;
         var client = ClientGround(v.Client);
-        if (_serverReady >= ServerReadySteps && client)
+        if (_serverReady >= ServerReadySteps && v.Seconds - _readyFrom >= SteadySeconds && client)
         {
             ClientConfirmed = clientReports;
             Phase = ProtectedTripPhase.Landing;
@@ -161,7 +166,8 @@ internal sealed class ProtectedTripTrack(uint id, ProtectedTeleportOptions optio
     private TripStep Landing(in TripView v)
     {
         _grounded = v.Grounded ? _grounded + 1 : 0;
-        if (_grounded >= GroundedSteps)
+        if (_grounded == 1) _groundedFrom = v.Seconds;
+        if (_grounded >= GroundedSteps && v.Seconds - _groundedFrom >= SteadySeconds)
         {
             Phase = ProtectedTripPhase.Settling;
             _settleUntil = v.Seconds + options.Settle.TotalSeconds;

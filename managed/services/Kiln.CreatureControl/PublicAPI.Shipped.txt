@@ -272,6 +272,8 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightReading
 [KILNX038]Kiln.FlightReading.Attitude.get -> System.Numerics.Quaternion?
 [KILNX038]Kiln.FlightReading.Attitude.init -> void
+[KILNX038]Kiln.FlightReading.AttitudeAhead.get -> System.Numerics.Quaternion?
+[KILNX038]Kiln.FlightReading.AttitudeAhead.init -> void
 [KILNX038]Kiln.FlightReading.Body.get -> Kiln.FlightBody?
 [KILNX038]Kiln.FlightReading.Body.init -> void
 [KILNX038]Kiln.FlightReading.CommandStep.get -> ulong
@@ -288,6 +290,8 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightReading.Height.init -> void
 [KILNX038]Kiln.FlightReading.Landing.get -> Kiln.LandingCheck
 [KILNX038]Kiln.FlightReading.Landing.init -> void
+[KILNX038]Kiln.FlightReading.MaxMetresPerSecond.get -> float?
+[KILNX038]Kiln.FlightReading.MaxMetresPerSecond.init -> void
 [KILNX038]Kiln.FlightReading.Mode.get -> Kiln.FlightMode?
 [KILNX038]Kiln.FlightReading.Mode.init -> void
 [KILNX038]Kiln.FlightReading.Momentum.get -> Kiln.FlightMomentum?
@@ -296,10 +300,16 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightReading.Phase.init -> void
 [KILNX038]Kiln.FlightReading.Pivot.get -> System.Numerics.Vector3?
 [KILNX038]Kiln.FlightReading.Pivot.init -> void
+[KILNX038]Kiln.FlightReading.Place.get -> Kiln.WorldPosition?
+[KILNX038]Kiln.FlightReading.Place.init -> void
+[KILNX038]Kiln.FlightReading.PositionAhead.get -> Kiln.WorldPosition?
+[KILNX038]Kiln.FlightReading.PositionAhead.init -> void
 [KILNX038]Kiln.FlightReading.Profile.get -> Kiln.FlightProfile?
 [KILNX038]Kiln.FlightReading.Profile.init -> void
 [KILNX038]Kiln.FlightReading.Result.get -> Kiln.FlightResult?
 [KILNX038]Kiln.FlightReading.Result.init -> void
+[KILNX038]Kiln.FlightReading.SecondsAhead.get -> float
+[KILNX038]Kiln.FlightReading.SecondsAhead.init -> void
 [KILNX038]Kiln.FlightReading.Step.get -> ulong
 [KILNX038]Kiln.FlightReading.Step.init -> void
 [KILNX038]Kiln.FlightReading.TakeOff.get -> Kiln.FlightResult?
@@ -330,10 +340,14 @@ Kiln.GroundMoverResult.Reason.init -> void
 [KILNX038]Kiln.FlightVelocity.FlightVelocity(System.Numerics.Vector3 MetresPerSecond, System.Numerics.Vector3 Look) -> void
 [KILNX038]Kiln.FlightVelocity.Look.get -> System.Numerics.Vector3
 [KILNX038]Kiln.FlightVelocity.Look.init -> void
+[KILNX038]Kiln.FlightVelocity.MaxMetresPerSecond.get -> float?
+[KILNX038]Kiln.FlightVelocity.MaxMetresPerSecond.init -> void
 [KILNX038]Kiln.FlightVelocity.MetresPerSecond.get -> System.Numerics.Vector3
 [KILNX038]Kiln.FlightVelocity.MetresPerSecond.init -> void
 [KILNX038]Kiln.FlightVelocity.Pivot.get -> System.Numerics.Vector3?
 [KILNX038]Kiln.FlightVelocity.Pivot.init -> void
+[KILNX038]Kiln.FlightVelocity.Place.get -> Kiln.WorldPosition?
+[KILNX038]Kiln.FlightVelocity.Place.init -> void
 [KILNX038]Kiln.LandingCheck
 [KILNX038]Kiln.LandingCheck.Equals(Kiln.LandingCheck other) -> bool
 [KILNX038]Kiln.LandingCheck.LandingCheck() -> void

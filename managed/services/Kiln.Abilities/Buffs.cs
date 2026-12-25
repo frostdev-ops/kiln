@@ -89,8 +89,8 @@ public static partial class Abilities
     /// <summary>The remove program's variables: the buff reference, the target, the game's answer, and the done flag.</summary>
     internal const uint VarBuff = 0, VarTarget = 1, VarWasRemoved = 2, VarDone = 3;
 
-    /// <summary>Steps a removal waits for its program's answer before it gives up (about 5 s on a dedicated server).</summary>
-    internal const ulong RemoveTimeoutSteps = 120;
+    /// <summary>Seconds a removal waits for its program's answer before it gives up.</summary>
+    internal const double RemoveTimeoutSeconds = 5;
 
     /// <summary>Steps the remove program keeps its answer readable before it destroys itself. Kiln reads it at the next
     /// step; the rest is slack, and the end of it keeps an entity from waiting for good when Kiln's managed side is gone.</summary>
@@ -306,7 +306,7 @@ public static partial class Abilities
         public required EntityId Impact;
         public required EntityId Target;
         public required uint Buff;
-        public required ulong Since;
+        public required double Since;  // _removalSeconds when it was asked
         public required ModContext? Mod;
         public required TaskCompletionSource<BuffRemoveResult> Done;
     }
@@ -327,7 +327,7 @@ public static partial class Abilities
 
     private static readonly Dictionary<uint, Guid> GuidsById = new();
     private static IDisposable? _removalTick;
-    private static ulong _removalStep;
+    private static double _removalSeconds;  // how long the removal step has run (TickInfo.LimitSeconds)
 
     /// <summary>True while a removal waits for its program.</summary>
     internal static bool RemovalsPending
@@ -494,7 +494,7 @@ public static partial class Abilities
         }
         var r = new Removal
         {
-            Impact = e, Target = target, Buff = id, Since = _removalStep, Mod = ModContext.CurrentMod,
+            Impact = e, Target = target, Buff = id, Since = _removalSeconds, Mod = ModContext.CurrentMod,
             Done = new TaskCompletionSource<BuffRemoveResult>(TaskCreationOptions.RunContinuationsAsynchronously),
         };
         lock (Removals)
@@ -524,7 +524,7 @@ public static partial class Abilities
         try
         {
             Events.On<ServerStoppingEvent>(_ => CloseRemovals());
-            _removalTick ??= ServiceTick.Add("kiln.abilities removals", static (in TickInfo t) => PollRemovals());
+            _removalTick ??= ServiceTick.Add("kiln.abilities removals", static (in TickInfo t) => PollRemovals(t.LimitSeconds));
         }
         finally
         {
@@ -555,12 +555,12 @@ public static partial class Abilities
     internal enum RemovalState { Waiting, Removed, NotRemoved, Gone, WorldClosed, TimedOut }
 
     /// <summary>The removal's state from what was read this step: a server world running, the impact entity there, its
-    /// done flag and the game's answer (null: not readable yet), and its age in steps.</summary>
-    internal static RemovalState Judge(bool worldRunning, bool impactExists, bool? done, bool wasRemoved, ulong age) =>
+    /// done flag and the game's answer (null: not readable yet), and its age in seconds.</summary>
+    internal static RemovalState Judge(bool worldRunning, bool impactExists, bool? done, bool wasRemoved, double age) =>
         !worldRunning ? RemovalState.WorldClosed
         : done == true ? (wasRemoved ? RemovalState.Removed : RemovalState.NotRemoved)
         : !impactExists ? RemovalState.Gone
-        : age > RemoveTimeoutSteps ? RemovalState.TimedOut
+        : age > RemoveTimeoutSeconds ? RemovalState.TimedOut
         : RemovalState.Waiting;
 
     internal static string? ReasonOf(RemovalState s) => s switch
@@ -568,14 +568,14 @@ public static partial class Abilities
         RemovalState.NotRemoved => NotRemovedText,
         RemovalState.Gone => "the removal's impact went away before its answer was read (canceled or destroyed)",
         RemovalState.WorldClosed => "the server world closed before the removal ran",
-        RemovalState.TimedOut => $"the removal program did not answer within {RemoveTimeoutSteps} steps",
+        RemovalState.TimedOut => $"the removal program did not answer within {RemoveTimeoutSeconds:0} s",
         _ => null,
     };
 
     // every step while removals wait: read each program's done flag and answer from its live instance
-    internal static unsafe void PollRemovals()
+    internal static unsafe void PollRemovals(double seconds = 0)
     {
-        _removalStep++;
+        _removalSeconds += seconds;
         List<Removal> open;
         lock (Removals)
         {
@@ -609,7 +609,7 @@ public static partial class Abilities
                     }
                 }
             }
-            var state = Judge(running, exists, done, removed, _removalStep - r.Since);
+            var state = Judge(running, exists, done, removed, _removalSeconds - r.Since);
             if (state == RemovalState.Waiting) continue;
             lock (Removals)
                 if (!Removals.Remove(r.Impact.Value)) continue;  // the world closed meanwhile and ended it

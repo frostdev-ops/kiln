@@ -6651,6 +6651,14 @@
     "mods": "Mods"
   },
   "shell": {
+    "outside": {
+      "mark": "Ändert das Spiel außerhalb von Kiln",
+      "text": {
+        "one": "{mods} ändert das Spiel direkt, an Stellen, die auch Kiln und seine Mods nutzen. Solange sie an ist, können manche Funktionen von Kiln oder andere Mods ausfallen, und ein Spielupdate kann sie kaputt machen. Kiln tritt für sie nicht zurück. Du kannst sie weiter nutzen; wenn etwas nicht stimmt, probiere es zuerst ohne sie. Besser: Bitte ihren Autor um eine Kiln-Version.",
+        "other": "{mods} ändern das Spiel direkt, an Stellen, die auch Kiln und seine Mods nutzen. Solange sie an sind, können manche Funktionen von Kiln oder andere Mods ausfallen, und ein Spielupdate kann sie kaputt machen. Kiln tritt für sie nicht zurück. Du kannst sie weiter nutzen; wenn etwas nicht stimmt, probiere es zuerst ohne sie. Besser: Bitte ihre Autoren um Kiln-Versionen."
+      },
+      "ask": "So bittest du um eine Kiln-Version"
+    },
     "serverNav": {
       "serverCharacters": "Server-Charaktere",
       "groupRun": "Betrieb",
@@ -6934,6 +6942,9 @@
       "bootData": "Spieldaten für OnBoot-Mods",
       "notCookedTitle": "Mods wurden nicht aufbereitet",
       "startsAnyway": "{error} Das Spiel startet trotzdem.",
+      "currentTitle": "{name} ist schon aufbereitet",
+      "currentDetail": "Die Dateien wurden für dieses Spiel und diese Version des Mods erstellt, es gibt also nichts aufzubereiten.",
+      "cookAnyway": "Trotzdem aufbereiten",
       "bootDataNotMade": "Spieldaten für OnBoot-Mods wurden nicht erstellt",
       "taskMulti": "{active} Mods werden aufbereitet ({done} von {total} fertig)",
       "taskMultiFailed": "{active} Mods werden aufbereitet ({done} von {total} fertig, {failed} fehlgeschlagen)",
@@ -10645,6 +10656,16 @@
     "blocked": "Gerade nicht möglich: {why}",
     "skippedLabel": "Was Kiln Doctor nicht prüfen konnte",
     "finding": {
+      "outside-mods": {
+        "title": {
+          "one": "{mods} ändert das Spiel außerhalb von Kiln",
+          "other": "{mods} ändern das Spiel außerhalb von Kiln"
+        },
+        "text": {
+          "one": "{mods} ändert das Spiel direkt, an Stellen, die auch Kiln und seine Mods nutzen. Solange sie an ist, können manche Funktionen von Kiln oder andere Mods ausfallen, und ein Spielupdate kann sie kaputt machen. Kiln tritt für sie nicht zurück. Du kannst sie weiter nutzen; wenn etwas nicht stimmt, probiere es zuerst ohne sie. Besser: Bitte ihren Autor um eine Kiln-Version.",
+          "other": "{mods} ändern das Spiel direkt, an Stellen, die auch Kiln und seine Mods nutzen. Solange sie an sind, können manche Funktionen von Kiln oder andere Mods ausfallen, und ein Spielupdate kann sie kaputt machen. Kiln tritt für sie nicht zurück. Du kannst sie weiter nutzen; wenn etwas nicht stimmt, probiere es zuerst ohne sie. Besser: Bitte ihre Autoren um Kiln-Versionen."
+        }
+      },
       "mod-cook": {
         "title": "Kiln konnte Mod-Dateien nicht aufbereiten",
         "text": "Bei {mods} können Modelle, Animationen oder Sounds fehlen oder veraltet sein. Öffne unter „Mods“ das Menü der Mod und wähle „Neu aufbereiten“. Beim Spielen versucht Kiln es automatisch erneut."

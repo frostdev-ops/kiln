@@ -55,10 +55,10 @@ struct ActiveShape {
 using ActiveShapes = std::unordered_map<uint64_t, ActiveShape>;
 
 inline void stage_active(ActiveShapes& active, uint64_t group, int32_t health_change, const KilnHitShapeHitInfo& info) {
-    if (!info.found) return;
     const int64_t mag = health_change < 0 ? -static_cast<int64_t>(health_change) : static_cast<int64_t>(health_change);
     auto it = active.find(group);
     // Strict > keeps the FIRST record on equal-damage ties, matching impact_hit_conclusion (jge keep) and on_pre_impl.
+    // Non-hit-shape hits (!info.found) also compete so a higher-damage parent hit clears any losing hit-shape entry.
     if (it == active.end() || mag > it->second.abs_hc) active[group] = ActiveShape{mag, info};
 }
 

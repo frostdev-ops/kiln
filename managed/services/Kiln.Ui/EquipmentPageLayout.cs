@@ -3,7 +3,7 @@ namespace Kiln;
 
 // Client pixels throughout. Drawing and picking share complete cells, including
 // after a resize, a change of category or a change of text size.
-internal readonly record struct EquipmentLayout
+internal readonly record struct EquipmentPageLayout
 {
     internal UiRect Left { get; private init; }
     internal UiRect Right { get; private init; }
@@ -24,7 +24,7 @@ internal readonly record struct EquipmentLayout
     private float Gap { get; init; }
     internal bool Valid => SlotColumns > 0;
 
-    internal static EquipmentLayout Create(float width, float height, float headerBottom, float scale, float font,
+    internal static EquipmentPageLayout Create(float width, float height, float headerBottom, float scale, float font,
         int slotCount = int.MaxValue, int registrations = int.MaxValue, int choices = int.MaxValue)
     {
         // A single-precision coordinate must distinguish neighboring pixels.
@@ -116,7 +116,7 @@ internal readonly record struct EquipmentLayout
         float detailY = y + pad + icon + 2 * gap;
         float detailHeight = actionY - 2 * gap - detailY;
         float footY = y + panelHeight + bottomGap;
-        return new EquipmentLayout
+        return new EquipmentPageLayout
         {
             Left = new(x, y, leftWidth, panelHeight),
             Right = new(rightX, y, rightWidth, panelHeight),

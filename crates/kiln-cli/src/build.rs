@@ -6,6 +6,7 @@ use crate::out::{self, CliError};
 use crate::project::{Kind, Project};
 use crate::{server, tools};
 use anyhow::Result;
+use kiln_manage::lint::{Diagnostic, LintOptions, Severity};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -73,6 +74,9 @@ pub struct PackArgs {
     /// Where to write the zip (KilnPackageOutputPath).
     #[arg(long, short = 'o')]
     pub output: Option<PathBuf>,
+    /// Pack also when the game would go on without one of the mod's blocks (what KL314 and KL327 of `kiln lint` say).
+    #[arg(long)]
+    pub allow_left_out: bool,
 }
 
 fn config_args(c: &Option<String>) -> Vec<String> {
@@ -189,8 +193,11 @@ pub fn deploy(a: DeployArgs, json: bool) -> Result<i32> {
 
 pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
     let p = Project::find(a.project.as_deref())?;
+    if stops(&refused_blocks(&p.dir), a.allow_left_out, json) {
+        return Ok(1);
+    }
     if p.kind == Kind::Native {
-        return pack_native(&p, a.config.as_deref(), a.output.as_deref(), json);
+        return pack_native(&p, &a, json);
     }
     let mut cmd = Command::new("dotnet");
     cmd.arg("build").arg(&p.path).arg("-nologo").arg("-t:KilnPack").args(config_args(&a.config));
@@ -202,7 +209,7 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
     let mut zip = Value::Null;
     let mut package = Value::Null;
     if ok {
-        let props = p.properties(&["KilnModId", "Version", "KilnPackageOutputPath"], a.config.as_deref())?;
+        let props = p.properties(&["KilnModId", "Version", "KilnPackageOutputPath", "IntermediateOutputPath"], a.config.as_deref())?;
         let s = |k: &str| props.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let dir = a.output.clone().map(|o| std::path::absolute(&o).unwrap_or(o)).unwrap_or_else(|| PathBuf::from(s("KilnPackageOutputPath")));
         let dir = if dir.is_relative() { p.dir.join(dir) } else { dir };
@@ -214,6 +221,15 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
         if f.is_file() {
             package = Value::String(f.display().to_string());
         }
+        // KilnPack's own folder, which the package was made from (Kiln.Mod.targets)
+        if stops(&uncookable_blocks(&p.dir.join(s("IntermediateOutputPath")).join("kilnpack"), &p.dir), a.allow_left_out, json) {
+            for made in [&zip, &package] {
+                if let Some(made) = made.as_str() {
+                    std::fs::remove_file(made)?;
+                }
+            }
+            return Ok(1);
+        }
     }
     if json {
         out::print_json(&json!({"ok": ok, "zip": zip, "package": package}));
@@ -221,6 +237,51 @@ pub fn pack(a: PackArgs, json: bool) -> Result<i32> {
         println!("{p}");
     }
     Ok(if ok { 0 } else { 1 })
+}
+
+/// The blocks Kiln.Blocks is certain to refuse, from the mod's own files: KL314 of `kiln lint`, where it is an error.
+fn refused_blocks(dir: &Path) -> Vec<Diagnostic> {
+    let mut left = lint(dir);
+    left.retain(|d| d.code == "KL314" && d.severity == Severity::Error);
+    left
+}
+
+/// The animation and body blocks a player's cook would leave out (KL327), from the folder the package is made of: what only the
+/// build makes is there by now. Said with the project's own file where it has it. A mod that ships its cooked files is not cooked.
+fn uncookable_blocks(stage: &Path, project: &Path) -> Vec<Diagnostic> {
+    if !stage.is_dir() || stage.join("assets/cooked").is_dir() {
+        return vec![];
+    }
+    let mut left = lint(stage);
+    left.retain(|d| d.code == "KL327");
+    for d in &mut left {
+        if let Ok(own) = Path::new(&d.file).strip_prefix(stage).map(|f| project.join(f)) && own.is_file() {
+            d.file = own.display().to_string();
+        }
+    }
+    left
+}
+
+fn lint(dir: &Path) -> Vec<Diagnostic> {
+    kiln_manage::lint::lint_paths(&[dir.to_path_buf()], &LintOptions { no_catalog: true, ..Default::default() }).diagnostics
+}
+
+/// Says which blocks the game would go on without. True when `kiln pack` stops for them.
+fn stops(left: &[Diagnostic], allow: bool, json: bool) -> bool {
+    if left.is_empty() {
+        return false;
+    }
+    if json && !allow {
+        out::print_json(&json!({"ok": false, "zip": null, "package": null, "diagnostics": left}));
+        return true;
+    }
+    for d in left {
+        eprintln!("{}:{}:{}: {} {}: {}", d.file, d.line, d.col, d.severity.as_str(), d.code, d.message);
+    }
+    if !allow {
+        eprintln!("kiln pack: not packed: the game would go on without these blocks (--allow-left-out packs it all the same)");
+    }
+    !allow
 }
 
 // ---- native (CMake) ----
@@ -257,8 +318,8 @@ fn native_build(p: &Project, config: Option<&str>, server: Option<&Path>, extra:
     Ok(tools::run_passthrough(&mut b, json)?.success())
 }
 
-fn pack_native(p: &Project, config: Option<&str>, output: Option<&Path>, json: bool) -> Result<i32> {
-    if !native_build(p, config, None, &[], json)? {
+fn pack_native(p: &Project, a: &PackArgs, json: bool) -> Result<i32> {
+    if !native_build(p, a.config.as_deref(), None, &[], json)? {
         return Ok(1);
     }
     let m = p.native_manifest()?;
@@ -268,7 +329,10 @@ fn pack_native(p: &Project, config: Option<&str>, output: Option<&Path>, json: b
     if !stage.join(&id).is_dir() {
         return Err(CliError::new("not_found", format!("{} was not staged by kiln_plugin(... NATIVE_JSON ...)", stage.join(&id).display())).into());
     }
-    let dir = output.map(Path::to_path_buf).unwrap_or_else(|| p.dir.join("build"));
+    if stops(&uncookable_blocks(&stage.join(&id), &p.dir), a.allow_left_out, json) {
+        return Ok(1);
+    }
+    let dir = a.output.clone().unwrap_or_else(|| p.dir.join("build"));
     std::fs::create_dir_all(&dir)?;
     let zip = std::path::absolute(dir.join(format!("{id}-{version}.zip")))?;
     let _ = std::fs::remove_file(&zip);
@@ -638,6 +702,40 @@ mod package_cook_tests {
         let left = cook(args(&shipped, false), true);
         assert!(!srv.join("kiln/data").exists(), "nothing to unpack for a cook");
         assert_eq!(left.unwrap(), 0);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// `kiln pack` asks the folder the package is made of for what a cook lacks: a file only the build makes is in it, and a mod
+    /// that ships its cooked files needs none of theirs. What it finds is said with the project's file, and `--allow-left-out` packs.
+    #[test]
+    fn pack_looks_for_the_files_of_a_cook_in_what_it_packs() {
+        let t = std::env::temp_dir().join(format!("kiln-cli-pack-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let stage = t.join("obj/Debug/net10.0/kilnpack");
+        let blocks = r#"{ "format": 1, "animations": { "fox-moves": { "clips": "models/fox.gltf", "idle": "Idle", "walk": "Wlak" } } }"#;
+        for dir in [&t, &stage] {
+            std::fs::create_dir_all(dir.join("blocks")).unwrap();
+            std::fs::write(dir.join("kiln.mod.json"), r#"{ "id": "fox-mod", "version": "1.0.0", "clients": "mod" }"#).unwrap();
+            std::fs::write(dir.join("blocks/fox.json"), blocks).unwrap();
+        }
+        assert!(refused_blocks(&t).is_empty(), "a cook's files are not asked for before the build");
+        let gone = uncookable_blocks(&stage, &t);
+        assert_eq!(gone.len(), 1, "{gone:?}");
+        assert!(gone[0].message.contains("models/fox.gltf is not a file of the mod"), "{}", gone[0].message);
+        assert_eq!(Path::new(&gone[0].file), t.join("blocks/fox.json"));
+
+        std::fs::create_dir_all(stage.join("models")).unwrap();
+        let glb = |clips: &str| std::fs::write(stage.join("models/fox.gltf"), format!(r#"{{ "asset": {{ "version": "2.0" }}, "animations": [ {clips} ] }}"#)).unwrap();
+        glb(r#"{ "name": "Idle" }"#);
+        let typo = uncookable_blocks(&stage, &t);
+        assert!(typo.len() == 1 && typo[0].message.contains("no animation \"Wlak\""), "{typo:?}");
+        assert!(stops(&typo, false, false) && !stops(&typo, true, false) && !stops(&[], false, false));
+        glb(r#"{ "name": "Idle" }, { "name": "Wlak" }"#);
+        assert!(uncookable_blocks(&stage, &t).is_empty(), "the build made the file");
+
+        std::fs::remove_dir_all(stage.join("models")).unwrap();
+        std::fs::create_dir_all(stage.join("assets/cooked")).unwrap();
+        assert!(uncookable_blocks(&stage, &t).is_empty(), "the mod ships what it cooked");
         std::fs::remove_dir_all(&t).unwrap();
     }
 

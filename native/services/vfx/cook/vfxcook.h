@@ -7,6 +7,7 @@
 // the same code as kiln-vfxcook, so what the offline tests prove about the bytes holds for what the game is served.
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -564,6 +565,18 @@ struct EncodedChain {
     std::string cache_key;  // the TextureCache key it is kept under (chain_cache_key); empty for a chain no cache saw
 };
 inline constexpr const char* kEncoderVersion = "bc7-1";  // part of every texture cache key, and of the carry-over index
+// The code that turns a material's definition and PNGs into the pixels of its maps. Part of the carry-over index and of the cache's
+// bindings: a start after a Kiln update takes its materials from the cache only while this number is the one they were made with.
+// Raise it when any of these gives other pixels for the same definition and files: decode_png, material_recipes and map_pixels
+// (material.cpp), multiply_srgb, resize_image, solid_image, linear_to_srgb_byte, the mips (half), which block format a map gets, or how
+// parse_material reads a field that reaches the pixels (a kind's defaults too). If it is not raised, players keep the old pictures for
+// good. A field, kind or value that is new needs no raise: a Kiln that does not know it refuses the material, so no index holds one.
+// Other bytes from the encoder raise kEncoderVersion instead. test_carry.cpp holds the hash of what fixed inputs give and fails when it
+// moves. Raising it also stops the takeover of format 1 indexes.
+inline constexpr uint32_t kMapsVersion = 1;
+// The threads a parallel cook has free for one more level's block rows: its workers point at their pool's count, so that the encoder
+// takes what is idle. Null (a caller on its own): the encoder uses up to 8 threads.
+extern thread_local std::atomic<int>* t_encode_spare;
 // The TextureCache key of a chain: the pixels' hash, the size, the format and the encoder's version.
 std::string chain_cache_key(const ContentHash& pixels, uint32_t w, uint32_t h, uint8_t format);
 // The chain encode_chain gives for the pixels whose key is `key`, from the cache alone (no pixels): false when the cache has no entry of the
@@ -576,11 +589,28 @@ struct MaterialMap {
 };
 // Reads a PNG the definition names. false: *why says what is wrong with the file.
 using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, std::string* why)>;
+// One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
+// same map (kiln-vfx's build makes it once).
+struct MapRecipe {
+    enum class Kind { emissive, albedo, normal, params, packed };
+    Kind kind = Kind::albedo;
+    uint32_t slot = 0;  // kPbr*Map
+    const char* what = "";
+    uint8_t format = 0;
+    std::string file[2];                  // what is read, in this order; empty: nothing (both: a constant). packed: metallicRoughness, occlusion
+    const char* field[2] = {"", ""};      // the definition's field that names each file, for errors
+    float value[4] = {0, 0, 0, 0};        // the numbers of the definition that reach the pixels (material.cpp)
+    std::string key() const;              // kind, format, files and numbers: not the slot, the name or the fields
+};
+// A material's maps in the order the game's own materials list them.
+std::vector<MapRecipe> material_recipes(const MaterialDef& d);
+// The pixels of a map. false: *field is the field at fault and *why what is wrong with it.
+bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std::string* field, std::string* why);
 // The maps of a material, built from what it names and from constants for what it doesn't: the game's shader reads albedo, normal and params unconditionally.
 // false: *field is the field at fault and *why what is wrong with it.
 bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why);
-// What material_maps reads and makes for a definition, without reading a pixel: the files it opens in the order it opens them (each once),
-// and each map's slot, name and format in its order. The carry-over index is checked against this.
+// What material_maps reads and makes for a definition, without reading a pixel (from material_recipes): the files it opens in the order it
+// opens them (each once), and each map's slot, name and format in its order. The carry-over index is checked against this.
 struct MaterialPlan {
     std::vector<std::string> inputs;
     struct Map {
@@ -689,6 +719,8 @@ struct BuiltTexture {
 bool build_texture(const Bytes& png, const std::string& mod, const std::string& rel, bool linear, const TextureCache& cache, BuiltTexture* out,
                    std::string* why);
 
+// The size of the picture decode_png would make, from the file's header. false: not a PNG.
+bool png_size(const Bytes& png, uint32_t* w, uint32_t* h);
 // A PNG's pixels. Power of two, kMinTextureSide..max_side, or it says why not.
 bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why, uint32_t warn_side = 0, std::string* warning = nullptr);
 // A resized copy, for maps of one material that differ in size. Bilinear.
@@ -805,22 +837,24 @@ struct MaterialRecord {
 
 // ---- the carry-over index (kiln-vfx: <data>/vfx/cache/index.json, carry.cpp) ----------------------------------------------------
 // The material records of the last starts, so that a start whose mods did not change takes each material's maps from the texture cache
-// instead of decoding its textures. The header says what made them: an index of another format, another Kiln build, encoder, game build
-// or side is not used at all. Each record is used only after its files hash the same (pack.cpp), and only when the cache holds its chains.
-constexpr uint32_t kCarryIndexFormat = 1;
+// instead of decoding its textures, also the first start after a Kiln update. The header says only what a record's maps depend on: the
+// index format, the encoder and the code that makes the maps (kEncoderVersion, kMapsVersion). Not the Kiln version, the game build or
+// the side: none of them reaches a map's pixels. An index of another of the three is not used at all. Each record is used only after
+// its files hash the same (prepare.cpp), and only when the cache holds the binding of those very inputs and the chains it names.
+// Format 1 (Kiln 0.2.0-dev.27 to 33.30) named the Kiln build, the game build and the side instead of the maps' code. All those releases
+// made maps the way kMapsVersion 1 does, so it is read as an index of that number, and not at all once the number is raised.
+constexpr uint32_t kCarryIndexFormat = 2;
 constexpr size_t kCarryIndexMaxBytes = 16u << 20, kCarryIndexMaxRecords = 4096;
 constexpr uint32_t kCarryIndexMaxAge = 8;  // a record no start used in this many starts is dropped
-struct CarryHeader {
-    std::string kiln;  // Kiln's version and build stamp
-    std::string game;  // the game exe's SHA-256
-    std::string side;  // client | server
-};
-std::string carry_index_json(const CarryHeader& header, const std::vector<MaterialRecord>& records);
-// false (and *why) for anything that is not a well-formed index of this header; then *out is empty.
-bool read_carry_index(const std::string& text, const CarryHeader& header, std::vector<MaterialRecord>* out, std::string* why);
+std::string carry_index_json(const std::vector<MaterialRecord>& records);
+// false (and *why) for anything that is not a well-formed index this build can use; then *out is empty.
+bool read_carry_index(const std::string& text, std::vector<MaterialRecord>* out, std::string* why);
 // The index to write after a start: this start's records, then the earlier index's records of blocks this start did not have, a start
 // older; none older than kCarryIndexMaxAge, at most kCarryIndexMaxRecords (this start's first).
 std::vector<MaterialRecord> carry_merge(const std::vector<MaterialRecord>& now, const std::vector<MaterialRecord>& before);
+// The threads a cook takes on a machine with that many: all but two, which stay free for the rest, but never under four where there are
+// four (with two, a first build on a CPU of four took 1.6 times as long). 0 (not known): one.
+unsigned cook_threads(unsigned cores);
 struct CookOptions {
     GameCounts game;
     Capacity capacity;
@@ -844,10 +878,18 @@ struct CookOptions {
     // The modules for the game's binding layout (boot: the running build's, ModuleSet). Null: the committed modules. Not owned.
     const ModuleSet* modules = nullptr;
     std::set<std::string> skip_shader_mods;                 // "skipShaderMods": the same for these mods only
-    // Called before each mod's VFX block or material is built (kiln-vfx's boot: progress.json's detail). mod: its id,
-    // nth/mods: which of the mods, kind: "VFX" or "material", done/total: the blocks of that mod. Empty: nothing.
+    // Materials are checked and built on several threads (prepare.cpp): at most `threads` of them, 0 for cook_threads. The result is
+    // the same whatever the number and the order. read_file, cache.get and cache.put are called from those threads at once; progress and
+    // the lookups below (known_material, carried_material) one call at a time, from any of them; record_material from the caller's only.
+    // carried_material's record has to stay as it is until the cook ends; known_material's only until its next call.
+    unsigned threads = 0;
+    // Called as each material is looked at and as it is finished, before each mod's VFX block, and about once a second while the cook
+    // waits for its materials (kiln-vfx's boot: kiln.log and progress.json's detail). mod: its id (the last one looked at while waiting),
+    // nth/mods: which of the mods, kind: "VFX", "material" or "material as the last start built it", name: the block (empty while
+    // waiting). done/total: for materials, how many of all the mods' materials are finished; for VFX, the blocks of that mod before
+    // this one. Empty: nothing.
     std::function<void(const std::string& mod, size_t nth, size_t mods, const char* kind, const std::string& name, size_t done, size_t total)> progress;
-    // Each material built from its textures, as it was built (the boot build keeps them). Empty: nothing.
+    // Each material built from its textures, as it was built, in the order of the mods and their blocks (the boot build keeps them).
     std::function<void(const MaterialRecord&)> record_material;
     // A record for this mod, block and definition, or null (define_json asks the boot build's). With one whose every file still has the
     // recorded bytes, the material is not built again: what it gives is taken from the record, and its textures are not served in the

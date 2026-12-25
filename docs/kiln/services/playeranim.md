@@ -367,6 +367,58 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
 - Where Kiln finds at boot that it cannot count this time on a machine, kiln.log says so and the clip plays by itself there, from
   the moment the pose comes. Where `anim.pose_numbers` turns unavailable later, such a pose stands at its first frame.
 
+## A pose that keeps the step
+
+With `Sync = true` (`"sync": true`), since 0.2.0-dev.33.31, a pose takes over the place in the stride: it begins as far
+through its clip as the pose before it was through its own, instead of at its first picture. **It has no fade unless you
+give it one with `BlendIn`,** because while two poses are being faded neither moves on: the legs stand still that long.
+Kiln says so in kiln.log for one over 0.1 s, which is six pictures at 60 a second. For gaits that change while the body
+keeps running, put them into one pose and blend them by a number
+([a pose that follows numbers](#a-pose-that-follows-numbers)): that has no fade to stand still in.
+
+What it is good for is the same steps with other arms: walking with the hands free and walking with a load.
+
+```csharp
+public sealed class Riding : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var walk = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("walk") { Clip = "walk", Sync = true });
+        var carry = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("carry") { Clip = "walk-carrying", Sync = true });
+        if (walk.Status == PlayerAnimStateStatus.Refused || carry.Status == PlayerAnimStateStatus.Refused)
+            throw new InvalidOperationException(walk.Reason ?? carry.Reason);
+    }
+}
+```
+
+The mod has `"boot": true` in its `kiln.mod.json`. The same in `assets/player-states.json`:
+
+```json
+{ "format": 1, "states": {
+  "walk": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "walk", "sync": true },
+  "carry": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "walk-carrying", "sync": true } } }
+```
+
+- Only the pose that begins says whether it keeps the step. The one before it needs nothing, and can be any state: your own
+  pose, another mod's, or a state of the game's. So a pose with `sync` that follows a hit, a roll or a pose that played once
+  begins wherever that one was: anywhere in its clip.
+- Request the new pose and release the old one in the same server step. Release the old one earlier, and the player falls
+  back into the game's own stance for a moment, and the new pose takes over the place in that one.
+- A gait that should sometimes start at its first picture and sometimes keep the step goes in twice, under two names with
+  the same clip: one with `sync` and one without. Request the one you mean.
+- It goes by shares of the length, not seconds, so the clips may differ in length. Cut them so that the same foot lands at
+  the same share. A blend has one share for all its clips: with its number on one of them, that clip's share; between two,
+  the share of their mixed length. The pose that begins goes on at it by its own length.
+- With seven or more states of all mods together in `SM_Main`, Kiln puts them into sub-machines, up to 34 each, and the poses
+  with `sync` into ones of their own. A change into such a sub-machine from outside takes the shortest `BlendIn` of the poses
+  in it, of other mods too: yours can fade for less time than you said there, never for more. A pose without `sync` keeps the
+  rule it had ([limits](../modding/animations.md#limits)).
+- Only for a clip that repeats at each screen's own time: with `timed` or `"loop": false` the pose is refused, because the
+  server's clock already says where in its clip it is. A blend keeps the step too.
+- `PlayerAnimStates.Find(mod, name)` says `Sync` for a pose that has it.
+- A mod that uses it asks for `"dependencies": { "kiln": ">=0.2.0-dev.33.31" }` in its `kiln.mod.json`: an older Kiln
+  refuses a pose with a key it does not know.
+
 ## Two bodies from one moment
 
 Since 0.2.0-dev.33.28 a creature's sequence can begin at a moment of the server's clock, as a pose can. Give both the same

@@ -8,7 +8,7 @@
       "file": "blocks/effects.json",
       "line": 16,
       "message": "no effect block \"no-such-effect\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:no-such-effect\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL105",

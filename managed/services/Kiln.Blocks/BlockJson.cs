@@ -318,9 +318,17 @@ internal static class BlockJson
         mod.DataLoaded = true;
         var n = 0;
         var selected = new HashSet<string>();
+        var failed = new List<(string Name, string Message)>();
         foreach (var entry in data.Entries)
         {
             var (file, section, name) = (entry.File, entry.Section, entry.Name);
+            void Left(string message, string why, string? needs = null, string? label = null)
+            {
+                mod.Broken[name] = new(label ?? $"{section} {name}", why, needs);
+                lock (mod.Errors) mod.Errors.Add(message);
+                mod.ReportDirty = true;
+                failed.Add((name, message));
+            }
             each?.Invoke(section, name);
             if (entry.ShadowedMaterial || entry.KeepFirstMaterial && selected.Contains(name)) continue;
             try
@@ -332,20 +340,21 @@ internal static class BlockJson
             }
             catch (JsonException e)
             {
-                Fail(mod, $"{file}: {section}.{name}{(e.Path is { Length: > 1 } p ? p[1..] : "")}: {e.Message}");
+                Left($"{file}: {section}.{name}{(e.Path is { Length: > 1 } p ? p[1..] : "")}: {e.Message}", e.Message);
             }
             catch (BlockError e)
             {
-                Fail(mod, $"{file}: {e.Message}");
+                // "creature fox": the error's own label, without what a part written in place adds to it
+                Left($"{file}: {e.Message}", e.Message, e.Needs, e.Block.EndsWith(" " + name, StringComparison.Ordinal) ? e.Block : null);
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
             {
-                Fail(mod, $"{file}: {section}.{name}: {e.Message}");
+                Left($"{file}: {section}.{name}: {e.Message}", e.Message);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 // anything else of this one block is its error too: the mod's other blocks and files still load
-                Fail(mod, $"{file}: {section}.{name}: {e.GetType().Name}: {e.Message}");
+                Left($"{file}: {section}.{name}: {e.GetType().Name}: {e.Message}", $"{e.GetType().Name}: {e.Message}");
             }
             finally
             {
@@ -356,6 +365,7 @@ internal static class BlockJson
                     mod.Pending.TryRemove(name, out _);
             }
         }
+        LeftOutBlocks.Say(mod, failed);
         return n;
     }
 

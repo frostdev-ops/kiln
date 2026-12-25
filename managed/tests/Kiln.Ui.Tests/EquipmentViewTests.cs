@@ -34,7 +34,7 @@ public sealed class EquipmentViewTests
     private readonly List<EquipmentPick> _picks = [];
     private bool _live = true;
     private int _attempts;
-    private EquipmentLayout Layout => EquipmentLayout.Create(1280, 720, 120, 1, 20, _view.GroupSize);
+    private EquipmentPageLayout Layout => EquipmentPageLayout.Create(1280, 720, 120, 1, 20, _view.GroupSize);
 
     public EquipmentViewTests()
     {
@@ -282,7 +282,7 @@ public sealed class EquipmentViewTests
     public void FullSheetsPreserveSparseIndicesAcrossRepeatedChangesIncludingBit31()
     {
         var slots = Enumerable.Range(0, EquipmentSheet.MaxSlots).Select(i => Ring($"mod{i}", $"Group {i / 8}")).ToArray();
-        var l = EquipmentLayout.Create(1920, 1080, 80, 1, 19, 8);
+        var l = EquipmentPageLayout.Create(1920, 1080, 80, 1, 19, 8);
         for (uint revision = 1; revision <= 64; revision++)
         {
             var pack = new EquipmentChoice[EquipmentSheet.MaxPack];
@@ -386,7 +386,7 @@ public sealed class EquipmentViewTests
     public unsafe void AWindowOverTheGridOrMissingHoverSupportCancelsTheEntireClick(bool unavailable, bool right) =>
         WithUi(ui =>
         {
-            var plan = EquipmentLayout.Create(ui.Width, ui.Height, NavigationHeader.Bottom, ui.Scale,
+            var plan = EquipmentPageLayout.Create(ui.Width, ui.Height, NavigationHeader.Bottom, ui.Scale,
                 NavigationHeader.BodyFont(ui), _view.GroupSize);
             var location = Center(plan.Cell(false, 1));
             void Frame(bool held, bool owned)
@@ -470,7 +470,7 @@ public sealed class EquipmentViewTests
         // Vary just the availability normally supplied by EquipmentMoves.Status.
         // Keep the game's storage, network and the production gate out of the test.
         var input = typeof(EquipmentView).GetMethod("Input", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .CreateDelegate<Action<UiDraw, EquipmentLayout, Hit, bool, bool, bool, Func<bool>>>(_view);
+            .CreateDelegate<Action<UiDraw, EquipmentPageLayout, Hit, bool, bool, bool, Func<bool>>>(_view);
         _hover = 1;
         UiNative.WindowHoveredOverride = &Hovered;
         var start = Cell(true, 1);
@@ -503,7 +503,7 @@ public sealed class EquipmentViewTests
     public void EnablingMovesWhileConfirmIsHeldRequiresANewPress() => WithUi(ui =>
     {
         var input = typeof(EquipmentView).GetMethod("Input", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .CreateDelegate<Action<UiDraw, EquipmentLayout, Hit, bool, bool, bool, Func<bool>>>(_view);
+            .CreateDelegate<Action<UiDraw, EquipmentPageLayout, Hit, bool, bool, bool, Func<bool>>>(_view);
         _view.FocusPack(true);
         void Frame(bool held, bool writable)
         {

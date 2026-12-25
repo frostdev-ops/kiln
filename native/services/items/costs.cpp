@@ -3,6 +3,7 @@
 // queues it for kiln_items_gear; peek and acknowledge read and let go of receipts; status says what can be submitted.
 // The receipt table itself is costs_logic.h's, behind one mutex that is never held while the game or a callback runs.
 #include "costs.h"
+#include "../play_clock.h"
 
 #include <windows.h>
 
@@ -82,7 +83,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnSelectedCost* cost, uin
     if (!epoch || c.world_epoch != epoch) return KILN_ITEM_COSTS_WRONG_WORLD;
     if (KilnResult rc = check_holder(c); rc != KILN_OK) return rc;
     std::lock_guard lock(g_mu);
-    const KilnResult rc = g_table.submit(owner, c, current_step(), ticket);
+    const KilnResult rc = g_table.submit(owner, c, current_step(), ticket, kiln::play_clock.ms());
     update_queued_locked();
     return rc;
 }
@@ -172,13 +173,13 @@ void settle(const KilnCostResult& result) {
     if (g_to_log.size() < 4096) g_to_log.push_back(result);
 }
 
-void pre(uint64_t step) {
+void pre(uint64_t) {
     std::vector<KilnCostResult> log;
     {
         char why[160] = "";
         const bool off = gear_switched_off(why);
         std::lock_guard lock(g_mu);
-        g_table.end_queued(step, gear_last_update_step(), world_epoch_now(), off, why, now_ms());
+        g_table.end_queued(kiln::play_clock.ms(), gear_last_update_ms(), world_epoch_now(), off, why, now_ms());
         g_table.expire(now_ms());
         update_queued_locked();
         log.swap(g_to_log);

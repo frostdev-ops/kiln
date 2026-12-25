@@ -75,6 +75,10 @@ pub struct LibraryVersion {
     /// An add-on: the mod it adds to and the folder its files go into ([`ImportRecord::addon_for`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addon_for: Option<crate::addons::AddonFor>,
+    /// It changes the game outside Kiln ([`crate::outside_mods`]): which of the known mods it is, by the name the
+    /// launcher's warning says. A warning only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -221,6 +225,10 @@ pub struct ImportReport {
     /// The display name of every mod in `imported` and `existing`, by `<kind>/<id>`.
     #[serde(default)]
     pub names: std::collections::BTreeMap<String, String>,
+    /// Which of `imported` and `existing` change the game outside Kiln ([`crate::outside_mods`]), by the names the
+    /// launcher's warning says, each once. They are added all the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outside: Vec<String>,
     /// Every entry of `imported` and `existing` in the order the drop holds them (folders sorted by name): a repeated
     /// drop has the same order, however it divides into the two lists. Not sent to the launcher.
     #[serde(skip)]
@@ -2520,7 +2528,7 @@ pub(crate) fn id_holder(dirs: &DataDirs, kind: ModKind, id: &str) -> Option<Stri
 }
 
 /// A LibraryRef is also deserialized from callers and profiles. Validate before joining any of its fields.
-fn checked_entry(dirs: &DataDirs, r: &LibraryRef) -> Result<PathBuf> {
+pub(crate) fn checked_entry(dirs: &DataDirs, r: &LibraryRef) -> Result<PathBuf> {
     if !crate::manifest::is_mod_id(&r.id) || r.id.chars().any(char::is_control) {
         return Err(Error::invalid(format!("invalid library mod id {:?}", r.id)));
     }
@@ -3807,6 +3815,8 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
             import_detected(dirs, &d, p, p, &from, &mut report, progress)?;
         }
     }
+    let taken: Vec<LibraryRef> = report.imported.iter().chain(&report.existing).cloned().collect();
+    report.outside = crate::outside_mods::among(dirs, &taken);
     progress.report(Some(1.0), &format!("{} imported, {} already there, {} skipped", report.imported.len(), report.existing.len(), report.skipped.len()));
     Ok(report)
 }
@@ -3863,6 +3873,7 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
     let mut out: Vec<LibraryEntry> = Vec::new();
     // the earlier versions kept for a roll back (crate::kept): listed after the others, so nothing picks one by default
     let kept = crate::kept::info(dirs);
+    let pages = crate::outside_mods::nexus_pages(dirs);
     for k in kinds {
         let mut by_id: std::collections::BTreeMap<String, Vec<(PathBuf, ImportRecord)>> = Default::default();
         for (folder, rec) in records(dirs, k) {
@@ -3888,7 +3899,15 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
                     let settings_for = if k == ModKind::Kiln && manifest.as_ref().is_some_and(|m| m.get("settingsFor").is_some()) {
                         crate::manifest::read_kiln(&folder).ok().filter(|m| m.id == id).and_then(|m| m.settings_for)
                     } else { None };
+                    let outside = if r.addon_for.is_some() {
+                        None
+                    } else {
+                        let ids: Vec<&str> = std::iter::once(id.as_str()).chain(r.manifest_id.as_deref()).collect();
+                        let page = pages.get(&(k, id.clone(), r.hash.clone())).copied();
+                        crate::outside_mods::recognise(k, &ids, Some(&folder), page).map(str::to_string)
+                    };
                     LibraryVersion {
+                        outside,
                         settings_for,
                         companion: None,
                         kept: kept_of(&r.hash),

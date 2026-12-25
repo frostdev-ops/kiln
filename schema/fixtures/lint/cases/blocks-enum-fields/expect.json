@@ -7,7 +7,7 @@
       "file": "blocks/fields.json",
       "line": 20,
       "message": "\"cold\" is a status block; this field takes a VFX",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -15,7 +15,7 @@
       "file": "blocks/fields.json",
       "line": 21,
       "message": "no vfx block \"no-such-vfx\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:no-such-vfx\", one of the game's \"game:no-such-vfx\"",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -23,7 +23,7 @@
       "file": "blocks/fields.json",
       "line": 35,
       "message": "\"cold\" is a status block; this field takes an armor slot",
-      "severity": "warning"
+      "severity": "error"
     },
     {
       "code": "KL314",
@@ -31,7 +31,7 @@
       "file": "blocks/fields.json",
       "line": 36,
       "message": "no armor slot block \"nowhere\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:nowhere\"",
-      "severity": "warning"
+      "severity": "error"
     }
   ]
 }

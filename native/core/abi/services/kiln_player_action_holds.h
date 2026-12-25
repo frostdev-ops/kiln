@@ -18,6 +18,16 @@ enum {
     KILN_PLAYER_HOLD_GLIDER = 2u,
     KILN_PLAYER_HOLD_DODGE = 4u,
     KILN_PLAYER_HOLD_BUILDING = 8u,
+    KILN_PLAYER_HOLD_ATTACK = 16u,
+    KILN_PLAYER_HOLD_CAST = 32u,
+    KILN_PLAYER_HOLD_BLOCK = 64u,
+    KILN_PLAYER_HOLD_USE_ITEM = 128u,
+    KILN_PLAYER_HOLD_ALL = 255u,
+};
+
+enum {
+    KILN_PLAYER_HOLD_FLAG_NONE = 0u,
+    KILN_PLAYER_HOLD_FLAG_CUT_RUNNING = 1u,
 };
 
 typedef struct KilnPlayerHoldStatus {
@@ -36,11 +46,15 @@ typedef struct KilnPlayerActionHoldsApi {
     KilnResult(KILN_CALL* release)(KilnOwner owner, KilnHandle hold);
     /* True if this live hold is installed locally or confirmed by its current peer. Call in server Pre/Post. */
     KilnResult(KILN_CALL* is_installed)(KilnOwner owner, KilnHandle hold, uint32_t* out);
+    /* Appended in 1.0 (check header.size >= 48): acquire with KILN_PLAYER_HOLD_FLAG_* (e.g. cut already-running actions). */
+    KilnResult(KILN_CALL* acquire_ex)(KilnOwner owner, KilnEntity entity, uint64_t player_stamp, uint32_t actions,
+                                     uint32_t flags, KilnHandle* out);
 } KilnPlayerActionHoldsApi;
 
 #ifdef __cplusplus
 }
 static_assert(sizeof(KilnPlayerHoldStatus) == 176 && offsetof(KilnPlayerHoldStatus, reason) == 16);
-static_assert(sizeof(KilnPlayerActionHoldsApi) == 40 && offsetof(KilnPlayerActionHoldsApi, is_installed) == 32);
+static_assert(sizeof(KilnPlayerActionHoldsApi) == 48 && offsetof(KilnPlayerActionHoldsApi, is_installed) == 32 &&
+              offsetof(KilnPlayerActionHoldsApi, acquire_ex) == 40);
 #endif
 #endif

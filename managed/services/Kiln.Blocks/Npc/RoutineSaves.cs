@@ -29,6 +29,9 @@ internal static unsafe class RoutineSaves
     // villagers whose saved routine cannot run because its mod or its plan is not here: an NPC block's routine is given to
     // them as to a villager without one, and replaces the saved one
     private static readonly HashSet<uint> Idle = [];
+    // villagers whose saved plan is not there because its mod left a block out (RoutineRestore.LeftOut): bound once it is
+    // defined. An NPC block's routine does not take their place
+    private static readonly HashSet<uint> Waiting = [];
 
     // A travel row refused before enqueue owns no seat. Keep its original migration announcement for the retry.
     // A null announcement denotes an NPC block's first assignment, which has no saved row yet.
@@ -70,6 +73,7 @@ internal static unsafe class RoutineSaves
         {
             if (Deferred.Count > 0 && RoutineTravelDriver.Flags() != 0) RetryTravel(t, book);
             if (AnyBack()) RebindReloaded(t, book);
+            if (Waiting.Count > 0) BindDefined(t, book);
             return null;
         }
         // the plans of data files compile at the data pass: restore once none is due, so no saved plan reads as missing
@@ -80,6 +84,7 @@ internal static unsafe class RoutineSaves
         Deferred.Clear();
         Rebind.Clear();
         Idle.Clear();
+        Waiting.Clear();
         Restore(t, book, world);
         BindNpcBlocks(t, book);
         RoutineTravelDriver.Restored(book);
@@ -181,6 +186,7 @@ internal static unsafe class RoutineSaves
             Mismatch.Clear();
             Idle.Clear();
             Deferred.Clear();
+            Waiting.Clear();
             return;
         }
         if (!Book(out var book, out _))
@@ -216,6 +222,7 @@ internal static unsafe class RoutineSaves
         book.RemovedByOwner.Remove(after.NpcId);
         Mismatch.Remove(after.NpcId);
         Idle.Remove(after.NpcId);
+        Waiting.Remove(after.NpcId);
         if (!_toldSaving) BlocksBridge.Log(LogLevel.Info, $"routines: the world's saved routines follow the assignments ({book.Assignments.Count} now)");
         _toldSaving = true;
     }
@@ -233,6 +240,7 @@ internal static unsafe class RoutineSaves
         Mismatch.Clear();
         Idle.Clear();
         Deferred.Clear();
+        Waiting.Clear();
         _tick?.Dispose();
         _tick = null;
     }
@@ -262,7 +270,7 @@ internal static unsafe class RoutineSaves
             }
             if (row == null || row.Owner != pending.Mod || row.Key != pending.Key) { Deferred.Remove(npc); continue; }
             Claim(t, owner, row.Owner);
-            Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan), owner, live: true);
+            Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan, BlocksMissing(row.Owner)), owner, live: true);
         }
     }
 
@@ -286,13 +294,36 @@ internal static unsafe class RoutineSaves
             var owner = OwnerOf(mod);
             Claim(t, owner, mod);
             foreach (var row in book.Assignments.Where(a => a.Owner == mod).ToList())
-                Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan), owner, live: true);
+                Apply(t, book, row, RoutineStore.Decide(row, true, RoutineRegistry.Find(row.Key)?.Plan, BlocksMissing(row.Owner)), owner, live: true);
         }
+    }
+
+    // A plan that was left out is defined now (its mod was repaired and reloaded): its row is bound as at a world start.
+    private static void BindDefined(RoutineNative.Table* t, RoutineBook book)
+    {
+        foreach (var npcId in Waiting.ToList())
+        {
+            if (book.Find(npcId) is not { } row) Waiting.Remove(npcId);
+            else if (RoutineRegistry.Find(row.Key)?.Plan is { } plan && OwnerLoaded(row.Owner) && OwnerOf(row.Owner) is not 0 and var owner)
+            {
+                Claim(t, owner, row.Owner);
+                Apply(t, book, row, RoutineStore.Decide(row, true, plan), owner, live: true);
+            }
+        }
+    }
+
+    // The mod could not make all its blocks in this start: a plan of it that is not defined is not one it gave up. Which
+    // block it was isn't asked: a broken one's old name ("was") and an NPC block's own plan can't be told from here.
+    private static bool BlocksMissing(string mod)
+    {
+        foreach (var m in Blocks.AllMods)
+            if (m.Id == mod) lock (m.Errors) return !m.Broken.IsEmpty || m.Errors.Count > 0;
+        return false;
     }
 
     private static void Restore(RoutineNative.Table* t, RoutineBook book, string? world)
     {
-        var rows = RoutineStore.Restore(book, world, OwnerLoaded, key => RoutineRegistry.Find(key)?.Plan);
+        var rows = RoutineStore.Restore(book, world, OwnerLoaded, key => RoutineRegistry.Find(key)?.Plan, BlocksMissing);
         if (book.LastRevision > 0) t->SetRevisionFloor(book.LastRevision);
         int bound = 0, refused = 0, removed = 0;
         var waiting = new SortedDictionary<string, int>(StringComparer.Ordinal);
@@ -317,6 +348,7 @@ internal static unsafe class RoutineSaves
     {
         var retry = Deferred.Remove(saved.NpcId, out var pending);
         Idle.Remove(saved.NpcId);
+        if (Waiting.Remove(saved.NpcId)) Mismatch.Remove(saved.NpcId);
         switch (d.Action)
         {
             case RoutineRestore.Rebind:
@@ -351,6 +383,11 @@ internal static unsafe class RoutineSaves
                 Rebind.Add(saved.Owner);
                 Idle.Add(saved.NpcId);
                 return 3;
+            case RoutineRestore.LeftOut:
+                Mismatch[saved.NpcId] = saved.Owner;  // Routines.Remove clears it
+                Waiting.Add(saved.NpcId);
+                BlocksBridge.Log(LogLevel.Warn, $"routines: villager 0x{saved.NpcId:x8} is without its routine {saved.Key} in this start: {saved.Owner} left blocks out (see its lines above). The world keeps it for when the mod has it again");
+                return 0;
             default:
                 if (d.Action == RoutineRestore.NotDefined) Idle.Add(saved.NpcId);
                 Mismatch[saved.NpcId] = saved.Owner;

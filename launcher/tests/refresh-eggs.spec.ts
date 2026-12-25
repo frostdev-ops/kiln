@@ -217,6 +217,7 @@ test.describe("E4: the forge streak", () => {
     await watch(page);
     await playReady(page);
     await expect(page.locator(".k-d6-load li.k-mod").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".k-d6-load li.k-mod button.k-mod-switch").first()).toBeEnabled(); // the list takes switches
     const count = page.getByTestId("lit-count");
     // everything off first (switching off counts nothing)
     await page.locator(".k-d6-more-btn").click();

@@ -1889,6 +1889,11 @@
   margin: 0 5px;
   opacity: 0.6;
 }
+/* the outside-Kiln mark is its icon alone where the words would take the version's room: compact rows (name, version and
+   mark on one line), the list beside the details, a narrow list */
+@container k-d6-mods (max-width: 799.98px) { .k-mods[data-density="compact"] .k-mod-outside > span { display: none; } }
+@container k-d6-mods (max-width: 899.98px) { .k-mods-body.has-detail .k-mod-outside > span { display: none; } }
+@container k-d6-mods (max-width: 559.98px) { .k-mod-outside > span { display: none; } }
 
 /* Quiet Translucent Engine Glaze Badges (low saturation, matching Astra) */
 /* a row's engine badge keeps its whole word; the text beside it gives way (the inspector's badge is its own) */

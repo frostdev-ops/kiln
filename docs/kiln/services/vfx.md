@@ -57,6 +57,13 @@ Vfx.Preload(Boom);                                                              
   what every player must see, start the effect from data: an entity, a sequence or a buff.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
+- **A body in fast flight** (since 0.2.0-dev.33.31). A client shows a moving body some way from the place the message
+  carries. From 20 m/s (by the entity's `Velocity` on the server, counted up to 100) `PlayOn` allows 10 m plus half a
+  second of travel (35 m at 50 m/s), and with no `radius` given it also goes to the clients within 120 m plus four
+  seconds of travel (320 m at 50 m/s). An effect that lasts (no lifetime, or one) is then attached to the body or not
+  played at all, instead of being left where the body was. A client that only comes within reach later still gets
+  nothing. Slower and standing bodies are as before. An older client allows 10 m, and gets an effect that lasts only
+  within 120 m: it would leave that one where the body was.
 
 ## Attachment slot mapping (since 0.2.0-dev.32.15)
 

@@ -21,6 +21,7 @@ Common options: --game DIR (default Steam's Enshrouded), --exe EXE (read only), 
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -159,11 +160,13 @@ def _recipe_player_states(a, doc):
     out.mkdir(parents=True, exist_ok=True)
     (out / PS.FILE_NAME).write_text(json.dumps(side, indent=1) + "\n")
     bad = rep["errors"] or rep["graph"] == "off" or any(e["status"] == "refused" for e in rep["states"])
-    return 1 if bad else 0
+    # a player's cook (B.LEAVE_OUT) keeps everything else it made: the game judges each player state itself at start, and takes none that is refused
+    return 1 if bad and not os.environ.get(B.LEAVE_OUT) else 0
 
 
 def cmd_recipe(a):
-    doc = recipe.load(a.recipe)
+    mod = B.mod_dir_of(a.recipe)
+    doc = B.leaving_out(mod, lambda: recipe.load(a.recipe))
     recipe.out_dir(a.recipe, doc)  # before anything is read or written: a cook writes into the mod's assets/cooked only
     others = [] if a.no_dispatch else recipe.other_tools(doc)
     if a.check:
@@ -175,7 +178,9 @@ def cmd_recipe(a):
         rc = _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
         return _recipe_player_states(a, doc) or rc
     t, k, tinfo = _types(a)
-    r = recipe.Run(a.recipe, t, k).run(update_manifest=a.update_manifest, game_info={"version": k.version} if k else None, types_info=tinfo)
+    r = B.leaving_out(mod, lambda: recipe.Run(a.recipe, t, k).run(update_manifest=a.update_manifest,
+                                                                  game_info={"version": k.version} if k else None, types_info=tinfo))
+    B.whole(mod)
     _say_run(r)
     rc = _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
     # An NPC body's sources include its model's material blocks, which modelcook (dispatched above) makes from the glTF on a mod's first

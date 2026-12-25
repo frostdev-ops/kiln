@@ -854,7 +854,7 @@ public static unsafe partial class Gameplay
         var v2 = e->Size >= GameplayNative.EventSizeV2;
         var kind = v2 ? (InteractionKinds)e->HostKind : InteractionKinds.None;
         var obj = v2 ? e->Object : 0u;
-        if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target);
+        if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target, e->Id);
         switch (e->Kind)
         {
             case GameplayNative.Craft when Events.HasSubscribers<CraftEvent>():

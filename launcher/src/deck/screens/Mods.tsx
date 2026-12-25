@@ -33,6 +33,7 @@ import {
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type ModRow, type RowSide,
 } from "../../shell/mods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
+import { outsideText, SHARE_AUTHOR_URL } from "../../shell/outsideMods";
 import { SIDE_TIP, SIDE_WORD, choiceCount, sideChoices } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import {
@@ -90,9 +91,10 @@ export default function Mods() {
     }
   }, [removing, checked]);
   const installed = !!status.data?.runtime.installed;
-  const loaded = !!mods.profile;
+  const loaded = !!mods.profile && mods.paired;
   // the Kiln mods the launcher cooks for this game (made from the game: models, animations, sounds): Y cooks one again
   const cook = useQuery({ queryKey: ["cook_plan", game?.id ?? ""], queryFn: () => api.cookPlan(game!.id), enabled: !!game && installed });
+  const readPlan = () => void qc.invalidateQueries({ queryKey: ["cook_plan"] });
   const cookable = new Set((cook.data ?? []).map((j) => j.id));
   // the mod the background cook works on now (it is cooked when it is installed: shell/cookAhead.tsx)
   const cookingAhead = useCookingAhead(game?.id ?? "");
@@ -109,7 +111,8 @@ export default function Mods() {
       const rep = await runTask<AddReport>(() => api.foundAdd(game.id, mods.profileId!, f.path), { quiet: true });
       offerAdded(qc, game, rep);
       notifyAdd(rep);
-      if (rep.added.length || rep.already.length) toast.ok(t("deck.shared.isOn", { name: labelOf(r) }));
+      const outside = rep.import.outside;
+      if (rep.added.length || rep.already.length) toast.ok(t("deck.shared.isOn", { name: labelOf(r) }), outside?.length ? outsideText(outside) : undefined, outside?.length ? { ms: 0 } : {});
       else toast.error({ code: "refused", message: rep.import.skipped[0]?.reason ?? t("deck.mods.notTaken") }, t("deck.mods.notTakenTitle", { name: labelOf(r) }));
     } catch (e) { toast.error(e, t("deck.mods.couldNotAdd", { name: labelOf(r) })); }
     finally {
@@ -219,18 +222,20 @@ export default function Mods() {
       disabled: running,
     });
   }
-  if (newLook && focus) {
+  // (kiln#317) a companion found in the game folder is read-only: nothing to manage (its badge and note stay on the row)
+  const companionToManage = !!focus?.pairedCompanion && !focus.pairedCompanion.found && loaded;
+  // Classic has no mod details, except for the text behind a mod's "outside Kiln" mark (in the companion's menu when it has one)
+  if (focus && (newLook || (focus.outside && !companionToManage))) {
     const key = focus.key;
     actions.push({ button: "y", label: t("newLook.deck.modDetails"), run: () => setDetailKey(key) });
-  } else if (focus?.pairedCompanion && !focus.pairedCompanion.found && loaded) {
-    // (kiln#317) a companion found in the game folder is read-only: nothing to manage (its badge and note stay on the row)
+  } else if (focus && companionToManage) {
     const key = focus.key;
     actions.push({ button: "y", label: t("companions.deckManage"), run: () => setCompanionMenuKey(key) });
   } else if (game && focus && !focus.found && focus.kind === "kiln" && focus.on && cookable.has(focus.id)) {
     const r = focus;
     actions.push({ button: "y", label: cooking === r.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain"), disabled: running || !!cooking, run: () => {
       setCooking(r.key);
-      void cookAgain(game.id, r.id, labelOf(r)).finally(() => {
+      void cookAgain(game.id, r.id, labelOf(r), readPlan).finally(() => {
         setCooking(null);
         void qc.invalidateQueries({ queryKey: ["cook_plan"] });
       });
@@ -296,6 +301,7 @@ export default function Mods() {
       newLook && !r.found && !r.on ? t("newLook.disabled") : "",
       r.duplicates || comp?.duplicates ? t("shell.mods.duplicate") : "",
       compBadge,
+      r.outside?.text ?? "",
       !r.found && r.note ? r.note.text : "",
       ...(r.found ? [] : deckRowWords(mi, r, t)),
       compIssue,
@@ -378,11 +384,12 @@ export default function Mods() {
             return r.found ? (
               <Row key={r.key} id={`found-${r.found.path}`} autoFocus={i === first} icon={newLook ? <DeckModIcon row={r} /> : undefined} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={endOf(r)} dim={r.found.state !== "loads"}
                 a={r.found.fix === "dropins" && r.found.kind ? t("deck.mods.loadKind", { kind: KIND_SHORT[r.found.kind] }) : r.found.fix === "add" ? t("common.add") : "-"}
-                disabled={!r.found.fix || !loaded || !!busy} onFocus={() => setFocusKey(r.key)} onClick={() => void fix(r)}
+                disabled={!r.found.fix || !mods.profile || !!busy} onFocus={() => setFocusKey(r.key)} onClick={() => void fix(r)}
                 aria-label={sel.keys.includes(r.key) ? t("deck.mods.foundAriaSelected", { name: label, note: r.note?.text ?? "" }) : t("deck.mods.foundAria", { name: label, note: r.note?.text ?? "" })} />
             ) : (
               <Row key={r.key} id={`mod-${r.kind}-${r.id}`} autoFocus={i === first} lit={newLook ? undefined : r.on} dim={newLook ? !r.on : undefined} icon={newLook ? <DeckModIcon row={r} /> : undefined} a={r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={endOf(r)}
-                disabled={!loaded} onFocus={() => setFocusKey(r.key)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
+                // waiting for the Library: parked, not disabled, so the cursor starts on the list and A shakes
+                disabled={!mods.profile} parked={!mods.paired} onFocus={() => setFocusKey(r.key)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
             );
           })}
         </div>
@@ -396,7 +403,7 @@ export default function Mods() {
             <Row id="sel-off" title={t("deck.mods.switchOff")} sub={selOff.left.length ? t("deck.mods.ofSkipped", { n: selOff.change.filter((c) => !c.companion).length, total: picked.length, skipped: selOff.left.length, why: selOff.left[0].why }) : t("deck.mods.of", { n: selOff.change.filter((c) => !c.companion).length, total: picked.length })} a={t("deck.mods.switchOff")}
               disabled={!loaded || !selOff.change.length} onClick={() => switchPicked(false)} />
             <Row id="sel-remove" title={t("deck.mods.removeEllipsis")} sub={running ? t("deck.shared.closeGameFirst") : picked.length > toRemove.length ? t("deck.mods.ofSkipped", { n: toRemove.length, total: picked.length, skipped: picked.length - toRemove.length, why: notRemovableText() }) : t("deck.mods.of", { n: toRemove.length, total: picked.length })} a={t("common.remove")}
-              disabled={running || !toRemove.length} onClick={() => { setSelMenu(false); setRemovingMany(expandPairedRemovals(toRemove)); }} />
+              disabled={running || !loaded || !toRemove.length} onClick={() => { setSelMenu(false); setRemovingMany(expandPairedRemovals(toRemove)); }} />
             <Row id="sel-clear" title={t("deck.mods.clear")} sub={t("deck.mods.unselectAll", { count: picked.length })} a={t("deck.mods.clear")} onClick={() => { setSelection(gid, owner, NONE); setSelMenu(false); }} />
             {/* the Classic look's way to any mod's page: its Y may be busy, or have nothing to say yet */}
             {!newLook && mi && picked.length === 1 && !picked[0].found && picked[0].entry && (
@@ -424,6 +431,7 @@ export default function Mods() {
         return (
           <Dialog name="companion" title={t("companions.deckManage")} onClose={() => setCompanionMenuKey(null)} backLabel={t("common.close")}>
             <p className="deck-note">{fullLabelOf(comp)}{comp.version ? ` · ${comp.version}` : ""} · {statusText}</p>
+            {companionMenuRow.outside && <OutsideNote note={companionMenuRow.outside} />}
             <div className="deck-list" role="group" aria-label={t("companions.detailHeading")}>
               {!comp.found && <Row id="companion-toggle" title={toggleTitle} sub={statusText} a={t("deck.shared.change")}
                 end={toggleEnd}
@@ -435,7 +443,7 @@ export default function Mods() {
                   disabled={running || !!cooking} onClick={() => {
                     setCompanionMenuKey(null);
                     setCooking(cookTarget.key);
-                    void cookAgain(game!.id, cookTarget.id, cookTarget === comp ? fullLabelOf(comp) : labelOf(companionMenuRow)).finally(() => {
+                    void cookAgain(game!.id, cookTarget.id, cookTarget === comp ? fullLabelOf(comp) : labelOf(companionMenuRow), readPlan).finally(() => {
                       setCooking(null);
                       void qc.invalidateQueries({ queryKey: ["cook_plan"] });
                     });
@@ -445,6 +453,7 @@ export default function Mods() {
                 <Row id="companion-remove-only" title={t("companions.detailRemoveOnly")} sub={fullLabelOf(comp)} a={t("common.remove")}
                   disabled={running} onClick={() => { setCompanionMenuKey(null); setRemoving({ row: comp, version: null }); }} />
               )}
+              {companionMenuRow.outside && <ShareAuthorRow />}
             </div>
           </Dialog>
         );
@@ -533,6 +542,14 @@ export default function Mods() {
         </Dialog>
         );
       })()}
+      {!newLook && !mi && detailRow?.outside && (
+        <Dialog name="mod-outside" title={labelOf(detailRow)} onClose={() => setDetailKey(null)} backLabel={t("common.close")}>
+          <OutsideNote note={detailRow.outside} />
+          <div className="deck-list" role="group" aria-label={labelOf(detailRow)}>
+            <ShareAuthorRow />
+          </div>
+        </Dialog>
+      )}
       {(newLook || mi) && detailRow && (
         <ModDetailsDialog
           mi={mi}
@@ -552,7 +569,7 @@ export default function Mods() {
             if (!game) return;
             setDetailKey(null);
             setCooking(target.key);
-            void cookAgain(game.id, target.id, target === detailRow ? labelOf(detailRow) : fullLabelOf(target)).finally(() => {
+            void cookAgain(game.id, target.id, target === detailRow ? labelOf(detailRow) : fullLabelOf(target), readPlan).finally(() => {
               setCooking(null);
               void qc.invalidateQueries({ queryKey: ["cook_plan"] });
             });
@@ -589,6 +606,23 @@ function DeckModIcon({ row }: { row: ModRow }) {
       <ModIcon kind={row.kind ?? row.found?.kind ?? null} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
       {!row.found && <span className="k-mod-switch-mark" aria-hidden="true" />}
     </span>
+  );
+}
+
+/** What a mod that changes the game outside Kiln says (shell/outsideMods). */
+function OutsideNote({ note }: { note: NonNullable<ModRow["outside"]> }) {
+  return <p className="deck-note" data-testid="mod-details-outside"><Word tone="warn">{note.text}</Word> {note.title}</p>;
+}
+
+function ShareAuthorRow() {
+  const t = useT();
+  return (
+    <Row
+      id="detail-share-author"
+      title={t("shell.outside.ask")}
+      a={t("common.open")}
+      data-menu-link={SHARE_AUTHOR_URL} onClick={() => void api.appOpenUrl(SHARE_AUTHOR_URL).catch((e) => toast.error(e))}
+    />
   );
 }
 
@@ -668,6 +702,7 @@ function ModDetailsDialog({
       {updWords && updWords.detail && (
         <p className="deck-note">{updWords.detail}</p>
       )}
+      {row.outside && <OutsideNote note={row.outside} />}
 
       <div className="deck-list" role="group" aria-label={t("newLook.deck.detailsTitle")}>
         {row.found ? (
@@ -703,6 +738,7 @@ function ModDetailsDialog({
             onClick={() => onCook(row)}
           />
         )}
+        {row.outside && <ShareAuthorRow />}
         {updPage && updateStatus && (
           <Row
             id="detail-update-page"

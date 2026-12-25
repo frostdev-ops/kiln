@@ -551,7 +551,7 @@ public sealed unsafe class EquipmentManagerTests
         var visit = new NavigationVisit(7, sheet);
         var body = visit.Body;
         body.Bind(sheet);
-        var layout = EquipmentLayout.Create(1280, 720, 120, 1, 20, body.GroupSize);
+        var layout = EquipmentPageLayout.Create(1280, 720, 120, 1, 20, body.GroupSize);
         body.Move(0, 100, layout);
         body.FocusPack(true);
         body.Move(0, 100, layout);

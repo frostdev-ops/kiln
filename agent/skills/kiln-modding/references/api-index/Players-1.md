@@ -121,7 +121,8 @@ enum: Server, Prediction
 - `HealthMax { get; } -> int?` — The player's maximum health; null when it cannot be read.
 - `HeldItem { get; } -> PlayerItem` — The item in hand.
 - `HideGear(PlayerGearSlots slots) -> Task<PlayerGearVisibilityResult>` `0.2.58` — Hides all gear slots in `slots` for this live player session.
-- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them.
+- `HoldActions(PlayerActions actions) -> PlayerActionHold` `0.2.58` — Holds all requested actions before the game consumes them, letting already-running actions finish.
+- `HoldActionsWith(PlayerActions actions, PlayerActionHoldOptions? options = null) -> PlayerActionHold` `1.0.0` — Holds all requested actions with options controlling already-running actions (`PlayerActionHoldInProgress.LetFinish`...
 - `InGame { get; } -> bool` — The player is logged in: `Player.State` is `PlayerState.InGame`.
 - `Is(PlayerStateId state) -> bool` — True when the player is in this state; false when not, or when it cannot be read (see `Player.Check`).
 - `IsAdmin { get; init; } -> bool` — The game's own admin bit (it gates the admin client's actions).
@@ -206,7 +207,9 @@ enum: Server, Prediction
 - `Trigger { get; } -> PlayerStateId` — What started it: `PlayerStateId.ActionPrimary`, `PlayerStateId.ActionEvade`, `PlayerStateId.ActionGlider`, ...
 
 ## PlayerActionHold `0.2.58` — A hold owned by the mod that acquired it.
+- `Actions { get; } -> PlayerActions` `1.0.0` — The actions this handle holds.
 - `Dispose() -> void` — Releases this hold once.
+- `InProgress { get; } -> PlayerActionHoldInProgress` `1.0.0` — Whether this handle lets already-running held actions finish or cuts them right away.
 - `IsInstalled { get; } -> bool` — Whether this live hold is installed on the local game or confirmed by its current joined client.
 
 ## PlayerActionHoldAvailability `0.2.58` — The action gates available to a player and the actions held by any mod.
@@ -216,8 +219,14 @@ enum: Server, Prediction
 - `Held { get; init; } -> PlayerActions` — The aggregate of actions currently held for this connection by any mod.
 - `Reason { get; init; } -> string` — Why a requested gate is unavailable, or an empty string when every requested gate is available.
 
+## PlayerActionHoldInProgress `1.0.0` — What a player action hold does when the player is already running one of the held actions.
+enum: LetFinish, Cut
+
+## PlayerActionHoldOptions `1.0.0` — Options for `Player.HoldActionsWith`.
+- `InProgress { get; init; } -> PlayerActionHoldInProgress` — What to do when a held action is already running at acquisition.
+
 ## PlayerActions `0.2.58` — Player actions that Kiln can hold independently when their game gates are qualified.
-enum: None, Movement, Glider, Dodge, Building
+enum: None, Movement, Glider, Dodge, Building, Attack `1.0.0`, Cast `1.0.0`, Block `1.0.0`, UseItem `1.0.0`, All `1.0.0`
 
 ## PlayerAim `0.2.2` — Where a player's camera is and where it looks, as the player's client last sent it.
 - `PlayerAim(WorldPosition Origin, Vector3 Direction, Quaternion Rotation, float Distance, float FieldOfView, PlayerStateOrigin Source)`
@@ -573,8 +582,3 @@ enum: Unavailable, Stale, Fresh
 - `Name { get; } -> string` — The player's name, "" when unknown.
 - `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
 - `Reason { get; } -> string` — What the player was told.
-
-## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
-- `Player { get; } -> Player` — The player who left, as they were last seen in game.
-- `Sequence { get; } -> ulong` — kiln.players' running event number.
-- `Step { get; } -> ulong` — The server-world step of the leave.

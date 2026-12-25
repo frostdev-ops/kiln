@@ -149,6 +149,14 @@ const Uses& uses_blend() {
     return u;
 }
 
+// What rule 15 writes besides.
+const Uses& uses_sync() {
+    static const Uses u = {
+        {KPA_NODE "StateMachineStateNodeDefinition", {"syncStartTime"}},
+    };
+    return u;
+}
+
 // What rule 14 writes besides, in USES_TIMED's order.
 const Uses& uses_timed() {
     static const Uses u = {
@@ -1138,10 +1146,17 @@ struct Item {
     Work* w;
     Neighbour* nb;
 };
-// playergraph._two_levels: the most nested machines two levels make when `counted` more machines fit.
-int64_t two_levels(int64_t counted) {
-    const int64_t c = std::max<int64_t>(counted, 0), per = static_cast<int64_t>(kMaxGlobal) + 1;
-    return c / per * static_cast<int64_t>(kMaxGlobal) + std::max<int64_t>(0, c % per - 1);
+// playergraph._outers: the outer machines the first `n` nested ones take; the first `plain` are not in stride (rule 15), and the two
+// kinds never share one.
+int64_t outers_of(int64_t n, int64_t plain) {
+    constexpr int64_t most = static_cast<int64_t>(kMaxGlobal);
+    return (std::min(n, plain) + most - 1) / most + (std::max<int64_t>(n - plain, 0) + most - 1) / most;
+}
+// playergraph._two_levels: the most of `want` nested machines that two levels hold.
+int64_t two_levels(int64_t want, int64_t plain, int64_t free, int64_t counted) {
+    int64_t n = std::max<int64_t>(0, std::min(want, free * static_cast<int64_t>(kMaxGlobal)));
+    while (n > 0 && (outers_of(n, plain) > free || n + outers_of(n, plain) > counted)) --n;
+    return n;
 }
 // playergraph._nodes_of: one node per role, a nested state none of the local transitions'.
 int64_t nodes_of(const Work& w, bool local) {
@@ -1152,6 +1167,7 @@ struct Group {
     size_t gi;
     std::vector<Item> items;
     std::array<Id, 5> nids;  // machine, pose, wrapper, list, global
+    size_t k = 0;            // its outer machine, at two levels
 };
 struct MachinePlan {
     Value* M;
@@ -1320,6 +1336,13 @@ private:
         return std::nullopt;
     }
 
+    // playergraph._sync_missing: why no pose can begin in the stride in this graph, or nothing.
+    std::optional<std::string> sync_missing() const {
+        if (const auto why = uses_missing(types_, uses_sync(), hooks_ ? hooks_->missing_field : std::string()))
+            return *why + ": a pose cannot begin in the stride";
+        return std::nullopt;
+    }
+
     // playergraph._check_clip: why a clip of the state cannot be played, or nothing; keeps its facts.
     std::optional<std::string> check_clip(Work& w, const Neighbour& nb, const std::string& ref, const std::string& guid) const {
         const std::string clip = "clip " + py_repr(std::string_view(ref)) + " (" + guid + ")";
@@ -1395,6 +1418,7 @@ private:
             }
             std::optional<std::string> wrong = st.blend ? blend_missing(g) : std::nullopt;
             if (!wrong && st.timed) wrong = timed_missing(g);
+            if (!wrong && st.sync) wrong = sync_missing();
             w->facts.clear();
             for (const auto& [ref, guid] : st.clips()) {
                 if (wrong) break;
@@ -1479,9 +1503,20 @@ private:
             const int64_t num = sint_of(M->at("numGlobalTransitions"));
             const int64_t free = kMost - num, count = static_cast<int64_t>(items.size());
             const bool nests = entry_of(items[0].nb->kind).nests;
-            const int64_t want = (count + kMost - 1) / kMost;  // nested machines of all of them
+            // the nested machines of all of them, those of the states that begin in the stride after the others (rule 15)
+            std::vector<std::vector<Item>> parts;
+            int64_t plain = 0;  // how many of them are of the others
+            for (const bool sync : {false, true}) {
+                std::vector<Item> kind;
+                for (const Item& it : items)
+                    if (it.w->st.sync == sync) kind.push_back(it);
+                for (size_t i = 0; i < kind.size(); i += kMaxGlobal)
+                    parts.emplace_back(kind.begin() + static_cast<ptrdiff_t>(i), kind.begin() + static_cast<ptrdiff_t>(std::min(kind.size(), i + kMaxGlobal)));
+                if (!sync) plain = static_cast<int64_t>(parts.size());
+            }
+            const int64_t want = static_cast<int64_t>(parts.size());
             const int64_t one = std::max<int64_t>(0, std::min({want, free, counted}));
-            const int64_t two = want > free && free > 0 ? std::min({want, free * kMost, two_levels(counted)}) : 0;
+            const int64_t two = want > free && free > 0 ? two_levels(want, plain, free, counted) : 0;
             const std::string full = "machine " + mname + " is full: " + std::to_string(num) + " global transitions of its own, " + std::to_string(free) +
                                      " left, each for up to " + std::to_string(kMost) + " nested machines of " + std::to_string(kMost) + " states (" +
                                      std::to_string(free * kMost * kMost) + " states), and the states before this one in mod and name order fill them";
@@ -1514,14 +1549,16 @@ private:
             }
             const bool deep = two > one;
             const int64_t n_groups = deep ? two : one;
+            const std::string apart = "machine " + mname + " has no room for a pose that begins in the stride: it needs a nested machine apart from the other "
+                                      "states, and those take the free global transitions";
             std::vector<Group> kept;
             std::map<size_t, std::array<Id, 5>> outers;
-            for (size_t gi = 0; gi * kMaxGlobal < items.size(); ++gi) {
-                Group group{gi, std::vector<Item>(items.begin() + static_cast<ptrdiff_t>(gi * kMaxGlobal),
-                                                  items.begin() + static_cast<ptrdiff_t>(std::min(items.size(), (gi + 1) * kMaxGlobal))),
-                            {}};
-                if (static_cast<int64_t>(gi) >= n_groups) {
-                    for (const Item& it : group.items) it.w->st.refuse(deep && n_groups == free * kMost ? full : crowded);
+            for (size_t gi = 0; gi < parts.size(); ++gi) {
+                Group group{gi, parts[gi], {}};
+                const int64_t at = static_cast<int64_t>(gi);
+                if (at >= n_groups) {
+                    const bool slots = plain > 0 && at >= plain && (deep ? outers_of(at + 1, plain) : at + 1) > free;
+                    for (const Item& it : group.items) it.w->st.refuse(slots ? apart : deep && n_groups == free * kMost ? full : crowded);
                     continue;
                 }
                 const char* multi = entry_of(group.items[0].nb->kind).multi;
@@ -1532,7 +1569,8 @@ private:
                 }
                 const char* roles[5] = {"machine", "pose", "wrapper", "list", "global"};
                 for (int r = 0; r < 5; ++r) group.nids[r] = nid({"nest", mname, std::to_string(gi), roles[r]});
-                const size_t k = gi / kMaxGlobal;
+                const size_t k = static_cast<size_t>(outers_of(at + 1, plain) - 1);
+                group.k = k;
                 std::vector<Id> ids(group.nids.begin(), group.nids.end());
                 std::optional<std::array<Id, 5>> onids;
                 if (deep && !outers.count(k)) {
@@ -1708,6 +1746,7 @@ private:
         s.set("poseResult", Value::hk(w.rid("pose")));
         s.set("parentStateMachineId", Value::hk(parent));
         if (st.blend_in) s.set("retriggerBlendDuration", Value::real(*st.blend_in));
+        if (st.sync) s.set("syncStartTime", Value::boolean(true));
         nodes->push_back(wrap("StateMachineState", std::move(s)));
         nodes->push_back(entry.make(*g.first.at(entry.single), w.rid("cond"), st.id));
         *gt = nb.entry_fields();
@@ -1736,9 +1775,11 @@ private:
     }
 
     // playergraph._nest: a copy of M named `name` holding `states`, entered by the global transitions `entries`, behind a wrapper state of
-    // the machine `parent` that is entered when the state input is one of `ids`. Appends its nodes; -> the wrapper's global transition.
+    // the machine `parent` that is entered when the state input is one of `ids`. `fade`: the seconds that takes when its states begin in
+    // the stride (rule 15). Appends its nodes; -> the wrapper's global transition.
     Value nest(Graph& g, const Value& M, const Value& blank, Id parent, const std::string& name, const std::array<Id, 5>& nids,
-               const std::vector<Id>& states, std::vector<Value> entries, const Neighbour& first_nb, const std::vector<Id>& ids, std::vector<Value>* block) {
+               const std::vector<Id>& states, std::vector<Value> entries, const Neighbour& first_nb, const std::vector<Id>& ids,
+               std::optional<double> fade, std::vector<Value>* block) {
         const auto [inner_id, pose_id, wrapper_id, list_id, global_id] = nids;
         Value ref = M.at("transitionRefInfo");
         ref.set("fromState", Value::list());
@@ -1763,6 +1804,7 @@ private:
         Value wgt = first_nb.entry_fields();
         wgt.set("toState", Value::hk(wrapper_id));
         wgt.set("conditionNode", Value::hk(list_id));
+        if (fade) wgt.set("duration", Value::real(*fade));
         Value wrapper = *first_nb.state;
         wrapper.set("id", Value::hk(wrapper_id));
         wrapper.set("debugName", Value::text(name));
@@ -1770,6 +1812,7 @@ private:
         wrapper.set("parentStateMachineId", Value::hk(parent));
         wrapper.set("retriggerBlendDuration", wgt.at("duration"));
         wrapper.set("restartOnRetrigger", Value::boolean(false));
+        if (fade) wrapper.set("syncStartTime", Value::boolean(true));
         Value pose = *first_nb.pose;
         pose.set("id", Value::hk(pose_id));
         pose.set("input", Value::hk(inner_id));
@@ -1834,13 +1877,17 @@ private:
                     Value wgt;
                     const Neighbour* first;
                     std::vector<Id> ids;
+                    std::optional<double> fade;
                 };
                 std::vector<Below> below;
                 const std::vector<Group>& groups = *mp.groups;
                 const std::string mname = py_str(M->at("debugName"));
                 for (size_t at = 0; at < groups.size(); ++at) {
                     const Group& gr = groups[at];
-                    const size_t k = gr.gi / kMaxGlobal;
+                    const size_t k = gr.k;
+                    std::optional<double> fade;  // the shortest of the group's states, when they begin in the stride: one kind to a group
+                    for (const Item& it : gr.items)
+                        if (it.w->st.sync) fade = std::min(fade.value_or(*it.w->st.blend_in), *it.w->st.blend_in);
                     const Id parent = mp.outers.empty() ? mid : mp.outers.at(k)[0];
                     std::vector<Value> inner_gts;
                     std::vector<Id> inner_states, unused, ids;
@@ -1853,23 +1900,24 @@ private:
                         take_ids(*it.w, *it.nb);
                     }
                     Value wgt = nest(g, *M, blank, parent, "kiln.nest." + mname + "." + std::to_string(gr.gi), gr.nids, inner_states, std::move(inner_gts),
-                                     *gr.items[0].nb, ids, &block);
+                                     *gr.items[0].nb, ids, fade, &block);
                     if (mp.outers.empty()) {
                         gts.push_back(std::move(wgt));
                         new_states.push_back(gr.nids[2]);
                         continue;
                     }
-                    below.push_back({gr.nids[2], std::move(wgt), gr.items[0].nb, std::move(ids)});
-                    if (at + 1 < groups.size() && groups[at + 1].gi / kMaxGlobal == k) continue;
+                    below.push_back({gr.nids[2], std::move(wgt), gr.items[0].nb, std::move(ids), fade});
+                    if (at + 1 < groups.size() && groups[at + 1].k == k) continue;
                     std::vector<Id> states, all;
                     std::vector<Value> entries;
                     for (Below& b : below) {
+                        if (b.fade) fade = std::min(*fade, *b.fade);
                         states.push_back(b.wrapper);
                         entries.push_back(std::move(b.wgt));
                         all.insert(all.end(), b.ids.begin(), b.ids.end());
                     }
                     gts.push_back(nest(g, *M, blank, mid, "kiln.nest." + mname + ".outer." + std::to_string(k), mp.outers.at(k), states, std::move(entries),
-                                       *below[0].first, all, &block));
+                                       *below[0].first, all, fade, &block));
                     new_states.push_back(mp.outers.at(k)[2]);
                     below.clear();
                 }

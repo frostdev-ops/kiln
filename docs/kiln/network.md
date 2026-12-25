@@ -482,6 +482,10 @@ works and it's treated like the Kiln client below. Not run on a real older clien
    **What the player sees:** that NPC, marker or creature isn't there, with no message at that moment. An entity of a Kiln-only template the client does have
    is logged once per template: `net: this game creates entity N of the Kiln template <guid> (TemplateInfo ...)`. The Kiln menu's Network tab already
    lists `server mod not on this client: <mod>`. Later updates of the entity are discarded without a log line.
+3. *A block of a mod both sides have, left out on the client only* (since 0.2.0-dev.33.31, [modding/blocks.md](modding/blocks.md#a-broken-block-is-left-out-the-mod-goes-on)):
+   the join doesn't compare `assets/cooked`, so nothing is said at it; the client's own kiln.log has the line about the block. The server's templates reach the client as
+   content, so most often it has the template and lacks the model or the animation graph: it draws no body, or one that doesn't move, and doesn't crash (read in the
+   client's code, docs/re/models.md "A model or graph that isn't there"; not seen in a running game). Without the template it is case 2.
 
 If the guard's hook doesn't resolve on a build, the client behaves as before (this crash) and kiln.log says
 `net: no guard on the game's create path on this build`.
@@ -696,7 +700,7 @@ applies nothing by itself: **a request is written only when a server-side mod ca
 `Refuse(reason)` vetoes it. An accepted request runs under the accepting mod's owner at the next Gate turn, exactly like
 that mod's own write, and reports name it `client:<account id> via <mod>`. The client's ticket gets the outcome:
 `APPLIED`, `CLAMPED` (a hold changed it), `REFUSED` with the reason (`gate:server_owned` when no mod accepted it,
-`gate:refused_by:<mod>: ...`, the Gate's own refusals), or `UNCERTAIN` when the server's Gate gave none within 10 s.
+`gate:refused_by:<mod>: ...`, the Gate's own refusals), or `UNCERTAIN` when the server's Gate gave none within 12 s.
 
 ```csharp
 [Subscribe]

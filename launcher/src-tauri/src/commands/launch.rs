@@ -599,6 +599,21 @@ pub(crate) fn start_tracked() -> bool {
     STARTS.lock().unwrap_or_else(|e| e.into_inner()).values().any(|t| !t.seen)
 }
 
+/// A start of this launcher is on its way to the game: Play was pressed for a start with mods and Steam has not been
+/// asked yet (its cook, the warning before it), or launch_play is inside it. It takes the game's lock next, so a "Cook
+/// again" waits for it (commands/cook.rs).
+pub(crate) fn start_coming(game_id: &str) -> bool {
+    use kiln_manage::launch::LaunchMode;
+    let coming = STARTS.lock().unwrap_or_else(|e| e.into_inner()).get(game_id)
+        .is_some_and(|t| !t.asked && !t.seen && matches!(t.mode, Some(LaunchMode::Profile | LaunchMode::Once)));
+    coming || PLAYING.lock().unwrap_or_else(|e| e.into_inner()).contains(game_id)
+}
+
+/// A start of this launcher is on its way: Steam (or Wine) was asked, and its game has not been seen yet.
+pub(crate) fn start_asked() -> bool {
+    STARTS.lock().unwrap_or_else(|e| e.into_inner()).values().any(|t| t.asked && !t.seen)
+}
+
 /// Whether the launcher is currently tracking a Vanilla launch for `game_id`.
 pub(crate) fn is_vanilla_start(game_id: &str) -> bool {
     STARTS.lock().unwrap_or_else(|e| e.into_inner()).get(game_id).is_some_and(|t| t.vanilla())
@@ -1177,6 +1192,60 @@ mod tests {
 struct StopRun {
     identity: Option<kiln_manage::stopped_start::StartIdentity>,
     result: Option<kiln_manage::stopped_start::StoppedStart>,
+    looked: Looked,
+}
+
+/// How often the files of a stop are read again while they look the same: one could not be opened a moment ago (a virus
+/// scanner).
+const STOP_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long after a change they are read at every look.
+const STOP_SETTLES: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What a look for a stop was made from: the run it is about, and the times and sizes of the files it reads.
+#[derive(Clone, PartialEq)]
+struct StopInputs {
+    began_ms: i64,
+    pid: Option<u32>,
+    ended: bool,
+    files: [Option<(std::time::SystemTime, u64)>; 4],
+}
+
+impl StopInputs {
+    fn of(game: &std::path::Path, run: &kiln_manage::stopped_start::StartIdentity) -> StopInputs {
+        let files = ["roster-refused.json", "content-refused.json", "boot.json", "progress.json"].map(|name| {
+            std::fs::metadata(game.join("kiln/state").join(name)).ok().and_then(|m| Some((m.modified().ok()?, m.len())))
+        });
+        StopInputs { began_ms: run.began_ms, pid: run.pid, ended: run.ended_ms.is_some(), files }
+    }
+}
+
+/// The last look for a stop. The watcher asks every second, for as long as the launcher is open after a game: the files
+/// are read and parsed only when one of them or the run changed (33.30 read them every second, also while the game ran),
+/// and for [`STOP_SETTLES`] after that: a second write in the same tick of the file system's clock changes no time, and a
+/// file may not be whole at the first look.
+#[derive(Default)]
+struct Looked(Option<LastLook>);
+
+struct LastLook {
+    inputs: StopInputs,
+    changed: std::time::Instant,
+    at: std::time::Instant,
+}
+
+impl Looked {
+    fn due(&mut self, inputs: StopInputs, now: std::time::Instant) -> bool {
+        let changed = match &self.0 {
+            Some(l) if l.inputs == inputs => {
+                if now.duration_since(l.changed) >= STOP_SETTLES && now.duration_since(l.at) < STOP_AGAIN {
+                    return false;
+                }
+                l.changed
+            }
+            _ => now,
+        };
+        self.0 = Some(LastLook { inputs, changed, at: now });
+        true
+    }
 }
 static STOPS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, StopRun>>> = std::sync::LazyLock::new(Default::default);
 
@@ -1186,7 +1255,7 @@ fn adopt_stop_process(run: &mut StopRun, pid: u32, at: i64, began: Option<i64>) 
     {
         *run = StopRun { identity: Some(kiln_manage::stopped_start::StartIdentity {
             pid: cfg!(windows).then_some(pid), began_ms: at, ended_ms: None,
-        }), result: None };
+        }), result: None, looked: Looked::default() };
     }
 }
 
@@ -1206,7 +1275,7 @@ pub(crate) fn observe_stop(g: &kiln_manage::game::GameInstall, pid: Option<u32>)
         run.identity = ss::failed_identity(&g.path, asked, now_ms());
     }
     let Some(identity) = &mut run.identity else { return };
-    if run.result.is_some() { return; }
+    if run.result.is_some() || !run.looked.due(StopInputs::of(&g.path, identity), std::time::Instant::now()) { return; }
     if pid.is_some() && let Some((progress, _)) = sp::read_progress(g) {
         identity.pid = Some(progress.pid);
     }
@@ -1236,6 +1305,32 @@ pub(crate) fn observe_stop(g: &kiln_manage::game::GameInstall, pid: Option<u32>)
 #[cfg(test)]
 mod stop_process_tests {
     use super::*;
+
+    /// A launcher that sat open for a minute after a game read the stop's files sixty times; now twice, and at once when
+    /// one of them changes or the game ends.
+    #[test]
+    fn the_stops_files_are_read_when_they_change() {
+        let tmp = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "stop-looked").unwrap();
+        std::fs::create_dir_all(tmp.path().join("kiln/state")).unwrap();
+        std::fs::write(tmp.path().join("kiln/state/boot.json"), b"{}").unwrap();
+        let mut run = kiln_manage::stopped_start::StartIdentity { pid: None, began_ms: 1000, ended_ms: None };
+        let mut looked = Looked::default();
+        let t0 = std::time::Instant::now();
+        let at = |s: u64| t0 + std::time::Duration::from_secs(s);
+        let mut reads = |run: &kiln_manage::stopped_start::StartIdentity, from: u64, to: u64| {
+            (from..to).filter(|s| looked.due(StopInputs::of(tmp.path(), run), at(*s))).count()
+        };
+        // each second while they may still be written (a second write in the same tick of the file system's clock, a file
+        // that was not whole yet), then twice a minute
+        assert_eq!(reads(&run, 0, 60), 6);
+        std::fs::write(tmp.path().join("kiln/state/boot.json"), b"{\"format\":1}").unwrap();
+        assert_eq!(reads(&run, 60, 80), 5, "a file was written");
+        run.ended_ms = Some(2000);
+        assert_eq!(reads(&run, 80, 100), 5, "the game ended");
+        std::fs::write(tmp.path().join("kiln/state/roster-refused.json"), b"{}").unwrap();
+        assert_eq!(reads(&run, 100, 120), 5, "a file appeared");
+        assert_eq!(reads(&run, 120, 420), 10, "an open launcher after a game");
+    }
     #[test]
     fn a_later_external_process_replaces_the_refused_run_without_a_launcher_request() {
         let stop = kiln_manage::stopped_start::StoppedStart {
@@ -1244,7 +1339,7 @@ mod stop_process_tests {
         };
         let mut run = StopRun { identity: Some(kiln_manage::stopped_start::StartIdentity {
             pid: Some(42), began_ms: 1000, ended_ms: Some(1500),
-        }), result: Some(stop.clone()) };
+        }), result: Some(stop.clone()), looked: Looked::default() };
         adopt_stop_process(&mut run, 9000, 2000, None);
         assert_eq!(run.identity.as_ref().unwrap().began_ms, 2000);
         assert!(run.result.is_none(), "old refusal must not be returned for the later Steam process");
@@ -1303,6 +1398,40 @@ mod guard_tests {
             }
             Ok(()) => false,
         }
+    }
+
+    /// The watcher reads every process each second only while a start waits for its game.
+    #[test]
+    fn a_start_is_asked_from_steam_until_its_game_is_seen() {
+        let id = "guard-asked";
+        let mine = || STARTS.lock().unwrap().get(id).is_some_and(|t| t.asked && !t.seen);
+        begin(id, LaunchMode::Vanilla, now_ms());
+        assert!(!mine());
+        play(id, &steam_ok).unwrap();
+        assert!(mine() && start_asked(), "Steam was asked");
+        track(id, |t| t.seen = true);
+        assert!(!mine());
+        forget(id);
+    }
+
+    /// "Cook again" waits for a start with mods from Play to Steam asked: the start takes the game's lock next.
+    #[test]
+    fn a_start_with_mods_is_on_its_way_until_steam_is_asked() {
+        let id = "guard-coming";
+        assert!(!start_coming(id));
+        begin(id, LaunchMode::Profile, now_ms());
+        assert!(start_coming(id), "Play pressed: the cook, the warning before Play");
+        play(id, &|_| {
+            assert!(start_coming(id), "launch_play is inside the start");
+            Ok(())
+        })
+        .unwrap();
+        assert!(!start_coming(id), "Steam was asked: a cook is refused now (cook::AFTER_START), not made to wait");
+        forget(id);
+        // a vanilla start takes no lock: nothing waits for it
+        begin(id, LaunchMode::Vanilla, now_ms());
+        assert!(!start_coming(id));
+        forget(id);
     }
 
     #[test]

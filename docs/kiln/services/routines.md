@@ -298,7 +298,8 @@ the start of the next step and the task completes on that step's Post. What the 
   save: a server stop unloads every mod before its last save, and a mod switched off may come back. A mod reloaded while
   the world runs gets its saved routines bound again as soon as it is back with its plans; at the next world start a
   saved routine is bound again when its mod and plan are there. It stays saved when they are not: it waits for a mod that is
-  not loaded, and is refused when only its plan is gone ([Restart](#restart)).
+  not loaded and for a plan whose mod left a broken block out (since 0.2.0-dev.33.31; kiln.log says so), and is refused when
+  only its plan is gone ([Restart](#restart)).
 - **Queue.** At most 256 changes wait for the next step; one more answers `QueueFull` before anything changed. A world
   that stops completes what is queued with `WorldStopped`. A mod that unloads is never called back: its queued changes
   are dropped (its tasks are canceled).
@@ -411,7 +412,8 @@ is decided against the plans as defined now:
 | same version, other content | refused; kept, suspended as `VersionMismatch` | `VersionNotBumped` |
 | a lower `Version` | refused; kept, suspended as `VersionMismatch` | `Downgrade` |
 | the owner mod is not loaded | kept as it is; waits for the mod (before 1.0: removed, `OwnerMissing`) | none |
-| the plan is not defined now | refused; kept, suspended as `VersionMismatch` (before 1.0: removed) | `DefinitionMissing` |
+| the plan is not defined, and its mod has a broken or left-out block in this start (since 0.2.0-dev.33.31) | kept as it is; bound once the plan is defined again | none, a line in kiln.log |
+| the plan is not defined now, and its mod has all its blocks | refused; kept, suspended as `VersionMismatch` (before 1.0: removed) | `DefinitionMissing` |
 | the saved book is another world's | removed | `OtherWorld` |
 
 **A routine that waits for its mod** (since 1.0) holds the villager for nobody: he does what the game wants, `Inspect`

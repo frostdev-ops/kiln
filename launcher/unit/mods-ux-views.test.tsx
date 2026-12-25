@@ -126,6 +126,7 @@ function fakeMods(rows: ModRow[]): ReturnType<typeof useMods> {
     summary: null,
     installed: true,
     loading: false,
+    paired: true,
     edit: { profile, query: { isLoading: false, error: null } as never, saving: false, update: () => {}, toggle: () => {}, add: () => {}, remove: () => {}, flush: async () => true },
     toggle: () => {},
     setVersion: () => {},
