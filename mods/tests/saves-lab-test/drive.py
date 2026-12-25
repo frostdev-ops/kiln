@@ -177,6 +177,13 @@ def start(version, world):
     server["starts"] += 1
     say(f"start {server['starts']}: world {world} on {version} files")
     r = ctl("start")
+    end = time.time() + 900  # a shared box: the lab tool starts no server while less than its minimum of memory is free
+    while r.returncode and "insufficient RAM" in r.stdout and time.time() < end:
+        say("waiting for memory on the box:", r.stdout.strip().splitlines()[-1][-110:])
+        time.sleep(30)
+        r = ctl("start")
+    if r.returncode:
+        raise Incomplete(f"the server did not start: {r.stdout.strip()[-500:]}")
     server["running"] = True
     end = time.time() + 240
     while time.time() < end:
