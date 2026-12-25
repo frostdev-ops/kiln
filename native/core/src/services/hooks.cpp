@@ -457,9 +457,9 @@ std::vector<std::unique_ptr<Group>>& groups() {
     return g;
 }
 constexpr uint32_t kGroupLogTries = 20;    // about 6 s of waiting: one line
-// A thread that cannot be stopped or read is waited for about 2 s, then the group is switched: such a thread has left the
-// game's code (an ordinary hook is written past it at every start), and waiting for it would leave the group where it is for
-// the rest of the session. A thread seen inside a place is always waited for.
+// A thread that cannot be stopped or read is waited for about 2 s (one that is just ending is gone by then), then the group
+// is switched, as an ordinary hook is written past such a thread at every start. To wait on would leave the group where it is
+// for the rest of the session and stop the game's threads again and again. A thread seen inside a place is always waited for.
 constexpr uint32_t kGroupForceTries = 12;
 constexpr double kGroupLongStopMs = 50;    // a stop the player can see: a warning
 bool g_waited_in_vain = false;             // under g_mutex: the last switch met such a thread; the next does not wait for it

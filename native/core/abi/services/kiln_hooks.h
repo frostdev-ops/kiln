@@ -10,7 +10,7 @@
  *   - scan the image with sigdb pattern syntax (holes included) and look up sigdb symbols/constants (core and
  *     mod-shipped fragments) plus the image base.
  *
- * Everything is owner-scoped. revoke_owner(owner) removes every hook the owner installed (the detour stays in place
+ * Everything is owner-scoped. revoke_owner(owner) removes every hook the owner installed (the detour mostly stays in place
  * but the owner's handlers leave the chain atomically, so a dead mod is never called) and restores every byte patch.
  * Managed Kiln.Hooks calls revoke_owner from a mod's Retiring event. Since 0.2.0-dev.32.24 (bugs-1206) an owner the core
  * has revoked (KilnApi.owner_revoke) cannot install: detour, mid, their v2 and checked forms, the typed ones and patch
@@ -484,7 +484,8 @@ typedef struct KilnHooksApi {
      * patches wrote there: *state is one of KILN_CODE_* above. Live bytes that cannot be read, or that differ between
      * the two reads, are KILN_OK with KILN_CODE_UNKNOWN (never the file's bytes passed off as live ones). A detour owns
      * exactly the instructions it overwrote, padding included, not the whole function, and keeps them after its last
-     * link is revoked (the detour stays in place). A patch owns its bytes until unpatch, revoke or revoke_owner.
+     * link is revoked (the detour stays in place; since 1.0 not one with brought instructions, or one a patch group
+     * needs the place of). A patch owns its bytes until unpatch, revoke or revoke_owner.
      * kiln.hooks' `write` owns nothing: its bytes read as FOREIGN.
      * *generation is one counter for the whole process, not per range. It moves when Kiln writes a detour, installs or
      * removes a patch, when a chain's links change (an install, a revoke, a link that faulted), on `write`, and when a

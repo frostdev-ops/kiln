@@ -96,7 +96,7 @@ a Creative Mode update that moves the code does not break the search patch.
 - `Memory.Patch(addr, bytes…)` — overwrites bytes, remembering the originals; **restored automatically** when the
   handle is removed or the mod unloads. The canonical access transformer.
 - `Memory.PatchGroup(new PatchPlace(addr, bytes), …)` (since 1.0) — several patches switched together, all or none,
-  with `Set(on)`, `State` and `Remove()`; restored when the mod unloads
+  with `Set(on)`, `State` and `Remove()`; off again before the mod's code unloads
   ([services/hooks.md](services/hooks.md#several-patches-switched-together-patch-groups-since-10)).
 
 ## Symbols and scanning
