@@ -431,6 +431,11 @@ A movement of your own on top of the gait, such as a tail swish or heavy breathi
 a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
 [from C#](#a-creatures-numbers-from-c). At 0 the gait plays as it is, at 1 the whole movement is added.
 
+An adding layer is worked out in local space, each joint against its parent (the cook writes the game's
+`Additive_LocalSpace`): how a joint of the layer's clip differs from the same joint in the `reference` clip is put on top
+of what plays below. Which of the two turns the engine applies first has not been measured, so where large turns about
+different axes meet, look at the result in the game.
+
 ```json
 "layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"], "loop": true,
   "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
