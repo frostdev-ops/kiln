@@ -444,7 +444,8 @@ def _ways_above(g, types, nodes, mod, added):
         num = m["numGlobalTransitions"]
         if num >= MAX_GLOBAL:
             raise FromError(f"machine {m['debugName']} is full ({MAX_GLOBAL} global transitions): the states inside {w['debugName']} "
-                            "cannot be reached from outside it")
+                            f"cannot be reached from outside it. Leave out one of yours like a state of {m['debugName']}, or those inside "
+                            f"{w['debugName']}")
         listed = PG.ENTRIES["state"].new_list(g.first[LIST_KIND], PG.node_id("from", mod, "way", f"{mid:08x}", f"{wid:08x}"), ids)
         lid = listed["value"]["id"]["value"]
         if lid in nodes.taken:
