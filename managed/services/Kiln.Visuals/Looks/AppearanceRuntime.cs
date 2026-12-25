@@ -71,16 +71,15 @@ internal sealed class LookOverlayValue
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    // Parts in mods' places and regions code hid count as parts here: a change made before the character's key arrived
-    // keeps them too (InitialLayer).
-    internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 } || Places is { Count: > 0 } || Regions is { Count: > 0 };
+    // Parts in mods' places count as parts: a change made before the character's key arrived keeps them too (InitialLook).
+    internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 } || Places is { Count: > 0 };
 
     // Kiln decides every staged hosted draft as a whole. The game's half shows only the
     // bases of the mod's content (a preset, a colour, a style) and is not another pick.
     internal bool OneDecision => !IsEmpty;
 
-    internal bool IsEmpty => Extra is not { Count: > 0 } && Body is null && !HasPresetOrParts && Voice == 0 && Hair == 0 &&
-                             Beard == 0 && HairColor == 0 && BeardColor == 0 && Skin == 0 && EyeBrows == 0 && Eyes == 0 &&
+    internal bool IsEmpty => Extra is not { Count: > 0 } && Regions is not { Count: > 0 } && Body is null && !HasPresetOrParts &&
+                             Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 && Skin == 0 && EyeBrows == 0 && Eyes == 0 &&
                              (Shape is null || Shape.ToShape().IsNormal);
 
     internal LookOverlayValue Copy()
@@ -1439,13 +1438,15 @@ internal static class AppearanceRuntime
 
     /// <summary>Splits and writes <paramref name="look"/>: the component, the overlay (carried for a player, the session's
     /// for another character) and the Kiln-drawn hair and beard. <paramref name="effective"/> is the resulting look.
-    /// <paramref name="target"/> is the requested game setup before any fallback on refusal.</summary>
+    /// <paramref name="target"/> is the requested game setup before any fallback on refusal. <paramref name="regions"/> are
+    /// the regions code hides from now on (null: those it hides already).</summary>
     private static bool Write(EntityId entity, CharacterKey key, byte[] bytes, CharacterLook game, CharacterLook look,
-        out CharacterLook effective, out CharacterLook target, CharacterLook? incoming = null, bool slotEdit = false)
+        out CharacterLook effective, out CharacterLook target, CharacterLook? incoming = null, bool slotEdit = false,
+        List<string>? regions = null)
     {
         var (newGame, overlay) = Split(look, game);
         target = newGame;
-        if (RegionsOf(entity, key) is { } hidden) overlay.Regions = hidden;   // not in a look
+        overlay.Regions = (regions ?? RegionsOf(entity, key)) is { Count: > 0 } hidden ? hidden : null;   // not in a look
         var newBytes = (byte[])bytes.Clone();
         newGame.EncodeComponent(newBytes);
         SetupWrite? submitted = null;
@@ -1886,10 +1887,12 @@ internal static class AppearanceRuntime
     private static LookOverlayValue? InitialLayer(CharacterLook game, LookOverlayValue? pending, LookOverlayValue? carried)
     {
         var layer = InitialLook(game, pending, carried);
-        // Regions code hid are no part of a look (Split drops them): what was hidden before the key arrived stays hidden.
-        if (pending?.Regions is not { Count: > 0 } hidden) return layer;
+        // Regions code hid are no part of a look (Split drops them): the saved ones stay hidden, and so do those hidden
+        // before the key arrived.
+        List<string> hidden = [.. (carried?.Regions ?? []).Union(pending?.Regions ?? [], StringComparer.Ordinal)];
+        if (hidden.Count == (layer?.Regions?.Count ?? 0)) return layer;
         var both = layer?.Copy() ?? new LookOverlayValue();
-        both.Regions = [.. (carried?.Regions ?? []).Union(hidden, StringComparer.Ordinal)];
+        both.Regions = hidden;
         return both;
     }
 
@@ -1916,8 +1919,16 @@ internal static class AppearanceRuntime
         }
         var old = s.Overlay is { } o ? o.Over(s.Game) : s.Game;
         var look = stored is { } n ? n.Over(s.Game) : s.Game;
+        var held = s.Overlay;
         if (RaiseChanging(p, LookChangeSource.Join, old, look, s.Bytes) is { } ev)
         {
+            // A handler can hide or show a region meanwhile. That is no edit of the look, and it saved the layer Kiln held
+            // over the copy that arrived.
+            if (!ReferenceEquals(s.Overlay, held))
+            {
+                stored = WithRegionEdits(stored, held?.Regions, s.Overlay?.Regions);
+                _host.SaveOverlay(s.Key, stored);
+            }
             if (ev.Canceled)
             {
                 _host.SaveOverlay(s.Key, s.Overlay);
@@ -1926,7 +1937,7 @@ internal static class AppearanceRuntime
             if (ev.Look != look)
             {
                 lock (Gate) s.Overlay = carried;   // compare against the actual carried copy
-                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited, out _))
+                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited, out _, regions: stored?.Regions ?? []))
                 {
                     Changed(p, LookChangeSource.Join, old, edited);
                     return;
@@ -1940,6 +1951,18 @@ internal static class AppearanceRuntime
             DrawLocked(p, s);
         }
         Changed(p, LookChangeSource.Join, old, look);
+    }
+
+    /// <summary><paramref name="layer"/> with the regions hidden and shown between <paramref name="before"/> and
+    /// <paramref name="now"/>; itself when there are none.</summary>
+    private static LookOverlayValue? WithRegionEdits(LookOverlayValue? layer, List<string>? before, List<string>? now)
+    {
+        var (was, has) = (before ?? [], now ?? []);
+        if (was.ToHashSet(StringComparer.Ordinal).SetEquals(has)) return layer;
+        var next = layer?.Copy() ?? new LookOverlayValue();
+        List<string> regions = [.. (next.Regions ?? []).Except(was.Except(has)).Union(has.Except(was))];
+        next.Regions = regions.Count == 0 ? null : regions;
+        return next.IsEmpty ? null : next;
     }
 
     private static void UndoBarber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
@@ -2101,6 +2124,8 @@ internal static class AppearanceRuntime
         }
         lock (Gate)
         {
+            // a handler can hide or show a region meanwhile, which is no edit of the look
+            overlay = WithRegionEdits(overlay, overlay?.Regions, s.Overlay?.Regions);
             var changed = overlay is null ? s.Overlay is not null : !overlay.SameAs(s.Overlay);
             s.Bytes = bytes;
             s.Game = game;

@@ -288,6 +288,125 @@ public sealed class BodyPlacesTests : IDisposable
     }
 
     [Fact]
+    public void Saved_regions_and_places_survive_a_change_made_before_the_characters_key_arrived()
+    {
+        _host.Store[Key] = new LookOverlayValue
+        {
+            Regions = ["m:human-ears"],
+            Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Cape } },
+        };
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, LookItemRef.None, "BodyParts.Wear"));   // before the key
+
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal(Cape, _host.Store[Key].Places!["m:back"].Part);
+        Assert.Equal(0u, _host.Store[Key].Parts!["Feet"]);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+        Assert.Equal([EarShape], LastDraw!.Regions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_region_hidden_before_the_key_arrived_stays_hidden(bool edited)
+    {
+        _host.Store[Key] = new LookOverlayValue { Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Cape } } };
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+
+        if (edited) _handler = e => e.Look = e.Look.WithPlace("m:back", new PlacedPart(new LookItemRef(Pack)));
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal(edited ? Pack : Cape, _host.Store[Key].Places!["m:back"].Part);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_region_hidden_by_a_handler_of_a_look_change_stays_hidden(bool barber)
+    {
+        Join();
+        _handler = _ => BodyRegions.Hide(P, "m:human-ears");
+        if (barber)
+        {
+            var b = new byte[CharacterLook.ComponentSize];
+            (Preset().Look with { Skin = CharacterCatalog.SkinColors[^1].Id }).EncodeComponent(b);
+            _host.Setups[P.Value] = b;
+        }
+        else
+        {
+            // another copy of the character's data arrived from their game
+            _host.Store[Key] = new LookOverlayValue { Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Cape } } };
+            AppearanceRuntime.OnImported(Key);
+        }
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        Assert.Single(_changing);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        if (!barber) Assert.Equal(Cape, _host.Store[Key].Places!["m:back"].Part);
+    }
+
+    private const uint Raced = 0x51a0e001;
+
+    private static void RacePreset(LookUnlock? unlock = null)
+    {
+        var basePreset = Preset();
+        ModLooks.Register(new ModPreset("m", "raced", Raced, "Raced", null, basePreset.Id, basePreset.Look with { Preset = new(Raced) },
+            new Dictionary<BodyPartSlot, LookItemRef>(), null, null, unlock ?? LookUnlock.Always,
+            new Dictionary<string, string> { ["m:back"] = "m:cape" }));
+    }
+
+    [Fact]
+    public void A_mods_preset_in_the_games_bytes_gives_its_places_once_at_the_join()
+    {
+        RacePreset();
+        Spawn(P, Preset().Look with { Preset = new(Raced) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Cape, _host.Store[Key].Places!["m:back"].Part);
+        Assert.Equal(Raced, _host.Store[Key].Preset);
+
+        // taken off, it stays off at the next join, and when the mod is gone the pick stays saved
+        Assert.True(BodyPlaces.Clear(P, "m:back"));
+        _host.PlayerList.Clear();
+        AppearanceRuntime.Pump(1);
+        ModLooks.ResetForTests();
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(BodyPlaces.Of(P));
+        Assert.Null(_host.Store[Key].Places);
+        Assert.Equal(Raced, _host.Store[Key].Preset);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_mods_preset_picked_at_the_barber_gives_its_places_and_a_refused_one_keeps_the_old(bool allowed)
+    {
+        RacePreset(allowed ? null : LookUnlock.When(_ => false));
+        Join();
+        Assert.True(BodyPlaces.Set(P, "m:head-top", new LookItemRef(Ears)));
+        Assert.True(BodyRegions.Hide(P, "m:human-ears"));
+        var b = new byte[CharacterLook.ComponentSize];
+        (Preset().Look with { Preset = new(Raced) }).EncodeComponent(b);
+        _host.Setups[P.Value] = b;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        var worn = Assert.Single(_host.Store[Key].Places!);
+        Assert.Equal(allowed ? ("m:back", Cape) : ("m:head-top", Ears), (worn.Key, worn.Value.Part));
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+    }
+
+    [Fact]
     public void More_hidden_regions_of_one_slot_than_the_game_can_hide_are_named_once()
     {
         Join();
