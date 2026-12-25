@@ -151,7 +151,7 @@ public sealed class RidersLabTestMod : Mod
                 await Steps(100);
             }
             Combat.Heal(_bot, 100000);
-            if (args[0] is "arm" or "attacks" or "swings" or "ball") await Back(0);  // these need room: the bot back where it stood
+            if (args[0] is "arm" or "attacks" or "damage" or "swings" or "ball") await Back(0);  // these need room: the bot back where it stood
             else if (args[0] is not ("bushes" or "tpl" or "pub" or "fresh" or "land")) await Clearing(Pos(_bot));
             switch (args[0])
             {
@@ -168,6 +168,7 @@ public sealed class RidersLabTestMod : Mod
                 case "arm": await Arm(); break;
                 case "blows": await Blows(); break;
                 case "attacks": await Attacks(); break;
+                case "damage": await Damage(); break;
                 case "ball": await Ball(args.Length > 1 && args[1] == "twice" ? 2 : 1); break;
                 case "seat": await Seat(float.Parse(args[1], CultureInfo.InvariantCulture), args[2]); break;
                 case "scale": await Scale(); break;
@@ -1198,12 +1199,94 @@ public sealed class RidersLabTestMod : Mod
     {
         public readonly Dictionary<uint, int> Landed = [];
         public readonly Dictionary<uint, List<int>> Damage = [];
+        // each landing with what decides its damage: who struck (the lab's two are alike), which attack, how it hit
+        public readonly List<(string Kind, int Amount)> Hits = [];
         public readonly Dictionary<uint, List<Offer>> Offers = [];
         public int Knocks;
         public ulong[] Kiln = [0, 0, 0, 0, 0];  // kiln.combat meanwhile: saw, held, let go, canceled, repeats
         public int Blows => Landed.Count;
         public int Most => Landed.Count == 0 ? 0 : Landed.Values.Max();
         public List<int> Amounts => Damage.Values.SelectMany(a => a).ToList();
+    }
+
+    /// <summary>The creatures attack the bot for that long; it is healed all the while.</summary>
+    private Task Fought(List<EntityId> foes, int seconds)
+    {
+        double t = 0;
+        return Drive((i, dt) =>
+        {
+            if (i % 12 == 0) Combat.Heal(_bot, 100000);
+            // the attackers back at striking distance: a blow pushes the bot, and one can stay stuck on the terrain
+            if (i % 100 == 0)
+                for (var n = 0; n < foes.Count; n++)
+                    if (World.Exists(foes[n]) && Flat(Pos(foes[n]), Pos(_bot)) > 3.5)
+                        _ = Teleport.To(foes[n], Pos(_bot) with { X = Pos(_bot).X + (n == 0 ? 2.2 : -2.2) }, new TeleportOptions { FindGround = true });
+            if (i % 100 == 0)
+                foreach (var foe in foes)
+                    if (World.Exists(foe)) Creatures.Of(foe).Command.Attack(_bot);
+            t += dt;
+            return t >= seconds;
+        });
+    }
+
+    // Every blow with what could decide its damage, without and with a do-nothing handler in turn, in one start:
+    // the same striker's same program is the only thing compared. A change over time then shows as time.
+    private async Task Damage()
+    {
+        var home = Pos(_bot);
+        var foes = new List<EntityId>();
+        foreach (var away in new[] { 2.5, 3.5 }) foes.Add(await Put(Fighter, await Beside(home, away), 270));
+        var who = new Dictionary<uint, string>();
+        var blows = new List<(int Phase, uint Attacker, uint Program, string How, int Amount)>();
+        var shown = new List<(int Phase, uint Attacker, uint Program, string How, int Amount, ulong Step, uint Impact)>();
+        var phase = -1;
+        static string Name(EntityId e) => World.Exists(e) && Creatures.Of(e).Inspect() is { } c ? $"{c.TemplateName} level {c.Level}, damage x{F(c.DamageMultiplier)}" : "not a creature";
+        bool Ours(EntityId target, EntityId attacker) => target == _bot && attacker != _bot && !attacker.IsNone;
+        using var landed = Events.On<EntityDamagedEvent>(e =>
+        {
+            if (phase < 0 || !Ours(e.Target, e.Attacker)) return;
+            if (!who.ContainsKey(e.Attacker.Value)) who[e.Attacker.Value] = Name(e.Attacker);
+            blows.Add((phase, e.Attacker.Value, e.ProgramId, $"part {(e.Target == e.RootTarget ? "body" : e.RootTarget.Value.ToString())}, {e.Attacks}, flags {e.Flags}", e.Amount));
+        });
+        var names = new[] { "without 1", "with 1", "without 2", "with 2" };
+        for (var k = 0; k < 4; k++)
+        {
+            await Clearing(Pos(_bot));
+            await Steps(10);
+            using var sub = k % 2 == 1
+                ? Events.On<EntityHurtEvent>(e =>
+                {
+                    if (phase >= 0 && Ours(e.Target, e.Attacker))
+                        shown.Add((phase, e.Attacker.Value, e.ProgramId, $"part {(e.Target == e.RootTarget ? "body" : e.RootTarget.Value.ToString())}, flags {e.Flags}", e.Amount, e.Step, e.ImpactId));
+                })
+                : null;
+            await Steps(5);
+            var was = Combat.Status;
+            phase = k;
+            await Fought(foes, 20);
+            await Steps(3);
+            phase = -1;
+            var now = Combat.Status;
+            var here = blows.Where(b => b.Phase == k).ToList();
+            Say("INFO", $"{names[k]}: {here.Count} blow(s) landed, {shown.Count(o => o.Phase == k)} shown to the handler; kiln.combat held " +
+                        $"{(now?.HitsHeld ?? 0) - (was?.HitsHeld ?? 0)}, let {(now?.HitsReleased ?? 0) - (was?.HitsReleased ?? 0)} go, {(now?.RepeatHits ?? 0) - (was?.RepeatHits ?? 0)} repeat(s)");
+            foreach (var g in here.GroupBy(b => (b.Attacker, b.Program, b.How)).OrderBy(g => g.Key.Attacker).ThenBy(g => g.Key.Program))
+                Say("INFO", $"{names[k]}:   attacker {g.Key.Attacker} ({who[g.Key.Attacker]}){(foes.Any(f => f.Value == g.Key.Attacker) ? " [the lab's]" : "")}, program {g.Key.Program}, {g.Key.How}: {string.Join(" ", g.Select(b => b.Amount))}");
+        }
+        var bare = blows.Where(b => b.Phase % 2 == 0).ToLookup(b => (b.Attacker, b.Program), b => b.Amount);
+        var held = blows.Where(b => b.Phase % 2 == 1).ToLookup(b => (b.Attacker, b.Program), b => b.Amount);
+        var both = held.Select(g => g.Key).Where(bare.Contains).ToList();
+        var compared = both.Sum(k => held[k].Count());
+        var differ = both.SelectMany(k => held[k].Where(a => !bare[k].Contains(a)).Select(a => $"attacker {k.Attacker} program {k.Program} did {a}, without {string.Join(" ", bare[k].Distinct().Order())}")).ToList();
+        var text = $"the same creature's same attack does the same under a handler: {both.Count} striker-and-program pair(s) seen both ways, {compared} blows under the handler compared, " +
+                   $"{differ.Count} with another amount{(differ.Count > 0 ? $" ({string.Join("; ", differ.Distinct())})" : "")}";
+        if (compared < 3) Say("SKIP", "damage, same striker and program: fewer than 3 comparable blows, nothing was asked: " + text);
+        else Check(differ.Count == 0, text);
+        // records of one blow: the handler's events per impact, and the steps they were held in
+        var multi = shown.GroupBy(o => (o.Phase, o.Impact, o.Attacker)).Where(g => g.Count() > 1).ToList();
+        Say("INFO", $"under the handler {shown.Count} event(s) for {shown.Select(o => (o.Phase, o.Impact)).Distinct().Count()} blow(s); {multi.Count} blow(s) shown more than once" +
+                    (multi.Count > 0 ? ": " + string.Join("; ", multi.Take(4).Select(g => string.Join(" then ", g.Select(o => $"{o.How} {o.Amount} at step {o.Step}")))) : ""));
+        Clear();
     }
 
     private async Task Attacks()
@@ -1222,42 +1305,31 @@ public sealed class RidersLabTestMod : Mod
             seen.Landed[e.ImpactId] = seen.Landed.GetValueOrDefault(e.ImpactId) + (Plant("double") && how == "through" ? 2 : 1);
             if (!seen.Damage.TryGetValue(e.ImpactId, out var list)) seen.Damage[e.ImpactId] = list = [];
             list.Add(e.Amount);
+            seen.Hits.Add(($"{(foes.Contains(e.Attacker) ? "lab" : $"wild {e.Attacker.Value}")}/{e.AttackCategory}/{e.Flags}", e.Amount));
         });
 
         // what kiln.combat saw and did meanwhile: whether the attackers swung at all, and where a hit went
         static ulong[] Counts() => Combat.Status is { } s ? [s.HitsSeen, s.HitsHeld, s.HitsReleased, s.HitsCanceled, s.RepeatHits] : [0, 0, 0, 0, 0];
         async Task<Seen> Phase(string name, int seconds)
         {
+            await Clearing(Pos(_bot));  // only the lab's two strike, as far as the world lets it
             await Steps(5);  // a blow already on its way lands before the count starts
             how = name;
             var now = seen = new Seen();
             var was = Counts();
-            double t = 0;
-            await Drive((i, dt) =>
-            {
-                if (i % 12 == 0) Combat.Heal(_bot, 100000);
-                // the attackers back at striking distance: a blow pushes the bot, and one can stay stuck on the terrain
-                if (i % 100 == 0)
-                    for (var n = 0; n < foes.Count; n++)
-                        if (World.Exists(foes[n]) && Flat(Pos(foes[n]), Pos(_bot)) > 3.5)
-                            _ = Teleport.To(foes[n], Pos(_bot) with { X = Pos(_bot).X + (n == 0 ? 2.2 : -2.2) }, new TeleportOptions { FindGround = true });
-                if (i % 100 == 0)
-                    foreach (var foe in foes)
-                        if (World.Exists(foe)) Creatures.Of(foe).Command.Attack(_bot);
-                t += dt;
-                return t >= seconds;
-            });
+            await Fought(foes, seconds);
             await Steps(3);  // the last blow held is put back
             now.Kiln = Counts().Zip(was, (after, before) => after - before).ToArray();
             Say("INFO", $"{name}: {now.Blows} blow(s) landed, damage [{string.Join(" ", now.Amounts.Order())}], {now.Offers.Count} offered; " +
                         $"kiln.combat held {now.Kiln[1]}, let {now.Kiln[2]} go, canceled {now.Kiln[3]}, {now.Kiln[4]} repeat(s); " +
-                        $"the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}");
+                        $"the bot {(PlayerStates.Is(_bot, PlayerStateId.Dead) ? "is dead" : "lives")}; " +
+                        string.Join(", ", now.Hits.GroupBy(h => h.Kind).OrderBy(g => g.Key).Select(g => $"[{g.Key}: {string.Join(" ", g.Select(h => h.Amount).Order())}]")));
             seen = new Seen();  // what comes between two phases belongs to neither
             return now;
         }
 
         // no handler at all: what the game does by itself
-        var watch = await Phase("watch", 20);
+        var watch = await Phase("watch", 30);
 
         void Handler(EntityHurtEvent e)
         {
@@ -1277,17 +1349,24 @@ public sealed class RidersLabTestMod : Mod
             changed = await Phase("set", 20);
             zero = await Phase("zero", 20);
         }
-        var again = await Phase("again", 20);
+        var again = await Phase("again", 30);
         Seen knock;
         using (Events.On<EntityKnockbackEvent>(e => { if (Ours(e.Target, e.Attacker)) seen.Knocks++; }))
             knock = await Phase("knock", 20);
 
         var bare = watch.Blows + again.Blows;
-        var plain = watch.Amounts.Concat(again.Amounts).ToHashSet();
-        var text = $"a handler that does nothing keeps no blow from the player: without one {watch.Blows} and {again.Blows} blows in 2 x 20 s, " +
+        var plain = watch.Hits.Concat(again.Hits).ToLookup(h => h.Kind, h => h.Amount);
+        // against the same striker, attack and flags without a handler; a kind never seen without one says nothing
+        (int Compared, int Other, List<string> Which) Against(Seen phase)
+        {
+            var same = phase.Hits.Where(h => plain.Contains(h.Kind)).ToList();
+            var other = same.Where(h => !plain[h.Kind].Contains(h.Amount)).ToList();
+            return (same.Count, other.Count, other.Select(h => $"{h.Kind} did {h.Amount}, without {string.Join(" ", plain[h.Kind].Distinct().Order())}").Distinct().ToList());
+        }
+        var text = $"a handler that does nothing keeps no blow from the player: without one {watch.Blows} and {again.Blows} blows in 2 x 30 s, " +
                    $"with one {through.Blows} in 30 s; meanwhile kiln.combat held {through.Kiln[1]} hit(s) and let {through.Kiln[2] + through.Kiln[3]} go";
         if (bare < 4) Say("SKIP", "blows under a handler: fewer than 4 came without one, nothing was asked: " + text);
-        else Check(through.Blows / 30.0 >= bare / 40.0 / 3 && (through.Kiln[1] == 0 || through.Kiln[2] + through.Kiln[3] > 0), text);
+        else Check(through.Blows / 30.0 >= bare / 60.0 / 3 && (through.Kiln[1] == 0 || through.Kiln[2] + through.Kiln[3] > 0), text);
 
         var offered = through.Offers.Count == 0 ? 0 : through.Offers.Values.Max(l => l.Count);
         var unseen = through.Landed.Keys.Count(k => !through.Offers.ContainsKey(k));
@@ -1299,11 +1378,11 @@ public sealed class RidersLabTestMod : Mod
         if (through.Blows < 3) Say("SKIP", "one blow lands once: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered == 1 && most == 1 && repeats == 0 && unseen == 0 && unlanded <= 1, text);
 
-        var other = through.Amounts.Count(a => !plain.Contains(a));
+        var (compared, other, which) = Against(through);
         var unequal = through.Landed.Keys.Count(k => through.Offers.TryGetValue(k, out var o) && through.Damage[k][0] != o[0].Amount);
-        text = $"under the handler a blow does the damage it does without: without [{string.Join(" ", plain.Order())}], with [{string.Join(" ", through.Amounts.Distinct().Order())}], " +
-               $"{other} blow(s) with another amount, {unequal} that landed with another amount than the handler was shown";
-        if (through.Blows < 3 || bare < 4) Say("SKIP", "damage under a handler: too few blows, nothing was asked: " + text);
+        text = $"under the handler a blow does the damage it does without: {compared} of {through.Blows} blows have a like one without it (same striker, attack, flags), " +
+               $"{other} of them with another amount{(which.Count > 0 ? $" ({string.Join("; ", which)})" : "")}, {unequal} landed with another amount than the handler was shown";
+        if (compared < 3 || bare < 4) Say("SKIP", "damage under a handler: too few comparable blows, nothing was asked: " + text);
         else Check(other == 0 && unequal == 0, text);
 
         text = $"a canceled blow does no damage: {cancel.Offers.Count} blows offered, {cancel.Blows} landed";
@@ -1333,11 +1412,11 @@ public sealed class RidersLabTestMod : Mod
         if (zero.Offers.Count < 3) Say("SKIP", "Amount = 0: fewer than 3 blows came, nothing was asked: " + text);
         else Check(offered <= 2 && unmarked == 0, text);
 
-        var strange = knock.Amounts.Count(a => !plain.Contains(a));
+        var strange = Against(knock).Other;
         text = $"a handler for knockbacks alone keeps no blow from the player: {knock.Blows} blows in 20 s, {knock.Knocks} knockback event(s), at most {knock.Most} landing(s) per blow, " +
                $"{strange} with another amount than without it; kiln.combat held {knock.Kiln[1]} and let {knock.Kiln[2] + knock.Kiln[3]} go";
         if (bare < 4) Say("SKIP", "blows under a knockback handler: fewer than 4 came without one, nothing was asked: " + text);
-        else Check(knock.Blows / 20.0 >= bare / 40.0 / 3 && knock.Most <= 1 && strange == 0, text);
+        else Check(knock.Blows / 20.0 >= bare / 60.0 / 3 && knock.Most <= 1 && strange == 0, text);
         Clear();
     }
 

@@ -16,7 +16,8 @@
   seats    the rider's size after getting off, the mount's death, unloading the mod, and a server stop and rejoin
   strike   RideSeat.GroundBlows, as far as a lab bot can strike
   models   a creature's chosen model: accepted by the server and sent to a player's game
-Only when asked with --only: swings (the bot swings at a creature without a handler, with one that does nothing, and
+Only when asked with --only: damage (each blow with its striker, level, program and part, without and with a handler in
+turn), swings (the bot swings at a creature without a handler, with one that does nothing, and
 without again; on 12-24 no swing of a lab bot hit, so it asks nothing). And what cut a lab server's end on 12-24: kills (n creatures and the world's, killed
 in one step), killspread (the same, a few steps apart), bushes (the nine bushes alone; --bushes noitems|itemsfirst), tpl
 (40 ripe bushes' templates read directly), pub (the same bushes asked through Harvesting.TargetOf only), sweep
@@ -46,7 +47,7 @@ sys.path.insert(0, str(ROOT / "tools/labbot"))
 import labbot  # noqa: E402
 
 POINTS = ["trees", "bush", "flight", "blows", "attacks", "ball", "seats", "strike", "models"]
-EXTRA = ["swings", "kills", "killspread", "bushes", "tpl", "pub", "sweep"]  # only when asked
+EXTRA = ["damage", "swings", "kills", "killspread", "bushes", "tpl", "pub", "sweep"]  # only when asked
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--plant", default="", help="words the lab mod does the wrong thing on")
 ap.add_argument("--only", default=",".join(POINTS), help="points to run")
@@ -327,6 +328,10 @@ def blows():
 
 def attacks():
     rl("attacks", 240)
+
+
+def damage():
+    rl("damage", 200)
 
 
 def swings():
