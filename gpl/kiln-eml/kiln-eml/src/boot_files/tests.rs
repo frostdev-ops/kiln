@@ -122,6 +122,32 @@ fn differs(files: &mut BootFiles, line: &Value) -> Option<String> {
     }
 }
 
+/// A record read from the files is the same bytes as the snapshot's: each number as Python's json writes it (the
+/// expected texts are `json.dumps` of the same doubles). [`differs`] parses both sides, so it cannot see this.
+#[test]
+fn a_number_is_written_as_the_snapshot_writes_it() {
+    let numbers = [
+        (1e-8, "1e-08"),
+        (f64::from(1e-8_f32), "9.99999993922529e-09"),
+        (-2.5e-7, "-2.5e-07"),
+        (1e-5, "1e-05"),
+        (f64::from(3e-5_f32), "2.9999999242136255e-05"),
+        (1e-4, "0.0001"),
+        (0.1, "0.1"),
+        (100.0, "100.0"),
+        (-0.0, "-0.0"),
+        (1e15, "1000000000000000.0"),
+        (1e16, "1e+16"),
+        (1.5e300, "1.5e+300"),
+    ];
+    for (number, text) in numbers {
+        assert_eq!(walk::json_text(&Value::from(number)).unwrap(), text);
+    }
+    // inside a record, and whole numbers and text as before
+    let record = serde_json::json!({ "a": [1e-8, 7, -3], "b": "1e-8" });
+    assert_eq!(walk::json_text(&record).unwrap(), r#"{"a":[1e-08,7,-3],"b":"1e-8"}"#);
+}
+
 #[test]
 fn the_answers_are_the_snapshot_tools() {
     let (dir, fixture) = game("answers");
