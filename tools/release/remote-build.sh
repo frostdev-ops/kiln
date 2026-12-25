@@ -168,7 +168,9 @@ build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${
     "KILN_API_BASELINE=$rin/$(basename "$KILN_API_BASELINE")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
   echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
-  for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
+  # (the second line: release.sh's switches back to the way before, =0)
+  for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL \
+      KILN_LAUNCHER_COMPILE_ONCE KILN_SIGN_ONCE KILN_SETUP_STORE_RUNTIME KILN_DOCS_ONCE KILN_GATES_BACKGROUND; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
 } | on "cat >'$rin/env'"
 
 # ---------------------------------------------------------------- 3: the build there, the signatures here
