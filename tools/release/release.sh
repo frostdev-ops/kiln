@@ -1739,6 +1739,7 @@ if ((checks)); then
     else stage_done checks --data "results=$(printf '%s\n' "${results[@]}")"; fi
   else
     mapfile -t results < <(resume_py get --work "$work" --stage checks results)
+    ((${#results[@]})) || results=("FAIL  the run before left no results of its checks (see $log)")
     printf '%s\n' "${results[@]}" | tee -a "$log"
   fi
 fi
