@@ -154,6 +154,11 @@ constexpr uint32_t kStride = 0xfd0, kStateBytes = 0x200, kCapacity = 64;
 constexpr uint32_t kServerWorld = 0x1000, kClientWorld = 0x2000;
 constexpr uint32_t kGraphAt = 4;  // AnimationGraphResourceComponent2.animationGraph, made up
 constexpr uint32_t kStateAt = 8;  // animationStateId in the graph input, made up
+// A world's tables down to a template's slot. The map's offsets are the game's; the others are made up, so a mixed-up
+// offset reads something else.
+constexpr uint32_t kStorage = 0x40, kEntityMap = 0x148, kTemplateMap = 0x30, kEntitySlots = 16;
+constexpr uint32_t kRecArchetype = 0x18, kRecChunk = 0x20, kRecIndex = 0x30, kColumns = 0x80, kColumn = 0x48;
+constexpr uint16_t kGraphType = 70;  // the graph component's number: in the second word of an archetype's bits
 
 struct Instance {
     uint8_t *at = nullptr, *states = nullptr, *bits = nullptr, *keys = nullptr, *values = nullptr;
@@ -163,11 +168,12 @@ struct Instance {
 
 struct Entity {
     std::map<uint32_t, std::pair<uint8_t*, uint32_t>> components;
-    uint8_t* template_slot = nullptr;  // 8 bytes: the template value's address
+    uint8_t *record = nullptr, *archetype = nullptr, *chunk = nullptr;
 };
 
 struct World {
     uint8_t *sys = nullptr, *generations = nullptr, *instances = nullptr;
+    uint8_t *at = nullptr, *registry = nullptr, *bits = nullptr, *keys = nullptr, *values = nullptr;
     std::map<KilnEntity, Entity> entities;
 };
 
@@ -187,6 +193,23 @@ struct Game {
     std::vector<std::string> logs, reports;
 };
 Game g;
+
+// The world at an address, as the service is given it.
+World* world_at(uintptr_t address) {
+    for (auto& [kind, w] : g.worlds)
+        if (reinterpret_cast<uintptr_t>(w.at) == address) return &w;
+    return nullptr;
+}
+uintptr_t address_of(uint32_t kind) {
+    const auto it = g.worlds.find(kind);
+    return it == g.worlds.end() ? 0 : reinterpret_cast<uintptr_t>(it->second.at);
+}
+const Entity* entity_at(uintptr_t w, KilnEntity e) {
+    const World* world = world_at(w);
+    if (!world) return nullptr;
+    const auto it = world->entities.find(e);
+    return it == world->entities.end() ? nullptr : &it->second;
+}
 
 const char* kNs = "keen::anim_graph::runtime_graph::";
 
@@ -294,13 +317,13 @@ void install() {
     g_fake_api.side = []() -> uint32_t { return g.side; };
     g_fake_api.world = [](uint32_t kind) -> uintptr_t {
         ++g.calls;
-        return kind == KILN_WORLD_CLIENT && g.worlds.count(kClientWorld) ? kClientWorld : 0;
+        return kind == KILN_WORLD_CLIENT ? address_of(kClientWorld) : 0;
     };
     g_fake_api.on_world_thread = [](uint32_t) { return g.client_thread; };
     g_fake_api.singleton = [](uintptr_t w, KilnStr name) -> uintptr_t {
         ++g.calls;
-        if (text(name) != "AnimationGraphSystem" || !g.worlds.count(static_cast<uint32_t>(w))) return 0;
-        return reinterpret_cast<uintptr_t>(g.worlds[static_cast<uint32_t>(w)].sys);
+        const World* world = world_at(w);
+        return text(name) == "AnimationGraphSystem" && world ? reinterpret_cast<uintptr_t>(world->sys) : 0;
     };
     g_fake_world = {};
     g_fake_world.header.size = sizeof g_fake_world;
@@ -353,18 +376,55 @@ struct Creature {
     }
 };
 
+void make_world(World& w) {
+    Memory& m = g.memory;
+    w.sys = m.make(0x100);
+    w.generations = m.make(8);
+    w.instances = m.make(kStride * 4);
+    put(w.sys + 0x50, w.generations);
+    put(w.sys + 0x38, w.instances);
+    w.at = m.make(0x200);
+    w.registry = m.make(0x100);
+    w.bits = m.make(8);
+    w.keys = m.make(4 * kEntitySlots);
+    w.values = m.make(8 * kEntitySlots);
+    put(w.at + kStorage, w.registry);
+    uint8_t* map = w.at + kStorage + kEntityMap;
+    put(map + 8, w.bits);
+    put(map + 0x10, uint64_t{kEntitySlots});
+    put(map + 0x28, w.keys);
+    put(map + 0x40, w.values);
+}
+
+// The entity's record in the world's entity map, where the game's own find would look for it, and its archetype and chunk.
+Entity& add_entity(World& w, KilnEntity id) {
+    Memory& m = g.memory;
+    Entity& e = w.entities[id];
+    e.record = m.make(0x60);
+    e.archetype = m.make(0x200);
+    e.chunk = m.make(0x100);
+    put(e.record + 0x10, id);
+    put(e.record + kRecArchetype, e.archetype);
+    put(e.record + kRecChunk, e.chunk);
+    put(e.record + kRecIndex, 3u);
+    put(e.archetype + 8, uint64_t{1} << (kGraphType - 64));
+    put(e.archetype + kColumns + 2 * kGraphType, static_cast<uint16_t>(kColumn));
+    uint64_t used = 0;
+    std::memcpy(&used, w.bits, sizeof used);
+    uint32_t at = kcr::record_read::id_hash(id) & (kEntitySlots - 1);
+    while ((used >> at) & 1) at = (at + 1) % kEntitySlots;
+    put(w.bits, used | uint64_t{1} << at);
+    put(w.keys + 4 * at, id);
+    put(w.values + 8 * at, e.record);
+    return e;
+}
+
 // A creature of `world` whose graph is `defs` from `root`, in slot `slot` of the world's pool.
 Creature spawn(uint32_t root, const std::vector<Def>& defs, uint32_t world = kServerWorld, KilnEntity id = kBeast,
                uint32_t slot = 0) {
     Memory& m = g.memory;
     World& w = g.worlds[world];
-    if (!w.sys) {
-        w.sys = m.make(0x100);
-        w.generations = m.make(8);
-        w.instances = m.make(kStride * 4);
-        put(w.sys + 0x50, w.generations);
-        put(w.sys + 0x38, w.instances);
-    }
+    if (!w.at) make_world(w);
     Creature c{world, {}, nullptr, 0, id};
     const std::vector<uint8_t> bytes = resource(root, defs);
     c.graph = m.copy(bytes);
@@ -405,7 +465,7 @@ Creature spawn(uint32_t root, const std::vector<Def>& defs, uint32_t world = kSe
     const uint32_t generation = 5;
     w.generations[slot] = static_cast<uint8_t>(generation);
     const uint32_t handle = slot | ((generation + 1) << 24);
-    Entity& e = w.entities[id];
+    Entity& e = add_entity(w, id);
     uint8_t* graph_component = m.make(8);
     put(graph_component, handle);
     uint8_t* input = m.make(600);
@@ -415,8 +475,7 @@ Creature spawn(uint32_t root, const std::vector<Def>& defs, uint32_t world = kSe
     e.components[kcr::ecs_hash(server ? "ServerAnimationGraphInput" : "ClientAnimationGraphInput")] = {input, 600};
     uint8_t* value = m.make(24);
     std::memcpy(value + kGraphAt, guid.data(), 16);
-    e.template_slot = m.make(8);
-    put(e.template_slot, value);
+    put(e.chunk + kColumn + 3 * 8, value);
     return c;
 }
 
@@ -428,6 +487,16 @@ void fresh() {
     kcr::g_api = &g_fake_api;
     kcr::F = {};
     kcr::F.slots = kcr::F.reflection = true;
+    kcr::L = {};
+    kcr::L.world_storage = kStorage;
+    kcr::L.tpl_map = kTemplateMap;
+    kcr::L.entity_map = kEntityMap;
+    kcr::L.map_cap = 0x10;
+    kcr::L.map_values = 0x40;
+    kcr::L.rec_archetype = kRecArchetype;
+    kcr::L.rec_chunk = kRecChunk;
+    kcr::L.rec_index = kRecIndex;
+    kcr::L.tpl_columns = kColumns;
     kcr::anim_time_reset_for_test();
 }
 
@@ -465,9 +534,9 @@ void nothing_until_asked() {
     g.calls = g.reads = 0;
     const KilnCreatureClipTime t = ask();
     CHECK(t.status == KILN_CLIP_TIME_KNOWN);
-    // the cost of one call once the build is read: 50 guarded reads for a clip right under the root
+    // the cost of one call once the build is read, for a clip right under the root
     std::printf("one call: %d guarded reads, %d calls into the core and its services\n", g.reads, g.calls);
-    CHECK(g.reads > 0 && g.reads <= 60);
+    CHECK(g.reads > 0 && g.reads <= 75);
     CHECK(g.calls <= 3);
 }
 
@@ -702,10 +771,12 @@ void what_is_not_there() {
     e.components.erase(kcr::ecs_hash("ServerAnimationGraphComponent2"));
     CHECK(ask().status == KILN_CLIP_TIME_NO_GRAPH);
     e.components = components;
-    uint8_t* slot = e.template_slot;
-    e.template_slot = nullptr;  // its template names no graph
+    put(e.archetype + 8, uint64_t{0});  // its template names no graph
     CHECK(ask().status == KILN_CLIP_TIME_NO_GRAPH);
-    e.template_slot = slot;
+    put(e.archetype + 8, uint64_t{1} << (kGraphType - 64));
+    put(e.archetype + kColumns + 2 * kGraphType, uint16_t{0});  // a component without a column: no slot to read
+    CHECK(ask().status == KILN_CLIP_TIME_NO_GRAPH);
+    put(e.archetype + kColumns + 2 * kGraphType, static_cast<uint16_t>(kColumn));
     const auto resources = g.resources;
     g.resources.clear();  // the graph is not loaded
     CHECK(ask().status == KILN_CLIP_TIME_NO_GRAPH);
@@ -725,6 +796,43 @@ void what_is_not_there() {
     CHECK(kcr::graph_time_get_api(kBeast, nullptr) == KILN_ERR_INVALID_ARGUMENT);
     small.size = sizeof small;
     CHECK(kcr::graph_time_get_api(0, &small) == KILN_ERR_INVALID_ARGUMENT);
+}
+
+// The entity's record is found as the game finds it, without the game's own call.
+void records() {
+    fresh();
+    Creature c = spawn(1, under_root({clip(2, 1.0f)}));
+    put(c.state(2) + 0x18, 0.5f);
+    World& w = g.worlds[kServerWorld];
+    // a map that is all but full: every entity but one stands behind others, some past the map's end
+    for (uint32_t i = 1; i + 1 < kEntitySlots; ++i) add_entity(w, kBeast + i * 0x10001);
+    const kcr::record_read::Layout at{.storage = kStorage, .entities = kEntityMap, .bits = 8, .cap = 0x10, .keys = 0x28,
+                                      .values = 0x40, .archetype = kRecArchetype, .chunk = kRecChunk, .index = kRecIndex,
+                                      .columns = kColumns};
+    for (const auto& [id, e] : w.entities)
+        CHECK(kcr::record_read::record_of(kcr::Guarded{}, at, address_of(kServerWorld), id) ==
+              reinterpret_cast<uintptr_t>(e.record));
+    CHECK(ask().status == KILN_CLIP_TIME_KNOWN);
+    CHECK(ask(kBeast + 7).status == KILN_CLIP_TIME_NO_CREATURE);
+    // a full map without the entity ends all the same
+    put(w.bits, uint64_t{0xffff});
+    CHECK(ask(kBeast + 7).status == KILN_CLIP_TIME_NO_CREATURE);
+
+    // the record is another entity's by now; the map is no map; the creature's memory is gone
+    Entity& e = w.entities[kBeast];
+    put(e.record + 0x10, kBeast + 1);
+    CHECK(ask().status == KILN_CLIP_TIME_NO_CREATURE);
+    put(e.record + 0x10, kBeast);
+    CHECK(ask().status == KILN_CLIP_TIME_KNOWN);
+    uint8_t* cap = w.at + kStorage + kEntityMap + 0x10;
+    for (const uint64_t bad : {uint64_t{0}, uint64_t{12}}) {
+        put(cap, bad);
+        CHECK(ask().status == KILN_CLIP_TIME_NO_CREATURE);
+    }
+    put(cap, uint64_t{kEntitySlots});
+    CHECK(ask().status == KILN_CLIP_TIME_KNOWN);
+    g.memory.free(e.record);
+    CHECK(ask().status == KILN_CLIP_TIME_NO_CREATURE);
 }
 
 void changed_while_read() {
@@ -756,11 +864,18 @@ void threads_and_sides() {
     CHECK(ask_screen().status == KILN_CLIP_TIME_NO_CREATURE);  // no client world yet
     Creature drawn = spawn(1, under_root({clip(2, 1.0f)}), kClientWorld);
     put(drawn.state(2) + 0x18, 0.75f);
-    CHECK(near(ask().share, 0.25f));
-    CHECK(near(ask_screen().share, 0.75f));
+    // its two worlds are stepped on two threads: each call answers on its own and nowhere else
     g.client_thread = false;
+    CHECK(near(ask().share, 0.25f));
     ask_screen(kBeast, KILN_ERR_WRONG_THREAD);
+    g.tick = false;
     g.client_thread = true;
+    CHECK(near(ask_screen().share, 0.75f));
+    CHECK(ask_screen(kBeast + 1).status == KILN_CLIP_TIME_NO_CREATURE);
+    ask(kBeast, KILN_ERR_WRONG_THREAD);
+    // a player who joined has no server world: one thread, and the screen's creature is there as well
+    g.worlds.erase(kServerWorld);
+    CHECK(near(ask_screen().share, 0.75f));
     g.in_program = true;
     CHECK(ask_screen().status == KILN_CLIP_TIME_INSIDE_STEP);
 }
@@ -797,6 +912,11 @@ void a_build_that_is_not_known() {
     set_up();
     kcr::F.slots = false;
     CHECK(ask().status == KILN_CLIP_TIME_UNAVAILABLE);
+
+    set_up();  // the entity map is not laid out as the graph's node map: its keys are not where they are looked for
+    kcr::L.map_values = 0x48;
+    CHECK(ask().status == KILN_CLIP_TIME_UNAVAILABLE);
+    CHECK(g.reports.size() == 1 && g.reports[0].find("entity map") != std::string::npos);
 }
 
 }  // namespace
@@ -819,7 +939,7 @@ void logf(int, const char* fmt, ...) {
     g.logs.emplace_back(line);
 }
 bool on_tick() { return g.tick; }
-uintptr_t world() { return g.worlds.count(kServerWorld) ? kServerWorld : 0; }
+uintptr_t world() { return address_of(kServerWorld); }
 
 bool seh_read(const void* p, void* out, size_t n) {
     ++g.reads;
@@ -836,26 +956,35 @@ bool seh_read(const void* p, void* out, size_t n) {
 }
 bool seh_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out, uint32_t* size) {
     *out = nullptr;
-    auto& entities = g.worlds[static_cast<uint32_t>(w)].entities;
-    const auto e = entities.find(entity);
-    if (e == entities.end()) return false;
-    const auto c = e->second.components.find(hash);
-    if (c == e->second.components.end()) return false;
+    const Entity* e = entity_at(w, entity);
+    if (!e) return false;
+    const auto c = e->components.find(hash);
+    if (c == e->components.end()) return false;
     *out = c->second.first;
     if (size) *size = c->second.second;
     return true;
 }
+bool seh_component_index(void* map, uint32_t hash, uint16_t* out) {
+    *out = 0;
+    for (const auto& [kind, w] : g.worlds)
+        if (map == w.registry + kTemplateMap && hash == ecs_hash("AnimationGraphResourceComponent2")) {
+            *out = kGraphType;
+            return true;
+        }
+    return false;
+}
+// These two go through the game's own entity map find, which the gate lets through on the tick thread only: on the thread
+// of a hosting player's screen they answer nothing.
 bool seh_template_slot(uintptr_t w, uint32_t hash, uint32_t entity, void*** out) {
     *out = nullptr;
-    auto& entities = g.worlds[static_cast<uint32_t>(w)].entities;
-    const auto e = entities.find(entity);
-    if (e == entities.end()) return false;
-    if (hash == ecs_hash("AnimationGraphResourceComponent2")) *out = reinterpret_cast<void**>(e->second.template_slot);
+    const Entity* e = g.tick ? entity_at(w, entity) : nullptr;
+    if (!e) return false;
+    if (hash == ecs_hash("AnimationGraphResourceComponent2")) *out = reinterpret_cast<void**>(e->chunk + kColumn + 3 * 8);
     return true;
 }
 bool seh_record_template(uintptr_t w, uint32_t entity, uintptr_t* out) {
     *out = 1;
-    return g.worlds[static_cast<uint32_t>(w)].entities.count(entity) != 0;
+    return g.tick && entity_at(w, entity);
 }
 bool seh_type_by_hash(uint32_t hash, uintptr_t* out) {
     *out = 1;
@@ -894,6 +1023,7 @@ int main() {
     the_way();
     damage();
     what_is_not_there();
+    records();
     changed_while_read();
     threads_and_sides();
     a_build_that_is_not_known();

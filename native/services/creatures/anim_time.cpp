@@ -10,7 +10,10 @@
 //
 // Threads: the server's call on the tick thread, the screen's on the client world's thread, both between world steps: the
 // game evaluates graphs as jobs, and a world's step waits for them, so the numbers are whole there. Inside a program they
-// may be in the middle of being written: KILN_CLIP_TIME_INSIDE_STEP.
+// may be in the middle of being written: KILN_CLIP_TIME_INSIDE_STEP. For a player who plays alone or hosts those are two
+// threads, and the gate lets the game's entity map find through on the tick thread only, so both calls read the creature's
+// record themselves (record_read.h). The two lookups they do call (GetComponent, a component's number) may be called on any
+// thread.
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -23,6 +26,7 @@
 
 #include "anim_time.h"
 #include "internal.h"
+#include "record_read.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
@@ -51,6 +55,7 @@ constexpr Side kScreen{ecs_hash("AnimationGraphComponent2"), ecs_hash("ClientAni
 struct Build {
     bool ok = false;
     anim_time::Layout L;
+    record_read::Layout records;
     uint32_t guid = 0;                              // AnimationGraphResourceComponent2.animationGraph
     int64_t state_server = -1, state_screen = -1;  // animationStateId of each side's input; -1: not read here
     const KilnAssetsApi* assets = nullptr;
@@ -100,6 +105,16 @@ const char* read_build(Build& b, std::string* why) {
         *c.to = static_cast<uint32_t>(v);
     }
     if (node_count != L.node_defs + 4 || L.transition_count > 64) return "the offsets sigdb read do not fit each other";
+    // The entity map is the same kind of map as a graph's node map, so where one keeps its bits and keys the other does too;
+    // the two fields creatures.slots reads of the entity map itself have to agree with that.
+    const kcr::Layout& own = kcr::L;
+    if (own.map_cap != static_cast<int64_t>(L.map_cap) || own.map_values != static_cast<int64_t>(L.map_values))
+        return "the entity map and the graph's node map are laid out differently";
+    const auto at = [](int64_t offset) { return static_cast<uint64_t>(offset); };  // creatures.slots is on: all resolved
+    b.records = {.storage = at(own.world_storage), .entities = at(own.entity_map),
+                 .bits = L.map_bits, .cap = L.map_cap, .keys = L.map_keys, .values = L.map_values,
+                 .archetype = at(own.rec_archetype), .chunk = at(own.rec_chunk), .index = at(own.rec_index),
+                 .columns = at(own.tpl_columns)};
 
     uintptr_t types = 0;
     if (!seh_type_by_hash(fnv1a(kNodeTypes), &types) || !types) return "the game's reflection has no animation node types";
@@ -184,12 +199,15 @@ void say_unreadable(const char* check, KilnEntity e) {
     KC_W("animation time: creature %u did not read (check '%s'); such calls answer 'unreadable'", e, check);
 }
 
-// The graph the creature's template names, by the template's own slot: read only, no game call but the two map lookups.
-bool graph_key(uintptr_t w, KilnEntity e, uint32_t at, KilnAssetKey* key) {
-    void** slot = nullptr;
-    uintptr_t value = 0;
-    if (!seh_template_slot(w, kGraphTemplate, e, &slot) || !slot || !seh_read(slot, &value, sizeof value) || !value ||
-        !seh_read(reinterpret_cast<const void*>(value + at), key->guid, sizeof key->guid))
+// The graph the creature's template names, by the template's own slot: reads, and one lookup of the component's number.
+bool graph_key(uintptr_t w, uintptr_t record, const Build& b, KilnAssetKey* key) {
+    constexpr Guarded read{};
+    uintptr_t registry = 0, slot = 0, value = 0;
+    uint16_t type = 0;
+    if (!read(w + b.records.storage, &registry, sizeof registry) || !registry ||
+        !seh_component_index(reinterpret_cast<void*>(registry + static_cast<uintptr_t>(L.tpl_map)), kGraphTemplate, &type) ||
+        !record_read::template_slot(read, b.records, record, type, &slot) || !slot || !read(slot, &value, sizeof value) ||
+        !value || !read(value + b.guid, key->guid, sizeof key->guid))
         return false;
     key->type = fnv1a(kGraphResource);
     key->part = 0;
@@ -197,8 +215,8 @@ bool graph_key(uintptr_t w, KilnEntity e, uint32_t at, KilnAssetKey* key) {
 }
 
 void read_time(uintptr_t w, KilnEntity e, const Build& b, const Side& side, int64_t state_at, KilnCreatureClipTime* out) {
-    uintptr_t info = 0;
-    if (!seh_record_template(w, e, &info)) {
+    const uintptr_t record = record_read::record_of(Guarded{}, b.records, w, e);
+    if (!record) {
         out->status = KILN_CLIP_TIME_NO_CREATURE;
         return;
     }
@@ -211,7 +229,7 @@ void read_time(uintptr_t w, KilnEntity e, const Build& b, const Side& side, int6
     const void* data = nullptr;
     size_t size = 0;
     if (!seh_component(w, side.graph, e, &p, &n) || n < sizeof handle || !seh_read(p, &handle, sizeof handle) || !handle ||
-        !graph_key(w, e, b.guid, &key) || b.assets->resource_data(&key, &data, &size) != KILN_OK || !data) {
+        !graph_key(w, record, b, &key) || b.assets->resource_data(&key, &data, &size) != KILN_OK || !data) {
         out->status = KILN_CLIP_TIME_NO_GRAPH;
         return;
     }
