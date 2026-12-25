@@ -16,7 +16,7 @@ from tests.made_up import PIPE, MadeUp
 
 KILN = os.path.dirname(os.path.dirname(PIPE))
 SCRIPTS = ("pipeline/run/dotnet-env.sh", "pipeline/run/managed-check.sh", "pipeline/run/dotnet-test.sh", "pipeline/run/dotnet_test.py",
-           "pipeline/run/unpack.py", "tools/pipe/shards.py", "tools/pipe/formats.py")
+           "pipeline/run/dotnet_errors.py", "pipeline/run/unpack.py", "tools/pipe/shards.py", "tools/pipe/formats.py")
 
 # `dotnet restore` and `build` make bin/<project>/release for every project of the solution; `dotnet X.dll` is a test program whose
 # tests stand in tests.json: {"Class.Method": what happens}
@@ -44,6 +44,10 @@ if a[0] in ("restore", "build"):
     for path in re.findall('Path="([^"]*)"', open(a[1]).read()):
         name = os.path.basename(path)[:-7]
         if "left out" in open(path).read(): continue
+        if "wrong" in open(path).read():
+            for _ in range(2): print(f"{os.path.dirname(path)}/A.cs(12,5): error CS0103: The name 'x' does not exist in the current context [{path}]")
+            print(f"/usr/lib/x.targets(198,5): error : no [memory] left [{path}]")
+            sys.exit(1)
         to = f"{art}/bin/{name}/release"
         os.makedirs(to)
         for x in ("dll", "xml", "pdb"): open(f"{to}/{name}.{x}", "w").write(name + x)
@@ -127,7 +131,7 @@ class TheBuild(Managed):
             run = "pipeline/run/managed-check.sh"
             why = "all"
             kind = "build"
-            src = ["managed/**", "pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py"]
+            src = ["managed/**", "pipeline/run/dotnet-env.sh", "pipeline/run/dotnet_errors.py", "pipeline/run/unpack.py"]
             deps = ["fetch-check-nuget"]
             out = ["bin/**"]
             ''') for n in names) + textwrap.dedent('''
@@ -169,7 +173,7 @@ class TheBuild(Managed):
         self.write("managed/Kiln.Host/leaks", "x")
         self.steps_of("managed-check")
         self.pipe("run", "all", want=1)
-        self.assertIn("these outputs name the folder they were built in:\nbin/Kiln.Host/release/Kiln.Host.dll\n", self.pipe("log", "managed-check").stdout)
+        self.assertIn("these outputs name the folder they were built in: bin/Kiln.Host/release/Kiln.Host.dll\n", self.pipe("log", "managed-check").stdout)
 
     def test_a_record_without_a_project(self):
         self.write("managed/services/Two/PublicAPI.Shipped.txt", "x")
@@ -192,13 +196,22 @@ class TheBuild(Managed):
         self.write("managed/tests/X.Tests/X.Tests.csproj", '<PackageReference Include="xunit.v3" Version="1" />\n')
         self.steps_of("managed-check")
         self.pipe("run", "all", want=1)
-        self.assertRegex(self.pipe("log", "managed-check").stdout, r"no step runs these test projects: .*managed\.toml:\nmanaged/services/Lib/tests/Lib.Tests.csproj\n(?!managed)")
+        self.assertIn("no step runs the test project managed/services/Lib/tests/Lib.Tests.csproj: move it", self.pipe("log", "managed-check").stdout)
 
     def test_a_version_that_the_list_does_not_have(self):
         self.write("managed/services/Lib/Lib.csproj", "x 0.9")
         self.steps_of("managed-check")
         self.pipe("run", "all", want=1)
         self.assertRegex(self.pipe("log", "managed-check").stdout, r"error NU1603: .*\n.*pipeline/nuget-check.txt says how to add it")
+        self.assertIn("managed-check  managed/services/Lib/Lib.csproj  NU1603: X depends on x", self.pipe("status").stdout)
+
+    def test_a_red_build_names_its_first_error(self):
+        self.write("managed/tests/X.Tests/X.Tests.csproj", "wrong")
+        self.steps_of("managed-check")
+        self.pipe("run", "all", want=1)
+        self.assertEqual([{"file": "managed/tests/X.Tests/A.cs", "line": 12, "message": "CS0103: The name 'x' does not exist in the current context"},
+                          {"message": "/usr/lib/x.targets: no [memory] left"}], self.result("managed-check")["findings"])
+        self.assertIn("managed-check  managed/tests/X.Tests/A.cs:12  CS0103: The name 'x' does not exist", self.pipe("status").stdout)
 
     def test_every_project_that_is_built_has_a_step(self):
         """The folders of test projects stand in the build's script and in the checks: the same ones."""

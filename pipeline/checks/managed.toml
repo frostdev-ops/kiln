@@ -25,7 +25,7 @@ why     = "the NuGet packages of the managed projects and their tests"
 [step.managed-check]
 run     = "pipeline/run/managed-check.sh"
 # "*": .NET obeys files in the root (global.json, .editorconfig, Directory.Build.props, nuget.config), so a new one there is seen
-src     = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "*", "!.git*", "!Cargo.*", "!*.md", "!LICENSE", "agent/skills/kiln-modding/references/versions.md", "managed/**", "mods/**",
+src     = ["pipeline/run/dotnet-env.sh", "pipeline/run/dotnet_errors.py", "pipeline/run/unpack.py", "*", "!.git*", "!Cargo.*", "!*.md", "!LICENSE", "agent/skills/kiln-modding/references/versions.md", "managed/**", "mods/**",
            "!managed/**/checks.toml", "!managed/**/*.timing", "!managed/tests/skips.txt",
            "sigdb/types/**", "sigdb/typealias/**", "sigdb/programs/**", "schema/fixtures/**", "schema/registry/ids.lock.json",
            "runtime/locales/en.json", "tools/typegen/*.py", "tools/impact/data/natives.json", "native/core/abi/**",

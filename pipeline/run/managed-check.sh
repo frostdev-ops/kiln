@@ -11,6 +11,12 @@
 set -euo pipefail
 . pipeline/run/dotnet-env.sh
 
+stop() {   # MESSAGE [LOG]
+  echo "managed-check: $1" >&2
+  [[ -z ${PIPE_REPORT:-} ]] || python3 -I pipeline/run/dotnet_errors.py "$@" >"$PIPE_REPORT"
+  exit 1
+}
+
 packages=
 if [[ ${1:-} == packages ]]; then
   packages=1 TMPDIR=$(mktemp -d) PIPE_CORES=$(nproc)
@@ -23,7 +29,7 @@ mkdir -p "$art"
 libraries=()
 while IFS= read -r f; do
   p=("${f%/*}"/*.csproj)
-  [[ ${#p[@]} == 1 && -f ${p[0]} ]] || { echo "managed-check: ${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj" >&2; exit 1; }
+  [[ ${#p[@]} == 1 && -f ${p[0]} ]] || stop "${f%/*} has a PublicAPI.Shipped.txt but not exactly one .csproj"
   libraries+=("${p[0]}")
 done < <(find managed -name PublicAPI.Shipped.txt | LC_ALL=C sort)
 if (($#)); then
@@ -33,8 +39,7 @@ else
     managed/tests/*/*.csproj managed/Kiln.Analyzers/tests/*/*.csproj managed/services/Kiln.DevTools/tests/*.csproj)
   # A test project in any other folder would never run, and nothing would say so.
   other=$(grep -rl --include='*.csproj' 'Include="xunit\.v3"' managed | grep -vxF "$(printf '%s\n' "${projects[@]}")") || true
-  [[ -z $other ]] || { echo "managed-check: no step runs these test projects: move them to managed/tests/<name>/, or name their folder" \
-    "here and in discover in pipeline/checks/managed.toml:"$'\n'"$other" >&2; exit 1; }
+  [[ -z $other ]] || stop "no step runs the test project ${other//$'\n'/, }: move it to managed/tests/<name>/, or name its folder in managed-check.sh and in managed.toml"
 fi
 {
   echo '<Solution>'
@@ -66,13 +71,13 @@ fi
 SECONDS=0
 python3 pipeline/run/unpack.py nuget "$TMPDIR/nuget" "$PIPE_DEP/fetch-check-nuget/nuget.tar"
 # A version that the list does not have is an error: NuGet would take a higher one and only warn, so this would not be the real build.
-dotnet restore "${options[@]}" "-warnaserror:NU1601;NU1602;NU1603;NU1604;NU1608" ||
-  { echo "managed-check: dotnet restore failed. If it misses a package (NU1101, NU1102, NU1603): pipeline/nuget-check.txt says how to add it" >&2; exit 1; }
+dotnet restore "${options[@]}" "-warnaserror:NU1601;NU1602;NU1603;NU1604;NU1608" 2>&1 | tee "$TMPDIR/restore.log" ||
+  stop "dotnet restore failed. If it misses a package (NU1101, NU1102, NU1603): pipeline/nuget-check.txt says how to add it" "$TMPDIR/restore.log"
 echo "restore: ${SECONDS}s"
 
 SECONDS=0
 # One compiler server for all projects. The image switches it off, since it outlives the build: here it is ended.
-UseSharedCompilation=true dotnet build "${options[@]}" --no-restore
+UseSharedCompilation=true dotnet build "${options[@]}" --no-restore 2>&1 | tee "$TMPDIR/build.log" || stop "dotnet build failed" "$TMPDIR/build.log"
 [[ -n ${PIPE_MARK:-} ]] || dotnet build-server shutdown --vbcscompiler   # outside the image the engine ends it, by its name
 echo "build: ${SECONDS}s, ${#projects[@]} projects named, $(find "$art/bin" -mindepth 1 -maxdepth 1 | wc -l) built"
 
@@ -83,7 +88,7 @@ while IFS= read -r f; do
   [[ -f $art/bin/$n/release/${dll:-$n}.dll ]] || absent+=("$f")
 done < <({ printf '%s\n' "${projects[@]}"
            (($#)) || printf '%s\n' managed/Kiln.Testing/Kiln.Testing.csproj managed/services/*/*.csproj; } | LC_ALL=C sort -u)
-((!${#absent[@]})) || { echo "managed-check: not built, though the build is green: ${absent[*]}" >&2; exit 1; }
+((!${#absent[@]})) || stop "not built, though the build is green: ${absent[*]}"
 
 mkdir "$PIPE_OUT/bin"
 for f in "${libraries[@]}"; do
@@ -108,4 +113,4 @@ wide() { sed 's/./\\Q&\\E\\x00/g' <<<"$1"; }
 names=
 for p in "$art/" "$NUGET_PACKAGES/" "$PWD/"; do names+="|\Q$p\E|$(wide "$p")"; done
 bad=$(cd "$PIPE_OUT" && find bin -type f -print0 | LC_ALL=C xargs -0 -P "$PIPE_CORES" -n 100 grep -laP "${names:1}") || true
-[[ -z $bad ]] || { echo "managed-check: these outputs name the folder they were built in:"; head -20 <<<"$bad"; exit 1; } >&2
+[[ -z $bad ]] || stop "these outputs name the folder they were built in: $(head -20 <<<"$bad" | paste -sd' ')"
