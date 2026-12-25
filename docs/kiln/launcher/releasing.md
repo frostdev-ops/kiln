@@ -377,7 +377,8 @@ the container appends only its AppImage library notices, preserving the host's N
 later launcher builds include the appended notices; the initial deb/rpm and runtime zip have the base notices
 (`kiln/THIRD-PARTY-NOTICES.txt` in the runtime). For the AppImage with the complete notices the direct Linux launcher is
 packed again, not compiled again: the notices are a file beside the program (`tools/launcher/build-linux.sh
---bundle-only`; `KILN_LAUNCHER_COMPILE_ONCE=0` compiles it a second time, as before; test:
+--bundle-only`; `KILN_LAUNCHER_COMPILE_ONCE=0` compiles it a second time, as before, and so does a run that has no program
+it can pack; test:
 `python3 -I tools/release/test_launcher_once.py`).
 
 The checks (all run; the script fails at the end if one failed): SHA256SUMS; the updater signatures against the
@@ -515,7 +516,9 @@ the commit's, else a digest of the difference (the release scripts run from the 
 explicitly empty environment values are distinct. The SDK's key adds a digest of `KILN_API_BASELINE`, so replacing a
 baseline at the same path reruns the compatibility gate. The folder's key adds `--out`, the notes' digest, the feed's
 address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
-resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. While a
+resolved before hashing their contents. A stage's own key also has the switches that decide how it makes its files
+(`stage_keys` in release.sh: `KILN_LAUNCHER_COMPILE_ONCE` and the like). `KILN_BUILD_REMOTE*` is not in it: kiln-win1
+builds the same files, and neither is `KILN_GATES_BACKGROUND`, which changes none. While a
 stage runs it has `<stage>.started`; a failure through `die` turns it into
 `<stage>.failed`.
 

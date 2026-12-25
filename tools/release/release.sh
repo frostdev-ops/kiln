@@ -847,6 +847,8 @@ fi
 feed_url=${KILN_FEED_URL:-https://frostdev.io/kiln/downloads/$name/sdk/feed/}
 stage_keys=(--stage-key "sdk:baseline=$baseline_sum" --stage-key "folder:notes=$notes_sum"
             --stage-key "folder:feed=$feed_url" --stage-key "folder:out=$out" --stage-key "folder:site=$site_sum")
+# the switches that decide how a stage makes its files (0: off, anything else is on)
+stage_keys+=(--stage-key "launcher-linux-final:compile_once=$([[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]] || echo 1)")
 order=(cook-tools cli)
 [[ -f $src/gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs ]] && order+=(eml-inspect)
 order+=(runtime launcher-linux)
@@ -1273,8 +1275,10 @@ if stage_run launcher-linux-final; then
 step "launcher: Linux, the AppImage with the complete notices"
 once=(--bundle-only "$lin_program")
 if [[ ${KILN_LAUNCHER_COMPILE_ONCE:-} == 0 ]]; then once=()
-# a build stamped by an older release.sh kept no program, and an older commit's build-linux.sh cannot pack alone
-elif [[ ! -f $lin_program ]] || ! grep -q -- '--bundle-only)' "$src/tools/launcher/build-linux.sh"; then
+# a build stamped by an older release.sh kept no program, a pack that failed may have left Tauri's mark for the kind of
+# package written over (build-linux.sh), and an older commit's build-linux.sh cannot pack alone
+elif [[ ! -f $lin_program ]] || ! grep -aq __TAURI_BUNDLE_TYPE_VAR_UNK "$lin_program" \
+    || ! grep -q -- '--bundle-only)' "$src/tools/launcher/build-linux.sh"; then
   once=()
   note "launcher: no program to pack again: the AppImage's launcher is compiled a second time"
 fi

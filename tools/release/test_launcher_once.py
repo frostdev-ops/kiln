@@ -92,11 +92,11 @@ class ReleaseSh(Scratch):
     """The lines of release.sh that make the AppImage with the complete notices."""
     text = (HERE / "release.sh").read_text(encoding="utf-8")
 
-    def final(self, program=True, **env):
+    def final(self, program="compiled once " + MARK, **env):
         kept = self.root / "work/launcher-program/kiln-launcher"
         if program:
             kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_text("compiled once " + MARK)
+            kept.write_text(program)
         start = self.text.index('once=(--bundle-only "$lin_program")')
         part = self.text[start:self.text.index("\nmade=(", start)]
         script = "\n".join(["set -euo pipefail", "note() { echo \"note: $*\"; }", "quiet() { \"$@\"; }", "linux() { bash \"$@\"; }",
@@ -116,11 +116,12 @@ class ReleaseSh(Scratch):
         self.assertEqual(["build"], self.tauri())
 
     def test_without_a_program_or_with_an_older_commits_script_it_is_compiled_and_said(self):
-        self.assertIn("compiled a second time", self.final(program=False))
+        self.assertIn("compiled a second time", self.final(program=""))
+        self.assertIn("compiled a second time", self.final(program="x __TAURI_BUNDLE_TYPE_VAR_RPM"))
         sh = self.src / "tools/launcher/build-linux.sh"
         sh.write_text(re.sub(r"    --bundle-only\).*\n", "", sh.read_text()))
         self.assertIn("compiled a second time", self.final())
-        self.assertEqual(["build", "build"], self.tauri())
+        self.assertEqual(["build", "build", "build"], self.tauri())
 
     def test_the_program_is_kept_and_stamped_with_the_build_that_made_it(self):
         stage = self.text[self.text.index("if stage_run launcher-linux;"):self.text.index("sdk_pid=\"\"\nsdk_and_vsix()")]
