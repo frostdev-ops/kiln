@@ -12,6 +12,7 @@ import unittest
 from tests.world import API, BANNER, GITHUB, KILN, KINDS, MOD, OLD, OLDER, V, World, module, nexus_tests, put, read, run
 
 last_release = module("last_release", f"{KILN}/pipeline/run/last-release.py")
+publish_git = module("publish_git", f"{KILN}/tools/release/lib/publish_git.py")
 
 
 class AWholeRelease(unittest.TestCase):
@@ -186,6 +187,51 @@ class TheClosingCommit(unittest.TestCase):
     def test_all_three_files(self):
         self.assertEqual(["pipeline/checks/api.toml", "pipeline/checks/last-release.toml", "tools/release/roadmap/roadmap.json"], self.closing(V)[1])
         self.assertIn(f"/downloads/{V}/runtime/kiln-runtime-{V}.zip", self.pins)
+
+    API = "managed/services/Kiln.Things"
+    FORM = "- This copy is the release form for mod API 0.2.79 (`x`): y.\n"
+
+    def shipping(self, later=()):
+        """main as it is after the release that was built with these files, when main got `later` ({path: text}) in the meantime."""
+        with tempfile.TemporaryDirectory(prefix="pipe-test-") as d:
+            def commit(files):
+                for path, text in files.items():
+                    put(f"{d}/{path}", text)
+                run("git", "add", "-A", cwd=d)
+                run("git", "commit", "-q", "--allow-empty", "-m", "x", cwd=d)
+                return run("git", "rev-parse", "HEAD", cwd=d).strip()
+            run("git", "init", "-q", cwd=d)
+            top = commit({f"{self.API}/PublicAPI.Shipped.txt": "#nullable enable\nKiln.B -> int\n[KILNX001]Kiln.D -> int\n",
+                          f"{self.API}/PublicAPI.Unshipped.txt": "#nullable enable\n*REMOVED*[KILNX001]Kiln.D -> int\nKiln.C -> int\nKiln.A -> int\n",
+                          "managed/Kiln.Api/Mods.cs": 'public const string ApiVersion = "0.2.79";\n', "managed/api-history.tsv": "kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Things\tKiln.B -> int\t<=0.2.0-dev.26\t<=0.2.1\n", publish_git.INDEX: f"# Index\n{self.FORM}- Kiln.A 0.2.79\n",
+                          "native/core/abi/services/kiln_x.h": "typedef struct KilnXApi {\n  void (KILN_CALL* go)(void);\n} KilnXApi;\n"})
+            base = commit(dict(later)) if later else top
+            git = publish_git.Git(d, "A <a@example.invalid>", "2026-12-25T00:00:00Z")
+            new = publish_git.ship_api(git, top, base, V)
+            self.assertEqual(new, publish_git.ship_api(git, top, base, V))
+            self.assertEqual(new, publish_git.ship_api(git, top, new, V))   # what is shipped is shipped once
+            self.assertEqual([base, f"api: ship the API of {V}"], run("git", "log", "-1", "--format=%P%n%s", new, cwd=d).splitlines())
+            return {p: run("git", "show", f"{new}:{p}", cwd=d) for p in run("git", "ls-tree", "-r", "--name-only", new, cwd=d).split()}.__getitem__
+
+    def test_the_api_is_shipped_with_the_release(self):
+        at = self.shipping()
+        self.assertEqual("#nullable enable\nKiln.A -> int\nKiln.B -> int\nKiln.C -> int", at(f"{self.API}/PublicAPI.Shipped.txt"))
+        self.assertEqual("#nullable enable", at(f"{self.API}/PublicAPI.Unshipped.txt"))
+        self.assertEqual("# Index\n- Kiln.A 0.2.79", at(publish_git.INDEX))
+        self.assertEqual([f"managed\tKiln.Things\tKiln.A -> int\t{V}\t0.2.79", f"managed\tKiln.Things\tKiln.C -> int\t{V}\t0.2.79",
+                          f"native\tservices/kiln_x.h\tservices/kiln_x.h:KilnXApi:go\t{V}\t0.2.79"], [x for x in at("managed/api-history.tsv").splitlines() if V in x])
+
+    def test_what_main_got_after_the_build_is_in_no_release(self):
+        at = self.shipping({f"{self.API}/PublicAPI.Unshipped.txt": "#nullable enable\n*REMOVED*[KILNX001]Kiln.D -> int\nKiln.C -> int\nKiln.A -> int\nKiln.Later -> int\n",
+                            "managed/Kiln.Api/Mods.cs": 'public const string ApiVersion = "0.2.80";\n', "managed/services/Kiln.New/PublicAPI.Shipped.txt": "#nullable enable\n",
+                            "managed/services/Kiln.New/PublicAPI.Unshipped.txt": "#nullable enable\nKiln.N -> int\n",
+                            "native/core/abi/services/kiln_x.h": "typedef struct KilnXApi {\n  void (KILN_CALL* go)(void);\n  void (KILN_CALL* later)(void);\n} KilnXApi;\n"})
+        self.assertEqual("#nullable enable\nKiln.A -> int\nKiln.B -> int\nKiln.C -> int", at(f"{self.API}/PublicAPI.Shipped.txt"))
+        self.assertEqual("#nullable enable\nKiln.Later -> int", at(f"{self.API}/PublicAPI.Unshipped.txt"))
+        self.assertEqual("#nullable enable\nKiln.N -> int", at("managed/services/Kiln.New/PublicAPI.Unshipped.txt"))
+        ledger = at("managed/api-history.tsv")
+        self.assertFalse([x for x in ("Later", "Kiln.N ", "later", "0.2.80") if x in ledger], ledger)
+        self.assertEqual(3, ledger.count(V))
 
     def test_a_release_that_lacks_a_file_of_the_labs(self):
         r, _ = self.closing(V, lacks="-setup.exe")

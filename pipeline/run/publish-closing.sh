@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The closing commit, made with git's own objects in the local clone: the roadmap says "released", the API checks compare with the package of
-# this release, and the next release's labs with its programs. Always the same commit for the same receipt, so making it again changes nothing.
+# The closing commits, made with git's own objects in the local clone. "api: ship the API of …": what this release's API added is shipped now
+# (api-gate.sh promote). Then the roadmap says "released", the API checks compare with the package of this release, and the next release's labs
+# with its programs. Always the same commit for the same receipt, so making it again changes nothing.
 # publish-main pushes it after "go".
 . pipeline/run/publish-lib.sh
 need kiln.repo kiln.remote kiln.main author

@@ -146,10 +146,11 @@ est_s   = 20
 [step.publish-closing]
 run     = "pipeline/run/publish-closing.sh"
 verify  = "pipeline/run/publish-closing.sh --verify"
-why     = "the closing commit (the roadmap says released, the API and the labs compare with this release), made and not pushed"
+why     = "the closing commits (this release's API is shipped, the roadmap says released, the API and the labs compare with it), made and not pushed"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "pipeline/run/api-baseline.py",
-           "pipeline/run/last-release.py", "tools/release/lib/publish_git.py", "tools/release/roadmap.py", "release:sdk/Kiln.Api.*.nupkg", "release:SHA256SUMS"]
+           "pipeline/run/last-release.py", "tools/release/lib/publish_git.py", "tools/release/lib/apigate.py", "tools/release/lib/apihistory.py",
+           "tools/release/roadmap.py", "release:sdk/Kiln.Api.*.nupkg", "release:SHA256SUMS"]
 private = ["KILN_RELEASE_PRIVATE"]
 out     = ["closing.json"]
 needs   = ["pc"]

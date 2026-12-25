@@ -24,6 +24,9 @@ sys.path.insert(0, f"{HERE}/../../pipe")
 import release  # noqa: E402
 
 ROADMAP, API, LAST = "tools/release/roadmap/roadmap.json", "pipeline/checks/api.toml", "pipeline/checks/last-release.toml"
+SHIPPED, UNSHIPPED, LEDGER, MODS = "PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt", "managed/api-history.tsv", "managed/Kiln.Api/Mods.cs"
+INDEX = "agent/skills/kiln-modding/references/api-index/INDEX.md"
+RELEASE_FORM = re.compile(rb"^- This copy is the release form for mod API .*\n", re.M)  # RELEASE_LINE of tools/docs-site/api_index.py
 
 
 class Fail(Exception):
@@ -104,6 +107,44 @@ def onto(repo, tip, commit, version, made, author):
                       f"merge {commit[:12]} into it by hand in {repo}, push that, then start the same command again")))
 
 
+def ship_api(git, top, base, version):
+    """`base` with this release's API as shipped, by `api-gate.sh promote`: the lines that Unshipped.txt has at `top`, the commit that was built,
+    go into Shipped.txt and into the ledger. A line that main got since then is in no release and stays where it is. The index says for each
+    entry since which mod API it is there, and that is the same before and after: only its line about the release's form goes."""
+    built, files = git.files(top), git.files(base)
+    blob = lambda commit, p: git("cat-file", "blob", f"{commit}:{p}", raw=True)  # noqa: E731
+    record = lambda p, name: p.startswith("managed/") and p.endswith(f"/{name}")  # noqa: E731
+    if LEDGER in files and f"\t{version}\t".encode() in blob(base, LEDGER):
+        return base  # main has it already
+    changes = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for commit, names in ((base, [p for p in files if record(p, SHIPPED) or p == LEDGER]),
+                              (top, [p for p in built if record(p, UNSHIPPED) or p == MODS or p.startswith("native/core/abi/")])):
+            for p in names:
+                os.makedirs(os.path.dirname(f"{tmp}/{p}"), exist_ok=True)
+                with open(f"{tmp}/{p}", "wb") as f:
+                    f.write(blob(commit, p))
+        r = subprocess.run([sys.executable, "-I", f"{HERE}/apigate.py", "--repo", tmp, "promote", "--release", version], capture_output=True, text=True)
+        if r.returncode:
+            raise Fail(f"api-gate.sh promote: {(r.stderr or r.stdout).strip()}")
+        print(r.stdout.strip())
+        for p in files:
+            old = new = None
+            if record(p, SHIPPED) or p == LEDGER:
+                old = blob(base, p)
+                with open(f"{tmp}/{p}", "rb") as f:
+                    new = f.read()
+            elif record(p, UNSHIPPED) and p in built:
+                old, went = blob(base, p), {x.strip() for x in blob(top, p).splitlines()} - {b"", b"#nullable enable"}
+                new = b"".join(x for x in old.splitlines(keepends=True) if x.strip() not in went)
+            elif p == INDEX:
+                old = blob(base, p)
+                new = RELEASE_FORM.sub(b"", old)
+            if new != old:
+                changes[p] = (files[p][0], git("hash-object", "-w", "--stdin", data=new))
+    return git.commit(base, changes, f"api: ship the API of {version}\n")
+
+
 def closing(repo, top, main, version, day, made, author, out, folder):
     git = Git(repo, author, made)
     for c in (top, main):
@@ -113,6 +154,7 @@ def closing(repo, top, main, version, day, made, author, out, folder):
     if not git.holds(main, top):  # others' work landed after the build: it stays, the release is merged into it
         base = merged(git, main, top, f"Merge the release of Kiln {version}\n",
                       ("main moved after the build and does not merge with it by itself", "merge main into the release branch by hand, then prepare again"))
+    base = ship_api(git, top, base, version)
     there = [p for p in (ROADMAP, API, LAST) if p in git.files(base)]
     with tempfile.TemporaryDirectory() as tmp:
         for p in there:
