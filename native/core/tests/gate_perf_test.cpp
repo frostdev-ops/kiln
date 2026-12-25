@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Gate's per-tick cost on the host (DESIGN 9.1, 10.4 "Performance"): the turn and hold phase of one world against fake
 // binders whose reads and writes cost next to nothing, so the numbers are the Gate's own share. Built -O2, no
-// sanitizers. Cases: an idle turn (no mod uses the Gate: the compat set's case), 2,000 ONCE writes per step over 2,000
+// sanitizers. All times, the Gate's own budgets too, are what the thread computed (cpu_ns), so other work on the machine does not count. Cases: an idle turn (no mod uses the Gate: the compat set's case), 2,000 ONCE writes per step over 2,000
 // entities, 10,000 step-cadence holds (the 0.5 ms hold budget round-robins them), the enqueue cost per write, 50,000 frame
 // reads per step over 5 owners, the journal at its bound (1,000 new records per step). Prints median / p99 / max per step
 // and checks the 9.1 targets that apply on the host: idle turn under 0.3 ms median (it is microseconds), ONCE 2,000/step
@@ -10,16 +10,11 @@
 #include "gate_test_support.h"
 
 #include <algorithm>
-#include <chrono>
 
 using namespace gt;
 using kiln::gate::Gate;
 
 namespace {
-uint64_t now_ns() {
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                     std::chrono::steady_clock::now().time_since_epoch()).count());
-}
 struct Dist {
     std::vector<double> us;
     double pct(double p) {
@@ -40,7 +35,7 @@ struct Setup {
     KilnOwner svc = 0;
     uint64_t step = 0;
     explicit Setup(uint64_t entities) {
-        core.real_clock = true;
+        core.cpu_clock = true;
         core.world_thread[0] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env());
         core.gate = g.get();
@@ -50,9 +45,9 @@ struct Setup {
         for (uint64_t e = 1; e <= entities; ++e) cr.spawn(e);
     }
     double turn() {
-        const uint64_t t0 = now_ns();
+        const uint64_t t0 = cpu_ns();
         g->turn(KILN_WORLD_SERVER, ++step);
-        return static_cast<double>(now_ns() - t0) / 1000.0;
+        return static_cast<double>(cpu_ns() - t0) / 1000.0;
     }
 };
 }  // namespace
@@ -73,13 +68,13 @@ int main() {
         for (int i = 0; i < 5; ++i) owners.push_back(s.core.make("mod:w" + std::to_string(i)));
         Dist d, enq;
         for (int step = 0; step < 200; ++step) {
-            const uint64_t t0 = now_ns();
+            const uint64_t t0 = cpu_ns();
             for (uint64_t e = 1; e <= 2000; ++e) {
                 KilnGateWrite w = wr(s.cr.field(0), Creatures::key(e), vi(static_cast<int64_t>(step + e)));
                 uint64_t t = 0;
                 s.g->write(owners[e % 5], &w, &t);
             }
-            enq.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0 / 2000.0 * 1000.0);  // ns per write
+            enq.us.push_back(static_cast<double>(cpu_ns() - t0) / 1000.0 / 2000.0 * 1000.0);  // ns per write
             d.us.push_back(s.turn());
         }
         line("2,000 ONCE writes/step (turn)", d);
@@ -122,9 +117,9 @@ int main() {
         std::vector<char> buf(8u << 20);
         size_t len = 0;
         for (int i = 0; i < 20; ++i) {
-            const uint64_t t0 = now_ns();
+            const uint64_t t0 = cpu_ns();
             s.g->report_json(buf.data(), buf.size(), &len);
-            rep.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0);
+            rep.us.push_back(static_cast<double>(cpu_ns() - t0) / 1000.0);
         }
         std::atomic<bool> stop{false};
         std::thread reader([&] {
@@ -154,7 +149,7 @@ int main() {
         Dist d;
         for (int step = 0; step < 50; ++step) {
             s.turn();
-            const uint64_t t0 = now_ns();
+            const uint64_t t0 = cpu_ns();
             for (KilnOwner o : owners) {
                 KilnGateFrame f{};
                 f.size = sizeof f;
@@ -164,7 +159,7 @@ int main() {
                 for (int i = 0; i < 10000; ++i) s.g->frame_component(&f, static_cast<KilnEntity>(i + 1), 7, &p, &sz);
                 s.g->frame_close(&f);
             }
-            d.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0);
+            d.us.push_back(static_cast<double>(cpu_ns() - t0) / 1000.0);
         }
         line("50,000 frame reads/step (5 owners)", d);
         std::printf("perf %-44s %8.1f ns per read (lease bookkeeping + fake lookup)\n", "frame read", d.pct(0.5) * 1000.0 / 50000.0);

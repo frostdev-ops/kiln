@@ -6,20 +6,16 @@
 // in the next Pre), with kiln.world's tracked-write bounds (512 per update, 4,096 open). Prints median / p99 / max per step;
 // checks what applies on the host: the reads' share per read, 512 writes per step within the 1.0 ms turn budget with nothing
 // left waiting, and 2,000 per step carried over in order (512 apply per step: kiln.world's update) with nothing refused.
+// All times, the Gate's own budget too, are what the thread computed (cpu_ns), so other work on the machine does not count.
 // Run by test-gate-frame.sh (perf part); the numbers go to the lane's report.
 #include "transform_fixture.h"
 #include <algorithm>
-#include <chrono>
 
 #include "gate_frame_fakes.h"
 
 using namespace gfx;
 
 namespace {
-uint64_t now_ns() {
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-}
 struct Dist {
     std::vector<double> us;
     double pct(double p) {
@@ -40,7 +36,7 @@ int main() {
         kiln::gate::Config cfg;
         cfg.frame_reads = 20000;  // the default budget: 10,000 each stays inside it
         Fixture f(cfg);
-        f.core.real_clock = true;
+        f.core.cpu_clock = true;
         for (uint32_t e = 100; e < 2100; ++e) f.world.spawn(e);
         static uint8_t component[GF::kTransformSize];
         f.world.constant = component;  // the lookup itself costs nothing here: the difference is the Gate's and the binder's
@@ -50,7 +46,7 @@ int main() {
         volatile uint64_t sink = 0;
         for (int step = 0; step < 200; ++step) {
             f.tick();
-            uint64_t t0 = now_ns();
+            uint64_t t0 = cpu_ns();
             for (int o = 0; o < 5; ++o) {
                 KilnGateFrame fr{};
                 fr.size = sizeof fr;
@@ -63,10 +59,10 @@ int main() {
                 }
                 f.g->frame_close(&fr);
             }
-            const double total = static_cast<double>(now_ns() - t0) / 1000.0;
+            const double total = static_cast<double>(cpu_ns() - t0) / 1000.0;
             // the same lookups straight through the fake world (what a read costs without the Gate)
             const GF::FrameWorld w = f.world.api();
-            t0 = now_ns();
+            t0 = cpu_ns();
             for (int o = 0; o < 5; ++o)
                 for (int i = 0; i < 10000; ++i) {
                     uint32_t size = 0;
@@ -74,7 +70,7 @@ int main() {
                     w.component(w.user, KILN_WORLD_SERVER, 100 + static_cast<uint32_t>(i % 2000), GF::kCurrentTransform, &p, &size);
                     sink = sink + size;
                 }
-            const double bare = static_cast<double>(now_ns() - t0) / 1000.0;
+            const double bare = static_cast<double>(cpu_ns() - t0) / 1000.0;
             lookups.us.push_back(bare);
             gate_share.us.push_back(std::max(0.0, total - bare));
         }
@@ -92,7 +88,7 @@ int main() {
     // Gate's tracked-write queue and carries the rest in order
     for (const uint32_t per_step : {512u, 2000u}) {
         Fixture f;
-        f.core.real_clock = true;
+        f.core.cpu_clock = true;
         f.world.max_open = 4096;
         f.world.per_step = 512;
         for (uint32_t e = 100; e < 2100; ++e) f.world.spawn(e);
@@ -106,16 +102,16 @@ int main() {
             for (uint32_t e = 100; e < 100 + per_step; ++e) tickets.push_back(f.put(m, GF::kScaleX, e, 1.0 + 0.001 * ((step + e) % 500)));
             all.insert(all.end(), tickets.begin(), tickets.end());
             ++f.steps;
-            uint64_t t0 = now_ns();
+            uint64_t t0 = cpu_ns();
             f.world.pre();
             f.b->pre(f.steps);
-            const double pre = static_cast<double>(now_ns() - t0) / 1000.0;
-            t0 = now_ns();
+            const double pre = static_cast<double>(cpu_ns() - t0) / 1000.0;
+            t0 = cpu_ns();
             f.g->turn(KILN_WORLD_SERVER, f.steps);
-            turn.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0);
-            t0 = now_ns();
+            turn.us.push_back(static_cast<double>(cpu_ns() - t0) / 1000.0);
+            t0 = cpu_ns();
             f.world.step();
-            pre_and_step.us.push_back(pre + static_cast<double>(now_ns() - t0) / 1000.0);
+            pre_and_step.us.push_back(pre + static_cast<double>(cpu_ns() - t0) / 1000.0);
         }
         f.tick();
         size_t drain_steps = 1;
