@@ -77,7 +77,7 @@
 #include "rules_store.h"
 #include "tool_tuning.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 128 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 136 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
               offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72 &&
               offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88 &&
@@ -85,7 +85,8 @@ static_assert(sizeof(KilnRulesPlayer) == 128 && offsetof(KilnRulesPlayer, player
               offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
               offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
               offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120 &&
-              offsetof(KilnRulesPlayer, glide_pull_up) == 124);
+              offsetof(KilnRulesPlayer, glide_pull_up) == 124 && offsetof(KilnRulesPlayer, glide_turn) == 128 &&
+              offsetof(KilnRulesPlayer, glide_options) == 132);
 static_assert(sizeof(KilnRulesStatus) == 288 && offsetof(KilnRulesStatus, hooks2) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
 static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
@@ -113,7 +114,7 @@ void logf(int level, const char* fmt, ...) {
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast,
-                                   0, 0.0f, 0, 0.0f, 0.0f, 0.0f, 0.0f};
+                                   0, 0.0f, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -139,6 +140,8 @@ std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_air_slots{0};  // AIR_JUMPS or air_jump_speed: exact live count (air.cpp's hooks come and go with it)
 std::atomic<uint32_t> g_updraft_slots{0};  // UPDRAFTS: the same (updraft.cpp)
 std::atomic<uint32_t> g_roll_slots{0};     // NO_LANDING_ROLL: the same (roll.cpp)
+std::atomic<uint32_t> g_turn_slots{0};     // a steered glider's turn factor other than 1: the same (glide_input.cpp)
+std::atomic<uint32_t> g_dive_slots{0};     // GLIDE_DIVE_ON_HELD: the same (glide_input.cpp)
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
 // Exact live counts + lock-free active bitmask for lazy hook subscription and line-1 callback gating.
@@ -159,6 +162,13 @@ std::atomic<uint32_t> g_fly_slots{0}, g_zone_slots{0}, g_glide_sink_slots{0}, g_
     g_glide_step_slots{0}, g_shroud_slots{0}, g_costs_slots{0}, g_dig_slots{0};
 std::mutex g_rule_sync_mu;
 std::atomic<void (*)()> g_on_local_rules_changed{nullptr};
+
+bool wants_glide_turn(const KilnRulesPlayer& p) {
+    return (p.flags & KILN_RULES_GLIDE_STEER) && p.glide_turn > 0.0f && p.glide_turn != 1.0f;
+}
+bool wants_glide_dive(const KilnRulesPlayer& p) {
+    return (p.flags & KILN_RULES_GLIDE_STEER) && (p.glide_options & KILN_RULES_GLIDE_DIVE_ON_HELD);
+}
 
 uint32_t rule_kinds_of(const KilnRulesPlayer& p) {
     uint32_t k = 0;
@@ -235,6 +245,8 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, glide_dive_thrust) + sizeof(float)) out->glide_dive_thrust = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, glide_dive_max) + sizeof(float)) out->glide_dive_max = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, glide_pull_up) + sizeof(float)) out->glide_pull_up = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, glide_turn) + sizeof(float)) out->glide_turn = 0.0f;
+    if (r->size < offsetof(KilnRulesPlayer, glide_options) + sizeof(uint32_t)) out->glide_options = 0;
     // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
     out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
@@ -263,6 +275,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
     d.glide_dive_thrust = std::min(clean(d.glide_dive_thrust, 0.0f), max_accel);
     d.glide_dive_max = std::min(clean(d.glide_dive_max, 0.0f), max_speed);
     d.glide_pull_up = clean(d.glide_pull_up, 0.0f);
+    d.glide_turn = clean(d.glide_turn, 0.0f);
+    d.glide_options &= KILN_RULES_GLIDE_DIVE_ON_HELD;
     d.glide_steer_limit = std::min(clean(d.glide_steer_limit, 0.0f), kiln_glide::kMaxSteerLimit);
     d.player_compass_distance = clean(d.player_compass_distance, 0.0f);
     d.player_nameplate_distance = clean(d.player_nameplate_distance, 0.0f);
@@ -298,6 +312,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         const bool was_updraft = (s.value.flags & KILN_RULES_UPDRAFTS) != 0, now_updraft = (d.flags & KILN_RULES_UPDRAFTS) != 0;
         const bool was_roll = (s.value.flags & KILN_RULES_NO_LANDING_ROLL) != 0;
         const bool now_roll = (d.flags & KILN_RULES_NO_LANDING_ROLL) != 0;
+        const bool was_turn = wants_glide_turn(s.value), now_turn = wants_glide_turn(d);
+        const bool was_dive = wants_glide_dive(s.value), now_dive = wants_glide_dive(d);
         const bool was_tune = kiln_tool_tuning::any_radius(s.value), now_tune = kiln_tool_tuning::any_radius(d);
         const uint32_t was_k = rule_kinds_of(s.value);
         const uint32_t now_k = rule_kinds_of(d);
@@ -321,6 +337,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (now_air && !was_air) g_air_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_updraft && !was_updraft) g_updraft_slots.fetch_add(1, std::memory_order_relaxed);
         if (now_roll && !was_roll) g_roll_slots.fetch_add(1, std::memory_order_relaxed);
+        if (now_turn && !was_turn) g_turn_slots.fetch_add(1, std::memory_order_relaxed);
+        if (now_dive && !was_dive) g_dive_slots.fetch_add(1, std::memory_order_relaxed);
         inc_kind(kRuleFly, g_fly_slots);
         inc_kind(kRuleZone, g_zone_slots);
         inc_kind(kRuleGlideSink, g_glide_sink_slots);
@@ -340,6 +358,8 @@ bool store_slot(Slot& s, const KilnRulesPlayer* r) {
         if (was_air && !now_air) g_air_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_updraft && !now_updraft) g_updraft_slots.fetch_sub(1, std::memory_order_relaxed);
         if (was_roll && !now_roll) g_roll_slots.fetch_sub(1, std::memory_order_relaxed);
+        if (was_turn && !now_turn) g_turn_slots.fetch_sub(1, std::memory_order_relaxed);
+        if (was_dive && !now_dive) g_dive_slots.fetch_sub(1, std::memory_order_relaxed);
         dec_kind(kRuleFly, g_fly_slots);
         dec_kind(kRuleZone, g_zone_slots);
         dec_kind(kRuleGlideSink, g_glide_sink_slots);
@@ -550,6 +570,7 @@ struct Layout {
     int64_t grav_actor = 0;  // gravity_apply_velocity_actor: the Actor slot, rbp + (int8)
     int64_t input_camera_rot = -1;  // PlayerInput: the camera's orientation (fromClient.camera), the plane's fallback pitch
     int64_t input_stick = -1;       // PlayerInput: fromClient.movementStick (float2, y forward), for the plane's pitch
+    int64_t move_z = -1;            // ActorInput: the forward axis of the move the control program made of that stick
     int64_t tx_operator = 0;                // InventoryTx: the acting entity
     int64_t arg_offset = 0, arg_base = 0, arg_stride = 0;
     int64_t programs_table = 0, programs_stride = 0, programs_count = 0;
@@ -837,7 +858,11 @@ void glide_post(uint8_t* it, const GlidePre& g) {
                 st.view[0] = st.view[1] = st.view[2] = 0.0f;
         }
         if (L.input_stick >= 0) {
-            std::memcpy(st.stick, g.input + L.input_stick, sizeof st.stick);
+            float pressed[2], move = 0.0f;
+            std::memcpy(pressed, g.input + L.input_stick, sizeof pressed);
+            const bool moved = ai && L.move_z >= 0;
+            if (moved) std::memcpy(&move, ai + L.move_z, sizeof move);
+            kiln_glide::plane_stick(pressed, moved ? &move : nullptr, st.stick);
             st.has_stick = true;
         }
         pr.lift = s.glide_lift;
@@ -1776,6 +1801,16 @@ void place_roll() {
     }
 }
 
+// GlideSteer's turn factor and held-forward dive (glide_input.cpp), the same way
+void place_glide_input() {
+    if (kiln_rules_glide_input::tick() < 0) {
+        g_hooks2 &= ~kiln_rules_glide_input::lost();
+        std::lock_guard lock(g_detail_mu);
+        g_detail = g_detail == "every hook installed" ? "off on this build: the glider's turn or held dive (hook failed)"
+                                                      : g_detail + ", the glider's turn or held dive (hook failed)";
+    }
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     if (kiln_rules_steer::tick() < 0) {
         g_hooks &= ~KILN_RULES_HOOK_GLIDE_STEER;
@@ -1787,6 +1822,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     place_air();
     place_updraft();
     place_roll();
+    place_glide_input();
     kiln_rules_flight::refresh();
     kiln_rules_noclip::tick();
     resolve_build_programs();
@@ -1802,6 +1838,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         place_air();
         place_updraft();
         place_roll();
+        place_glide_input();
     }
 }
 
@@ -1911,6 +1948,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         kiln_rules_air::world_started();
         kiln_rules_updraft::world_started();
         kiln_rules_roll::world_started();
+        kiln_rules_glide_input::world_started();
     }
     if (ev->kind == KILN_WORLD_CLIENT && (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING))
         kiln_rules_creative::reset_map();
@@ -2137,7 +2175,7 @@ void fill_status(KilnRulesStatus* out) {
     out->digs_scaled = S.digs.load();
     out->faults = S.faults.load() + kiln_rules_steer::faults() + kiln_rules_cursor::faults() + kiln_rules_falls::faults() +
                   kiln_rules_tuning::faults() + kiln_rules_air::faults() + kiln_rules_updraft::faults() +
-                  kiln_rules_roll::faults();
+                  kiln_rules_roll::faults() + kiln_rules_glide_input::faults();
     out->zone_forced = S.zone.load();
     out->shroud_held = S.shroud.load();
     out->glide_changed = S.glide.load();
@@ -2415,6 +2453,7 @@ void install() {
         }
         // the movement stick for the plane's pitch (S up, W down): optional (without it the camera's pitch, as before)
         if (feat("rules.glide_stick") && cst("rules/input.stick", &L.input_stick)) {
+            if (!cst("rules/rot.move_z", &L.move_z)) L.move_z = -1;  // a held-back stick still pitches without it
             LOGI("gliding: a boosted glider pitches with the movement stick (PlayerInput +0x%llx; S climbs, W dives)",
                  static_cast<unsigned long long>(L.input_stick));
         } else {
@@ -2459,6 +2498,11 @@ void install() {
         std::string roll_off;
         g_hooks2 |= kiln_rules_roll::install(g_api, g_owner, roll_off);
         if (!roll_off.empty()) note(roll_off.c_str());
+    }
+    {  // since 1.0: GlideSteer's turn factor and dive on a held forward stick, each placed while a rule set asks
+        std::string input_off;
+        g_hooks2 |= kiln_rules_glide_input::install(g_api, g_owner, input_off);
+        if (!input_off.empty()) note(input_off.c_str());
     }
     {
         std::string view_off;
@@ -2647,6 +2691,8 @@ bool any_fall_speed() { return g_fall_slots.load(std::memory_order_relaxed) != 0
 bool any_air() { return g_air_slots.load(std::memory_order_relaxed) != 0; }
 bool any_updraft() { return g_updraft_slots.load(std::memory_order_relaxed) != 0; }
 bool any_landing_roll() { return g_roll_slots.load(std::memory_order_relaxed) != 0; }
+bool any_glide_turn() { return g_turn_slots.load(std::memory_order_relaxed) != 0; }
+bool any_glide_dive() { return g_dive_slots.load(std::memory_order_relaxed) != 0; }
 bool fall_gravity_armed() { return g_grav_armed.load(std::memory_order_acquire); }
 bool any_tool_radius() { return g_tune_slots.load(std::memory_order_relaxed) != 0; }
 void set_local_rules_hook(void (*fn)()) { g_on_local_rules_changed.store(fn, std::memory_order_release); }

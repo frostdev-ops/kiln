@@ -89,7 +89,7 @@ Every member is optional (null: no opinion).
 | `UnlimitedGliding` | switch | gliding costs no stamina, so the glider is never forced down for lack of it | server + client |
 | `GlideSink` | multiplier | how fast the glider sinks (0 = holds altitude unless it points down) | server + client |
 | `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding"). Since 1.0 `MinSpeed`, `DiveThrust` and `DiveMaxSpeed` (all 0; "A lowest speed, and more speed in a dive"). `MaxStrength` (since 0.2.0-dev.32.17): in the server's creative preset only, the highest boost strength its players may pick (1-50; left out = 50; see "Glider boost strength") | server + client |
-| `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Since 1.0 `PullUpFactor` (x the pull-up rate, 1). Only for a player whose game confirms it steers too; others glide as before | server + client |
+| `GlideSteer` | `GlideSteerRule` | the glider's own nose follows the movement keys: S raises it (up to `MaxClimbAngle` degrees above level, 85; 0 = level at most), a centred stick holds the pitch, W dives as in the game. Since 1.0 `PullUpFactor` (x the pull-up rate, 1), `TurnFactor` (x the turn rate; unset = 1) and `DiveOnHeldForward` (a Forward held through the take-off dives at once). Only for a player whose game confirms it steers too; others glide as before | server + client |
 | `NoGlider` | switch | the glider cannot be opened: the game's own "may the glider open" check answers no each step (one already open ends as in the game). The server's answer holds for every game; a game with Kiln's hook also keeps it closed on the player's screen (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `FallSpeed` | multiplier | how fast the character falls outside a glide: the falling gravity and the top falling speed both scaled (0.5 floats down at half speed, 0 does not fall, at most 10); a jump still rises as before. Only for a player whose game confirmed the hook (see "No glider, fall speed"). Since 0.2.0-dev.32.12 | server + client |
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
@@ -114,7 +114,8 @@ Every member is optional (null: no opinion).
 - `GlideBoost` takes the most generous of each value (the server's `maxGlideSpeed` holds `MaxSpeed`, `Climb`, `MinSpeed` and `DiveMaxSpeed`; a
   Creative player's boost strength then multiplies the boost, and a `maxGlideSpeed` the server set itself holds the
   result too, see "Glider boost strength");
-- `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it) and the largest `PullUpFactor`;
+- `GlideSteer` takes the largest `MaxClimbAngle` (the server's `maxGlideSteerAngle` holds it), the largest `PullUpFactor`, the
+  largest `TurnFactor` any set names (a set that names none says nothing), and `DiveOnHeldForward` if any set asks;
 - `AirJumps`, `AirJumpSpeed` and `UpdraftsPerFlight` take the largest of each (a set that says 0 jumps or 0 updrafts loses to one
   that says 2; a speed of 0 says nothing);
 - `CharacterFlight`: an explicit `Off` wins, then the widest mode;
@@ -847,6 +848,8 @@ climbs or dives):
   (`PlayerInput.fromClient.movementStick`, sigdb feature `rules.glide_stick`) and simulation step time (capped at 0.25 s).
   The climb and 60-degree caps and the return to the game's glide take priority over that pitch rate. An updraft can
   nudge the pitch up; after it ends, the stick brings the path back toward its target.
+- While a mod holds this player's movement (`PlayerActions.Movement`, player-state.md) S and W do nothing here either:
+  the stick counts as centred.
 - On a game build where the movement stick is not found, the camera's pitch is used as before (a view within about
   5 degrees of level is level flight), and the log says so once at startup.
 - Along the path the speed changes by gravity's share (-9.81 m/s² x sin pitch): climbing costs speed and diving gives it.
@@ -968,19 +971,32 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   T1 to T4), in proportion for an analog stick, up to `MaxClimbAngle` (85 by default; never straight up). A nose above a
   lowered limit comes back to it at the same rate.
 - **`PullUpFactor`** (since 1.0; default 1) multiplies that rate while S raises the nose: 2 pulls up twice as fast,
-  0.5 half as fast. Only the pull-up. Turning, the dive and letting go stay the game's. The server's world and the
+  0.5 half as fast. Only the pull-up. The dive and letting go stay the game's. The server's world and the
   player's prediction use the same number; a player whose Kiln is older (33.x) steers at the game's rate. Not seen in a
   running game yet.
+- **`TurnFactor`** (since 1.0; unset or 1: the game's) multiplies how fast this player's glider turns: 2 twice as fast,
+  0.5 half as fast, the stick's proportion unchanged. The glider item, which every player shares, is not touched; only
+  this player's turn step is (`rules.glide_turn`). No upper limit; past 10 the rules are accepted with a warning, and
+  the glider turns faster than a stick can follow. It applies in both stick modes. A player whose game has not confirmed
+  the hook turns as the game does, on both sides. Not seen in a running game yet.
+- **`DiveOnHeldForward`** (since 1.0; false): the game ignores a Forward that is held from before the glider opens,
+  until the player lets go and presses again, so a running take-off does not dive. True: it dives as soon as the glider
+  is open (`rules.glide_dive`). Kiln sets what the game itself sets when the stick is let go, nothing else; the dive
+  that follows is the game's. A player whose game has not confirmed the hook keeps the game's way, on both sides. Not
+  seen in a running game yet.
 - Letting go (a stick within 0.1 of centre) **holds** the pitch: the game's own step back toward 5 degrees nose down is
   dropped while the nose is above it; any other correction of the game stands.
 - **W** is the game's own: back through level into its dive (at most 80 degrees down). From a climb an analog stick
   lowers the nose in proportion, as S raises it (the game would take its full rate for any forward stick there); a
   keyboard's W is exactly the game's. A W held from before the glider opened is ignored until released once, as in the
-  game.
+  game (`DiveOnHeldForward` changes that).
 - Input mode 1 (the game's pitch-to-an-angle stick mode) keeps the game's step, and the whole glide is then as without
   `GlideSteer` (`GlideBoost`'s plane path, sink 0's altitude hold), in the server's world and the player's prediction
   alike (both read the same replicated mode byte). A glider whose `pitchAngleSpeed` another mod set to 0 or less (SF
   Unlimited Flight does that while it steers) keeps the game's step too: that mod steers, Kiln does not as well.
+- There are no loops: the game's pitch measure folds over at straight up, and steering past it has not been worked out.
+- `TurnFactor` and `DiveOnHeldForward` each have a hook of their own (docs/re/rules.md 7.7), in only while some rule set
+  asks for that value; `Rules.Status().Hooks.GlideTurn` and `.GlideDive` say whether this build has them.
 - The hook itself goes into `actor_rotation` only when a rule set first asks for `GlideSteer` (Kiln's Creative Mode
   glider included), on the tick after the first world (0.2.0-dev.30.1; before, at boot). Until then the code stays the
   game's, so another loader that reads it can patch the same function: ShroudForge 1.8.1's `runtime.patch.glider_pitch`

@@ -562,6 +562,8 @@ public sealed record PlayerRules
     // log, never a refusal
     internal IEnumerable<string> Warnings()
     {
+        if (GlideSteer is { TurnFactor: { } turn } && turn > GlideSteerRule.FastTurn && double.IsFinite(turn))
+            yield return $"glideSteer.turnFactor: x{turn} turns far faster than a stick can follow";
         if (AirJumpSpeed is > AirJumpSpeedNoted)
             yield return $"airJumpSpeed: {AirJumpSpeed} m/s is taken as asked; a character thrown up that fast can leave the world";
         if (GlideBoost is not { } g) yield break;
@@ -633,6 +635,8 @@ public sealed record PlayerRules
             p.Add($"glideSteer.maxClimbAngle: {st.MaxClimbAngle} is not 0..{GlideSteerRule.AngleLimit} degrees");
         if (GlideSteer is { } sp && !(double.IsFinite(sp.PullUpFactor) && sp.PullUpFactor > 0))
             p.Add($"glideSteer.pullUpFactor: {sp.PullUpFactor} is not a factor (more than 0)");
+        if (GlideSteer is { TurnFactor: { } tf } && !(double.IsFinite(tf) && tf > 0))
+            p.Add($"glideSteer.turnFactor: {tf} is not a factor (more than 0)");
         if (Water is { } w && (double.IsNaN(w.ChargesPerSecond) || w.ChargesPerSecond <= 0))
             p.Add($"water.chargesPerSecond: {w.ChargesPerSecond} must be more than 0 (Infinity keeps the containers full)");
         return p;
@@ -796,21 +800,41 @@ public sealed record GlideSteerRule
     /// folds over.</summary>
     public const double AngleLimit = 85;
 
+    // past this a turn factor is warned about: nothing is held back
+    internal const double FastTurn = 10;
+
     /// <summary>How far above level the nose may rise, degrees (0..85; default 85; 0 = up to level flight). The game's
     /// own glider never goes above 5 degrees nose down.</summary>
     public double MaxClimbAngle { get; init; } = AngleLimit;
 
     /// <summary>x the game's pitch rate while S raises the nose (default 1: the game's, 85 to 70 degrees a second for T1
-    /// to T4; 2 pulls up twice as fast). Only the pull-up: turning, diving and letting go are the game's. More than 0, no
+    /// to T4; 2 pulls up twice as fast). Only the pull-up (turning has <see cref="TurnFactor"/>): diving and letting go are the game's. More than 0, no
     /// upper limit. Among rule sets the largest wins. Since 1.0.</summary>
     public double PullUpFactor { get; init; } = 1;
+
+    /// <summary>x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns
+    /// twice as fast, 0.5 half as fast). Only this player's glider: the item every player shares is not changed. More than
+    /// 0, no upper limit (past 10 the rules are accepted with a warning). Among rule sets the
+    /// largest that is set wins. It has its own hook (<see cref="RulesStatus.GlideTurn"/>): without it, and for a player
+    /// whose game has not confirmed it, the glider turns as in the game. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? TurnFactor { get; init; }
+
+    /// <summary>Whether Forward that is already held when the glider opens makes it dive. The game ignores a Forward held
+    /// through the takeoff until the player lets go and presses again (false, the default: as in the game). True: the
+    /// glider dives as soon as it is open. Among rule sets true wins. It has its own hook
+    /// (<see cref="RulesStatus.GlideDive"/>), and is held back as <see cref="TurnFactor"/> is. Since 1.0.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DiveOnHeldForward { get; init; }
 
     /// <summary>The default steering: every value at its default.</summary>
     public static GlideSteerRule Default { get; } = new();
 
     /// <summary>The steering as text, for logs.</summary>
     public override string ToString() => $"S raises the nose up to {MaxClimbAngle:0.#}°, centred holds, W dives" +
-        (PullUpFactor != 1 ? $", pulls up x{PullUpFactor:0.##}" : "");
+        (PullUpFactor != 1 ? $", pulls up x{PullUpFactor:0.##}" : "") +
+        (TurnFactor is { } turn && turn != 1 ? $", turns x{turn:0.##}" : "") +
+        (DiveOnHeldForward ? ", a held forward dives" : "");
 }
 
 /// <summary>A player's rules after every rule set that applies was combined, and the server's limits held.</summary>
@@ -1037,7 +1061,9 @@ public sealed record EffectiveRules
         Updrafts: UpdraftsPerFlight is { } lifts ? Math.Max(lifts, 0) : 0,
         GlideMinSpeed: Single(GlideBoost?.MinSpeed ?? 0), GlideDiveThrust: Single(GlideBoost?.DiveThrust ?? 0),
         GlideDiveMax: Single(GlideBoost?.DiveMaxSpeed ?? 0),
-        GlidePullUp: GlideSteer is { } turn && turn.PullUpFactor != 1 ? Single(turn.PullUpFactor) : 0f);
+        GlidePullUp: GlideSteer is { } turn && turn.PullUpFactor != 1 ? Single(turn.PullUpFactor) : 0f,
+        GlideTurn: GlideSteer?.TurnFactor is { } factor ? Single(factor) : 0f,  // a set 1 is a value: it beats a native mod's 0.5
+        GlideOptions: GlideSteer is { DiveOnHeldForward: true } ? RulesNative.GlideDiveOnHeld : 0u);
 
     // A speed or factor as kiln.rules takes it: one past the float range is the largest float (no upper limit), never Infinity,
     // which kiln.rules reads as no value (a factor of 1, a boost of 0).
@@ -1404,9 +1430,15 @@ internal static class RulesMath
             if (r is null) continue;
             var a = double.IsNaN(r.MaxClimbAngle) ? 0 : Math.Clamp(r.MaxClimbAngle, 0, GlideSteerRule.AngleLimit);
             var up = double.IsFinite(r.PullUpFactor) && r.PullUpFactor > 0 ? r.PullUpFactor : 1;
+            double? turn = r.TurnFactor is { } t && double.IsFinite(t) && t > 0 ? t : null;
             best = best is null
-                ? new GlideSteerRule { MaxClimbAngle = a, PullUpFactor = up }
-                : new GlideSteerRule { MaxClimbAngle = Math.Max(best.MaxClimbAngle, a), PullUpFactor = Math.Max(best.PullUpFactor, up) };
+                ? new GlideSteerRule { MaxClimbAngle = a, PullUpFactor = up, TurnFactor = turn, DiveOnHeldForward = r.DiveOnHeldForward }
+                : new GlideSteerRule
+                {
+                    MaxClimbAngle = Math.Max(best.MaxClimbAngle, a), PullUpFactor = Math.Max(best.PullUpFactor, up),
+                    TurnFactor = new[] { best.TurnFactor, turn }.Max(),  // the largest one set; null when none is
+                    DiveOnHeldForward = best.DiveOnHeldForward || r.DiveOnHeldForward,
+                };
         }
         return best;
     }

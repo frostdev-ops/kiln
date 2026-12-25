@@ -654,6 +654,20 @@ int main() {
         check(same, "shape: the server and the player's prediction fly the same path, step for step");
         check(top > 80 && top <= 100.01f, "shape: a diveMaxSpeed over the plane's dive top is reached and held");
     }
+    {
+        // a mod's Movement hold and a boosted glider that is not steered
+        const float pressed[2] = {0.5f, 1.0f};
+        const float held = 0.0f, moving = 1.0f;
+        auto forward = [&](const float* move_z) {
+            float out[2] = {};
+            plane_stick(pressed, move_z, out);
+            return out[0] == 0.5f ? out[1] : -100.0f;
+        };
+        check(forward(&moving) == 1.0f, "hold: not held, the plane pitches by the stick as pressed");
+        check(forward(&held) == 0.0f, "hold: movement held, the plane's stick is centred");
+        check(forward(&moving) == 1.0f, "hold: the hold ends, the stick steers the plane again");
+        check(forward(nullptr) == 1.0f, "hold: a build without the move's offset, the stick as pressed, as before");
+    }
     std::printf("glide math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;
 }

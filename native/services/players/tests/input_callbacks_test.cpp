@@ -397,7 +397,19 @@ void consumers() {
     assert(holds::release(22, both) == KILN_ERR_INVALID_ARGUMENT);
     assert(holds::release(11, both) == KILN_OK && holds::release(11, both) == KILN_OK);
     frame(all, Sprint | Other, true, false);
+    // kiln.rules' NoGlider hooks the same instruction (playerHolds/GliderHint is rules/GliderAllowed). Both only ever
+    // turn cl, the game's "may open the glider", into "no": either order gives the same answer, and when one of the two
+    // ends the other's "no" stands (falls_hook_test.cpp has the NoGlider side).
+    auto glider = [&](uintptr_t rcx) {
+        KilnRegisters r{};
+        r.rbx = addr(&job);
+        r.rcx = rcx;
+        holds::on_glider(r);
+        return r.rcx;
+    };
+    assert(glider(0xabcd01) == 0xabcd00 && glider(0xabcd00) == 0xabcd00);  // held: after NoGlider's "no" too
     holds::on_owner_retiring(22, nullptr);
+    assert(glider(0xabcd01) == 0xabcd01 && glider(0xabcd00) == 0xabcd00);  // released: NoGlider's "no" stands
     frame(all, Sprint | Other, true, true);
     frame(0, 0, true, true);
     assert(!holds::g_active.load());

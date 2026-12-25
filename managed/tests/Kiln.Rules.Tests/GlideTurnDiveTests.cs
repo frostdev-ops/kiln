@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace Kiln.Rules.Tests;
+
+/// <summary>GlideSteerRule.TurnFactor and .DiveOnHeldForward (since 1.0): off unless a rule asks, how rule sets and the
+/// native layers combine, validation and the warning, the native part both worlds get, kiln:rules message 0 and message 2
+/// with older peers. What the two hooks do with the numbers is native
+/// (native/services/rules/glide_input_hook_test.cpp).</summary>
+public class GlideTurnDiveTests
+{
+    private static readonly EntityId P = new(7);
+
+    private static EffectiveRules Combine(RulesLimits limits, params PlayerRules[] sets) =>
+        RulesMath.Combine(P, sets.Select(r => ((RuleSet?)null, r)).ToList(), limits);
+
+    private static EffectiveRules Combine(params PlayerRules[] sets) => Combine(RulesLimits.Default, sets);
+
+    private static PlayerRules Steer(double? turn = null, bool dive = false) =>
+        new() { GlideSteer = new() { TurnFactor = turn, DiveOnHeldForward = dive } };
+
+    private static (float, uint) Values(RulesNative.Player p) => (p.GlideTurn, p.GlideOptions);
+
+    [Fact]
+    public void TheyAreOffUnlessARuleAsks()
+    {
+        Assert.Null(new GlideSteerRule().TurnFactor);
+        Assert.False(new GlideSteerRule().DiveOnHeldForward);
+        // (a set 1 does go out, as a value: ANativeOwnersValuesJoinTheManagedOnes; natively it asks for no hook)
+        foreach (var rules in new[] { PlayerRules.Creative, Steer(), new PlayerRules { FallSpeed = 0.5 } })
+        {
+            var part = Combine(rules).Native;
+            Assert.False(part.HasGlideTurn);
+            Assert.False(part.HasGlideDive);
+            Assert.Equal((0f, 0u), Values(RulesNative.Of(part)));
+            Assert.DoesNotContain("turns x", Combine(rules).ToString());
+        }
+        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(128, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideTurn)));
+        Assert.Equal(132, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideOptions)));
+    }
+
+    [Fact]
+    public void JsonLeavesThemOutWhenUnsetAndReadsThemBack()
+    {
+        // a preset file written before these members existed is still byte for byte what this version writes
+        var plain = new PlayerRules { GlideSteer = new GlideSteerRule() }.ToJson();
+        Assert.DoesNotContain("turnFactor", plain);
+        Assert.DoesNotContain("diveOnHeldForward", plain);
+        var set = Steer(1.5, true);
+        Assert.Equal(set, PlayerRules.FromJson(set.ToJson()));
+        Assert.Equal(Steer(), PlayerRules.FromJson("""{ "glideSteer": { "turnFactor": null } }"""));
+    }
+
+    [Fact]
+    public void TheLargestFactorThatIsSetWinsAndAnySetCanAskForTheDive()
+    {
+        // a set that names no factor says nothing: a slower turn stands beside it
+        Assert.Equal(0.5, Combine(Steer(0.5), Steer()).GlideSteer!.TurnFactor);
+        var e = Combine(Steer(0.5), Steer(2), Steer(dive: true));
+        Assert.Equal((2d, true), (e.GlideSteer!.TurnFactor!.Value, e.GlideSteer.DiveOnHeldForward));
+        Assert.Equal((2f, RulesNative.GlideDiveOnHeld), Values(RulesNative.Of(e.Native)));
+        Assert.Contains("turns x2", e.ToString());
+        Assert.Contains("a held forward dives", e.ToString());
+        Assert.Contains("turn x2", e.Native.ToString());
+        Assert.Null(Combine(Steer(), Steer(dive: true)).GlideSteer!.TurnFactor);
+    }
+
+    [Fact]
+    public void NotANumberZeroAndNegativeAreRefusedAndALargeFactorIsOnlyAWarning()
+    {
+        foreach (var bad in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+            Assert.Contains(Steer(bad).Problems(), p => p.StartsWith("glideSteer.turnFactor: "));
+        Assert.Empty(Steer(100000).Problems());
+        Assert.Single(Steer(100000).Warnings());
+        Assert.Empty(Steer(10).Warnings());
+        Assert.Equal(100000f, RulesNative.Of(Combine(Steer(100000)).Native).GlideTurn);
+    }
+
+    [Fact]
+    public void TheServersSwitchForSteeringTakesThemWithIt()
+    {
+        var e = Combine(RulesLimits.Default with { AllowGlideSteer = false }, Steer(2, true));
+        Assert.Null(e.GlideSteer);
+        Assert.False(e.Native.HasGlideTurn);
+        Assert.False(e.Native.HasGlideDive);
+    }
+
+    [Fact]
+    public void BothSidesGetTheSameNumbers()
+    {
+        foreach (var rules in new[] { Steer(2), Steer(dive: true), Steer(0.25, true) })
+        {
+            var server = Combine(rules).Native;
+            var bytes = Body(server);
+            for (var padding = 0; padding < 4; padding++)
+            {
+                var reader = new NetReader(bytes.Concat(new byte[padding]).ToArray());
+                var client = RulesNet.PartOf(RulesNet.ReadRules(ref reader));
+                Assert.Equal(Values(RulesNative.Of(server)), Values(RulesNative.Of(client)));
+                Assert.False(client.HasGlideShape);
+                Assert.False(client.HasUpdrafts);
+                Assert.False(client.HasAirJumps);
+            }
+        }
+    }
+
+    [Fact]
+    public void MessageZeroCarriesThemLastAndAnOlderMessageHasNone()
+    {
+        var shaped = Body(Combine(new PlayerRules { GlideSteer = new() { PullUpFactor = 2 } }).Native);
+        var both = Body(Combine(new PlayerRules { GlideSteer = new() { PullUpFactor = 2, TurnFactor = 3, DiveOnHeldForward = true } }).Native);
+        Assert.Equal(shaped.Length + 8, both.Length);
+        Assert.Equal(shaped, both[..shaped.Length]);  // the new fields are last
+        for (var padding = 0; padding < 4; padding++)
+        {
+            var old = new NetReader(shaped.Concat(new byte[padding]).ToArray());
+            var part = RulesNet.PartOf(RulesNet.ReadRules(ref old));
+            Assert.False(part.HasGlideTurn);
+            Assert.False(part.HasGlideDive);
+            Assert.Equal(2f, part.GlidePullUp);
+        }
+    }
+
+    [Fact]
+    public void AGameWithoutKilnOrWithoutAHookKeepsTheGamesWay()
+    {
+        var part = Combine(Steer(2, true)).Native;
+        var noTurn = part.WithoutGlideTurn;
+        Assert.False(noTurn.HasGlideTurn);
+        Assert.True(noTurn.HasGlideDive);
+        Assert.NotEqual(0u, noTurn.Flags & RulesNative.GlideSteer);
+        var noDive = part.WithoutGlideDive;
+        Assert.True(noDive.HasGlideTurn);
+        Assert.False(noDive.HasGlideDive);
+        foreach (var vanilla in new[] { part.WithoutSteer, part.WithoutPredicted })
+        {
+            Assert.False(vanilla.HasGlideTurn);
+            Assert.False(vanilla.HasGlideDive);
+        }
+    }
+
+    [Fact]
+    public void MessageTwoSaysWhichHooksTheGameHas()
+    {
+        Assert.Equal(RulesNet.FeatureGlideTurn, RulesNet.ClientFeatures(0, RulesNative.Hook2GlideTurn));
+        Assert.Equal(RulesNet.FeatureGlideDive, RulesNet.ClientFeatures(0, RulesNative.Hook2GlideDive));
+        var peer = Peer(963);
+        try
+        {
+            Assert.False(RulesNet.GlideTurnReady(peer));
+            Assert.False(RulesNet.GlideDiveReady(null));
+            RulesNet.ClientHooksOf(peer, RulesNative.HookGlideSteer);  // a 33.x game: steering, neither of these
+            Assert.False(RulesNet.GlideTurnReady(peer));
+            Assert.False(RulesNet.GlideDiveReady(peer));
+            RulesNet.ClientHooksOf(peer, RulesNative.HookGlideSteer, RulesNet.FeatureGlideTurn);
+            Assert.True(RulesNet.GlideTurnReady(peer));
+            Assert.False(RulesNet.GlideDiveReady(peer));
+            RulesNet.ClientHooksOf(peer, RulesNative.HookGlideSteer, RulesNet.FeatureGlideDive);
+            Assert.False(RulesNet.GlideTurnReady(peer));
+            Assert.True(RulesNet.GlideDiveReady(peer));
+            RulesNet.ClientHooksOf(peer, 0);  // it left
+            Assert.False(RulesNet.GlideDiveReady(peer));
+        }
+        finally
+        {
+            RulesNet.ClientHooksOf(peer, 0);
+        }
+    }
+
+    [Fact]
+    public void ANativeOwnersValuesJoinTheManagedOnes()
+    {
+        var rules = Combine(Steer(0.5));
+        var ext = new RulesInternalNative.External
+        {
+            PresentFlags = RulesNative.GlideSteer, FlagValues = RulesNative.GlideSteer,
+            Values = new RulesNative.Player { Size = 136, GlideTurn = 3f, GlideOptions = RulesNative.GlideDiveOnHeld },
+        };
+        var overlay = typeof(RulesRuntime).GetMethod("OverlayExternal", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var joined = (EffectiveRules)overlay.Invoke(null, [rules, new List<(RuleSet?, PlayerRules)>(), ext])!;
+        Assert.Equal((3d, true), (joined.GlideSteer!.TurnFactor!.Value, joined.GlideSteer.DiveOnHeldForward));
+        ext.Values = new RulesNative.Player { Size = 136 };  // an owner that only steers says nothing of either
+        joined = (EffectiveRules)overlay.Invoke(null, [rules, new List<(RuleSet?, PlayerRules)>(), ext])!;
+        Assert.Equal((0.5, false), (joined.GlideSteer!.TurnFactor!.Value, joined.GlideSteer.DiveOnHeldForward));
+        // a set 1 is a value: it beats a native mod's 0.5, and the player's game is told, or it would turn at 0.5 there
+        ext.Values = new RulesNative.Player { Size = 136, GlideTurn = 0.5f };
+        joined = (EffectiveRules)overlay.Invoke(null, [Combine(Steer(1)), new List<(RuleSet?, PlayerRules)>(), ext])!;
+        Assert.Equal(1d, joined.GlideSteer!.TurnFactor!.Value);
+        Assert.Equal(1f, RulesNative.Of(Combine(Steer(1)).Native).GlideTurn);
+    }
+
+    private static byte[] Body(RulesNativePart part)
+    {
+        var w = new NetWriter();
+        RulesNet.WriteRules(RulesNet.MessageOf(part), w);
+        return w.ToArray();
+    }
+
+    private static NetPeer Peer(uint id)
+    {
+        var p = (NetPeer)Activator.CreateInstance(typeof(NetPeer), BindingFlags.Instance | BindingFlags.NonPublic, null, [id], null)!;
+        typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(p, NetPeerState.Ready);
+        return p;
+    }
+}
