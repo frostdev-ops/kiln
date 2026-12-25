@@ -905,11 +905,13 @@ and by nobody, and without wood. Tags as above. Nothing here has run in a game.
   many Hit Candidates. Dropping Hits". Four impacts per root target a step; Kiln defers more. **static**
 - **Nodes with an inventory of their own.** `mining_node_events` passes by a node with `DefaultInventory` (`0x1acb18`):
   9 templates without `Actor` (hazelnut and coffee trees with fruit, gathered with E; two bare coffee stages; four base
-  and test templates). **static** **data** But a node has it only in its first world step: the game takes it off again
-  once it has filled the node's inventory. 40 of 40 spawned hazelnut and coffee trees with fruit had it when the spawn
+  and test templates). **static** **data** But a node has it only while it has just appeared: `default_inventory`
+  (`0x1a7b20`) fills the node's inventory and sets `applied` (`+0x11`), and on its next pass takes the component off a
+  node that has `applied` and not `keepOnRandomLoot` (`0x1a7ba4`; the removal's record at `0x1a7bef`). It tries again
+  each step while the drop table isn't loaded (`0x19ec40`), so it can last longer than a step. **static** 40 of 40 spawned hazelnut and coffee trees with fruit had it when the spawn
   answered and none a step later (`mods/tests/template-read-test`), and from then on a hit pays like any node's (6 items
-  each from a ripe hazelnut and a ripe coffee tree). So `Harvesting` answers `NotHarvestable` for them in that one step
-  and `Ok` after it. An earlier version of this note, read from the code alone, said a hit never pays. **lab**
+  each from a ripe hazelnut and a ripe coffee tree). So `Harvesting` answers `NotHarvestable` for them that
+  long and `Ok` after it. An earlier version of this note, read from the code alone, said a hit never pays. **lab**
 - **Where the drops go.** 474 of the 489 other nodes without `Actor` have `dropInWorld`; the 15 without it are the 14
   skill-point plants and a base template. So a creature's or nobody's blow pays onto the ground wherever it is allowed.
   **data**

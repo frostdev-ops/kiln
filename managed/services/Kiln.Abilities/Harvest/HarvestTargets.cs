@@ -61,9 +61,9 @@ internal interface IHarvestWorld
     /// drops.</summary>
     bool LootsOnDestroy(EntityId node);
 
-    /// <summary>The node appeared this step and the game has not filled its inventory yet (it still has the game's
-    /// DefaultInventory, which the game takes off again a step later): until then the game's node program passes it by, so
-    /// a hit pays nothing.</summary>
+    /// <summary>The node has just appeared and the game is not done filling its inventory (it still has the game's
+    /// DefaultInventory, which the game takes off again when that is done, normally a step later): until then the game's
+    /// node program passes it by, so a hit pays nothing.</summary>
     bool HoldsInventory(EntityId node);
 
     /// <summary>The node's live drop state, or null when it cannot be read here.</summary>
@@ -89,7 +89,7 @@ internal static class HarvestTargets
     internal const string TeachesText =
         "it teaches the one who harvests it (a skill-point plant): only a player's hit, or the lesson is lost";
     internal const string OwnInventoryText =
-        "it has just appeared and the game is still filling its inventory: a hit pays from the next step on";
+        "it has just appeared and the game is still filling its inventory: a hit pays when that is done, normally a step later";
     internal const string BreaksIntoLootText =
         "it breaks into random loot of its own, which is not the node's drops and cannot be held back: hit it with its drops";
 
@@ -309,7 +309,7 @@ internal static class HarvestCaps
         if (!players) return (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.players is not loaded");
         if (!world) return (CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "kiln.world is not loaded");
         if (!templateReads)
-            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder, "kiln.world reads no template values (older than 0.2.0-dev.33.32)");
+            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder, "kiln.world reads no template values (older than 0.2.0-dev.33.33)");
         if (!types)
             return (CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
                 "the game's types do not describe MiningNode.resourceType and DynamicUpgrade.entityId on this build (kiln.types)");
