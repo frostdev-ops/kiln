@@ -12,9 +12,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:bodyPlaces",
   "declaredBy": "kiln",
   "typeName": "KilnBodyPlace",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Where a character can wear a part: the game's 15 body slots (game:<slot>) and every place a loaded mod makes (<mod>:<place>, a bodyPlaces block). Read-only: a place is its mod's definition. BodyPlaces.All lists the mods' places with their names.",
   "ids": {

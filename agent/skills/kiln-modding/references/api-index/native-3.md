@@ -231,6 +231,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_net_holds.h `KilnNetHoldsApi.hold` @16 `0.2.44` — Holds 'entity' back from every player's game but the local machine's and those of 'seen_by' (player...
 - kiln_net_holds.h `KilnNetHoldsApi.release` @24 `0.2.44` — Lets 'entity' go: the games it was kept from get it queued again (when it is still relevant to them).
 
+## services/kiln_nightlight.h — service `kiln.nightlight`
+### KilnNightLightApi — 24 bytes
+- kiln_nightlight.h `KilnNightLightApi.set` @8 `0.2.79` — The night to draw from now on, reached linearly over fade_seconds (0..3600, clamped). values NULL: the...
+- kiln_nightlight.h `KilnNightLightApi.status` @16 `0.2.79`
+
 ## services/kiln_npcai.h — service `kiln.npcai`
 ### KilnNpcAiApi — 120 bytes
 - kiln_npcai.h `KilnNpcAiApi.owner_open` @8 `0.2.0` — An owner for a mod's settings: the same name gives the same owner.

@@ -28,6 +28,13 @@
 - `static TryGetState(out LocalWeather state) -> bool` — Like `ClientWeather.State`, without throwing: false when there is none now (`ClientWeather.WhyNot`).
 - `static WhyNot() -> string?` — Why there is no weather to read now; null when there is.
 
+## CloudDrift `0.2.79` — Where the cloud layer over the whole world drifts and how fast: the game's own numbers (`Time.CloudDrift`).
+- `CloudDrift()`
+- `CloudDrift(Vector3 Direction, float Speed, float Heading)`
+- `Direction { get; init; } -> Vector3` — Unit vector of where the clouds go TO: x east, y 0, z north.
+- `Heading { get; init; } -> float` — The same direction as a compass heading in degrees: 0 north (+z), 90 east (+x), below 360.
+- `Speed { get; init; } -> float` — Metres per second of the weather's clock (the day/night clock); 10 to 35 in the game's data.
+
 ## DayStartedEvent — The day phase began (the clock passed `DayTimeState.DayStart`, also by a set or sleeping).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).
 - `State { get; } -> DayTimeState` — The clock when Kiln noticed.
@@ -51,20 +58,29 @@
 - `WeatherAvailable { get; init; } -> bool` — Whether `Time.ResetWeather` can work.
 - `WeatherLayers { get; init; } -> int` — Number of weather layers (0 = unknown).
 
+## KilnWind `0.2.79` — Kiln's own "how windy is it" at one place (`Time.KilnWindAt`).
+- `KilnWind()`
+- `KilnWind(float Strength, KilnWindForce Force, Vector3? Direction, float? Heading)`
+- `Direction { get; init; } -> Vector3?` — Unit vector of where the wind blows TO: x east, y 0, z north.
+- `DisplayName { get; } -> string` — The word for `KilnWind.Force`, in English: "Calm", "Breezy", "Strong" or "Storm".
+- `Force { get; init; } -> KilnWindForce` — The word for `Strength`.
+- `Heading { get; init; } -> float?` — The same direction as a compass heading in degrees: 0 north (+z), 90 east (+x), below 360.
+- `Strength { get; init; } -> float` — 0..1 by the rule under `Time.KilnWindAt`.
+
+## KilnWindForce `0.2.79` — Kiln's word for its own wind number (`KilnWind.Force`).
+enum: Calm, Breezy, Strong, Storm
+
 ## LocalWeather `1.0.0` — What the game's client shows at the local player (`ClientWeather.State`): four shares of 0 to 1 that add up to 1.
 - `LocalWeather()`
 - `LocalWeather(float Clear, float Rain, float Snow, float Blizzard, uint Revision)`
 - `Blizzard { get; init; } -> float` — How strong a blizzard is here.
 - `Clear { get; init; } -> float` — What is left when there is no rain, snow or blizzard.
 - `DisplayName { get; } -> string` — `LocalWeather.Kind` in words, to show: "Clear", "Rain", "Snow" or "Blizzard"; never null.
-- `Kind { get; } -> LocalWeatherKind` — The largest of the four (the earlier one in this order when two are equal).
+- `Kind { get; } -> PlaceWeatherKind` — The largest of the four (the earlier one in this order when two are equal).
 - `Rain { get; init; } -> float` — How much it rains here.
 - `Revision { get; init; } -> uint` — Goes up when `LocalWeather.Kind` changes, one of the four moves by 0.01 or more, or the read starts or stops.
 - `Snow { get; init; } -> float` — How much it snows here.
 - `Strength { get; } -> float` — The share of `LocalWeather.Kind`, 0 to 1.
-
-## LocalWeatherKind `1.0.0` — The four parts of the game's weather sample.
-enum: Clear, Rain, Snow, Blizzard
 
 ## NightStartedEvent — The night phase began (see `DayStartedEvent`).
 - `Hours { get; } -> double` — The time of day when Kiln noticed (hours, 0..24; `DayTimeState.Hours`).

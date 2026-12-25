@@ -2065,7 +2065,7 @@
             "content/ItemRegistryUpdate",
             "assets/ResourceInit"
           ],
-          "at": "native/core/src/services/boot_service.cpp:1342-1343"
+          "at": "native/core/src/services/boot_service.cpp:1452-1453"
         }
       ],
       "api": [
@@ -2073,8 +2073,8 @@
         "BootPhase"
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1342-1343",
-        "native/core/src/services/boot_service.cpp:1466",
+        "native/core/src/services/boot_service.cpp:1452-1453",
+        "native/core/src/services/boot_service.cpp:1577",
         "native/services/content/newcontent.cpp:9202-9215",
         "native/services/quests/native_pack.cpp:1527-1540"
       ],

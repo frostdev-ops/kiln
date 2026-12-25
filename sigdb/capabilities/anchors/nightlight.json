@@ -3,7 +3,7 @@
   "area": "nightlight",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/nightlight.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Vfx/VfxCapabilities.cs:29": "public const string NightLightRelayRow",
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs:35": "public const string NightLightRelayRow",
     "native/core/abi/services/kiln_nightlight.h:21": "#define KILN_NIGHTLIGHT_SERVICE",
     "native/services/nightlight/night.h:146": "Result on_light(Mem&",
     "native/services/nightlight/night.h:166": "if (!m.write(block + o.light_active",

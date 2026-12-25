@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1548,
-    "constants": 1583,
-    "features": 354
+    "symbols": 1551,
+    "constants": 1596,
+    "features": 355
   },
   "features": {
     "abilities.attributes": true,
@@ -431,6 +431,7 @@
     "abilities/TriggerSequence": "0x37850",
     "altar/WorkshopCheck": "0x8bedb",
     "anim/ExportJoints": "0x763ab0",
+    "anim/GraphPoseReady": "0x76e321",
     "anim/NodeFind": "0x76f300",
     "anim/NodeLookup": "0x772020",
     "anim/TimeWalk": "0x772250",
@@ -2939,6 +2940,7 @@
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
     "world/relmasks.pred_inv": "0x4",
+    "world/resolve.submerge": "0x48",
     "world/riderContact.found": "0x20",
     "world/riderContact.hits": "0x1c48",
     "world/scene_cell.size": "0x100",

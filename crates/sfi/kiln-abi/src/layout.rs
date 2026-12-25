@@ -12772,6 +12772,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, program_budget) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, program_reservation) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_world_budget::KilnWorldBudgetApi, program_refusal) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_world_relevance::KilnWorldRelevanceTemplateInfo>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_world_relevance::KilnWorldRelevanceTemplateInfo>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_world_relevance::KilnWorldRelevanceTemplateInfo, size) == 0);

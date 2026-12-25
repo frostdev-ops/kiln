@@ -49,7 +49,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Vfx/VfxCapabilities.cs:29"
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs:35"
       ],
       "confidence": "guess",
       "note": "the server's night light holds sent over Kiln's channel; a client draws them with render.night_light"
