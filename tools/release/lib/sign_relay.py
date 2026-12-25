@@ -384,6 +384,8 @@ class Relay:
         data, asked = b"", ""
         if os.path.isfile(os.path.join(d, "sha256")):
             asked = open(os.path.join(d, "sha256")).read().strip()
+        if not re.fullmatch("[0-9a-f]{64}", asked):
+            return f"{p}: asked for without its sha256"
         if c.get("early") and os.path.isfile(here):
             data = open(here, "rb").read()
             if asked == sha(data):
@@ -394,7 +396,7 @@ class Relay:
         if not data:
             self.m.fetch(os.path.dirname(p), [name], d, PE_MAX)
             data = open(local, "rb").read()
-            if asked and asked != sha(data):
+            if asked != sha(data):
                 return f"{p}: not the file any more that was asked for"
         why = self.pol.check_updater(sub, p, data)
         if why:

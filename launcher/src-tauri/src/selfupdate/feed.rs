@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(Channel::of_build_with(Some(Channel::Beta), "0.2.0"), Channel::Beta);
         assert_eq!(Channel::of_build_with(None, "0.2.0-dev.29"), Channel::Dev);
         assert_eq!(Channel::of_build_with(Some(Channel::Dev), "0.2.0"), Channel::Dev);
-        // this test binary was built without one (build.rs bakes an empty channel and beta number)
+        // the program these tests run as (selfupdate/mod.rs) names neither a channel nor a beta number
         assert_eq!(baked_channel(), None);
         assert_eq!(baked_beta(), None);
         assert_eq!(this_build("0.2.0-dev.29"), "0.2.0-dev.29");

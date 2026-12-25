@@ -280,8 +280,9 @@ check_vsix() {
   grep -q 'extension/package.json' <<<"$listing" && grep -q 'extension/dist/extension.js' <<<"$listing"
 }
 
+# Every one of our programs is looked at: in the folder, in the setups, in the runtime zip. One that cannot be unpacked is red.
 check_authenticode() {
-  local d; d=$(mktemp -d -p "$ck")
+  local d f; d=$(mktemp -d -p "$ck") || return
   local files=("$out/runtime/kilnctl.exe" "$out/sdk/kiln.exe")
   if [[ -d $out/sdk/library-check ]]; then
     mapfile -t lc_signed < <(find "$out/sdk/library-check" -maxdepth 1 -type f \( -iname '*.dll' -o -iname '*.exe' \) | sort)
@@ -289,11 +290,14 @@ check_authenticode() {
   fi
   [[ -n $setup ]] && files+=("$out/windows/$S")
   [[ -n $nexus_setup ]] && files+=("$out/nexus/windows/$S")
-  (cd "$d" && 7z x -y "$out/windows/$S" >/dev/null 2>&1) || true
-  [[ -n $nexus_setup ]] && { (mkdir -p "$d/nexus" && cd "$d/nexus" && 7z x -y "$out/nexus/windows/$S" >/dev/null 2>&1) || true; }
+  for f in ${setup:+windows} ${nexus_setup:+nexus/windows}; do
+    { mkdir -p "$d/$f" && 7z x -y "-o$d/$f" "$out/$f/$S" >"$d/7z.txt" 2>&1 && [[ -f $d/$f/kiln-launcher.exe ]]; } ||
+      { tail -5 "$d/7z.txt"; echo "no kiln-launcher.exe came out of the setup in $f/: not all of it can be checked"; return 1; }
+  done
   mapfile -t inner < <(find "$d" -type f \( -iname '*.dll' -o -iname '*.exe' \) -not -iname '*webview*' | sort)
-  (cd "$d" && mkdir rt && cd rt && unzip -q "$out/runtime/kiln-runtime-$version.zip")
+  unzip -q "$out/runtime/kiln-runtime-$version.zip" -d "$d/rt" || return
   mapfile -t rt < <(find "$d/rt" -type f \( -iname '*.dll' -o -iname '*.exe' \) -not -path '*/kiln/dotnet/*' | sort)
+  ((${#rt[@]})) || { echo "no program in the runtime zip: nothing of it was checked"; return 1; }
   "$here/authenticode.sh" verify "${files[@]}" "${inner[@]}" "${rt[@]}"
 }
 

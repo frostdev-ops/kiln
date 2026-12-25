@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Killed at 20 moments each and started again: the Nexus files and the page, tidying up and the debug symbols. Then there is exactly one new version of each file, one changelog."""
+import json
 import unittest
 
 from tests import kills
-from tests.world import KINDS, World
+from tests.world import KINDS, V, World, nexus_tests, put, read
 
 FILE = "publish-nexus-launcher-linux"
-LATE = 3   # seconds; the step waits 6 for the made-up page, 60 for the real one
+LATE = 3   # seconds; the step waits 6 for the made-up page, 600 for the real one
 
 
 class Nexus(kills.Kills):
@@ -50,6 +51,29 @@ class Nexus(kills.Kills):
         verdict, said, _ = w.step(self.steps[FILE])
         self.assertEqual(("UNSURE", 2), (verdict, self.versions(w)["launcher-linux"]), said)
         self.assertIn("somebody else added one too", said)
+
+    def test_nexus_py_began_and_this_goes_on(self):
+        """The two keep one record: what nexus.py has put up is not put up again, whether it heard the answer or not."""
+        for name, heard in (("heard", {"done": True}), ("lost", {})):
+            with self.subTest(name=name):
+                w = World(f"{self.tmp}/began-{name}", like=self.before(FILE))
+                self.addCleanup(w.close)
+                f = next(f for f in w.nexus.files if f["name"] == KINDS["launcher-linux"][1])
+                state = f"{w.base}/nexus-state.json"
+                d = nexus_tests.nexus.load_state(state)
+                d.setdefault("sent", {})[V] = {"launcher-linux": {"before": f["versions"], "at": 0, **heard}}
+                put(state, json.dumps(d))
+                f["versions"] += 1
+                verdict, said, _ = w.step(self.steps[FILE])
+                self.assertEqual(("PASS", {}, []), (verdict, w.nexus.uploads, w.nexus.versions), said)
+                self.assertTrue(json.loads(read(state))["sent"][V]["launcher-linux"]["done"])
+
+    def test_this_began_and_nexus_py_goes_on(self):
+        w = self.killed_at_the_post(FILE, "over", "after")
+        name = KINDS["launcher-linux"][1]
+        sent = nexus_tests.nexus.load_state(f"{w.base}/nexus-state.json")["sent"][V]["launcher-linux"]
+        self.assertNotIn("done", sent)
+        self.assertTrue(nexus_tests.nexus.landed(sent, lambda: next(f["versions"] for f in w.nexus.files if f["name"] == name), name))
 
 
 if __name__ == "__main__":

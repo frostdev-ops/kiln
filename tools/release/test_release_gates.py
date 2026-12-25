@@ -276,5 +276,32 @@ threading.Thread(target=lambda: subprocess.run(["bash", "-c", 'trap "" TERM; ech
         self.assertNotIn("Kiln.Gone.dll", (self.d / "stage").read_text())
 
 
+class Results(unittest.TestCase):
+    """Stage 10 as it stands in release.sh: checks that say nothing are no good ones, whether they ran now or in the run before."""
+    STAGE = re.search(r"^# -+ 10\. checks\n(.*?)^# The API record:", TEXT, re.S | re.M)[1]
+
+    def stage(self, reused, *lines):
+        with tempfile.TemporaryDirectory(prefix="release-results-") as d:
+            Path(d, "say").write_text("".join(x + "\n" for x in lines))
+            Path(d, "checks.sh").write_text('run_checks() { mapfile -t results <"$here/say"; }\n')
+            r = subprocess.run(["bash", "-c", f"""set -euo pipefail
+here={d} lib={d} work={d} log={d}/log checks=1 cur_stage=
+stage_run() {{ return {int(reused)}; }}; step() {{ :; }}; stage_done() {{ :; }}
+resume_py() {{ [[ $1 != get ]] || cat "$here/say"; }}
+{self.STAGE}
+if any_failed; then echo red; else echo good; fi"""], env={"PATH": os.environ["PATH"]}, text=True, capture_output=True, timeout=60)
+        self.assertEqual(0, r.returncode, r.stderr)
+        return r.stdout.splitlines()
+
+    def test_no_result_is_red(self):
+        for reused in (False, True):
+            with self.subTest(reused=reused):
+                said = self.stage(reused)
+                self.assertEqual((2, "red"), (len(said), said[-1]), said)
+                self.assertTrue(said[0].startswith("FAIL  "), said)
+                self.assertEqual(["PASS  a", "good"], self.stage(reused, "PASS  a"))
+                self.assertEqual(["PASS  a", "FAIL  b", "PASS  c", "red"], self.stage(reused, "PASS  a", "FAIL  b", "PASS  c"))
+
+
 if __name__ == "__main__":
     unittest.main()
