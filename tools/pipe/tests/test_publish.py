@@ -118,9 +118,11 @@ class AWholeRelease(unittest.TestCase):
         self.assertIn(f"kiln-receipt-{V}.json", [a["name"] for a in r["assets"]])
         self.assertEqual({"uploaded"}, {a["state"] for a in r["assets"]})
         self.assertEqual([f"v{V}"], [t for t in json.loads(read(f"{w.base}/github/state.json"))["tags_made"] if t == f"v{V}"])
-        # git: main has the release and one closing commit, the public site one commit with listed files only
+        # git: main has the release and two closing commits, the public site one commit with listed files only
         self.assertIn(f"Kiln roadmap: {V} released", run("git", "-C", f"{w.base}/remote/kiln.git", "log", "-1", "--format=%s", "main"))
-        self.assertEqual(w.top, w.remote("kiln", "main^"))
+        self.assertEqual(f"api: ship the API of {V}", run("git", "-C", f"{w.base}/remote/kiln.git", "log", "-1", "--format=%s", "main^").strip())
+        self.assertNotIn("release form", run("git", "-C", f"{w.base}/remote/kiln.git", "show", "main:agent/skills/kiln-modding/references/api-index/INDEX.md"))
+        self.assertEqual(w.top, w.remote("kiln", "main~2"))
         road = json.loads(run("git", "-C", f"{w.base}/remote/kiln.git", "show", "main:tools/release/roadmap/roadmap.json"))
         self.assertEqual(V, road["released"][0]["version"])
         api = run("git", "-C", f"{w.base}/remote/kiln.git", "show", "main:pipeline/checks/api.toml")
