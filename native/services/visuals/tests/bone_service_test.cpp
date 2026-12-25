@@ -595,7 +595,7 @@ void start(uint32_t characters) {
     fake_core();
     kop::init(&g_api, kSelf);
     kbl::layer_init(&g_api, kSelf);
-    assert(kop::register_service(&g_api, kSelf) == KILN_OK && kbl::layer_register(&g_api, kSelf) == KILN_OK && g_layer && g_own);
+    assert(kop::pose_register(&g_api, kSelf) == KILN_OK && kbl::layer_register(&g_api, kSelf) == KILN_OK && g_layer && g_own);
     kop::ready(&g_caps, &g_world);
     kbl::layer_ready(&g_caps, &g_world);
     for (const char* row : {"visuals.own_bones", "visuals.bone_layer", "visuals.body_proportions"}) assert(g_rows.at(row) == KILN_CAP_AVAILABLE);

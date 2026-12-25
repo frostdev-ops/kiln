@@ -153,7 +153,7 @@
     "native/services/visuals/visuals.cpp:1592": "if (kmr::model_ref_register",
     "native/services/visuals/visuals.cpp:1594": "if (kbp::physics_register",
     "native/services/visuals/visuals.cpp:1596": "if (kcm::creatures_register",
-    "native/services/visuals/visuals.cpp:1598": "if (kop::register_service",
+    "native/services/visuals/visuals.cpp:1598": "if (kop::pose_register",
     "native/services/visuals/visuals_core.cpp:196": "void stash_preview_color",
     "native/services/visuals/visuals_core.cpp:897": "// Hair and beard (since 0.2.0-dev.33.17):",
     "native/services/visuals/visuals_core.cpp:918": "if (layout.body_parts_valid",

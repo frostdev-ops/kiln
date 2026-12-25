@@ -65,8 +65,9 @@ struct Tracker {
         for (int pass = 0; pass < 3; ++pass)  // shoulders and triggers, stick clicks, other presses
             for (uint32_t i = 0; i < 18; ++i) {
                 const uint32_t bit = 1u << i;
-                if (!(changed & bit) || !(now & bit) || press_order(bit) != pass) continue;
-                if (fn(kVkFirst + i, true, mods_of(now & ~bit))) kept |= bit;
+                // a handler may poll this controller itself: a button that poll saw let go is over, and none is kept then
+                if (!(changed & bit) || !(now & bit) || !(prev & bit) || press_order(bit) != pass) continue;
+                if (fn(kVkFirst + i, true, mods_of(now & ~bit))) kept |= bit & prev;
             }
         return kept;
     }

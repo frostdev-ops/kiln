@@ -131,6 +131,19 @@ int main() {
         return down;
     });
     check(callbacks == 1, "reentrant poll: no deadlock or duplicate edge when a raw subscriber polls again");
+    // The handler of A polls its controller again, and A and B, which went down together, are up by then.
+    Controllers over;
+    std::vector<Ev> got;
+    const auto after = over.step(0, 0x3000, [&](uint32_t vk, bool down, uint32_t mods) {
+        got.push_back({vk, down, mods});
+        if (vk == KILN_UI_VK_PAD_A && down)
+            over.step(0, 0, [&](uint32_t v, bool d, uint32_t m) { got.push_back({v, d, m}); return false; });
+        return true;
+    });
+    check(!got.empty() && !got.back().down, "reentrant poll: a button that is up again by then is not pressed after its release");
+    check(after == 0u, "reentrant poll: and a button that is up is not kept from the game");
+    check(over.step(0, 0x1000, [](uint32_t, bool, uint32_t) { return false; }) == 0u,
+          "reentrant poll: its next press, which nobody keeps, is the game's");
 
     // A mod's handler runs while the controller is held, and may itself wait for a thread that polls: nobody waits for it
     // for good. A hang ends the test with a FAIL.

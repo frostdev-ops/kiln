@@ -1615,6 +1615,12 @@ struct PlannedImport {
     steam_cloud_warning: bool,
 }
 
+/// One key per target file: Windows paths are the same in any case.
+#[cfg(feature = "zip")]
+fn path_key(p: &Path) -> String {
+    if cfg!(windows) { p.to_string_lossy().to_lowercase() } else { p.to_string_lossy().into_owned() }
+}
+
 #[cfg(feature = "zip")]
 fn build_import_plan(
     install: &GameInstall,
@@ -1647,7 +1653,16 @@ fn build_import_plan(
             } else {
                 entry.rel.rsplit('/').next().unwrap_or(&entry.rel).to_string()
             };
-            let target = restore_path(&target_dir.path, &target_rel)?;
+            let mut target = restore_path(&target_dir.path, &target_rel)?;
+            // two save folders of the other PC can each have an old copy of this name: both are kept, the later one a folder
+            // deeper
+            if let Some(name) = super::old_copy_name(&entry.rel) {
+                let mut n = 2;
+                while targets.contains(&path_key(&target)) {
+                    target = restore_path(&target_dir.path, &format!("{}/{n}/{name}", super::OLD_COPIES_FOLDER))?;
+                    n += 1;
+                }
+            }
             crate::engine_mods::refuse_symlink_path(&target_dir.path, &target)?;
             target
         } else {
@@ -1657,12 +1672,7 @@ fn build_import_plan(
             ));
         };
 
-        let key = if cfg!(windows) {
-            target.to_string_lossy().to_lowercase()
-        } else {
-            target.to_string_lossy().into_owned()
-        };
-        if !targets.insert(key) {
+        if !targets.insert(path_key(&target)) {
             return Err(Error::new(
                 ErrorCode::Conflict,
                 format!("duplicate target file in save transfer: {}", target.display()),
