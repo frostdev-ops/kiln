@@ -298,7 +298,7 @@ def decide(kind, tries):
             return "end", "PASS", message
         if last["view"] == "whole":
             return "again", "declared", "green with the whole repository in view: once more with its declared files"
-        return "end", "UNSURE", f"red, then green with the same inputs. First: {red[0]['message']}"
+        return "end", "UNSURE", f"red, then green with the same inputs. First: {named(red[0])}"
     if kind in ("effect", "fetch"):
         return "end", "FAIL", message
     if len(answers) == 1:
@@ -317,9 +317,15 @@ def decide(kind, tries):
     return "end", "FAIL", message
 
 
+def named(tried):
+    """The message of a try, after the name of the test that it is from, if its report names one."""
+    test = next((f["test"] for f in tried.get("report", {}).get("findings", []) if f.get("test") and f["message"] == tried["message"]), None)
+    return f"{test}: {tried['message']}" if test else tried["message"]
+
+
 def settle(tries, verdict, message):
     """(verdict, message) of a step that gets no further try: one that was red never ends as anything milder."""
-    red = next((t["message"] for t in tries if t["verdict"] == "FAIL"), None)
+    red = next((named(t) for t in tries if t["verdict"] == "FAIL"), None)
     if red is None or verdict == "FAIL":
         return verdict, message
     if any(t["verdict"] == "PASS" for t in tries):
@@ -800,7 +806,9 @@ class Engine:
         before = self.store.result(s.name, t.key) if t.key else None
         if verdict == "PASS" and before and before["verdict"] in ("FAIL", "UNSURE"):  # a person started it again: not for this engine to judge, but to say
             message = f"{RED_BEFORE}: {before['verdict']}, {before['began']} on {before['machine']}"
-        findings = report.get("findings", [])
+        findings = list(report.get("findings", []))
+        if verdict == "UNSURE":  # the green try found nothing: what was red before it is what a person has to look at
+            findings += [f for x in t.tries if x is not tried and x["verdict"] == "FAIL" for f in x["report"].get("findings", []) if f not in findings]
         if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) and not any(f["message"] == message for f in findings):
             findings = [{"message": message}, *findings]
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}

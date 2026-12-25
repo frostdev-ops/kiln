@@ -167,7 +167,7 @@ out (else `INFRA`) and without changes (else `BROKEN`).
 
 The command ends with the exit of the worst step, in this order: STOPPED, FAIL, BROKEN, INFRA, UNSURE, PASS.
 The second run of a red step sees the whole repository. Green there and red again with its declared files means that an
-input is missing in `src`: `BROKEN`. Green both times: `UNSURE`. Red again: `FAIL`.
+input is missing in `src`: `BROKEN`. Green both times: `UNSURE`, and its `findings` name what was red the first time. Red again: `FAIL`.
 A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
 is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
 A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
