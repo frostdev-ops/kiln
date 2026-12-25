@@ -343,24 +343,27 @@ public sealed partial class LabBotTestMod
         f.Buttons.Press(aim);
         if (!await Until(f.Bot, "swing", ToStart, () => PlayerStates.Is(f.Bot.Entity, PlayerStateId.InRangeCombat)))
             return Lowered($"the bot does not aim within {ToStart} s");
-        // held: a staff casts when it is charged, a bow lets go of its arrow when the button goes up at full draw
-        f.Buttons.Press(Button.Attack);
+        // a staff takes the press at once and casts when it is charged; aiming alone draws a bow, and a press before the end
+        // of the draw is lost, however long the button stays down
+        double aimed = _clock;
         double? since = null;
-        if (!await Until(f.Bot, "swing", ToDraw, () => f.Shot || Drawn()))
-            return Lowered($"the bot aims and no shot left within {ToDraw} s (has it arrows, a spell, mana?)");
+        if (!await Until(f.Bot, "swing", ToDraw, Ready)) return Lowered($"the bot aims and its bow is not drawn within {ToDraw} s (has it arrows?)");
+        f.Buttons.Press(Button.Attack);
+        if (!await Until(f.Bot, "swing", ToDraw, () => f.Shot))
+            return Lowered($"the bot aims and no shot left within {ToDraw} s of the press (has it arrows, a spell, mana?)");
         done["sequence"] = PlayerStates.Read(f.Bot.Entity)?.Action?.SequenceName;
         f.Buttons.Release(Button.Attack);
-        if (!await Until(f.Bot, "swing", ToStart, () => f.Shot)) return Lowered($"the bow was drawn and let go, and no arrow left within {ToStart} s");
         f.Buttons.Release(aim);
         if (!await Until(f.Bot, "swing", ToEnd, () => !PlayerStates.Is(f.Bot.Entity, PlayerStateId.InRangeCombat)))
             return $"the shot left and the bot still aims after {ToEnd} s";
         return "";
 
-        bool Drawn()
+        bool Ready()
         {
             if (!PlayerStates.Is(f.Bot.Entity, PlayerStateId.InRangeCombatPreparing)) since = null;
             else since ??= _clock;
-            return since is { } began && BowDraw(f.Bot.Entity) is { } draw && _clock - began >= draw + Click;
+            if (BowDraw(f.Bot.Entity) is not { } draw) return _clock - aimed >= Click;
+            return since is { } began && _clock - began >= draw + Click;
         }
 
         string Lowered(string why)
