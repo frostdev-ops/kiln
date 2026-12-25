@@ -32,7 +32,8 @@ constexpr uint32_t kFemale = 1u;
 // PlacedPartDef flags (kiln_visuals.h KILN_VISUALS_PLACED_*).
 constexpr uint32_t kNotFirstPerson = 1u, kHairGradient = 2u, kBeardGradient = 4u, kDefFlags = 7u;
 constexpr uint32_t kAllHidden = 0xffffffffu;  // RenderEquipment's hide mask: the whole character
-// kiln-game-value: keen::VisualEquippedItems has 24 slots (body/slot.count); the masks hold one bit for each
+// kiln-game-value: kiln.types keen::ecs::RenderEquipment.modelHandles: 24 slots, checked on the running build
+// (body_places.cpp resolve_layout); the hide masks hold one bit for each
 constexpr uint32_t kSlots = 24;
 // kiln-game-value: not a game value: Kiln's own table bounds (owners together)
 constexpr size_t kMaxEntities = 1024, kMaxParts = 255, kMaxRegions = 255, kMaxDefs = 4096, kMaxModels = 256;

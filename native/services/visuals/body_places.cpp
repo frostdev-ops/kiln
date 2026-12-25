@@ -94,6 +94,7 @@ struct Layout {
     uint32_t input_size, input_mask;
     uint16_t first_person;  // 0: the flag isn't known; parts "not in first person" are drawn then
     uint32_t last_models;   // the model each slot draws (24 GUIDs); 0: not known, no region is hidden
+    uint32_t body_last;     // the last slot of a body part
 } g_lay{};
 std::atomic<bool> g_layout_ok{false};
 bool g_layout_tried = false;  // Pre only
@@ -315,8 +316,7 @@ bool character_of(Pass& p, const uint64_t* iter, const PlanEntity& planned, Char
         return false;
     // the character's own skin, eyebrow and eye colour: what the game gave the body parts of this character
     uint32_t body = 0;
-    // kiln-game-value: keen::VisualEquippedItems BodyPart_Head..BodyPart_Feet are 0..14 (body/slot.body_last)
-    for (uint32_t s = 0; s <= 14; ++s)
+    for (uint32_t s = 0; s <= g_lay.body_last; ++s)  // BodyPart_Head is the first slot, BodyPart_Feet the last body one
         if (c->handles[s]) {
             body = s;
             break;
@@ -431,6 +431,9 @@ void resolve_layout() {
     need("keen::ecs::CharacterSetup", "hairColorId", 4, &l.hair_color);
     need("keen::ecs::CharacterSetup", "beardColorId", 4, &l.beard_color);
     l.equipment_end = kiln::game_enum::type_size(t, kEquipment);
+    const int64_t feet = kiln::game_enum::value(t, "keen::VisualEquippedItems", "BodyPart_Feet");
+    if (feet < 0 || feet >= static_cast<int64_t>(kSlots)) ok = false;
+    l.body_last = static_cast<uint32_t>(feet);
     if (!ok || !l.equipment_end) {
         fail("the game's reflection does not have RenderEquipment, RenderTransform, RenderTeleportCount and CharacterSetup "
              "as Kiln knows them on this build");
@@ -442,7 +445,7 @@ void resolve_layout() {
     const uint64_t bit = kiln::game_enum::bit(t, "keen::ecs::ClientPlayerFlags", "IsInFirstPerson", 16);
     l.input_size = kiln::game_enum::type_size(t, "keen::ecs::PlayerInput");
     if (bit && l.input_size && kiln::game_enum::field(t, "keen::ecs::PlayerInput", "fromClient", &client, &client_size) &&
-        kiln::game_enum::field(t, "keen::ecs::ClientPlayerInputData", "mask", &mask, &mask_size) && mask_size == 2 &&
+        kiln::game_enum::field(t, "keen::ecs::ClientPlayerInputData", "mask", &mask, &mask_size) && mask_size == 2 &&  // kiln-game-value: kiln.types keen::ecs::ClientPlayerInputData.mask: read as a u16
         client + mask + 2 <= l.input_size) {
         l.input_mask = static_cast<uint32_t>(client + mask);
         l.first_person = static_cast<uint16_t>(bit);

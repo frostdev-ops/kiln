@@ -527,7 +527,8 @@
           "visuals/scene.models"
         ],
         "enums": [
-          "keen::ecs::ClientPlayerFlags.IsInFirstPerson"
+          "keen::ecs::ClientPlayerFlags.IsInFirstPerson",
+          "keen::VisualEquippedItems.BodyPart_Feet"
         ],
         "layouts": [
           "keen::ecs::RenderEquipment.modelHandles",
@@ -560,7 +561,7 @@
           "constants": [
             "body/render.instances"
           ],
-          "at": "native/services/visuals/body_places.cpp:212"
+          "at": "native/services/visuals/body_places.cpp:213"
         },
         {
           "what": "The slots a part hides and the fits it raises, ORed into the hide and blend masks ResolveEquipmentVisuals returns for its character.",
@@ -577,7 +578,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/body-places.json:1",
-        "native/services/visuals/body_places.cpp:635",
+        "native/services/visuals/body_places.cpp:638",
         "docs/re/character-editor-body.md:48"
       ],
       "confidence": "checked",

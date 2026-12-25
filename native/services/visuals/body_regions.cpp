@@ -43,7 +43,7 @@ namespace {
 
 constexpr char kCap[] = "visuals.body_regions";
 constexpr uint32_t kRenderModelType = 0x177394c7u;  // FNV-1a-32("keen::RenderModel"), kiln.assets' type key
-// kiln-game-value: not game values: bounds on what is read from disk and from kiln.assets
+// kiln-game-value: not a game value: bounds on what is read from disk and from kiln.assets
 constexpr size_t kMaxFiles = 4096, kMaxAllFiles = size_t{256} << 20, kMaxResource = size_t{1} << 20,
                  kMaxBlob = size_t{256} << 20;
 constexpr uintptr_t kMinUser = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor

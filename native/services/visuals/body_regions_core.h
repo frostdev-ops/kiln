@@ -29,15 +29,16 @@ namespace kbr {
 using kpl::Guid;
 using Bytes = std::vector<uint8_t>;
 
-// kiln-game-value: a RenderModel's blendShapeMask has 32 bits; its indices are u16
+// kiln-game-value: kiln.types keen::RenderModel.blendShapeMask has 32 bits; the indices a mesh takes are u16
 constexpr uint32_t kMaxShapes = 32, kMaxGroupVertices = 65535;
-// kiln-game-value: the instance's blend list holds 4 entries (body/InstanceSetBlendShapes refuses more)
+// kiln-game-value: sigdb body/InstanceSetBlendShapes: the instance's list holds 4 entries, more are refused
 constexpr uint32_t kMaxRaised = 4;
 // kiln-game-value: not a game value: Kiln's bounds on what it reads from a mod's folder
 constexpr uint32_t kMaxLods = 16;
 constexpr size_t kMaxFile = 16u << 20;
 
-// kiln-game-value: a PNTCT vertex group's streams, in order: position, normal, tangent, colour, texture coordinate
+// kiln-game-value: kiln.types keen::RenderModelMesh.vertexStride: a PNTCT group's streams (position, normal, tangent,
+// colour, texture coordinate), whose sum each mesh's stride is checked against
 constexpr uint32_t kStreams[5] = {8, 4, 4, 4, 4};
 constexpr uint32_t kVertexBytes = 24, kSkinBytes = 8, kDeltaBytes = 6, kShapeBytes = 16, kBlobArrayBytes = 8;
 
@@ -75,16 +76,16 @@ inline bool parse(const uint8_t* p, size_t n, Region* out, const char** why) {
         return false;
     };
     if (n < kHead || n > kMaxFile || std::memcmp(p, "KRGN", 4) != 0) return no("not a region file");
-    if (u16(p + 4) != 1) return no("a region file of another version");
-    const uint32_t lods = u16(p + 6);
+    if (u16(p + 4) != 1) return no("a region file of another version");  // kiln-game-value: not a game value: the region file's own header (region.py)
+    const uint32_t lods = u16(p + 6);  // kiln-game-value: not a game value: the region file's own header (region.py)
     if (!lods || lods > kMaxLods) return no("its LOD count is out of range");
     Region r;
     r.model = Guid::of(p + 8);
     r.shape = Guid::of(p + 24);
     std::memcpy(r.base_hash, p + 40, sizeof r.base_hash);
-    r.group = u32(p + 56);
-    r.vertices = u32(p + 60);
-    const uint32_t moved = u32(p + 64);
+    r.group = u32(p + 56);  // kiln-game-value: not a game value: the region file's own header (region.py)
+    r.vertices = u32(p + 60);  // kiln-game-value: not a game value: the region file's own header (region.py)
+    const uint32_t moved = u32(p + 64);  // kiln-game-value: not a game value: the region file's own header (region.py)
     if (r.model.zero() || r.shape.zero()) return no("it names no model or no shape");
     if (r.vertices > kMaxGroupVertices || moved > kMaxGroupVertices) return no("more vertices than a model can have");
     size_t at = kHead;
@@ -490,7 +491,7 @@ struct Blend {
     uint8_t shape[16];
     float weight;
 };
-static_assert(sizeof(Blend) == 20);
+static_assert(sizeof(Blend) == 20);  // kiln-game-value: sigdb body/InstanceSetBlendShapes: {GUID, f32} an entry
 
 // The game's entries as they are, then the wanted shapes this model has (in the order wanted), each at weight 1, at most 4
 // together. `mine`: every shape Kiln added to the model (its entries of the last step are not the game's). Answers the
