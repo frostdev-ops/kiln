@@ -17,7 +17,7 @@
  *
  * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17) / v2 (append-only, since 0.2.0-dev.33.11) / v3 (append-only,
  * since 0.2.0-dev.33.28) / v4 (append-only,
- * since 0.2.0-dev.33.36): the managed host's
+ * since 0.2.0-dev.33.35): the managed host's
  * one table here, resolved through the managed host's KilnApi (api_service_managed_host) and, since 0.2.0-dev.32.25, the
  * services' one (kiln.content's Pre parts, services/content/pre_parts.h; kiln.build's voxel save, services/build/voxel_save.cpp);
  * nobody publishes the name, the plugins' view never resolves it.

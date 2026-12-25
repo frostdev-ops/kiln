@@ -808,7 +808,7 @@ The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/confi
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
 
 ## The store for received messages on a player's game
-Since 0.2.0-dev.33.36 (docs/re/network.md "The store for received messages"; not yet seen in a real game):
+Since 0.2.0-dev.33.35 (docs/re/network.md "The store for received messages"; not yet seen in a real game):
 - The game keeps messages it received and has not read yet in **1 MiB** on a player's game (a dedicated server: 50 MiB)
   and reads them on its main thread. When a join keeps that thread busy for a few seconds the server's first messages
   fill it, and the game drops the rest until it reads again (`[session] Drop received message! Out of Memory`).

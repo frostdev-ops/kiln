@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The slow parts a thread noted of late (kiln.internal.tickstats.host v4 slow_within, since 0.2.0-dev.33.36): this thread's
+// The slow parts a thread noted of late (kiln.internal.tickstats.host v4 slow_within, since 0.2.0-dev.33.35): this thread's
 // last kKeep note_slow calls, each with the time it ended. kiln.net asks for the longest one of a wait it saw on the game's
 // main thread (the store for received messages). Per thread, so no lock; only a part of 50 ms or more is ever noted, so
 // a step without one costs nothing.
