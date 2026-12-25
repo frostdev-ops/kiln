@@ -8,7 +8,7 @@ unnamed_paths = "off"
 stamped = ["native", "managed-runtime", "sfi", "runtime-stage", "rust-stamped-*",
            # a release's own (its block is at the end of this file)
            "source-archive", "runtime-zip", "launcher-*", "setup-direct", "setup-nexus", "sdk-packages", "library-check*", "docs-site", "programs-linux",
-           "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "folder-texts"]
+           "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "folder-texts", "gate-api-record"]
 # what one machine compiled saves the next one the work: tools/pipe/cc.py names each object by everything it was made from
 shared_caches = ["cc-native"]
 
@@ -662,7 +662,8 @@ steps = ["source-archive", "shroudforge-source", "programs-linux", "sign-program
          "launcher-appimage", "launcher-nexus-appimage", "launcher-nexus-deb", "sign-setup-direct", "sign-setup-nexus", "sdk-packages", "vsix", "samples", "docs-site",
          "library-check-pack", "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "sign-updater", "folder-texts",
          # what stops it early, before the long steps are through
-         "public-cut", "third-party-compiler", "check-programs-linux", "check-programs-windows-signed", "gate-stage", "gate-launcher-pages", "api-compat",
+         "public-cut", "third-party-compiler", "check-programs-linux", "check-programs-windows-signed", "gate-stage", "gate-launcher-pages",
+         "gate-api-record", "api-compat",
          # release-checks is what release.sh asks for too; these three are for a folder that this target makes
          "server-image", "release-checks", "check-rpm", "check-folder-names", "check-beta-folder", "release-gate", "deliver"]
 
@@ -1240,6 +1241,24 @@ est_s   = 3
 owner   = "release"
 protects = "that nothing private is inside the launcher, where no check of the finished files sees it"
 why     = "the launcher's pages, before they are compressed into its program: no game data, home path, key, password, token"
+
+[step.gate-api-record]
+run     = "pipeline/run/gate-api-record.py"
+verify  = "pipeline/run/gate-api-record.py --verify"
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/api-gate.sh", "tools/release/lib/apigate.py", "tools/release/lib/apihistory.py"]
+kind    = "effect"
+needs   = ["pc"]
+private = ["KILN_RELEASE_PRIVATE"]
+env     = ["KILN_RELEASE_NAME"]
+stamp   = true
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 180
+est_s   = 5
+owner   = "release"
+protects = "every published mod: the API only grows"
+why     = "no API that the last release shipped is gone, and new API has a higher number"
 
 [step.deliver]
 run     = "pipeline/run/deliver.py"

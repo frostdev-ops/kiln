@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""deliver.py, site-pages.py and game-catalog.py: what a build leaves on the machine that publishes it, and what it takes from there."""
+"""deliver.py, site-pages.py, game-catalog.py and gate-api-record.py: what a build leaves on the machine that publishes it, and what it takes from
+there or asks there."""
 import json
 import os
 import shutil
@@ -44,9 +45,9 @@ class Step(unittest.TestCase):
         with open(f"{self.t}/{path}", encoding="utf-8") as f:
             return f.read()
 
-    def step(self, script, *args, says="", code=0):
+    def step(self, script, *args, says="", code=0, **more):
         env = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": self.t, "PIPE_DEP": f"{self.t}/dep", "PIPE_OUT": f"{self.t}/out", "PIPE_REPORT": f"{self.t}/report.json",
-               "KILN_RELEASE_NAME": V, "KILN_RELEASE_PRIVATE": f"{self.t}/private.toml", "GIT_CONFIG_GLOBAL": "/dev/null"}
+               "KILN_RELEASE_NAME": V, "KILN_RELEASE_PRIVATE": f"{self.t}/private.toml", "GIT_CONFIG_GLOBAL": "/dev/null", **more}
         r = subprocess.run([f"{RUN}/{script}", *args], cwd=KILN, env=env, capture_output=True, text=True)
         said = r.stdout + r.stderr
         self.assertEqual(code, r.returncode, said)
@@ -208,6 +209,66 @@ class Catalog(Step):
                 self.step("game-catalog.py", says="client.json in build.catalog is no catalog of the game", code=1)
         self.private(state=f"{self.t}/state")
         self.step("game-catalog.py", says="has no build.catalog", code=1)
+
+
+class ApiRecord(Step):
+    """A clone that has not heard of the last release's tag yet, and the commit that is built."""
+    API = "managed/Kiln.Api"
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(f"{self.t}/upstream")
+        self.git("init", "-q", "-b", "main")
+        self.commit({"PublicAPI.Shipped.txt": "#nullable enable\nKiln.A -> int\n", "PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\n", "Mods.cs": 'const string ApiVersion = "0.2.1";\n'})
+        self.git("clone", "-q", f"{self.t}/upstream", f"{self.t}/clone", at=self.t)
+        self.git("tag", "v0.2.0-dev.1")
+        self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="origin")
+
+    def git(self, *args, at=""):
+        return subprocess.run(["git", "-C", at or f"{self.t}/upstream", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, capture_output=True, text=True,
+                              env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"}).stdout.strip()
+
+    def commit(self, files, fetched=True):
+        for name, text in files.items():
+            self.write(f"upstream/{self.API}/{name}", text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        if fetched and os.path.exists(f"{self.t}/clone"):
+            self.git("fetch", "-q", "--no-tags", "origin", at=f"{self.t}/clone")
+        self.top = self.git("rev-parse", "HEAD")
+
+    def ask(self, says, code=0, name=V):
+        for more in ((), ("--verify",)):
+            self.step("gate-api-record.py", *more, says=says, code=code, PIPE_COMMIT=self.top, KILN_RELEASE_NAME=name)
+
+    def test_the_api_only_grows(self):
+        new = {"PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\nKiln.C -> int\n"}
+        self.commit(new)
+        self.ask("new API needs a higher number", code=1)
+        self.commit({"Mods.cs": 'const string ApiVersion = "0.2.2";\n'})
+        self.ask("API version 0.2.1 at v0.2.0-dev.1 -> 0.2.2: fine")
+        self.git("tag", "v0.2.0-dev.2")          # published, and built once more: held against the release before, not against itself
+        self.ask("since v0.2.0-dev.1")
+        self.commit({"PublicAPI.Unshipped.txt": "#nullable enable\nKiln.C -> int\n"})   # B was shipped by dev.1 as an Unshipped line
+        self.ask("API that v0.2.0-dev.2 shipped is gone", code=1)
+
+    def test_a_test_build_is_held_against_the_last_release_too(self):
+        self.git("tag", "v0.2.0-beta.7")
+        self.ask("since v0.2.0-dev.1", name="0.2.0-beta.8")
+        self.commit({"Other.cs": "x"})
+        self.git("tag", "v0.2.0-beta.8")
+        self.ask("since v0.2.0-dev.1")
+
+    def test_what_the_clone_lacks(self):
+        self.ask("no release has a tag before this commit", code=1)   # its only commit is the tagged one
+        self.commit({"Other.cs": "x"}, fetched=False)
+        self.git("checkout", "-q", "--detach")
+        self.commit({"Other.cs": "y"}, fetched=False)   # on no branch, so no fetch brings it
+        self.ask(f"kiln.repo has no {self.top[:12]}", code=1)
+        self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
+        os.rename(f"{self.t}/upstream", f"{self.t}/away")
+        self.ask("cannot be fetched into kiln.repo", code=1)
+        self.assertEqual("INFRA", json.loads(self.read("report.json"))["verdict"])
 
 
 if __name__ == "__main__":

@@ -80,7 +80,7 @@ class Release(unittest.TestCase):
                 listed = [x for x in entries["deliver"]["deps"] if x.partition(":")[0] == n]
                 self.assertTrue(listed and listed[0].partition(":")[2] in ("", "signed.jsonl"), f"deliver does not take what {n} signed")
             # keys are on one machine, and nothing that builds asks for it
-            self.assertEqual({"site-pages", "game-catalog", "deliver"} | steps, {n for n in there if "KILN_RELEASE_PRIVATE" in entries[n].get("private", [])})
+            self.assertEqual({"site-pages", "game-catalog", "gate-api-record", "deliver"} | steps, {n for n in there if "KILN_RELEASE_PRIVATE" in entries[n].get("private", [])})
 
     def test_no_unsigned_windows_program_gets_in(self):
         """What a player's Windows gets is what sign-* gave back. The unsigned twins are for labs and tests."""
