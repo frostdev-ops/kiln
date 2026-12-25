@@ -158,3 +158,5 @@ static Kiln.CircleState.operator !=(Kiln.CircleState? left, Kiln.CircleState? ri
 static Kiln.CircleState.operator ==(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
 override Kiln.CircleResult.Equals(object? obj) -> bool
 override Kiln.CircleResult.ToString() -> string!
+Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
+static Kiln.Creatures.FootingOf(Kiln.EntityId body) -> Kiln.BodyFooting

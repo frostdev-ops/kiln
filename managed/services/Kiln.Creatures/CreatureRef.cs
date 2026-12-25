@@ -237,6 +237,10 @@ public readonly unsafe partial struct CreatureRef
         return f;
     }
 
+    /// <summary>What carries this creature right now: <see cref="Creatures.FootingOf"/> of it. Since 1.0.</summary>
+    [TickThreadOnly]
+    public BodyFooting Footing => Creatures.FootingOf(Entity);
+
     /// <summary>The enemy AI state (Invalid without enemy AI).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
