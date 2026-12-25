@@ -1093,7 +1093,7 @@
     "routines/UpdateImportantLocations": "0x1fdeb0",
     "routines/VillagerWorker": "0x1fb350",
     "rules/ActorStateTest": "0x3c620",
-    "rules/AirJumpActionMotion": "0xcd5b6",
+    "rules/AirJumpActionMotion": "0xcdb56",
     "rules/AirJumpCommit": "0x1c5969",
     "rules/AirJumpGlideOffer": "0x1c53cd",
     "rules/AirJumpGlidePress": "0xcdc7f",

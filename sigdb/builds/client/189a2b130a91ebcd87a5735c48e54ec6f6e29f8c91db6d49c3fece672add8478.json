@@ -1753,7 +1753,7 @@
     "routines/UpdateImportantLocations": "0x465e90",
     "routines/VillagerWorker": "0x462bf0",
     "rules/ActorStateTest": "0x220ae0",
-    "rules/AirJumpActionMotion": "0x2e2c16",
+    "rules/AirJumpActionMotion": "0x2e31b6",
     "rules/AirJumpCommit": "0x428349",
     "rules/AirJumpGlideOffer": "0x427dad",
     "rules/AirJumpGlidePress": "0x2e32df",
