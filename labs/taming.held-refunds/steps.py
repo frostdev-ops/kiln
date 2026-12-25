@@ -19,7 +19,7 @@ def pay_one(lab, who):
 
 
 def _lines(record, kind, start):
-    return [x for x in seen.of(seen.records(record.log(start) or "", PROBE), kind) if isinstance(x, dict)]
+    return [x for x in seen.of(seen.records(record.log(start), PROBE), kind) if isinstance(x, dict)]
 
 
 def _names(record):
@@ -48,7 +48,7 @@ def held(record):
 def returned(record):
     """Whether start 2 gave back two refunds of one meal each, first Bea's, then Ada's, with Bea's mark between them."""
     j, names = seen.Facts(), _names(record)
-    order = [(k, x) for k, x in seen.records(record.log(2) or "", PROBE) if k in ("RETURNED", "MARK") and isinstance(x, dict)]
+    order = [(k, x) for k, x in seen.records(record.log(2), PROBE) if k in ("RETURNED", "MARK") and isinstance(x, dict)]
     if not order:
         j.fact("start 2 has no line about a refund and no mark", None)
         return j

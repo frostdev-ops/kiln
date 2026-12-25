@@ -8,10 +8,17 @@ import json
 from pathlib import Path
 import re
 
-from .expect import Unseen, show
+from .expect import Unseen, same, show
 
 COPIES, COPY_NAME = "kiln/backups/new-build", re.compile(r"\d{8}T\d{6}Z-missing-mods(-\d+)?")
 MISSING = object()
+
+
+def strict(text):
+    """What a line of JSON says. NaN and Infinity are no JSON and no numbers: ValueError."""
+    def no(word):
+        raise ValueError(f"{word} is no number")
+    return json.loads(text, parse_constant=no)
 
 
 class Facts:
@@ -39,7 +46,7 @@ class Facts:
         """A value that was seen (None is a value; MISSING is not seen) against the one that is meant."""
         if got is MISSING:
             return self.fact(f"{what}: not seen", None)
-        return self.fact(f"{what}: {show(got, 300)}, meant {show(want, 300)}", got == want)
+        return self.fact(f"{what}: {show(got, 300)}, meant {show(want, 300)}", same(got, want))
 
     def value(self):
         """What `expect` gets: False, an Unseen, or True."""
@@ -66,7 +73,7 @@ def records(log, mod):
         rest = (m[2] or "").strip()
         if rest.startswith(("{", "[")):
             try:
-                rest = json.loads(rest)
+                rest = strict(rest)
             except ValueError:
                 rest = None
         out.append((m[1], rest))

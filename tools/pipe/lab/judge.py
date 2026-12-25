@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from . import expect, seen
-from .expect import Unseen, Wrong
+from .expect import NotSeen, Unseen, Wrong
 
 RECORD_SCHEMA = 1
 STEADY = 54.0  # server steps a second; below that a timing question has no answer
@@ -23,7 +23,7 @@ class Record:
         self.folder, self.agent = Path(folder) if folder else None, agent
         self.events, self.kept, self.lives, self.steps, self.pauses = [], {}, {}, [], []
         self.start, self.live, self.players = 0, None, []
-        self.health, self.end = {}, dict(end="done", why="", clean=True)
+        self.health, self.end = {}, dict(end="done", why="", unclean="")
 
     # ---- while it runs ----
     def begin_start(self, start, tail):
@@ -37,30 +37,33 @@ class Record:
 
     # ---- what the facts read ----
     def starts(self, start=None):
-        """The starts a function looks at: all of them, or the one named."""
-        if start is None:
-            return range(1, self.start + 1)
-        if not isinstance(start, int) or isinstance(start, bool) or not 1 <= start <= max(self.start, 1):
-            return []
-        return [start]
+        """The starts a function looks at: all of them, or the one named. Raises NotSeen when there was none."""
+        if start is not None and (not isinstance(start, int) or isinstance(start, bool) or start < 1):
+            raise Wrong(f"a start is a whole number from 1, not {expect.show(start)}")
+        if not self.start or start is not None and start > self.start:
+            raise NotSeen(f"there was no start {start or 1}" + (f", only {self.start}" if self.start else ""))
+        return [start] if start else range(1, self.start + 1)
 
     def file(self, start, name):
         return self.folder / f"boot-{start}" / name if self.folder else Path("/nonexistent")
 
     def log(self, start):
-        """The text of kiln.log of one start, or None."""
+        """The text of kiln.log of one start. Raises NotSeen when there is none: what nobody can read must not look like an empty log."""
+        self.starts(start)
         if start == self.start and self.live is not None:
             return self.live.text
         try:
             return self.file(start, "kiln.log").read_text(encoding="utf-8", errors="replace")
         except OSError:
-            return None
+            raise NotSeen(f"start {start} left no kiln.log") from None
 
     def json(self, start, name):
+        """A JSON file that a start left. Raises NotSeen when it cannot be read."""
+        self.starts(start)
         try:
             return json.loads(self.file(start, name).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return None
+            raise NotSeen(f"start {start} left no {name} that can be read") from None
 
     def names(self):
         out = {p: dict(name=p, lives=self.lives.get(p, []), **(self.lives[p][-1] if self.lives.get(p) else {})) for p in self.players}
@@ -73,7 +76,7 @@ class Record:
     def save(self, path):
         data = dict(schema=RECORD_SCHEMA, agent=self.agent, start=self.start, players=self.players, lives=self.lives, kept=self.kept,
                     steps=self.steps, pauses=self.pauses, health=self.health, end=self.end, events=self.events)
-        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False) + "\n", encoding="utf-8")
 
     @classmethod
     def load(cls, folder):
@@ -102,7 +105,10 @@ class Scope:
             for a in args:
                 if isinstance(a, Unseen):
                     return a
-        got = f(self.record, *args)
+        try:
+            got = f(self.record, *args)
+        except NotSeen as exc:
+            return Unseen(str(exc))
         if isinstance(got, seen.Facts):
             self.notes.append(got.words())
             got = got.value()
@@ -138,32 +144,40 @@ def _is(thing, event, field):
     return event.get(field) == thing["entity"] and thing.get("start") in (None, event.get("start"))
 
 
-def _counted(record, name, test):
-    """The events of a kind that only the agent tells, or an Unseen when no agent was there to tell."""
-    if not record.agent or not any(e.get("from") == "agent" for e in record.events):
-        return Unseen(f"nobody tells {name}: it needs the mod {AGENT} on the server")
+def _counted(record, name, thing, test):
+    """The events of a kind that only the agent tells. Raises NotSeen when no agent was there to tell, in a start this thing was in."""
+    if not record.agent:
+        raise NotSeen(f"nobody tells {name}: it needs the mod {AGENT} on the server")
+    test({})  # says so when `thing` is nothing that can be counted for
+    there = [x["start"] for x in thing["lives"]] if "lives" in thing else [thing["start"]] if thing.get("start") else record.starts()
+    if not there:
+        raise NotSeen(f"the player {thing['name']} was never in the world")
+    told = {e["start"] for e in record.events if e.get("from") == "agent"}
+    if silent := [n for n in there if n not in told]:
+        raise NotSeen(f"nobody told {name} in start {silent[0]}: the mod {AGENT} was not there")
     return [e for e in record.events if e["event"] == name and test(e)]
+
+
+def _hits(record, target, by):
+    return _counted(record, "hit.done", target, lambda e: _is(target, e, "target") & (by is None or _is(by, e, "by")))
 
 
 @function
 def hits(record, target, by=None):
     """How many hits the server took for this target, all or only those of one attacker."""
-    got = _counted(record, "hit.done", lambda e: _is(target, e, "target") and (by is None or _is(by, e, "by")))
-    return got if isinstance(got, Unseen) else len(got)
+    return len(_hits(record, target, by))
 
 
 @function
 def damage(record, target, by=None):
     """The sum of the damage of those hits."""
-    got = _counted(record, "hit.done", lambda e: _is(target, e, "target") and (by is None or _is(by, e, "by")))
-    return got if isinstance(got, Unseen) else sum(e["damage"] for e in got)
+    return sum(e["damage"] for e in _hits(record, target, by))
 
 
 @function
 def swings(record, who):
     """How many blows this player made, whether they hit or not. One that the game never began does not count."""
-    got = _counted(record, "swing.done", lambda e: _is(who, e, "bot") and e.get("started") is not False)
-    return got if isinstance(got, Unseen) else len(got)
+    return len(_counted(record, "swing.done", who, lambda e: _is(who, e, "bot") and e.get("started") is not False))
 
 
 @function
@@ -176,53 +190,51 @@ def count(record, event, where=None):
 @function
 def lines(record, mod, kind, start=None):
     """What a mod wrote as "KIND {json}", or KIND and a text, as a list. A word and a colon may stand before KIND."""
-    out = []
-    for n in record.starts(start):
-        out += seen.of(seen.records(record.log(n) or "", mod), kind)
+    logs = [record.log(n) for n in record.starts(start)]
+    if not any(f"[mod:{mod}]" in x for x in logs):  # an empty list would say that it looked and found nothing
+        raise NotSeen(f"the mod {mod} wrote nothing at all")
+    out = [x for log in logs for x in seen.of(seen.records(log, mod), kind)]
     if any(x is None for x in out):
-        return Unseen(f"a line {mod}: {kind} cannot be read")
+        raise NotSeen(f"a line {mod}: {kind} cannot be read")
     return out
 
 
 @function
 def said(record, text, start=None):
     """How many lines of kiln.log contain this text."""
-    return sum(text in line for n in record.starts(start) for line in (record.log(n) or "").splitlines())
+    return sum(text in line for n in record.starts(start) for line in record.log(n).splitlines())
 
 
 @function
 def errors(record, start=None):
     """Kiln's error lines, as a list of texts."""
-    return [x for n in record.starts(start) for x in seen.lines_of(record.log(n) or "", "E")]
+    return [x for n in record.starts(start) for x in seen.lines_of(record.log(n), "E")]
 
 
 @function
 def warnings(record, start=None):
     """Kiln's warnings, as a list of texts."""
-    return [x for n in record.starts(start) for x in seen.lines_of(record.log(n) or "", "W")]
+    return [x for n in record.starts(start) for x in seen.lines_of(record.log(n), "W")]
 
 
 @function
 def row(record, name, start=None):
     """The state of a capability row: "available" or why not. Without a start, the newest one."""
-    start = start or record.start
-    got = record.json(start, "capabilities.json")
-    if got is None:
-        return Unseen(f"start {start} left no list of capability rows")
+    got = record.json(record.start if start is None else start, "capabilities.json")
     return next((c["state"] for c in got["capabilities"] if c["name"] == name), "absent")
 
 
 @function
 def world(record, start=None):
     """The world a start loaded: { id, revision }. Without a start, the newest one."""
-    got = seen.loaded(record.log(start or record.start) or "")
+    got = seen.loaded(record.log(record.start if start is None else start))
     return dict(id=got[0], revision=got[1]) if got else Unseen("this start did not load exactly one world")
 
 
 @function
 def saved(record, start=None):
     """The revisions of the world that were written, as a list."""
-    return [r for n in record.starts(start) for r in seen.written(record.log(n) or "")]
+    return [r for n in record.starts(start) for r in seen.written(record.log(n))]
 
 
 @function
@@ -343,7 +355,7 @@ def _some(asked):
     return "; ".join(f"{a['id']}: {a['found']}" for a in asked[:4]) + (f"; {len(asked) - 4} more" if len(asked) > 4 else "")
 
 
-def decide(end, why, facts, controls, clean=True, steady=None, needs_steady=False, reference=None):
+def decide(end, why, facts, controls, unclean="", steady=None, needs_steady=False, reference=None, late=""):
     """(verdict, message). The order is the point: whatever could make the facts worthless is asked first.
 
     end: how the run ended.
@@ -355,7 +367,9 @@ def decide(end, why, facts, controls, clean=True, steady=None, needs_steady=Fals
         early      a step did not get what it needs
     reference: for `gone`, what the reference start said: "up" (the last release starts here), "old" (it does not either),
         "bare" (not even the game without Kiln starts), or None: nobody asked.
+    unclean: how the server ended when it was asked to stop, if that was not well.
     steady: server steps a second, or None when nobody counted.
+    late: the step whose `until` waited in vain. The lab went on, so a fact may have caught up, or may be about something else.
     """
     if end == "stopped":
         return "STOPPED", why
@@ -364,7 +378,9 @@ def decide(end, why, facts, controls, clean=True, steady=None, needs_steady=Fals
     if end == "machine":
         return "INFRA", why
     wrong, blind = [f for f in facts if f["ok"] is False], [f for f in facts if f["ok"] is None]
+    off = [c for c in controls if c["ok"] is not True]
     if end == "gone":
+        why += f". Already seen to be wrong: {_some(wrong)}" if wrong and not off else ""
         if reference == "up":
             return "FAIL", f"{why}. The last release starts here"
         if reference == "old":
@@ -372,20 +388,21 @@ def decide(end, why, facts, controls, clean=True, steady=None, needs_steady=Fals
         if reference == "bare":
             return "INFRA", f"{why}. Not even the game without Kiln starts here"
         return "UNSURE", f"{why}. Nobody asked whether the last release does it too: there is no reference start yet"
-    off = [c for c in controls if c["ok"] is not True]
     if end == "early":
         return "UNSURE", why + (f". Already seen to be wrong: {_some(wrong)}" if wrong and not off else "")
     if off:
         return "UNSURE", f"a control does not hold, so the facts say nothing: {_some(off)}"
-    if needs_steady and (steady is None or steady < STEADY):
+    if needs_steady and not (steady is not None and steady >= STEADY):
         return "UNSURE", (f"the server made {steady:.0f} steps a second and the scenario needs {STEADY:.0f}" if steady is not None
                           else "nobody counted the server's steps, and the scenario needs a steady server")
     if wrong:
-        return "FAIL", _some(wrong) + (f". Also not seen: {_some(blind)}" if blind else "")
+        return "FAIL", _some(wrong) + (f". Also not seen: {_some(blind)}" if blind else "") + (f". Before that {late}" if late else "")
     if blind:
-        return "UNSURE", f"not seen: {_some(blind)}"
-    if not clean:
-        return "UNSURE", "the facts hold, but the server did not stop by itself when asked"
+        return "UNSURE", f"not seen: {_some(blind)}" + (f". Before that {late}" if late else "")
+    if late:
+        return "UNSURE", f"the facts hold, but {late}"
+    if unclean:
+        return "UNSURE", f"the facts hold, but {unclean}"
     return "PASS", f"{len(facts)} facts hold" + (f", {len(controls)} controls too" if controls else "")
 
 
@@ -395,15 +412,16 @@ def again(verdict):
 
 
 def combine(results):
-    """The runs of one scenario, oldest first, as one result: the last one, with the earlier ones in `tries`.
-
-    Red and then green is no green: UNSURE, with both. Red twice is FAIL. An INFRA run never counts for or against."""
-    *before, out = results
-    out = dict(out, tries=[dict(verdict=r["verdict"], exit=r["exit"], began=r["began"], wall_s=r["wall_s"], message=r.get("message", ""),
-                                evidence=r.get("evidence")) for r in before])
-    red = [r for r in before if r["verdict"] == "FAIL"]
-    if red and out["verdict"] != "FAIL":
-        out["message"] = f"red and then {out['verdict']}: first {red[0].get('message', '')}; then {out.get('message', '')}"
-        if out["verdict"] in ("PASS", "INFRA"):  # green does not take the red back, and neither does a look that saw nothing
-            out["verdict"] = "UNSURE"
-    return out
+    """The runs of one scenario, oldest first, as one result: the one that answers, with the others in `tries`. The engine's rule
+    (tools/pipe/README.md): red and then green is UNSURE, with both. Red and then no answer (UNSURE, INFRA) stays red."""
+    out, last = results[-1], results[-1]
+    red = next((r for r in results[:-1] if r["verdict"] == "FAIL"), None)
+    message = last.get("message", "")
+    if red and last["verdict"] == "PASS":
+        out = dict(last, verdict="UNSURE")
+        message = f"red, then green with the same inputs. First: {red.get('message', '')}"
+    elif red and last["verdict"] in ("UNSURE", "INFRA"):
+        out, message = red, f"{red.get('message', '')} (its second try gave no answer: {message})"
+    others = [r for r in results if r is not (red if out is red else last)]
+    return dict(out, message=message, tries=[dict(verdict=r["verdict"], exit=r["exit"], began=r["began"], wall_s=r["wall_s"], message=r.get("message", ""),
+                                                  evidence=r.get("evidence")) for r in others])

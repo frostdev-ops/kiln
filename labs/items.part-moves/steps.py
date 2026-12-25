@@ -25,7 +25,7 @@ GIVEN = {"bot": {A: [600], B: [600], C: [600], D: [600], W: [550, 1000], F: [100
 
 
 def _lines(record, kind, start=1):
-    return seen.of(seen.records(record.log(start) or "", PROBE), kind)
+    return seen.of(seen.records(record.log(start), PROBE), kind)
 
 
 def _both(x):
@@ -129,4 +129,4 @@ def chest_after_restart(record):
 
 def item_errors(record):
     """How many of Kiln's error lines of the first start are about items."""
-    return len([x for x in seen.errors(record.log(1) or "") if "item" in x.lower() or PROBE in x])
+    return len([x for x in seen.errors(record.log(1)) if "item" in x.lower() or PROBE in x])

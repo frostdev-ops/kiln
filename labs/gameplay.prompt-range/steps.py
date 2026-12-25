@@ -9,7 +9,7 @@ MOMENTS = ("standing", "away", "back")
 
 
 def _watched(record, label):
-    got = [x for x in seen.of(seen.records(record.log(1) or "", "offer-lab"), "WATCHED") if isinstance(x, dict) and x.get("label") == label]
+    got = [x for x in seen.of(seen.records(record.log(1), "offer-lab"), "WATCHED") if isinstance(x, dict) and x.get("label") == label]
     return got[0] if len(got) == 1 and all(got[0].get(k) for k in ("near", "far", "bot")) else None
 
 
@@ -60,7 +60,7 @@ def ranges(record):
 
 def nothing_before(record):
     """Whether neither thing had a range or a prompt before the probe gave it one."""
-    j, got = seen.Facts(), seen.of(seen.records(record.log(1) or "", "offer-lab"), "PLACED")
+    j, got = seen.Facts(), seen.of(seen.records(record.log(1), "offer-lab"), "PLACED")
     before = got[0]["before"] if len(got) == 1 and isinstance(got[0], dict) else {}
     j.fact(f"before: {before or 'not seen'}", True if before and all(
         before[n]["range"] is None and before[n]["isOffered"] is None and before[n]["inRange"] is False for n in ("near", "far")) else None)

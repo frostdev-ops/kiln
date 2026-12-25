@@ -12,6 +12,7 @@ A thing that was not observed is an Unseen, not an error and not false: `hits(du
 Unseen goes through every comparison and sum. `and` is false as soon as one side is false, `or` true as soon as one side is true.
 """
 from dataclasses import dataclass, field
+import math
 import re
 
 MOST_TEXT, MOST_NODES, MOST_DEEP = 600, 200, 30
@@ -43,6 +44,10 @@ class Unseen:
 
     def __bool__(self):
         raise TypeError("an Unseen is neither true nor false")
+
+
+class NotSeen(Exception):
+    """Raised by a function that cannot see what it was asked about, with the reason: its answer is an Unseen then."""
 
 
 @dataclass
@@ -188,7 +193,10 @@ class _Parser:
     def atom(self):
         kind, what, at, _ = self.next()
         if kind == "number":
-            return self.node("value", at, float(what) if re.search(r"[.eE]", what) else int(what))
+            n = float(what) if re.search(r"[.eE]", what) else int(what)
+            if n == math.inf:
+                raise Wrong(f"{what} is too large for a number", at)
+            return self.node("value", at, n)
         if kind == "text":
             return self.node("value", at, what[1:-1])
         if kind == "name":
@@ -262,23 +270,37 @@ def kind_of(v):
     return {str: "text", list: "list", tuple: "list", dict: "record", type(None): "none"}.get(type(v), type(v).__name__)
 
 
+def same(a, b):
+    """Whether two values are equal. Python takes true for 1; here they are two things, inside a list too."""
+    if kind_of(a) != kind_of(b):
+        return False
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    return a == b
+
+
 def compare(sign, a, b, at):
     if isinstance(a, Unseen) or isinstance(b, Unseen):
         return a if isinstance(a, Unseen) else b
     if sign == "not in":
         return not compare("in", a, b, at)
-    if sign == "in":
-        if kind_of(b) not in ("list", "text", "record") or kind_of(b) == "text" and kind_of(a) != "text":
-            raise Wrong(f"`in` needs a list, a record or a text on its right side, not a {kind_of(b)}", at)
-        return a in b
     ka, kb = kind_of(a), kind_of(b)
+    # a text against a number is never equal, and never what somebody meant: a mistake in the scenario, not a finding
+    if sign == "in":
+        if kb not in ("list", "text", "record"):
+            raise Wrong(f"`in` needs a list, a record or a text on its right side, not a {kb}", at)
+        inside = {kind_of(x) for x in b} if kb == "list" else {"text"}
+        if ka != "none" and inside - {"none"} and ka not in inside:
+            raise Wrong(f"looks for a {ka} ({show(a)}) in a {kb} of {' and '.join(sorted(inside))}s", at)
+        return any(same(a, x) for x in b) if kb == "list" else ka == "text" and a in b
     if sign in ("==", "!="):
-        # a text against a number is never equal, and never what somebody meant: a mistake in the scenario, not a finding
         if ka != kb and "none" not in (ka, kb):
             raise Wrong(f"compares a {ka} ({show(a)}) with a {kb} ({show(b)})", at)
-        return (a == b) == (sign == "==")
+        return same(a, b) == (sign == "==")
     if ka == "none" or kb == "none":
-        return False
+        return Unseen(f"{show(a)} {sign} {show(b)}: none is neither more nor less than anything")
     if ka != kb or ka not in ("number", "text"):
         raise Wrong(f"{sign} cannot order a {ka} ({show(a)}) and a {kb} ({show(b)})", at)
     return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[sign]
@@ -302,6 +324,13 @@ def truth(v, node):
 
 
 def value(node, scope):
+    v = _value(node, scope)
+    if isinstance(v, float) and not math.isfinite(v):  # it is unequal to everything, so `x != 3` would hold for it
+        return Unseen(f"{node.words} is {v}, and that is no number")
+    return v
+
+
+def _value(node, scope):
     k, kids = node.kind, node.kids
     if k == "value":
         return node.value

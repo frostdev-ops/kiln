@@ -18,7 +18,7 @@ def _asks(record, when, item):
 
 
 def _lines(record):
-    return [x for x in seen.of(seen.records(record.log(1) or "", "names-probe"), "ASK") if isinstance(x, dict)]
+    return [x for x in seen.of(seen.records(record.log(1), "names-probe"), "ASK") if isinstance(x, dict)]
 
 
 def texts(record, when):

@@ -9,7 +9,7 @@ WITHOUT = (2, 5)
 
 
 def _looks(record, start):
-    got = [x for x in seen.of(seen.records(record.log(start) or "", "loss-probe"), "LOOK") if isinstance(x, dict)]
+    got = [x for x in seen.of(seen.records(record.log(start), "loss-probe"), "LOOK") if isinstance(x, dict)]
     return got if len(got) == LOOKS.get(start) else []
 
 
@@ -46,8 +46,8 @@ def known_as_meant(record):
 
 def worlds_as_meant(record):
     """Whether each start loaded the last save of the start it follows."""
-    j, first = seen.Facts(), seen.loaded(record.log(1) or "")
+    j, first = seen.Facts(), seen.loaded(record.log(1))
     for start, before in LOADS.items():
-        got, saves = seen.loaded(record.log(start) or ""), seen.written(record.log(before) or "")
+        got, saves = seen.loaded(record.log(start)), seen.written(record.log(before))
         j.fact(f"start {start} loaded {got}, the last save of start {before} is {saves[-1:]}", True if got and first and saves and got == (first[0], saves[-1]) else None)
     return j
