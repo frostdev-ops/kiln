@@ -286,6 +286,133 @@ public sealed class BodyPlacesTests : IDisposable
         Assert.Throws<ArgumentException>(() => BodyRegions.Hide(P, "m:nothing"));
     }
 
+    // ---- the saved look is read before anything is built on the layer Kiln holds ----
+
+    private static LookOverlayValue Saved() => new()
+    {
+        Parts = new() { ["Chest"] = 7 },
+        Places = new(StringComparer.Ordinal) { ["m:back"] = new LookPlaceValue { Part = Pack } },
+    };
+
+    // a player whose look came before the character's key, with a saved mod look; the key is known now, Kiln has not looked again
+    private void KeyJustKnown()
+    {
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        _host.Store[Key] = Saved();
+        _host.Keys[P.Value] = Key;
+    }
+
+    private void SavedLookIsStillThere()
+    {
+        Assert.True(_host.Store.ContainsKey(Key), "the saved look is gone");
+        Assert.True(_host.Store[Key].Parts?.ContainsKey("Chest") == true, "the saved part is gone: " + JsonSerializer.Serialize(_host.Store[Key]));
+        Assert.True(_host.Store[Key].Places?.ContainsKey("m:back") == true, "the saved place is gone: " + JsonSerializer.Serialize(_host.Store[Key]));
+    }
+
+    [Fact]
+    public void A_part_worn_the_moment_the_key_is_known_keeps_the_saved_look()
+    {
+        KeyJustKnown();
+        AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe");
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+    }
+
+    [Fact]
+    public void A_region_hidden_the_moment_the_key_is_known_keeps_the_saved_look()
+    {
+        KeyJustKnown();
+        AppearanceRuntime.SetRegion(P, "m:human-ears", true, "probe");
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+    }
+
+    [Fact]
+    public void A_region_hidden_by_a_handler_as_the_saved_look_arrives_keeps_it()
+    {
+        KeyJustKnown();
+        _handler = _ => AppearanceRuntime.SetRegion(P, "m:human-ears", true, "probe");
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        SavedLookIsStillThere();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_region_hidden_by_a_handler_of_a_look_change_stays_hidden(bool barber)
+    {
+        Join();
+        _handler = _ => BodyRegions.Hide(P, "m:human-ears");
+        if (barber)
+        {
+            var b = new byte[CharacterLook.ComponentSize];
+            (Preset().Look with { Skin = CharacterCatalog.SkinColors[^1].Id }).EncodeComponent(b);
+            _host.Setups[P.Value] = b;
+        }
+        else
+        {
+            // another copy of the character's data arrived from their game
+            _host.Store[Key] = Saved();
+            AppearanceRuntime.OnImported(Key);
+        }
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        Assert.Single(_changing);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        if (!barber) SavedLookIsStillThere();
+    }
+
+    [Fact]
+    public void A_mod_that_dresses_the_player_as_their_own_copy_is_imported_keeps_it()
+    {
+        // subscribed before Kiln's own and at the highest priority a mod has: Kiln's still runs first
+        _subs.Add(Events.On<CharacterImportedEvent>(
+            _ => AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe"), EventPriority.Highest));
+        Join();
+        _host.Store[Key] = Saved();   // the copy from their game
+        Events.Post(new CharacterImportedEvent(Key, P, 1, [], []));
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+        Assert.Equal(9u, _host.Store[Key].Parts!["Hands"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_barbers_change_in_the_tick_the_saved_look_arrives_keeps_it(bool imported)
+    {
+        if (imported)
+        {
+            Join();
+            _host.Store[Key] = Saved();
+            AppearanceRuntime.OnImported(Key);
+        }
+        else KeyJustKnown();
+        var b = new byte[CharacterLook.ComponentSize];
+        (Preset().Look with { Skin = CharacterCatalog.SkinColors[^1].Id }).EncodeComponent(b);
+        _host.Setups[P.Value] = b;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe");
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+    }
+
+    [Fact]
+    public void A_look_set_before_the_key_and_the_first_pump_never_covers_the_saved_one()
+    {
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, LookItemRef.None, "probe"));   // for the session: no key yet
+        _host.Store[Key] = Saved();
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe");
+        SavedLookIsStillThere();
+    }
+
     [Fact]
     public void More_hidden_regions_of_one_slot_than_the_game_can_hide_are_named_once()
     {
