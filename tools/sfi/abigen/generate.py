@@ -28,7 +28,8 @@ SCALARS = {
     'intptr_t': 'isize', 'uintptr_t': 'usize', 'size_t': 'usize',
     'float': 'f32', 'double': 'f64',
 }
-KEYWORDS = set('as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while async await dyn union'.split())
+KEYWORDS = set('as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while async await dyn union '
+               'abstract become box do final macro override priv try typeof unsized virtual yield'.split())
 
 
 class GenerationError(RuntimeError):

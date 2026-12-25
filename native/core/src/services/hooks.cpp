@@ -469,7 +469,7 @@ constexpr uint32_t kGroupLogTries = 20;    // about 6 s of waiting: one line
 // is switched, as an ordinary hook is written past such a thread at every start. To wait on would leave the group where it is
 // for the rest of the session and stop the game's threads again and again. A thread seen inside a place is always waited for.
 constexpr uint32_t kGroupForceTries = 12;
-constexpr double kGroupLongStopMs = 50;    // a stop the player can see: a warning
+constexpr double kGroupLongStopMs = 50;    // kiln-game-value: not a game value: a stop the player can see is a warning
 bool g_waited_in_vain = false;             // under g_mutex: the last switch met such a thread; the next does not wait for it
 
 // The order in which the Native tier hears of switches is the order they happened in: held from before g_mutex until

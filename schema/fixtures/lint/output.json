@@ -312,7 +312,7 @@
       "file": "<repo>/schema/fixtures/lint/cases/files/assets/cook.json",
       "fixes": [],
       "line": 10,
-      "message": "this step writes built/unlisted.bin, which assets/assets.json does not list: kiln.assets will not serve it (cook with --update-manifest)",
+      "message": "this step writes built/unlisted.bin, which assets/assets.json does not list: kiln.assets will not serve it, and a .kiln whose cook at install adds it is refused (cook with --update-manifest, then pack)",
       "related": [],
       "rule": "cook-unlisted",
       "severity": "warning",

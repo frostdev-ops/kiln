@@ -1101,6 +1101,28 @@ The mode checks repeat after the +0x3e5d5 branch. The path increments the 32-bit
 completion path. Changing this limit changes the work budget. Skipping or duplicating dispatch also
 changes the counter, the busy protocol and the ordering relative to replication.
 
+#### A water speed setting: what would do it (read for 1.0, not built)
+
+Read statically on server 27410843 (RVAs below; the client columns are in the table above). Nothing here was built or
+run.
+
+- **The rate is the dispatch.** `GameServer::update` calls the early enqueue 0x9077d0 (from 0x7c6eae) once per update.
+  It returns without submitting anything when the mode bytes +0x3e5ec/+0x3e5ed are not 2/3 (unless +0x3e5d5 is set, which
+  still needs them), the handle's +0x118 is 0, +0x3e5d2 is set, the count +0x3e5c0 is 0 or the busy byte +0x3e5d8 is set.
+  Otherwise it increments the counter +0x3e5bc and submits one job (callback 0x8e1200). Each job moves water by one pass
+  over at most 116 chosen columns (batch selection), at most 5,000 units per direction and pass (state 3 is not bounded).
+- **Slower water.** Not calling the original on some updates is the same as the game's own "busy" return: no counter step,
+  no job. Calling it on N of every M updates would move water at about N/M of the normal pace, and no record, volume or
+  save path changes. The later pass (maintenance, accumulators, replication) still runs every update.
+- **Faster water.** Calling it twice in one update is not safe to assume: the busy byte is set inside the worker, so a
+  second call can submit a second job over the same columns. Raising the 116-column budget or the 5,000 bound changes how
+  much one job does, not how often, and neither gives a per-second guarantee (the direction-mask loop repeats).
+- **What a build of it needs:** a sigdb symbol for 0x9077d0 and the client's 0x119ea90 (hosting) with anchor tests on all
+  pinned builds; a before-hook that decides per update; a per-world value with a getter; and a lab that watches a pour
+  at 1/2 and 1/4 pace on a dedicated server with a joined client, then saves, reloads and compares the water records.
+  Open questions for that lab: whether the water-wake and dispenser bookkeeping tolerate long runs of skipped updates,
+  and how a joined client draws water that arrives in larger gaps.
+
 #### Which way water can move
 
 Code offsets below are relative to the named functions in the table and agree across the four images.

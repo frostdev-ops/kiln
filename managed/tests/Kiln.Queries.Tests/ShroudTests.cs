@@ -94,6 +94,18 @@ public sealed unsafe class ShroudTests
     }
 
     [Fact]
+    public void TheBuildCursorsOwnTestOfTheSample()
+    {
+        // free only when the free weight is above every level's
+        Assert.False(ShroudRules.StopsBuilding(With((0, 1f))));
+        Assert.False(ShroudRules.StopsBuilding(With((0, 0.6f), (3, 0.4f))));
+        Assert.True(ShroudRules.StopsBuilding(With((0, 0.5f), (3, 0.5f))));
+        Assert.True(ShroudRules.StopsBuilding(With((4, 1f))));
+        // cleared by a Flame: the game also asks a level Kiln does not read
+        Assert.Null(ShroudRules.StopsBuilding(With((0, 1f), (17, 1f))));
+    }
+
+    [Fact]
     public void A_sample_is_free_air_cleared_shroud_or_deadly()
     {
         Assert.Equal((ShroudKind.None, -1, false), ShroudRules.Classify(With((0, 1f)), 3));

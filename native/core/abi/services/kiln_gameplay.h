@@ -248,7 +248,21 @@ typedef struct KilnGameplayEvent {
                                    CONTAINER_OP: the container side; ALTAR: ALTAR) */
     uint32_t object;            /* the protected object that denied it (kiln.gameplay.protect; 0 = none); BUILD: the
                                    object that refused a PICK_UP_PROP (result -1, F_DENIED) */
+    /* --- appended in 1.0 (size >= 0x100; an older kiln.gameplay sends 0xC8 or 0xC0) --- */
+    uint32_t box_kind;          /* BUILD: KILN_GAMEPLAY_BOX_*, what box_min / box_max say */
+    uint32_t reserved0;
+    KilnVec3 box_min;           /* metres: the low corner of a box that holds every voxel the operation changed */
+    KilnVec3 box_max;           /* metres: its high corner (the cell at it is outside) */
 } KilnGameplayEvent;
+
+/* KilnGameplayEvent.box_kind */
+enum {
+    /* no box was worked out here. BUILD of a block placement (its size is the item's, the event carries the item), of a
+     * prop (it changes no voxels) and of a dismantle whose block the game does not name. */
+    KILN_GAMEPLAY_BOX_NONE = 0u,
+    /* a box that surely holds every voxel changed, and may hold some that did not change */
+    KILN_GAMEPLAY_BOX_CONTAINS = 1u,
+};
 
 enum {
     KILN_GAMEPLAY_PHASE_PRE = 0,
@@ -490,7 +504,8 @@ typedef struct KilnGameplayApi {
     KilnResult(KILN_CALL* terraform_exempt)(KilnOwner owner, KilnEntity entity, uint32_t steps);
 } KilnGameplayApi;
 #ifdef __cplusplus
-static_assert(sizeof(KilnGameplayEvent) == 0xC8 && offsetof(KilnGameplayEvent, host_kind) == 0xC0);
+static_assert(sizeof(KilnGameplayEvent) == 0x100 && offsetof(KilnGameplayEvent, host_kind) == 0xC0);
+static_assert(offsetof(KilnGameplayEvent, box_kind) == 0xC8 && offsetof(KilnGameplayEvent, box_min) == 0xD0);
 static_assert(KILN_GAMEPLAY_HOOK_HOST_READY==0u);
 static_assert(offsetof(KilnGameplayApi, request_build)==128);
 static_assert(offsetof(KilnGameplayApi, request_hooks)==136);

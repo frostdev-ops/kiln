@@ -9,12 +9,13 @@ The [modding example](../modding/prop-geometry-and-attachments.md) shows how to 
 | `Build.PropBounds(entity)` | Server tick and `kiln.build` | `build.prop_model_bounds` covers model boxes. Individual models may be missing. |
 | `Build.PropColliderBounds(entity)` | Server tick and `kiln.build` | `build.prop_collider_bounds` reads template shapes on hosts and dedicated servers. |
 | `Build.PropsOverlapping(min, max, extent = Model, filter = Placed)` | Server tick and `kiln.build` | `build.props_overlap` for models or `build.props_overlap_collider` for colliders. Both need `queries.collider_residency` to check coverage. |
+| `Build.RaycastProps(from, to, extent = Collider, filter = Static)` | Server tick and `kiln.build` | Since 1.0. The same rows as `PropsOverlapping`. |
 | `CreatureAttachments.List` and `TryList` | Server tick | `visuals.creature_attachments` requires a slot catalog, model data and verified entity lifetimes. |
 | `CreatureAttachments.ListForHiding` and `CreatureAttachment.Hide` | Server tick | `visuals.attachment_visibility` checks the child and parent. The viewing Kiln client needs `visuals.attachment_draw`. |
 
 ## Limits
 
-There is no physics ray against colliders. A box or a resident cell never proves collision, placement clearance or a clear line of sight. Hiding a visual leaves combat, item drops and the game's own visibility state alone.
+These calls work on boxes. None of them casts a physics ray against a collider's own shape. A box or a resident cell never proves collision, placement clearance or a clear line of sight. Hiding a visual leaves combat, item drops and the game's own visibility state alone.
 
 ## Sides
 
@@ -53,6 +54,28 @@ Pass finite corners in either order. The default compares model boxes of placed 
 `Matches` retains known hits even when `Complete` is false. `Scanned` counts candidates and `Undecided` counts unresolved candidates. `Complete` concerns the loaded prop set and requires coverage of the query cells. It cannot rule out an unloaded giant whose origin is elsewhere. Check `Reason` for missing evidence. Neither a model box nor a resident cell establishes collision or clearance.
 
 A collider query can decide one kind of unknown prop by distance. Some templates have shapes Kiln can read but not place: they hang on a slot other than the root (the secret bookshelf doors), or there are several modes. Such a part can reach 10 m plus the furthest point of its shapes, times its largest scale, on each axis from its own position. Kiln takes the box around that reach and the prop's other parts. If the box misses the query, the prop is no match and does not make the answer incomplete. If the box meets the query, the prop is undecided. It is never a match, and `PropColliderBounds` still reports it as unknown. Every other unknown leaves the query incomplete wherever the prop stands, and so does every unknown in a model query.
+
+## A line against props (since 1.0)
+
+`Build.RaycastProps(from, to)` lists the props that the straight line between two points passes through, nearest first. `First` is the nearest one. Each hit carries the prop with its box, the point where the line enters the box and the distance from `from`. A line that starts inside a box hits it at `from`.
+
+```csharp
+// The first prop within 20 m along the aim, unless terrain or building blocks are in front of it.
+var end = new WorldPosition(eye.X + aim.X * 20, eye.Y + aim.Y * 20, eye.Z + aim.Z * 20);
+var ray = Build.RaycastProps(eye, end);
+if (ray.First is { } hit)
+{
+    // (distance 0: the eye is inside the prop's box, so nothing is in front of it)
+    if (hit.Distance == 0 || Queries.RaycastVoxels(eye, hit.Point) is { Ok: true, Hit: null })
+        Log.Info($"{hit.DisplayName} at {hit.Distance:0.0} m{(ray.Complete ? "" : " (something nearer may be unknown)")}");
+}
+```
+
+Each prop is one box, along the world's axes: by default the box around its collision shapes (also on dedicated servers), or with `PropExtent.Model` the box around its drawn model. A hit means the line passes through that box. It can pass through the box and miss the prop, under a table or beside a tree's trunk. The line goes through terrain, building blocks, players and creatures; the example asks `Queries.RaycastVoxels` whether the ground or blocks come first.
+
+The default filter is `PropFilter.Static`: placed props and the world's own, without loose pickups. The other filters mean what they mean in `Build.Props`.
+
+The call costs what `PropsOverlapping` over the box around the line costs: it walks all loaded entities. Ask when something happens, such as a shot or a key press. `Complete`, `Reason`, `Scanned` and `Undecided` are about that box, which is large for a long slanted line. While `Complete` is false a prop may be missing, also one nearer than `First`.
 
 ## Creature attachments
 

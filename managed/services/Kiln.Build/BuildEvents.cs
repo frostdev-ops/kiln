@@ -73,7 +73,9 @@ public sealed class BuildEditingEvent : CancelableEvent
 /// <summary>Posted after a Kiln edit changed the world (or was refused by the world: zone, base, not loaded; or
 /// <see cref="Build.WriteIfUnchanged"/> found the cells changed).</summary>
 /// <remarks>Tick thread, right after the edit, before the call returns. Read-only. An undo or redo posts one for each run
-/// that wrote something, also one that stopped partway (since 1.0; before, only at the end).</remarks>
+/// that wrote something, also one that stopped partway (since 1.0; before, only at the end). Also since 1.0: the rollback of
+/// a canceled or failed job posts one of kind <see cref="BuildEditKind.Undo"/>, and a write the engine faulted in posts one
+/// before its call throws, with <see cref="Result"/> not verified.</remarks>
 public sealed class BuildEditEvent : KilnEvent
 {
     private readonly bool _historyChanged;
@@ -98,6 +100,20 @@ public sealed class BuildEditEvent : KilnEvent
     /// <summary>The cells the edit covered (props: the cell of the prop's position). Since 1.0 an undo's or redo's is the
     /// box round everything that run of it wrote, cells, water and props (before, the first patch of cells alone).</summary>
     public CellBox Box { get; }
+
+    // What BuildCells.Changed worked out; null: the edit changed no cell (props, water, another service's state).
+    internal (CellBox Box, bool Exact)? Cells { get; init; }
+
+    /// <summary>The cells the edit changed, so a mod that counts or watches blocks looks only there. Empty
+    /// (<see cref="CellBox.IsEmpty"/>) when it changed none: props, water, another service's state, a refusal. When
+    /// <see cref="ChangedCellsExact"/> it is the smallest box holding every changed cell; else it surely holds them all
+    /// (an edit that keeps no history, <see cref="BuildOptions.Journal"/> false, a write that did not read back as asked, or
+    /// one that failed partway). Since 1.0.</summary>
+    public CellBox ChangedCells => Cells?.Box ?? new CellBox(Box.X, Box.Y, Box.Z, 0, 0, 0);
+
+    /// <summary>True when <see cref="ChangedCells"/> is the smallest box; false when it may hold cells that did not change.
+    /// Since 1.0.</summary>
+    public bool ChangedCellsExact => Cells?.Exact ?? true;
 
     /// <summary>The player the edit was for, or none (Kiln itself).</summary>
     public EntityId Actor { get; }
@@ -127,7 +143,8 @@ public sealed class BuildEditEvent : KilnEvent
     public long JournalId { get; }
 
     /// <summary>For <see cref="BuildEditKind.Undo"/> and <see cref="BuildEditKind.Redo"/>, the history entry that was
-    /// undone or redone (<see cref="JournalInfo.Id"/>, <see cref="UndoResult.Id"/>); 0 for every other kind. Such an event's
+    /// undone or redone (<see cref="JournalInfo.Id"/>, <see cref="UndoResult.Id"/>); 0 for every other kind, for a
+    /// <see cref="BuildTransaction.Rollback"/> and for a job's rollback (both kind <see cref="BuildEditKind.Undo"/>). Such an event's
     /// <see cref="JournalId"/> stays 0, which keeps "not 0" meaning a new entry. A run that stopped partway posts its own
     /// event: the entry is then still in <see cref="Build.History"/> (an undo) or <see cref="Build.RedoHistory"/> (a redo);
     /// after one that finished it is no longer there. Since 1.0.</summary>
@@ -135,6 +152,7 @@ public sealed class BuildEditEvent : KilnEvent
 
     /// <summary>True when cells changed (<see cref="BuildResult.Changed"/>), the edit placed or removed props, or (kind
     /// <see cref="BuildEditKind.State"/>, since 0.2.0-dev.32.17) it changed another service's state. Since 1.0 true for every
-    /// undo or redo that wrote something (before, an undo of cells or water alone read false).</summary>
+    /// undo or redo that wrote something (before, an undo of cells or water alone read false) and for a write that failed
+    /// partway.</summary>
     public bool Changed => _historyChanged || (Result?.Changed ?? false) || PropsPlaced.Count > 0 || PropsRemoved.Count > 0;
 }

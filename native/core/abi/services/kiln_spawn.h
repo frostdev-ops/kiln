@@ -337,6 +337,10 @@ typedef struct KilnSpawnApi {
      * Any thread: the hook records only (no ECS read, no template lookup). KILN_ERR_NOT_FOUND (both 0): no record of this
      * world's session, or one made without items (a creature's attack, a save-loaded entity). Either pointer may be NULL. */
     KilnResult(KILN_CALL* owner_items)(KilnEntity entity, uint32_t* used_item, uint32_t* ammo_item);
+    /* Appended since 1.0 (check header.size): the loot node a spawn at `at` gets (*node): that of the nearest loaded placed
+     * spawner or spawner-made creature within 256 m, never a chest's; 0 when none is near or the world cannot be listed now.
+     * Tick thread (else KILN_ERR_WRONG_THREAD). KILN_ERR_UNAVAILABLE on a game build whose layout Kiln does not have. */
+    KilnResult(KILN_CALL* loot_node_at)(const KilnVec3* at, uint32_t* node);
 } KilnSpawnApi;
 
 /* world_state() */
@@ -368,7 +372,7 @@ KILN_SPAWN_ASSERT(sizeof(void*) != 8 || (offsetof(KilnSpawnApi, spawn_by) == 136
                                          offsetof(KilnSpawnApi, spawn_item_ex) == 160 && offsetof(KilnSpawnApi, owner_player_of) == 168 &&
                                          offsetof(KilnSpawnApi, spawner_of) == 176 && offsetof(KilnSpawnApi, owner_info) == 184 &&
                                          offsetof(KilnSpawnApi, set_owner_listener) == 192 && offsetof(KilnSpawnApi, owner_items) == 200 &&
-                                         sizeof(KilnSpawnApi) == 208),
+                                         offsetof(KilnSpawnApi, loot_node_at) == 208 && sizeof(KilnSpawnApi) == 216),
                   "KilnSpawnApi trailing layout");
 #undef KILN_SPAWN_ASSERT
 #endif

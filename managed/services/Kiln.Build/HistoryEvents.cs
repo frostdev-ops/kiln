@@ -12,6 +12,8 @@ internal sealed partial class JournalReversal
     {
         internal readonly int Placed = placed, Removed = removed, States = states;  // the inverse's counts when it began
         internal CellBox? Box, CellsBox;
+        // The slices written to, and the one being written: an exception out of the write leaves it here.
+        internal CellBox? Slices, Writing;
         internal long Cells;
         internal int Blocks;
         internal bool Verified = true, Kept;
@@ -40,9 +42,14 @@ internal sealed partial class JournalReversal
         if (!wrote && !finished) return null;
         var cells = _run.CellsBox is { } box
             ? new BuildResult(_run.Cells, _run.Blocks, _run.Verified, _run.Kept, box, _run.Milliseconds) : null;
+        // Exact when every write of the run was read back and matched; else the slices it wrote to.
+        (CellBox, bool)? changed =
+            _run.Writing is { } cut ? (_run.Slices is { } s ? BoxSet.Join(s, cut) : cut, false)
+            : _run.Verified ? (_run.CellsBox is { } exact ? (exact, true) : null)
+            : _run.Slices is { } slices ? (slices, false) : null;
         return new(redo ? BuildEditKind.Redo : BuildEditKind.Undo, _run.Box ?? default, EntityId.None, origin,
-            (redo ? "redo " : "undo ") + entry.Label, cells, placed, removed.ConvertAll(p => p.Entity), 0, historyChanged: wrote)
-            { ReversedId = entry.Id };
+            (RollingBack ? "rollback " : redo ? "redo " : "undo ") + entry.Label, cells, placed, removed.ConvertAll(p => p.Entity), 0, historyChanged: wrote)
+            { ReversedId = entry.Id, Cells = changed };
     }
 }
 

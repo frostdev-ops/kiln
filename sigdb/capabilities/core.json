@@ -407,7 +407,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:478"
+          "at": "native/core/src/services/client_game_input.cpp:484"
         },
         {
           "what": "a play's SELECT step (v3): the same actionbarSelection set for one sample to the slot the step names (isAbsolute 1) or its relative step (isAbsolute 0), as the game's own fill writes it; the message guard zeroes it again when the game skipped its writer for that step",
@@ -427,7 +427,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1400"
+          "at": "native/core/src/services/client_game_input.cpp:1406"
         }
       ],
       "api": [
@@ -440,10 +440,10 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:607-629",
-        "native/core/src/services/client_game_input.cpp:469-484",
-        "native/core/src/services/client_game_input.cpp:1332",
-        "native/core/src/services/client_game_input.cpp:1835-1853",
-        "native/core/src/services/client_game_input.cpp:1912-1951",
+        "native/core/src/services/client_game_input.cpp:475-490",
+        "native/core/src/services/client_game_input.cpp:1338",
+        "native/core/src/services/client_game_input.cpp:1841-1859",
+        "native/core/src/services/client_game_input.cpp:1918-1957",
         "native/core/src/services/client_game_input_service.cpp:429-447",
         "native/core/src/services/client_game_input_service.cpp:480-498"
       ],
@@ -502,7 +502,7 @@
           "native/core/src/services/client_game_input.h:43 kHudInGame=1 keen::HudScreenType InGame",
           "native/core/src/services/client_game_input.h:44 kRangedAimAndCharge=2 keen::ranged_weapon::State",
           "native/core/src/services/client_game_input.h:45 kWeaponBow=0 keen::ranged_weapon::WeaponType",
-          "native/core/src/services/client_game_input.cpp:1108 an item name containing \"Bow\" counts as a bow"
+          "native/core/src/services/client_game_input.cpp:1114 an item name containing \"Bow\" counts as a bow"
         ]
       },
       "hooks": [
@@ -527,7 +527,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1416",
+          "at": "native/core/src/services/client_game_input.cpp:1422",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -559,7 +559,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1512",
+          "at": "native/core/src/services/client_game_input.cpp:1518",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -569,7 +569,7 @@
           "via": [
             "client/InputObserved"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1208",
+          "at": "native/core/src/services/client_game_input.cpp:1214",
           "enums": [
             "keen::InputMode.KeyboardMouse"
           ],
@@ -584,7 +584,7 @@
           "via": [
             "client/InputObserved"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1408",
+          "at": "native/core/src/services/client_game_input.cpp:1414",
           "layouts": [
             "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
             "keen::ecs::ClientOnlyPlayerInput.inventoryStockSelection",
@@ -603,9 +603,9 @@
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
         "native/core/src/services/client_game_input_service.cpp:415-429",
-        "native/core/src/services/client_game_input.cpp:968-987",
-        "native/core/src/services/client_game_input.cpp:1129-1148",
-        "native/core/src/services/client_game_input.cpp:1306-1347"
+        "native/core/src/services/client_game_input.cpp:974-993",
+        "native/core/src/services/client_game_input.cpp:1135-1154",
+        "native/core/src/services/client_game_input.cpp:1312-1353"
       ],
       "confidence": "checked",
       "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and, for the held kind and the aim, kiln.items' item_info, or where that has no such item (a joined client) keen::ItemInfo.equipment.slot, flags and debugName of the client world's g38_items::ItemRegistry, by name from the build's reflection"
@@ -651,7 +651,7 @@
             "client/input.play",
             "client/play.held_item"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1416",
+          "at": "native/core/src/services/client_game_input.cpp:1422",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -679,7 +679,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1512",
+          "at": "native/core/src/services/client_game_input.cpp:1518",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -695,10 +695,10 @@
       "evidence": [
         "native/core/src/services/client_game_input_service.cpp:309",
         "native/core/src/services/client_game_input_service.cpp:415-429",
-        "native/core/src/services/client_game_input.cpp:968-987",
-        "native/core/src/services/client_game_input.cpp:1216-1245",
-        "native/core/src/services/client_game_input.cpp:1416",
-        "native/core/src/services/client_game_input.cpp:1508-1514",
+        "native/core/src/services/client_game_input.cpp:974-993",
+        "native/core/src/services/client_game_input.cpp:1222-1251",
+        "native/core/src/services/client_game_input.cpp:1422",
+        "native/core/src/services/client_game_input.cpp:1514-1520",
         "native/core/src/services/client.cpp:232"
       ],
       "confidence": "checked",
@@ -752,7 +752,7 @@
             "keen::ecs::ClientPlayerInputData.movementStick",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1391"
+          "at": "native/core/src/services/client_game_input.cpp:1397"
         }
       ],
       "api": [
@@ -762,8 +762,8 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:634-658",
-        "native/core/src/services/client_game_input.cpp:1953-1972",
-        "native/core/src/services/client_game_input.cpp:1518-1523",
+        "native/core/src/services/client_game_input.cpp:1959-1978",
+        "native/core/src/services/client_game_input.cpp:1524-1529",
         "native/core/src/services/client_game_input_service.cpp:447-460",
         "native/core/src/services/client_game_input_service.cpp:499-516"
       ],
@@ -1205,7 +1205,7 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:1077-1091",
-        "native/core/src/services/hooks.cpp:278-281"
+        "native/core/src/services/hooks.cpp:300-303"
       ],
       "confidence": "checked",
       "note": "compares live code with the exe file's bytes and kiln.hooks' own records; a read"
@@ -1228,7 +1228,7 @@
         {
           "site": "a function inside another loaded module (a mod's or a loader's DLL) opened with kiln.hooks open_module",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:452"
+          "at": "native/core/src/services/hooks.cpp:979"
         }
       ],
       "api": [
@@ -1237,7 +1237,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:361",
-        "native/core/src/services/hooks.cpp:452",
+        "native/core/src/services/hooks.cpp:979",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:15-17",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:44"
       ],
@@ -1260,7 +1260,7 @@
       },
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:355",
-        "native/core/src/services/hooks.cpp:788-789",
+        "native/core/src/services/hooks.cpp:1359-1360",
         "native/services/camera/camera.cpp:402"
       ],
       "confidence": "checked",
@@ -1284,7 +1284,7 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:1077-1091",
-        "native/core/src/services/hooks.cpp:269-277"
+        "native/core/src/services/hooks.cpp:291-299"
       ],
       "confidence": "checked",
       "note": "reads the verified exe file's relocated code bytes (sigdb's file view); never live memory, never a write"
@@ -1306,7 +1306,7 @@
         {
           "site": "any described game function a mod links as a typed detour (sig/<symbol>)",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:737"
+          "at": "native/core/src/services/hooks.cpp:1308"
         }
       ],
       "api": [
@@ -1315,7 +1315,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:358",
-        "native/core/src/services/hooks.cpp:737-754",
+        "native/core/src/services/hooks.cpp:1308-1325",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:13",
         "managed/services/Kiln.Sigs/Sigs.g.cs:130"
       ],
@@ -1669,7 +1669,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1416"
+          "at": "native/core/src/services/client_game_input.cpp:1422"
         }
       ],
       "api": [
@@ -1852,7 +1852,7 @@
       "writes": [
         {
           "what": "invokes cataloged game functions via SEH frame dispatch and allows subscribers to modify call arguments, return values, or tap registers within declared write_mask",
-          "at": "native/core/src/services/game_functions_service.cpp:326-337"
+          "at": "native/core/src/services/game_functions_service.cpp:347-358"
         }
       ],
       "api": [
@@ -1861,10 +1861,10 @@
         "Kiln.GameFunctionTapDescriptor"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gate_functions.h:129",
+        "native/core/abi/services/kiln_gate_functions.h:155",
         "native/core/src/services/game_functions_service.cpp:200-258",
-        "native/core/src/services/game_functions_service.cpp:595-627",
-        "native/core/src/services/game_functions_service.cpp:701"
+        "native/core/src/services/game_functions_service.cpp:639-671",
+        "native/core/src/services/game_functions_service.cpp:748"
       ],
       "confidence": "checked",
       "note": "canonical single-hook multiplexer and SEH call gateway for cataloged game functions (schema/registry/gameFunctions.json); each function and tap checks its own sigdb symbol and capability row before resolving or subscribing"
@@ -1881,17 +1881,17 @@
         {
           "site": "any caller-given address (detour, detour2, raw_detour, mid, mid2)",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:569"
+          "at": "native/core/src/services/hooks.cpp:1096"
         }
       ],
       "writes": [
         {
           "what": "arbitrary game memory and code bytes at a caller's address (write, write_owned, patch), recorded in kiln.gate's raw tier",
-          "at": "native/core/src/services/hooks.cpp:233-261"
+          "at": "native/core/src/services/hooks.cpp:255-283"
         },
         {
           "what": "byte patches (auto-restoring) at a caller's address",
-          "at": "native/core/src/services/hooks.cpp:291-359"
+          "at": "native/core/src/services/hooks.cpp:313-395"
         }
       ],
       "api": [
@@ -1900,9 +1900,9 @@
       ],
       "evidence": [
         "native/core/src/services/hooks.cpp:1-20",
-        "native/core/src/services/hooks.cpp:223-299",
-        "native/core/src/services/hooks.cpp:569-613",
-        "native/core/src/services/hooks.cpp:952-1002"
+        "native/core/src/services/hooks.cpp:245-321",
+        "native/core/src/services/hooks.cpp:1096-1140",
+        "native/core/src/services/hooks.cpp:1531-1581"
       ],
       "confidence": "checked",
       "note": "the raw tier: every write and detour target comes from the caller (a mod's own sigdb fragment or scan), so the dependence on game layout is the caller's; the service is the highest class it can be without its own offsets"
@@ -1989,8 +1989,8 @@
         "native/core/src/services/client.cpp:543-554",
         "native/core/src/services/client_aim.cpp:66-82",
         "native/core/src/services/client_game_input_service.cpp:291-337",
-        "native/core/src/api.cpp:315-318",
-        "native/core/src/api.cpp:369-373"
+        "native/core/src/api.cpp:317-320",
+        "native/core/src/api.cpp:373-377"
       ],
       "confidence": "guess",
       "note": "Private table for kiln.camera (camera.local_aim), available only through the services' view. The name is reserved and has no public capability row. Binding needs the shared input observation, the message copy site and step register, and render.camera's input layout. Matching bytes at the copy point confirm a generation. No game client has shown the server's Player.Aim follow a carried pose"
@@ -2170,7 +2170,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-264",
-        "native/core/src/api.cpp:407"
+        "native/core/src/api.cpp:411"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -2203,8 +2203,8 @@
       "evidence": [
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:68",
-        "native/core/src/api.cpp:309",
-        "native/core/src/api.cpp:506",
+        "native/core/src/api.cpp:311",
+        "native/core/src/api.cpp:510",
         "native/core/src/tick.cpp:396-401"
       ],
       "confidence": "checked",

@@ -204,6 +204,16 @@ public sealed class BuildOptions
     /// collision is the template's size. Since 0.2.0-dev.32.17.</summary>
     public float? Scale { get; init; }
 
+    /// <summary>Props only: the loot a container prop gives (<see cref="PropLoot"/>). Default
+    /// <see cref="PropLoot.Template"/>, the template's own. Any other value on a game build whose layout Kiln does not have:
+    /// <see cref="BuildException"/>, nothing placed. Since 1.0.</summary>
+    public PropLoot Loot { get; init; }
+
+    /// <summary>With <see cref="PropLoot.Fresh"/>: the loot node the container rolls from (0, the default: that of the
+    /// nearest loaded spawner). Another value with any other <see cref="Loot"/>: <see cref="ArgumentException"/>. Since
+    /// 1.0.</summary>
+    public uint LootNode { get; init; }
+
     /// <summary>Jobs only (<see cref="Build.StartJob"/>, <see cref="Build.StartPatchJob"/>): this job's own pace, in cells a tick. Null (the default): the job
     /// shares the server's budget (<see cref="BuildJobSettings.CellsPerTick"/>) with the other jobs, as before. A value
     /// gives this job that many cells every tick for itself, rollback included: it takes nothing from the shared budget

@@ -25,6 +25,50 @@
       "9": { "wrap": "members" }
     } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
+    "docs/kiln/services/gameplay.md": {
+      "cover": "listed",
+      "fences": {
+        "3": {
+          "wrap": "method",
+          "stubs": [
+            "void Recount(CellBox box) { }",
+            "void RecountAround(WorldPosition at) { }"
+          ]
+        }
+      }
+    },
+    "docs/kiln/services/build.md": {
+      "cover": "listed",
+      "fences": {
+        "5": {
+          "wrap": "method",
+          "stubs": [
+            "bool freshLoot",
+            "WorldPosition at",
+            "void Warn(string why) { }"
+          ]
+        },
+        "6": {
+          "wrap": "method",
+          "stubs": [
+            "CellBox walls",
+            "Voxel[] wallCells",
+            "CellBox roof",
+            "Voxel[] roofCells",
+            "void Warn(string why) { }"
+          ]
+        },
+        "11": {
+          "wrap": "method",
+          "stubs": [
+            "WorldPosition at"
+          ]
+        }
+      }
+    },
+    "docs/kiln/services/prop-geometry-and-attachments.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["WorldPosition eye", "System.Numerics.Vector3 aim"] }
+    } },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },
       "2": { "wrap": "members" },

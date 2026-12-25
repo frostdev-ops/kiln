@@ -52,7 +52,7 @@ the step that did it.
 | `InteractionResultEvent` | | Pre (next step) | the game's answer: accepted / declined | — | |
 | `LootEvent` : cancelable | EntityItemPickupEvent | Pre | a loot interaction: take an item lying in the world, loot-all a container, harvest, gather produce | becomes a `DeclinedInteraction`; nothing moves | nothing picked up |
 | `ItemPickupEvent` | PlayerEvent.ItemPickupEvent | Pre (next step) | items arrived in an inventory (the game's "+N" popup): loot, harvest, craft output, refunds | — | |
-| `BuildEvent` | BlockEvent.EntityPlaceEvent / BreakEvent | Post (same step) | place block / prop, dismantle, pick up prop, terraform (dig/add/flatten): `Kind`, `Player`, `Position`, `ItemId`, `Outcome` (`Done`, `RefusedByGame`, `DeniedByZone`) | not cancelable from the bus: it ran on a game worker inside the step. Use zones | zone refusal: the game's "could not build" result (see checklist) |
+| `BuildEvent` | BlockEvent.EntityPlaceEvent / BreakEvent | Post (same step) | place block / prop, dismantle, pick up prop, terraform (dig/add/flatten): `Kind`, `Player`, `Position`, `ItemId`, `Outcome` (`Done`, `RefusedByGame`, `DeniedByZone`), [`ChangedBox`](#the-cells-a-building-action-changed-since-10) (1.0) | not cancelable from the bus: it ran on a game worker inside the step. Use zones | zone refusal: the game's "could not build" result (see checklist) |
 | `TeleportEvent` : cancelable | EntityTeleportEvent | Pre (step before the move) | a watched entity (all players; others via `Gameplay.WatchTeleports`) gets a teleport: fast travel, respawn, portal, admin, kiln.world | the entity stays; set `Target` to send it elsewhere | (checklist) |
 | `TeleportedEvent` | | Post | a watched entity was moved (TeleportCount changed): `From`, `To` | — | |
 | `NaturalSpawnEvent` : cancelable | LivingSpawnEvent.CheckSpawn | Post (same step) | a random spawner created a creature (only near players) | destroyed before the step returns; the spawner treats it as gone | never sees it |
@@ -91,6 +91,47 @@ entity created by the inventory code for Kiln.Items) counts as the game's.
 [Subscribe] private void OnJoin(EntityJoinLevelEvent e) { if (e.TemplateName.StartsWith("Enemy_Fogger") && NoFog(e.Position)) e.Cancel(); }
 public override void OnLoad() => Gameplay.WatchEntities(EntityCategories.Creature | EntityCategories.Pickup);
 ```
+
+## The cells a building action changed (since 1.0)
+
+A mod that counts or watches blocks does not have to scan the world after every change: the event says where to look.
+
+```csharp
+// the game's own building: placing, taking down, the hammer's terrain tools
+Events.On<BuildEvent>(e =>
+{
+    if (e.ChangedCells() is not { } cells) { RecountAround(e.Position); return; }   // e.ChangedCellsReason() says why
+    if (!cells.IsEmpty) Recount(cells);                                          // empty: a prop, or a zone refused it
+});
+
+// Kiln's own edits (writes, shapes, pastes, undo and redo, jobs)
+Events.On<BuildEditEvent>(e =>
+{
+    if (!e.ChangedCells.IsEmpty) Recount(e.ChangedCells);
+});
+```
+
+`BuildEvent.ChangedBox` is the same box in world metres, without Kiln.Build; `ChangedCells()` is Kiln.Build's extension
+and gives it in cells. What each kind gives:
+
+| Action | The box |
+|---|---|
+| a block placed | the shape's own placement box, turned any way: it holds every cell of the shape, and more |
+| a block taken down, when the game names it | the block the game looks up |
+| a dig, a fill or another terrain tool | the tool's reach around where it worked |
+| a prop placed or picked up; a refusal by a zone or a protected object | empty: no cell changed |
+| a refusal by the game itself (`RefusedByGame`) | as if it had been done: the game does not say that nothing was written |
+| a block taken down some other way | null, with a reason |
+| Kiln's own edits (`BuildEditEvent.ChangedCells`) | the smallest box; `ChangedCellsExact` is false when the edit kept no history or did not read back as asked |
+
+The game does not say which cells its own tools changed, so no `BuildEvent` box with cells in it is exact
+(`BuildChangeBox.Exact` false): treat it as "look in here". Water is not a cell. The events are posted on the server;
+a client that joined gets none, as before.
+
+**What no event tells.** Some cells change without a `BuildEvent` or a `BuildEditEvent`: a player's own building undo
+(the hammer's), the crater of an explosion or of a thrown bomb (`Terrain.Damage` too), and the terrain a creature breaks.
+A mod that must never miss a change looks over its area now and then as well. A rollback (an open group's or a canceled job's) and a write
+that failed partway are `BuildEditEvent`s with their cells, like any other edit of Kiln's.
 
 ## Protection zones
 

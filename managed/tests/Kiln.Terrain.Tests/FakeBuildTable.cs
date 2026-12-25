@@ -409,7 +409,7 @@ internal static unsafe class FakeBuildTable
             Cells.Clear(); Props.Clear(); TemplateScales.Clear(); WaterBases = []; BaseReadsAvailable = true; BasesResultOverride = null; BasesCalls = 0;
             FailAfterFirstCell = FailWrites = HidePropInfo = LoseReadback = DenyDryProp = UnverifiedWrite = false;
             ZoneAfterWrites = -1; FailRemoveAfter = -1; ReleaseCalls = 0;
-            FailPlaceAfter = -1;
+            FailPlaceAfter = -1; NoLootChoice = false;
             PatchNotLoadedAt = -1; PatchRefusal = 0; PatchRefusalZone = 0; PatchFaultAt = -1;
             _loaded = true;
             _commits = 0;
@@ -465,6 +465,11 @@ internal static unsafe class FakeBuildTable
     public static EntityId LastPlaced => new(_nextProp);
     public static uint LastPlaceSize;
     public static float LastPlaceScale;
+    /// <summary>The loot choice and node the last prop_place was asked with (KilnBuildProp.loot, .loot_node).</summary>
+    public static uint LastPlaceLoot, LastPlaceLootNode;
+    /// <summary>This game build takes no loot choice: prop_place answers "unavailable" to one, as the native service does
+    /// when it cannot read the loot components' layout. Cleared by <see cref="Reset"/>.</summary>
+    public static bool NoLootChoice;
     /// <summary>Templates with a scale of their own (a ScaleComponent's uniformScale), the scale a prop placed without
     /// one gets. Cleared by <see cref="Reset"/>.</summary>
     public static readonly Dictionary<Guid, float> TemplateScales = new();
@@ -490,6 +495,7 @@ internal static unsafe class FakeBuildTable
     {
         *id = 0;
         if ((*(uint*)(p + 4) & BuildNative.FDryRun) != 0) return DenyDryProp ? BuildNative.Revoked : Ok;
+        if (NoLootChoice && *(uint*)p >= 120 && *(uint*)(p + 112) != 0) return BuildNative.Unavailable;
         if (FailPlaceAfter == 0) return BuildNative.Revoked;
         if (FailPlaceAfter > 0) FailPlaceAfter--;
         *id = ++_nextProp;
@@ -501,8 +507,11 @@ internal static unsafe class FakeBuildTable
             new ReadOnlySpan<byte>(p + 40, 40).CopyTo(new Span<byte>(q + 24, 40));
             // since 0.2.0-dev.32.17: KilnBuildProp.scale at +104 (size 112), the absolute uniform scale; 0 or a v1 request
             // (size 104) = the template's own (its ScaleComponent's, TemplateScales; 1 without one)
+            // since 1.0 (size 120): the loot choice at +112 and its node at +116
             LastPlaceSize = *(uint*)p;
             LastPlaceScale = LastPlaceSize >= 108 ? *(float*)(p + 104) : 0;
+            LastPlaceLoot = LastPlaceSize >= 120 ? *(uint*)(p + 112) : 0;
+            LastPlaceLootNode = LastPlaceSize >= 120 ? *(uint*)(p + 116) : 0;
             var own = TemplateScales.TryGetValue(new Guid(new ReadOnlySpan<byte>(p + 8, 16)), out var t) ? t : 1f;
             var s = LastPlaceScale == 0 ? own : LastPlaceScale;
             *(float*)(q + 64) = *(float*)(q + 68) = *(float*)(q + 72) = s;

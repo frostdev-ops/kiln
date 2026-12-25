@@ -108,7 +108,7 @@ void request_factor() {
     p.scale = 0.f;
     CHECK(kb::prop_scale_arg(&p, &s) == KILN_ERR_INVALID_ARGUMENT);
     p.reserved = 0;
-    CHECK(sizeof(KilnBuildProp) == 112 && offsetof(KilnBuildProp, scale) == 104);
+    CHECK(sizeof(KilnBuildProp) == 120 && offsetof(KilnBuildProp, scale) == 104);
 }
 
 void views() {

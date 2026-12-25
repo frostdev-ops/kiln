@@ -209,8 +209,10 @@ public sealed partial class BuildJob
         if (Completed.IsCompleted) return;
         if (_lifetime is not null) _lifetime.Retiring -= Cancel;
         var complete = !_transaction.Entry.HasContent && !_transaction.PendingWater;
+        var taken = TakenBack();
         _transaction.Seal();
         _transaction.FinishJob(false);
+        if (taken is not null) Events.Post(taken);
         _cancel = true;
         _edit = null;
         _reason = "server stopped before the build job could finish; no old-world writes will run in another session";
@@ -323,7 +325,15 @@ public sealed partial class BuildJob
     }
     // A container a rollback puts back may take until the job's LoadTimeout (the caller's) to set up its inventory, the same
     // wait as its tiles get (since 0.2.0-dev.32.18).
-    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout };
+    private JournalReversal Rollback() => new(_transaction.Entry) { ItemsTimeout = _transaction.Options.LoadTimeout, RollingBack = true };
+    // What the rollback wrote, as one event of kind Undo (since 1.0; before, none): whoever follows the edits by their events
+    // heard of every slice, so must hear that they were taken back. Null when it wrote nothing.
+    private BuildEditEvent? TakenBack()
+    {
+        if (_rollback is null || !Events.HasSubscribers<BuildEditEvent>()) return null;
+        try { return _rollback.RunEvent(_mod?.Info.Id ?? "kiln", finished: false); }
+        catch (BuildException) { return null; }  // no voxel world any more; the job must still end
+    }
     private bool TileWaitExpired()
     {
         // Timeout.InfiniteTimeSpan is no deadline, as for Build.Load and the edits that wait through it (since
@@ -353,11 +363,13 @@ public sealed partial class BuildJob
         // next visit asks again. A rollback's end (success false) never waits for them.
         if (success && HeldOpen()) return;
         if (_lifetime is not null) _lifetime.Retiring -= Cancel;
+        var taken = TakenBack();  // before the group gets an id: a rollback reverses no history entry
         // An incomplete rollback keeps a recoverable history record, rather than losing the part that may remain.
         var id = _transaction.FinishJob(success || !rollbackComplete);
         if (!rollbackComplete) _reason += "; rollback left later changes or could not restore every write";
         _edit = null;
         Set(BuildJobState.Completed, _reason);
+        if (taken is not null) Events.Post(taken);
         _completed.TrySetResult(new(success, _cancel, rollbackComplete, id, _reason)
             { NotUndoable = _notUndoable.Length > 0, NotUndoableReason = _notUndoable, CellsChanged = _changed });
     }
