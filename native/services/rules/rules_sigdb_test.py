@@ -408,6 +408,19 @@ def check_falls(side, image, doc, symbols, constants, baseline):
         only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
 
 
+def check_glide_input(side, image, doc, symbols, baseline):
+    # GlideSteer's turn factor and held-forward dive (glide_input.cpp; docs/re/rules.md 7.7): one mid hook each. A
+    # changed site turns only its own feature off.
+    for name, feature in (("rules/GlideTurnStep", "rules.glide_turn"), ("rules/GlideDiveArm", "rules.glide_dive")):
+        check(baseline.get(feature) is True, side + " " + feature + " resolves")
+        strategy(image, doc, symbols, name)
+        for edits, why in ((missing(image, doc, symbols, name), "a missing "),
+                           (ambiguous(image, doc, symbols, name), "an ambiguous ")):
+            _, _, features = Resolver(changed(image, edits), doc).run()
+            check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
+                  side + " " + why + name + " turns only " + feature + " off")
+
+
 def check_air_jumps(side, image, doc, symbols, constants, baseline):
     # AirJumps and AirJumpSpeed (air.cpp; rules-air.json): four mid hooks on the game's double jump. The offsets are
     # DynamicLocomotion's on both builds; a changed pattern or an anchor that moved turns only rules.air_jumps off.
@@ -1339,6 +1352,8 @@ def run(side, path):
         check_glide_stick(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.glide_steer"):
         check_glide_steer(side, image, tree.doc, symbols, constants, features)
+    if needs(side, off, "rules.glide_turn", "rules.glide_dive"):
+        check_glide_input(side, image, tree.doc, symbols, features)
     if needs(side, off, "rules.no_glider", "rules.fall_speed"):
         check_falls(side, image, tree.doc, symbols, constants, features)
     if needs(side, off, "rules.air_jumps"):
