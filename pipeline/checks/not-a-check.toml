@@ -58,6 +58,7 @@ schema = 1
 # Another program or another repository.
 "native/services/screen/tests/test_gpu.py" = "needs a graphics chip"
 "native/services/vfx/shaders/test/test_gpu.py" = "needs a graphics chip"
+"native/services/vfx/shaders/test/test_layouts.py" = "bindings_test.sh runs it, with the cook that it builds"
 "native/services/screen/tests/build.sh" = "builds the runner of test_gpu.py, which needs a graphics chip"
 "native/services/ui/tests/fog_patch_gpu.py" = "needs a graphics chip and the installed game"
 "tools/vfxcook/tests/material_gpu.py" = "needs a graphics chip and the installed game"
