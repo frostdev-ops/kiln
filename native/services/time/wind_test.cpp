@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <limits>
 
-#include "wind_fake.h"
+#include "wind_fake_test.h"
 
 namespace {
 using namespace kiln::wind;

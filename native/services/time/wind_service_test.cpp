@@ -8,7 +8,7 @@
 
 #include "fake_gf.h"
 #include "wind.cpp"
-#include "wind_fake.h"
+#include "wind_fake_test.h"
 
 namespace {
 using namespace kiln::wind::test;
