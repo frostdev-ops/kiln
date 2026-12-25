@@ -583,7 +583,7 @@ exec {self.d}/bin/ssh "$@"
         put(f"{self.d}/built", b"")
         out = p.communicate(timeout=90)[0]
         self.assertEqual(0, p.returncode, out + self.log())
-        return out.splitlines()
+        return [x for x in out.splitlines() if "systemd gives no scope here" not in x]   # (a runner without user scopes says so first)
 
     def read(self, name):
         with open(f"{self.pc}/{name}", encoding="utf-8") as f:
