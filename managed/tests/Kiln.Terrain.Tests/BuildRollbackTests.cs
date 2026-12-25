@@ -21,6 +21,11 @@ public sealed class BuildRollbackTests
         var kiln = new KilnHarness();
         kiln.Step(2);
         FakeBuildTable.Reset();
+        kiln.Run(() =>
+        {
+            Build.ConfigureHistory(new BuildHistoryDepth { Entries = 0 }, Owner);   // drops what another test left
+            Build.ConfigureHistory(new BuildHistoryDepth(), Owner);
+        });
         return kiln;
     }
 
