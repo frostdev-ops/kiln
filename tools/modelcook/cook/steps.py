@@ -16,7 +16,7 @@ from kfc.util import guid_bytes, guid_text
 
 from . import chains as CH, fabric as FB, features as FT, geometry as G, gltf, material as MB, physics as PH, rendermodel as RM, skin as SK
 from .reuse import Mesh, Shared
-from .validate import validate
+from .validate import AWAY, validate
 
 
 class StepError(Exception):
@@ -488,6 +488,9 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     if failed:  # physics the game would read wrong is not written: no file of this model leaves the step
         raise StepError(f"{(physics.where + ': ') if physics is not None else ''}the cooked model's cloth or chains did not read back as written "
                         f"({', '.join(failed)}): nothing of it is written. This is a bug of the cook: please report it with the model")
+    if report["faces_away"] is not None and report["faces_away"] >= AWAY:
+        warnings = warnings + [f"{report['faces_away']:.0%} of the faces point away from their normals: cooked as it is. If the model looks inside out or has "
+                               "holes in the game, turn those faces round or recalculate the normals"]
     report.update({"op": "model", "guid": out_guid, "mode": mode, "base": base_key.guid if base_key else None, "bin": fb, "blob": fo,
                    "bin_size": len(data), "blob_size": len(blob), "content_hash": desc["renderData"]["hash"],
                    "materials": materials, "warnings": warnings})

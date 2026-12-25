@@ -238,9 +238,14 @@ def _indices(d, m):
     return ok_idx, problems
 
 
+AWAY = 0.05  # with more faces than this pointing away from their normals, the cook says so
+
+
 def _lod0(m):
     tri = kmesh.triangles(m, 0)
-    return kmesh.winding_check(tri), tri.vertex_count, tri.triangle_count
+    w = kmesh.winding_check(tri)
+    away = w if w is None or w < AWAY else kmesh.faces_away(tri)  # backs lit like their fronts don't count
+    return w, away, tri.vertex_count, tri.triangle_count
 
 
 def _vanilla(kfc, types, against, th, dec):
@@ -337,11 +342,11 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
     if kfc is not None:
         mth = types.get("keen::RenderMaterialResource")["hash"]
         checks["materials_exist_in_game"] = all(x["material"] in own_materials or kfc.has(ResourceKey(x["material"], mth, 0)) for x in d["materials"])
-    w, vertices, triangles = memo.once("lod0", lambda: _lod0(m))
-    checks["winding_like_vanilla"] = w is not None and w < 0.05
+    w, away, vertices, triangles = memo.once("lod0", lambda: _lod0(m))
+    checks["has_normals"] = w is not None
     report = {"checks": checks, "problems": problems, "lods": len(d["lods"]), "meshes": len(d["meshes"]),
               "vertices_lod0": vertices, "triangles_lod0": triangles,
-              "ccw_agree_game_space": w, "bounding_box": d["boundingBox"]}
+              "ccw_agree_game_space": w, "faces_away": away, "bounding_box": d["boundingBox"]}
 
     def add(section):
         more_checks, more_problems, more_report = section

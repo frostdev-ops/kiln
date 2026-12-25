@@ -233,7 +233,8 @@ Each model is decoded again with tools/kfc and checked:
 - the content hash matches the blob (kiln.assets' SHA-256 rule);
 - ranges and indices are valid;
 - the materials exist in the game, or are blocks of this mod;
-- the winding is like vanilla's;
+- the model has normals. When more than 5 % of the faces point away from theirs, the cook warns and goes on. A back face with a front twin
+  (the same three places, the other way round: a hair or a leaf lit alike on both sides) doesn't count;
 - the fields, vertex format and renderData category are the same as the base's;
 - positions come back within the quantization step (≈ 1 µm on a sword), normals within 0.5 %, UVs within f16
   precision.
