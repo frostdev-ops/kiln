@@ -57,6 +57,9 @@ struct View {
         poll_ms = now_ms ? now_ms : 1;
         ++polls;
     }
+    // Of the buttons held now, those the game must not see before the next poll decides: gone down since the last poll,
+    // or hidden from it then.
+    uint32_t undecided(uint32_t held_now) const { return held_now & (hidden | ~held(raw.buttons, raw.lt, raw.rt)); }
     // Fills `out` (its size already checked by the caller); `owned`: the owners' buttons now (input_own.h pad_owned).
     void fill(uint32_t controller, uint32_t owned, KilnUiPadState* out) const {
         std::memset(out, 0, sizeof *out);

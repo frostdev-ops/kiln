@@ -31,6 +31,9 @@ bool g_noise_ok = false;
 int32_t g_noise_slot = -1;
 uint32_t g_noise_hash = 0;
 std::atomic<bool> g_noise_pending{false};
+KilnHandle g_take_off_prog = 0;
+int32_t g_take_off_slot = -1;
+std::atomic<bool> g_take_off_pending{false};
 
 enum { EV_THREAT, EV_CONTROL, EV_RESTORE, EV_START_GUARD, EV_STOP_GUARD, EV_NPC, EV_COUNT };
 const char* const kEvents[EV_COUNT] = {"AddThreatTargetEvent", "RegisterControlledCombatTargetEvent",
@@ -39,6 +42,7 @@ const char* const kEvents[EV_COUNT] = {"AddThreatTargetEvent", "RegisterControll
 const uint32_t kEventSize[EV_COUNT] = {24, 16, 24, 16, 16, 72};  // reflection sizes
 constexpr const char* kNoiseEventName = "NoiseEvent";
 static_assert(ecs_hash("NoiseEvent") == 0xd079d101u);
+constexpr const char* kTakeOffEventName = "StartFlyingEvent";
 int32_t g_ev_slot[EV_COUNT] = {-1, -1, -1, -1, -1, -1};
 uint32_t g_ev_hash[EV_COUNT] = {};
 
@@ -71,6 +75,9 @@ std::mutex g_mu;
 std::vector<KilnCreatureCommand> g_queue;
 std::vector<KilnNpcCommand> g_npc_queue;
 std::vector<NoiseCmd> g_noise_queue;
+std::vector<KilnEntity> g_take_off_queue;
+uint32_t g_take_off_size = 0, g_take_off_target = 0;  // StartFlyingEvent by reflection; size 0: not resolved
+bool g_take_off_tried = false;
 NoiseLayout g_noise_layout;
 bool g_noise_logged = false;
 LastNoiseLayout g_last_noise_layout;
@@ -223,6 +230,26 @@ void KILN_CALL noise_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*
     }
 }
 
+// StartFlyingEvent {Time timeStamp, targetId}: what enemy01 sends a flyer on the ground when it enters Circling.
+void KILN_CALL take_off_each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
+    if (!g_take_off_pending.load(std::memory_order_acquire)) return;
+    std::vector<KilnEntity> q;
+    uint32_t size = 0, target = 0;
+    {
+        std::lock_guard lock(g_mu);
+        q.swap(g_take_off_queue);
+        g_take_off_pending.store(false, std::memory_order_release);
+        size = g_take_off_size, target = g_take_off_target;
+    }
+    for (const KilnEntity creature : q) {
+        uint8_t* e = nullptr;
+        if (!emit_slot(ctx, iter, g_take_off_slot, ecs_hash(kTakeOffEventName), size, &e)) return;  // asked again later
+        std::memset(e + 8, 0, size - 8);
+        std::memcpy(e + target, &creature, 4);
+        g_sent.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
 // NpcCommandEvent {Time timeStamp, type +8, npcId +0xc, WorldTransform target +0x10 (position 32.32 fixed, quaternion
 // +0x28, scale +0x38)}: the same fill as the game's summon path (server 0x447e6 area, docs/re/creatures.md 7.6).
 void send_npc_commands(KilnProgramCtx* ctx, uint64_t* iter) {
@@ -371,6 +398,8 @@ void KILN_CALL world_event(const KilnWorldEvent* e, void*) {
     g_npc_queue.clear();
     g_noise_queue.clear();
     g_noise_pending.store(false, std::memory_order_release);
+    g_take_off_queue.clear();
+    g_take_off_pending.store(false, std::memory_order_release);
     g_queue_warned = false;
     g_npc_queue_warned = false;
     g_noise_queue_warned = false;
@@ -563,6 +592,20 @@ void program_register(const void* api) {
         } else {
             KC_W("program kiln_creatures_noise was refused by kiln.world: Creatures.MakeNoise is off");
         }
+        // The take-off of circle orders (since 1.0), a program of its own for the same reason
+        const KilnStr fly_ev = kstr(kTakeOffEventName);
+        KilnProgramDesc fd{};
+        fd.size = sizeof fd;
+        fd.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY;
+        fd.name = kstr("kiln_creatures_take_off");
+        fd.each = &take_off_each;
+        fd.events_out = KilnNames{&fly_ev, 1, 0};
+        if (W->register_program(g_owner, &fd, &g_take_off_prog) == KILN_OK) {
+            g_take_off_slot = W->program_slot(g_take_off_prog, KILN_SLOT_EVENT_OUT, fly_ev);
+            KC_I("program kiln_creatures_take_off accepted (event-out slot %d)", g_take_off_slot);
+        } else {
+            KC_W("program kiln_creatures_take_off was refused by kiln.world: a circle order waits until a flyer takes off by itself");
+        }
     }
     // replication marks
     for (size_t k = 0; k < kMarkCount; ++k) {
@@ -736,6 +779,30 @@ KilnResult KILN_CALL program_make_noise(const KilnCreatureNoiseRequest* req) {
              kTestedQueue, g_noise_queue.size());
     }
     return KILN_OK;
+}
+
+bool program_take_off_active() {
+    if (!g_take_off_tried) {
+        g_take_off_tried = true;
+        TypeInfo ti;
+        std::string err;
+        uint32_t off = 0, size = 0;
+        if (type_info("keen::ecs::StartFlyingEvent", &ti, &err) && field_layout(ti, "targetId", &off, &size) &&
+            size == sizeof(KilnEntity) && off >= sizeof(int64_t) && off + size <= ti.size && ti.size <= 256) {
+            std::lock_guard lock(g_mu);
+            g_take_off_size = ti.size;
+            g_take_off_target = off;
+        } else {
+            KC_W("circle: this build has no StartFlyingEvent as expected: an order waits until a flyer takes off by itself");
+        }
+    }
+    return g_take_off_size != 0 && active(g_take_off_prog, g_take_off_slot >= 0);
+}
+
+void program_take_off(KilnEntity e) {
+    std::lock_guard lock(g_mu);
+    if (std::find(g_take_off_queue.begin(), g_take_off_queue.end(), e) == g_take_off_queue.end()) g_take_off_queue.push_back(e);
+    g_take_off_pending.store(true, std::memory_order_release);
 }
 
 KilnResult KILN_CALL program_last_noise(KilnEntity e, KilnCreatureLastNoise* out) {

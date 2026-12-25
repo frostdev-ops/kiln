@@ -67,8 +67,8 @@ public readonly record struct KeyPress(uint VirtualKey, uint ScanCode, KeyMods M
     /// 0.2.0-dev.31.13, mod API 0.2.22.</summary>
     public Vector2? Position { get; init; }
 
-    /// <summary>For a game controller's button (<see cref="IsPad"/>) the controller, 0 to 3 (XInput's
-    /// user index). Zero for other devices and older non-owning producers. Since 0.2.0-dev.31.13, mod API 0.2.22.</summary>
+    /// <summary>For a game controller's button (<see cref="IsPad"/>) the controller, 0 to 3, as
+    /// <see cref="PadInput.Read"/> numbers them. Zero for other devices and older non-owning producers. Since 0.2.0-dev.31.13, mod API 0.2.22.</summary>
     public int Controller { get; init; }
 }
 

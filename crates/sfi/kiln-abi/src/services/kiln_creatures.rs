@@ -22,6 +22,20 @@ pub const KILN_CF_RESIST: i32 = 8;
 pub const KILN_CF_SCALE: i32 = 3;
 pub const KILN_CF_SPEED: i32 = 9;
 pub const KILN_CF_XP: i32 = 4;
+pub const KILN_CIRCLE_DIRECTION: i32 = 4;
+pub const KILN_CIRCLE_HEIGHT: i32 = 2;
+pub const KILN_CIRCLE_HOLD_FIRE: i32 = 8;
+pub const KILN_CIRCLE_I_CIRCLING: i32 = 2;
+pub const KILN_CIRCLE_I_FIGHT_USES_CIRCLE: i32 = 8;
+pub const KILN_CIRCLE_I_FLYING: i32 = 4;
+pub const KILN_CIRCLE_I_HOLD_FIRE: i32 = 16;
+pub const KILN_CIRCLE_I_ORDERED: i32 = 1;
+pub const KILN_CIRCLE_I_TARGET_LOST: i32 = 32;
+pub const KILN_CIRCLE_PHASE_CIRCLING: i32 = 1;
+pub const KILN_CIRCLE_PHASE_FIGHTING: i32 = 2;
+pub const KILN_CIRCLE_PHASE_NONE: i32 = 0;
+pub const KILN_CIRCLE_PHASE_WAITING: i32 = 3;
+pub const KILN_CIRCLE_RADIUS: i32 = 1;
 pub const KILN_CREATURES_SERVICE: &[u8] = b"kiln.creatures\0";
 pub const KILN_CREATURES_VERSION: u32 = 1;
 pub const KILN_CREATURE_ANIMAL: i32 = 3;
@@ -471,6 +485,36 @@ pub struct KilnHitShapesStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureCircleOrder {
+    pub size: u32,
+    pub flags: u32,
+    pub around: KilnEntity,
+    pub reserved: u32,
+    pub center: KilnVec3,
+    pub radius: f32,
+    pub height: f32,
+    pub direction: u32,
+    pub reserved2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCreatureCircleState {
+    pub size: u32,
+    pub flags: u32,
+    pub phase: u32,
+    pub direction: u32,
+    pub owner: KilnOwner,
+    pub around: KilnEntity,
+    pub radius: f32,
+    pub center: KilnVec3,
+    pub height: f32,
+    pub ai_state: u32,
+    pub detail: [core::ffi::c_char; 96],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreaturesApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnCreaturesStatus) -> KilnResult>,
@@ -546,4 +590,7 @@ pub struct KilnCreaturesApi {
     pub hit_shapes_status: Option<unsafe extern "C" fn(*mut KilnHitShapesStatus) -> KilnResult>,
     pub make_noise: Option<unsafe extern "C" fn(*const KilnCreatureNoiseRequest) -> KilnResult>,
     pub last_noise: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureLastNoise) -> KilnResult>,
+    pub circle_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnCreatureCircleOrder, *mut KilnStr) -> KilnResult>,
+    pub circle_stop: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
+    pub circle_get: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureCircleState) -> KilnResult>,
 }

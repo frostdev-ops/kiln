@@ -128,8 +128,8 @@ internal sealed unsafe class UiInputFake : IKitFake
             "plays presses (KilnHarness.Input.Down, Repeat, Up), a focus loss, a world change and a press the game saw after all " +
             "(Leak), and reads what reached the game (Game) and Kiln's other key handlers (Others); the ownership rules are the " +
             "native ones (native/services/ui/tests/own_parity.json runs on both). SetPad and Unplug set what the game's last " +
-            "poll of a controller read. PlugDualSense, Touch and UnplugDualSense play a wired DualSense's touchpad for " +
-            "PadInput.Touchpad and PadInput.OnTouchpad (handed over at once on the caller's thread), with Kiln's release at a " +
+            "poll of a controller read, and SetDualSense the same for a wired DualSense. PlugDualSense, Touch and " +
+            "UnplugDualSense play a wired DualSense's touchpad for PadInput.Touchpad and PadInput.OnTouchpad (handed over at once on the caller's thread), with Kiln's release at a " +
             "focus loss, a world change and an unplug. Offline: the game window, raw input and XInput themselves, Kiln's menu " +
             "key and Escape ahead of the owners, the key subscribers' and bindings' own answers (Others take nothing), the " +
             "cursor, the DualSense's HID reports, its rumble, the merging of moves not read yet and the quiet while the game " +

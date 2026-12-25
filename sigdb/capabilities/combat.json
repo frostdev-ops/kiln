@@ -22,17 +22,17 @@
         {
           "symbol": "speed/SeqClock",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:508"
+          "at": "native/services/combat/action_speed.cpp:510"
         },
         {
           "symbol": "speed/GraphBind",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:513"
+          "at": "native/services/combat/action_speed.cpp:515"
         },
         {
           "symbol": "speed/GraphEval",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:515"
+          "at": "native/services/combat/action_speed.cpp:517"
         }
       ],
       "writes": [
@@ -59,9 +59,9 @@
             "keen::ranged_weapon::WeaponType.Bow"
           ],
           "literals": [
-            "native/services/combat/action_speed.cpp:1606-1607 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
+            "native/services/combat/action_speed.cpp:1623-1624 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
           ],
-          "at": "native/services/combat/action_speed.cpp:508-518"
+          "at": "native/services/combat/action_speed.cpp:510-520"
         },
         {
           "what": "an actor's action sequence clock and animation graph delta scaled by its action speed (only inside runs kiln.world wraps mark)",
@@ -86,18 +86,18 @@
             "keen::ranged_weapon::WeaponType.Bow"
           ],
           "literals": [
-            "native/services/combat/action_speed.cpp:1606-1607 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
+            "native/services/combat/action_speed.cpp:1623-1624 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
           ],
-          "at": "native/services/combat/action_speed.cpp:508-518"
+          "at": "native/services/combat/action_speed.cpp:510-520"
         }
       ],
       "api": [
         "ActionSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:1597-1611",
-        "native/services/combat/action_speed.cpp:501-521",
-        "native/services/combat/action_speed.cpp:1597-1611"
+        "native/services/combat/action_speed.cpp:1614-1628",
+        "native/services/combat/action_speed.cpp:503-523",
+        "native/services/combat/action_speed.cpp:1614-1628"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16 the routes' trigger and weapon type numbers come from kiln.types by name (action_speed.cpp on_ready): a missing name leaves only the actions it names at the game's timing, with a note in the status"
@@ -123,7 +123,7 @@
           "constants": [
             "speed/graph.client_actor"
           ],
-          "at": "native/services/combat/action_speed.cpp:1614-1619"
+          "at": "native/services/combat/action_speed.cpp:1631-1636"
         },
         {
           "what": "the local player's swing presentation scaled through the graph links (client actor's frame slot)",
@@ -133,15 +133,15 @@
           "constants": [
             "speed/graph.client_actor"
           ],
-          "at": "native/services/combat/action_speed.cpp:1614-1619"
+          "at": "native/services/combat/action_speed.cpp:1631-1636"
         }
       ],
       "api": [
         "ActionSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:1614-1622",
-        "native/services/combat/action_speed.cpp:1614-1622"
+        "native/services/combat/action_speed.cpp:1631-1639",
+        "native/services/combat/action_speed.cpp:1631-1639"
       ],
       "confidence": "guess",
       "note": "the presentation part reuses the graph links with the client actor's slot; the hook body's client branch was not read"
@@ -295,7 +295,7 @@
         {
           "symbol": "speed/BowTiming",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:523"
+          "at": "native/services/combat/action_speed.cpp:525"
         }
       ],
       "writes": [
@@ -310,16 +310,16 @@
           "enums": [
             "keen::ranged_weapon::WeaponType.Bow"
           ],
-          "at": "native/services/combat/action_speed.cpp:523"
+          "at": "native/services/combat/action_speed.cpp:525"
         }
       ],
       "api": [
         "ActionSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:1623-1629",
-        "native/services/combat/action_speed.cpp:523",
-        "native/services/combat/action_speed.cpp:1623-1629"
+        "native/services/combat/action_speed.cpp:1640-1646",
+        "native/services/combat/action_speed.cpp:525",
+        "native/services/combat/action_speed.cpp:1640-1646"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16 Bow comes from kiln.types by name (action_speed.cpp on_ready): without it the bow keeps the game's durations"
@@ -344,7 +344,7 @@
         {
           "symbol": "speed/FollowUpTime",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:520"
+          "at": "native/services/combat/action_speed.cpp:522"
         }
       ],
       "writes": [
@@ -365,14 +365,14 @@
             "keen::actor::ActionSequenceTrigger.Heavy",
             "keen::actor::ActionSequenceTrigger.SpecialAbility"
           ],
-          "at": "native/services/combat/action_speed.cpp:520"
+          "at": "native/services/combat/action_speed.cpp:522"
         }
       ],
       "api": [
         "ComboHandover"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:520",
+        "native/services/combat/action_speed.cpp:522",
         "native/services/combat/speed_core.h:1120"
       ],
       "confidence": "checked",
@@ -817,27 +817,27 @@
         {
           "symbol": "speed/ContactWriter",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:560"
+          "at": "native/services/combat/action_speed.cpp:562"
         },
         {
           "symbol": "speed/ImpactContacts",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:562"
+          "at": "native/services/combat/action_speed.cpp:564"
         },
         {
           "symbol": "speed/HandSlots",
           "mode": "observe",
-          "at": "native/services/combat/action_speed.cpp:565"
+          "at": "native/services/combat/action_speed.cpp:567"
         },
         {
           "symbol": "speed/ColliderCreate",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:568"
+          "at": "native/services/combat/action_speed.cpp:570"
         },
         {
           "symbol": "speed/ColliderMove",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:571"
+          "at": "native/services/combat/action_speed.cpp:573"
         }
       ],
       "writes": [
@@ -868,10 +868,10 @@
         "ActionSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:539-569",
-        "native/services/combat/action_speed.cpp:1494-1508",
+        "native/services/combat/action_speed.cpp:541-571",
+        "native/services/combat/action_speed.cpp:1511-1525",
         "native/services/combat/sampler_bind.h:71-79",
-        "native/services/combat/action_speed.cpp:1494-1508"
+        "native/services/combat/action_speed.cpp:1511-1525"
       ],
       "confidence": "guess",
       "note": "the sampler's links are listed as installed; which of them change state (the hand capture looks read-only) was not read hook by hook. Since 0.2.0-dev.32.16 the hand slots (AttachmentSlot HandR/HandL), the collision event and the world transform are checked by name in kiln.types at on_ready: a mismatch turns only the sampler off (the game's own sampling stays)"
@@ -1428,9 +1428,9 @@
             "speed/graph.server_actor"
           ],
           "literals": [
-            "native/services/combat/action_speed.cpp:1606-1607 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
+            "native/services/combat/action_speed.cpp:1623-1624 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
           ],
-          "at": "native/services/combat/action_speed.cpp:508-518"
+          "at": "native/services/combat/action_speed.cpp:510-520"
         },
         {
           "what": "combat.action_speed: an actor's action sequence clock and animation graph delta scaled by its action speed (only inside runs kiln.world wraps mark)",
@@ -1445,9 +1445,9 @@
             "speed/graph.server_actor"
           ],
           "literals": [
-            "native/services/combat/action_speed.cpp:1606-1607 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
+            "native/services/combat/action_speed.cpp:1623-1624 seq.time must be 0x180; seq.modrm a [reg+disp32] form of rsi/rdi"
           ],
-          "at": "native/services/combat/action_speed.cpp:508-518"
+          "at": "native/services/combat/action_speed.cpp:510-520"
         }
       ],
       "evidence": [
@@ -2235,17 +2235,17 @@
         {
           "symbol": "speed/SeqClock",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:508"
+          "at": "native/services/combat/action_speed.cpp:510"
         },
         {
           "symbol": "speed/GraphBind",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:513"
+          "at": "native/services/combat/action_speed.cpp:515"
         },
         {
           "symbol": "speed/GraphEval",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:515"
+          "at": "native/services/combat/action_speed.cpp:517"
         }
       ],
       "writes": [
@@ -2282,18 +2282,18 @@
             "keen::actor::ActionSequenceTrigger.ExternalTrigger",
             "keen::actor::ActionSequenceTrigger.ExternalAbortAndOverride"
           ],
-          "at": "native/services/combat/creature_speed.h:636-685"
+          "at": "native/services/combat/creature_speed.h:701-750"
         }
       ],
       "api": [
         "CreatureAttackSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:1525-1579",
-        "native/services/combat/action_speed.cpp:1047-1080",
-        "native/services/combat/creature_speed.h:743-759",
-        "native/services/combat/creature_speed.h:762-804",
-        "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:17-51"
+        "native/services/combat/action_speed.cpp:1542-1596",
+        "native/services/combat/action_speed.cpp:1051-1084",
+        "native/services/combat/creature_speed.h:827-843",
+        "native/services/combat/creature_speed.h:846-888",
+        "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:18-52"
       ],
       "confidence": "guess",
       "note": "since 0.2.0-dev.33.3: reuses action speed's three sites (no detour of its own); the attack set is kiln.creatures' arsenal attacks matched by the FNV-1a sequence id of their resource GUID (docs/re/gamedata.md), the body is kiln.world's lifetime ledger's incarnation; pending (session) until a server world runs. Evidence so far: the host replay fixtures (creature_speed_test: one-step oracle, rebind, ids above 1023, interrupted attacks, players byte-identical); a real game run has not exercised it, so the sequence id match and hit timing on a live creature are open."
@@ -2323,17 +2323,17 @@
         {
           "symbol": "speed/SeqClock",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:508"
+          "at": "native/services/combat/action_speed.cpp:510"
         },
         {
           "symbol": "speed/GraphBind",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:513"
+          "at": "native/services/combat/action_speed.cpp:515"
         },
         {
           "symbol": "speed/GraphEval",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:515"
+          "at": "native/services/combat/action_speed.cpp:517"
         }
       ],
       "writes": [
@@ -2370,18 +2370,18 @@
             "keen::actor::ActionSequenceTrigger.ExternalTrigger",
             "keen::actor::ActionSequenceTrigger.ExternalAbortAndOverride"
           ],
-          "at": "native/services/combat/creature_speed.h:700-721"
+          "at": "native/services/combat/creature_speed.h:775-796"
         }
       ],
       "api": [
         "CreatureAttackSpeed"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:1575-1579",
-        "native/services/combat/creature_speed.h:688-697",
-        "native/services/combat/creature_speed.h:724-736",
-        "native/services/combat/action_speed.cpp:1320-1325",
-        "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:52-64"
+        "native/services/combat/action_speed.cpp:1592-1596",
+        "native/services/combat/creature_speed.h:753-762",
+        "native/services/combat/creature_speed.h:805-817",
+        "native/services/combat/action_speed.cpp:1325-1330",
+        "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:61-73"
       ],
       "confidence": "guess",
       "note": "A host can use its live authority record for a matching creature attack. A joined client keeps game timing because the replica tracker cannot verify the body at creation. Host playback still needs live confirmation."

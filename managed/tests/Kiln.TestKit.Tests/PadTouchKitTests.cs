@@ -2,6 +2,7 @@
 // The kit's wired DualSense (Fakes/UiInput/, since 0.2.0-dev.33.3, kiln#271): a mod's PadInput.Touchpad and
 // PadInput.OnTouchpad through the public harness (KilnHarness.Input.PlugDualSense, Touch, UnplugDualSense, FocusLost,
 // WorldChange), as a mod author's test would use them. The samples follow native/services/ui/dualsense.h's Feed.
+using System.Numerics;
 using Xunit;
 
 namespace Kiln.TestKit.Tests;
@@ -96,6 +97,35 @@ public sealed class PadTouchKitTests
         Assert.Equal(PadBackend.XInput, kiln.Run(() => PadInput.Touchpad(0)).Backend);
         Assert.True(got[^1].Reset && got[^1].ClickUp);
         Assert.Throws<InvalidOperationException>(() => kiln.Input.Touch(0, true));
+    }
+
+    [Fact]
+    public void AModReadsAWiredDualSensesButtons()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        Assert.Throws<InvalidOperationException>(() => kiln.Input.SetDualSense(1, PadButtons.A));
+        kiln.Input.PlugDualSense(1);
+        var pad = kiln.Run(() => PadInput.Read(1));
+        Assert.True(pad.Connected);
+        Assert.Equal((PadButtons.None, 1ul), (pad.Buttons, pad.Polls));
+
+        kiln.Input.Touch(1, clicked: true, x: 0.5f);
+        kiln.Input.SetDualSense(1, PadButtons.A | PadButtons.RT, new Vector2(0, 1), rightTrigger: 0.75f);  // Cross and R2
+        pad = kiln.Run(() => PadInput.Read(1));
+        Assert.True(pad.IsDown(PadButtons.A | PadButtons.RT));
+        Assert.Equal((1f, 0.75f, 2ul), (pad.LeftStick.Y, pad.RightTrigger, pad.Polls));
+        Assert.False(kiln.Input.Touch(1, clicked: true, x: 0.5f));  // the touchpad is still pressed: no change
+        Assert.True(kiln.Run(() => PadInput.Touchpad(1)).Available);
+        kiln.Input.PlugDualSense(1);  // there already
+        Assert.True(kiln.Run(() => PadInput.Read(1)).IsDown(PadButtons.A));
+
+        kiln.Input.UnplugDualSense(1);
+        pad = kiln.Run(() => PadInput.Read(1));
+        Assert.Equal((false, PadButtons.None), (pad.Connected, pad.Buttons));
+        Assert.Contains("unplugged", kiln.Run(() => PadInput.Touchpad(1)).Reason);
+        kiln.Input.SetPad(1, PadButtons.B);  // the slot is free for an XInput controller
+        Assert.Throws<InvalidOperationException>(() => kiln.Input.SetDualSense(1, PadButtons.A));
     }
 
     [Fact]

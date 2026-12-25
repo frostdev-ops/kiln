@@ -13,9 +13,11 @@ namespace Kiln;
 /// Other sequences, hit reactions and death triggers retain their normal timing. Blended movement can advance
 /// with the swing. The server decides hits. Kiln's extra melee contact sampling covers players only, so a very fast
 /// creature swing can pass a target between the game's own contact samples.</para>
-/// <para>Hosts can present a matching live attack. Joined clients, including every player on a dedicated server, see
-/// the swing at game timing because the replica tracker cannot verify which body produced a create. Their visible swing
-/// can run ahead of or behind the hit.</para>
+/// <para>Hosts present a matching live attack. Since Kiln 1.0 joined clients, including every player on a dedicated
+/// server, see the swing at the server's rate too: the server names each start of an attack it scales, and the client
+/// plays exactly that one. The first moment of a swing can play at normal speed (the name travels beside the game's own
+/// update), and a swing already running when a player joins does. Players without Kiln, on Kiln 0.2.x, or with a server
+/// on Kiln 0.2.x see the game's speed while hits follow the server's rate.</para>
 /// <para>Lifetime: a value belongs to the creature's body when it was set. It goes when the body goes (the id may come back
 /// for another creature), when the mod unloads, and when the server world stops or another one starts.</para>
 /// <para>Players are not creatures here: their attacks are <see cref="ActionSpeed"/>'s, and neither reads the other.</para>
@@ -41,8 +43,9 @@ public static class CreatureAttackSpeed
     [AnyThread]
     public static bool Available => CreatureAttackSpeedState.Available && !CreatureAttackSpeedState.IsJoinedClient();
 
-    /// <summary>Whether the host supports local playback of a matching live attack
-    /// (<c>combat.creature_speed.client</c>). False on dedicated servers and joined clients.</summary>
+    /// <summary>Whether this game client plays scaled creature attacks at their rate
+    /// (<c>combat.creature_speed.client</c>): a host its own, a joined client (since Kiln 1.0) the ones its server names.
+    /// False on dedicated servers.</summary>
     [AnyThread]
     public static bool PresentationAvailable => CreatureAttackSpeedState.PresentationAvailable;
 
@@ -50,7 +53,7 @@ public static class CreatureAttackSpeed
     /// process can have work.</summary>
     [AnyThread]
     public static string? Reason => CreatureAttackSpeedState.IsJoinedClient()
-        ? CreatureAttackSpeedState.JoinedReason : CreatureAttackSpeedState.Reason();
+        ? CreatureAttackSpeedState.JoinedWhy() : CreatureAttackSpeedState.Reason();
 
     /// <summary>Sets this mod's multiplier for the creature's attacks; it replaces this mod's earlier value for the same
     /// creature. Every mod's values for the creature multiply. Server or host only, tick thread.</summary>

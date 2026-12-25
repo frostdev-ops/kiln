@@ -14,13 +14,15 @@
 //  - the graph binding and evaluation (speed/GraphBind, speed/GraphEval): the creature's graph instance follows the rate
 //    its clock recorded in this step. An absent sequence cannot qualify another frame.
 //  - presentation on a host: only the live instance of the same process's authority.
-//    A joined client has no authority table. A previous frame's replica CREATE
-//    cannot identify the body that produced it, so it never drives either clock.
+//  - presentation on a joined client (since 1.0; no authority table): only an attack start the server named, matched by
+//    exactly {entity, sequence id, trigger time}. The trigger time is the server's simulation time at that start
+//    (replicated with the sequence), so a body that takes the id later never matches: no replica creation or client-side
+//    body identity is involved.
 // The classification is cached per creature with the instance it was made for (sequence id, trigger time, the table's
 // generation, the incarnation) and made again on any transition.
 //
 // Threads: the tables are written on a world's thread outside its programs (the authority table and its sweep in the
-// server world's Pre, the presentation sweep in the client world's Pre); the hooks read them on
+// server world's Pre, the named starts and the presentation sweep on the client's side); the hooks read them on
 // the game's workers. Every shared word is an atomic; the tables publish through sequence counters, the records through a
 // per-slot sequence counter. Bounded: no allocation, no lock and no wait on a hook path.
 #pragma once
@@ -514,6 +516,67 @@ private:
     Slot slots_[kSlots];
 };
 
+// ---- a joined client: the attack starts the server named (kiln:speed message 8), replaced whole ----
+class RemoteInstances {
+public:
+    static constexpr uint32_t kMax = 4096;
+
+    // Replaces every start (entity and sequence nonzero, rate valid and not 1; rows past kMax dropped). Returns how
+    // many went in. One writer at a time.
+    uint32_t replace(const Instance* rows, uint32_t count) {
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < count && n < kMax; ++i)
+            if (rows[i].entity && rows[i].sequence && usable_rate(rows[i].rate) && rows[i].rate != 1.0f) scratch_[n++] = rows[i];
+        std::sort(scratch_, scratch_ + n, [](const Instance& a, const Instance& b) {
+            return a.entity != b.entity ? a.entity < b.entity : a.sequence != b.sequence ? a.sequence < b.sequence : a.trigger < b.trigger;
+        });
+        const uint32_t s = seq_.load(std::memory_order_relaxed);
+        seq_.store(s + 1, std::memory_order_relaxed);
+        for (uint32_t i = 0; i < n; ++i) {
+            key_[i].store(static_cast<uint64_t>(scratch_[i].entity) << 32 | scratch_[i].sequence, std::memory_order_release);
+            trig_[i].store(scratch_[i].trigger, std::memory_order_release);
+            rate_[i].store(bits(saturate(scratch_[i].rate)), std::memory_order_release);
+        }
+        n_.store(n, std::memory_order_release);
+        seq_.store(s + 2, std::memory_order_release);
+        return n;
+    }
+
+    // The rate of exactly this start, 1 when the server named none. Any thread, bounded.
+    float rate(uint32_t entity, uint32_t sequence, int64_t trigger) const {
+        if (!n_.load(std::memory_order_relaxed)) return 1.0f;
+        const uint64_t k = static_cast<uint64_t>(entity) << 32 | sequence;
+        for (int tries = 0; tries < kReadTries; ++tries) {
+            const uint32_t s1 = seq_.load(std::memory_order_acquire);
+            if (s1 & 1u) continue;
+            const uint32_t n = std::min(n_.load(std::memory_order_acquire), kMax);
+            uint32_t lo = 0, hi = n;
+            while (lo < hi) {  // lower bound of the whole key
+                const uint32_t mid = lo + (hi - lo) / 2;
+                const uint64_t id = key_[mid].load(std::memory_order_acquire);
+                if (id < k || (id == k && trig_[mid].load(std::memory_order_acquire) < trigger)) lo = mid + 1;
+                else hi = mid;
+            }
+            uint32_t r = kOneBits;
+            if (lo < n && key_[lo].load(std::memory_order_acquire) == k && trig_[lo].load(std::memory_order_acquire) == trigger)
+                r = rate_[lo].load(std::memory_order_acquire);
+            if (seq_.load(std::memory_order_relaxed) != s1) continue;
+            return from_bits(r);
+        }
+        return 1.0f;
+    }
+
+    bool any() const { return n_.load(std::memory_order_relaxed) != 0; }
+    uint32_t size() const { return n_.load(std::memory_order_relaxed); }
+
+private:
+    std::atomic<uint32_t> seq_{0}, n_{0};
+    std::atomic<uint64_t> key_[kMax] = {};
+    std::atomic<int64_t> trig_[kMax] = {};
+    std::atomic<uint32_t> rate_[kMax] = {};
+    Instance scratch_[kMax];
+};
+
 // ---- the hooks' creature parts ----
 // What the creature path reads of an ActionSequence (kiln.types by name at on_ready; the reviewed builds' values as
 // defaults). -1: not readable on this build (the creature path stays off).
@@ -624,11 +687,13 @@ struct CEnv {
     const CreatureTable* table = nullptr;
     Records* authority = nullptr;             // the authority's records (server world)
     Records* presentation = nullptr;          // the client world's records
+    const RemoteInstances* remote = nullptr;  // a joined client: the attack starts the server named
     // kiln.world's ledger: 1 the body is exactly this incarnation, 0 another body or none, -1 no answer now
     int (*alive)(uint32_t entity, uint32_t incarnation) = nullptr;
     CLayout L{};
     bool presentation_on = false;             // the client sites and the client world's wraps are there
-    bool active() const { return table && table->any(); }
+    bool hosting() const { return table && table->any(); }  // this process's authority has rows
+    bool active() const { return hosting() || (remote && remote->any()); }
 };
 
 // The step's elapsed time of a creature at the authority (sites 01/02 in a SERVER run). `seq` = the ActionSequence,
@@ -691,23 +756,39 @@ inline bool current(const CEnv& env, const Instance& in) {
            hit.generation == in.generation && hit.rate == in.rate && env.alive && env.alive(in.entity, in.incarnation) == 1;
 }
 
+// What the authority played at its last clock of a creature, for the server's list to joined clients: its row is still
+// there for the same body and attack. The table's revision may have moved since (a mod that sets a rate every step,
+// before the next step's clock), which `current` refuses.
+inline bool playing(const CEnv& env, const Instance& in) {
+    Hit hit;
+    return env.table && env.table->find(in.entity, in.sequence, &hit) && hit.attack && hit.incarnation == in.incarnation &&
+           env.alive && env.alive(in.entity, in.incarnation) == 1;
+}
+
 inline bool live_attack(const CEnv& env, uint32_t entity, uint32_t sequence, int64_t trigger, Instance* out) {
     return env.authority && env.authority->instance(entity, out) && out->sequence == sequence && out->trigger == trigger &&
            current(env, *out);
 }
 
-// The host uses its authority record directly. Neither a packet nor an ended swing is a source of rates.
+// The client world. A host reads its own live authority record (never a packet, never an ended swing). A joined client
+// reads the starts the server named: exactly this creature, sequence id and trigger time.
 inline float presentation_clock(uint32_t entity, const uint8_t* seq, int64_t* elapsed, uint32_t step, const CEnv& env, CCounters& c) {
     if (!env.presentation_on || !env.presentation || !seq || !elapsed || !env.L.ok()) return 1.0f;
-    if (!env.active() || !env.authority) return 1.0f;
+    if (!env.active()) return 1.0f;
     uint32_t sequence = 0;
     int64_t trigger = 0;
     std::memcpy(&sequence, seq + env.L.seq_id, 4);
     std::memcpy(&trigger, seq + env.L.trigger_time, 8);
-    Instance live;
     Records::Cache rec;
-    if (sequence && !env.L.excluded(seq) && live_attack(env, entity, sequence, trigger, &live))
-        rec = Records::Cache{sequence, live.incarnation, live.generation, trigger, live.rate, true};
+    if (sequence && !env.L.excluded(seq)) {
+        if (env.hosting()) {
+            Instance live;
+            if (live_attack(env, entity, sequence, trigger, &live))
+                rec = Records::Cache{sequence, live.incarnation, live.generation, trigger, live.rate, true};
+        } else if (const float named = env.remote->rate(entity, sequence, trigger); named != 1.0f) {
+            rec = Records::Cache{sequence, 0, 0, trigger, named, true};
+        }
+    }
     const float rate = rec.rate;
     if (!env.presentation->put(entity, rec, step)) {
         c.full.fetch_add(1, std::memory_order_relaxed);
@@ -727,16 +808,19 @@ inline float graph_rate(uint8_t scope, uint32_t actor, uint32_t step, const CEnv
     if (scope == kAuthority && env.authority && env.authority->instance(actor, &in, &step) &&
         (!version || in.version == *version) && current(env, in))
         return in.rate;
-    Instance live;
     if (scope == kPresentation && env.presentation_on && env.presentation && env.presentation->instance(actor, &in, &step) &&
-        (!version || in.version == *version) && live_attack(env, actor, in.sequence, in.trigger, &live) &&
-        live.incarnation == in.incarnation && live.generation == in.generation && live.rate == in.rate)
-        return in.rate;
+        (!version || in.version == *version)) {
+        if (!env.hosting()) return env.remote && env.remote->rate(actor, in.sequence, in.trigger) == in.rate ? in.rate : 1.0f;
+        Instance live;
+        if (live_attack(env, actor, in.sequence, in.trigger, &live) && live.incarnation == in.incarnation &&
+            live.generation == in.generation && live.rate == in.rate)
+            return in.rate;
+    }
     return 1.0f;
 }
 
 // ---- the three hook bodies with creatures (action_speed.cpp's hk_seq, hk_bind, hk_eval call these) ----
-// While no creature has a rate, each is exactly speed_core.h's player body. A player is
+// While no creature has a rate (no row here, no start named by a server), each is exactly speed_core.h's player body. A player is
 // always handed to that body unchanged (its bytes, records and counters are the players' alone).
 
 // Sites 01/02.
@@ -782,7 +866,7 @@ inline void graph_bind_all(KilnRegisters& r, const Layout& L, const Env& env, co
     // it in creature storage until the player binds again, without touching its age.
     if (!player && !record.actor && !env.rates->scaling() && env.bindings->get(r.rax, env.now_ms) != 1.0f) {
         record.actor = actor;  // no scope, hence no scaling
-        record.table = ce.table->generation();
+        record.table = ce.table ? ce.table->generation() : 0;
     }
     ce.bindings->put(r.rax, record, env.now_ms);
 }
@@ -792,7 +876,7 @@ inline void graph_eval_all(KilnRegisters& r, const Env& env, Counters& c, const 
     if (!ce.active()) return graph_eval(r, env, c);
     if ((r.r8 & 0xFF) != 0) return;
     const auto b = ce.bindings->get(r.rcx, env.now_ms);
-    if (!b.actor || b.table != ce.table->generation()) return graph_eval(r, env, c);
+    if (!b.actor || b.table != (ce.table ? ce.table->generation() : 0)) return graph_eval(r, env, c);
     const float rate = graph_rate(static_cast<uint8_t>(b.scope), b.actor, b.step, ce, &b.version);
     if (rate == 1.0f) return;
     float s;

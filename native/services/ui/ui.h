@@ -8,10 +8,12 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
 
+#include "dinput_pad.h"
 #include "kiln_api.h"
 #include "overlay_mode.h"
 #include "pregame_diag.h"
@@ -399,6 +401,10 @@ void rumble_flush();
 void dualsense_attached();         // input.cpp input_attach: the capability rows wait for the first rumble or touch call
 bool dualsense_start();            // the first rumble or touch call starts it (a client with its window): true running
 bool dualsense_running();
+void dualsense_after_frame();      // own_world_poll, UI thread, each frame: starts it once the game reads a DualSense
+// The controller slot for the input of the game's DualSense at device path `path` (lower case), or a ds::Manager::kNo..
+// value (dualsense.h). `mine`: the slot it has (-1 none); `taken`: the slots of the game's other DirectInput pads.
+int dualsense_place(const std::string& path, int mine, uint32_t taken);
 void dualsense_devices_changed();  // input.cpp WM_DEVICECHANGE: look at the devices now
 bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result);  // rumble.cpp: true when routed there
 uint32_t dualsense_slot(uint32_t controller);  // KILN_UI_PAD_SLOT_* (ABSENT while not running)
@@ -417,6 +423,19 @@ KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t
 uint32_t input_probe_xinput(bool wired);  // scan thread only: new slots no poll announced (no probe unless wired)
 uint32_t input_xinput_connected_mask();
 void input_pad_moved(uint32_t controller);
+// dinput_pad.cpp (issue 401): a wired DualSense's own input, from the game's DirectInput reads (dinput_pad.h)
+void dinput_pad_install();  // input_xinput_game_ready: never under the loader lock
+// One read of the game's: its reader, the reader's DirectInput device, GetDeviceState's result and state (DIJOYSTATE2,
+// changed to what the game may see). The game's input thread.
+void dinput_pad_read(uintptr_t reader, void* device, long result, void* state);
+// input.cpp: the slots for it (kiln::ui::dinput::Seat's Host). `reader` 0..3.
+uint32_t input_reader_take(int reader, uint32_t slot);  // its turn, 0 when another controller has the slot
+bool input_reader_has(int reader, uint32_t slot, uint32_t turn);
+void input_reader_lost(int reader, uint32_t slot, uint32_t turn);
+kiln::ui::dinput::Fed input_reader_poll(int reader, uint32_t slot, uint32_t turn, const kiln::ui::PadState& pad, uint32_t packet);
+uint32_t input_reader_slots(int but);  // bit c: a reader other than `but` has slot c
+bool input_captured();                 // Kiln has the input
+void input_reader_hooked();            // pad_state answers from now on
 // input.cpp (input_device.h, 0.2.0-dev.32.2): kiln.ui.widgets' input (this overlay frame's snapshot: the device used last,
 // the glyph family, triggers, right stick, held buttons; INVALID_ARGUMENT: NULL or size too small) and set_glyphs (the
 // player's KILN_UI_PAD_GLYPHS_*; INVALID_ARGUMENT: not one). Any thread; the table's caller rules are widgets_core.cpp's.

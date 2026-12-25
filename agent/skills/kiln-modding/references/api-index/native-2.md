@@ -34,7 +34,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_model.h `KilnCreatureModelApi.why` @8 `0.2.77` — One line of plain English about this creature's change in this game: which of the two ways it is drawn...
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 592 bytes
+### KilnCreaturesApi — 616 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -108,6 +108,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.hit_shapes_status` @568 `1.0.0`
 - kiln_creatures.h `KilnCreaturesApi.make_noise` @576 `1.0.0` — make_noise: tick thread, server world.
 - kiln_creatures.h `KilnCreaturesApi.last_noise` @584 `1.0.0`
+- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `1.0.0` — circle_set: 'owner''s order on 'entity' (the newest order on a creature wins and the earlier one is gone).
+- kiln_creatures.h `KilnCreaturesApi.circle_stop` @600 `1.0.0`
+- kiln_creatures.h `KilnCreaturesApi.circle_get` @608 `1.0.0`
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes

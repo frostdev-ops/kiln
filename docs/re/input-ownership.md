@@ -40,18 +40,22 @@ which kiln.ui always passes), the press is "leaked" and its release is passed to
 button (the stuck-press guard). XHL's Blueprint reference does the same three things (the 250 ms twin FIFO is kiln.ui's
 `mouse_press.h` Twins, 50 ms of message time).
 
-## Controllers: three backends, kiln.ui sees one
+## Controllers: three backends, kiln.ui sees two
 
 | Evidence | Value | Meaning |
 | --- | --- | --- |
 | Strings `XInput1_4.dll`, `XInput1_3.dll`, `XInput9_1_0.dll`, `XInputGetState`, `XInputSetState`, `XInputGetCapabilities` | one each | XInput loaded at run time (`LoadLibrary*` + `GetProcAddress` imports). The game polls `XInputGetStateEx` (ordinal 100, asked for first) and `XInputGetState` only without it; since 0.2.0-dev.32.9 kiln.ui's inline hooks on both, in each XInput DLL that loads, see every poll (`input_hook_xinput`; before, only `XInputGetState` was hooked and the game's polls went past it) |
 | Import `DINPUT8.dll!DirectInput8Create` | IAT `0x13CF148` | a DirectInput backend |
 | Strings `SetupDiGetClassDevsW`, `SetupDiEnumDeviceInfo`, `SetupDiGetDeviceRegistryPropertyW`, `SetupDiGetDevicePropertyW`, `SetupDiGetDeviceInterfaceDetailW` | | device enumeration next to DirectInput (likely the usual filter that keeps XInput pads out of DirectInput; not traced) |
+| The pads' `GetDeviceState` call in `0xFD7F50` (client 27410447; sigdb `dinput/PadStateRead`) | device at reader+8, `DIJOYSTATE2` at rbp-0x50 | once a frame for each of the four readers, after the XInput polls, on the same thread, whatever the last result was; since 1.0.0 kiln.ui's hook right after it sees a wired DualSense (`ui.pad_input.dinput`) |
+| A second `GetDeviceState` call, in `0xFE0190` | the state is dropped | only after a device change, right before the reads above: is the pad there |
+| An XInput slot without a controller, `0xFE0260` | flag at slot+0x20 | polled again only after a device change (`0xFD4760`) |
+| The window check before both, `0xFDFDC6` | | while another window is in front the game reads neither XInput nor DirectInput |
 | Raw input `dwType == RIM_TYPEHID` handled at `0xFA3941` | | HID game controllers also through raw input |
 
 `KeyListenFlags.Pad` ownership and `PadInput` cover XInput controllers (an Xbox pad, or any pad Steam Input presents as
-one). A pad the game reads through DirectInput or raw HID is outside both, as it is outside kiln.ui's pad bindings since
-0.2.0-dev.30.5. Covering those needs the game's own normalized dispatch below.
+one) and, since 1.0.0, a wired DualSense. Any other pad the game reads through DirectInput or raw HID is outside both, as it
+is outside kiln.ui's pad bindings since 0.2.0-dev.30.5. Covering those needs the game's own normalized dispatch below.
 
 ## The game's normalized input dispatch (XHL's sites; verified, not used yet)
 
@@ -147,4 +151,4 @@ size (hidden ones by class), which shows whether ATE can have picked a window ot
 - The game's reaction to a `WM_MOUSEMOVE` without `MK_RBUTTON` during an owned right drag (nothing is expected: it never
   saw the press).
 - Wine/Proton's order of raw records and messages for a release (kiln.ui pairs them in either order).
-- Controllers through DirectInput or raw HID (not covered, above).
+- Controllers other than a wired DualSense through DirectInput or raw HID (not covered, above).

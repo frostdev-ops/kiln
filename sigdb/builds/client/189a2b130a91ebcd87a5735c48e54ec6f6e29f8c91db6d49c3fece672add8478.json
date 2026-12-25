@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2800,
-    "constants": 2915,
-    "features": 574
+    "symbols": 2801,
+    "constants": 2917,
+    "features": 575
   },
   "features": {
     "abilities.attributes": true,
@@ -591,6 +591,7 @@
     "ui.model_colors": true,
     "ui.model_overlay": true,
     "ui.native_images": true,
+    "ui.pad_input.dinput": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
     "ui.player_bars": true,
@@ -1004,6 +1005,7 @@
     "creatures/TemplateComponentAt": "0x9ba970",
     "creatures/TransitionTable": "0x2032e20",
     "creatures/TypeByHash": "0x8e5150",
+    "dinput/PadStateRead": "0xfd7f86",
     "dyes/ProgramEntity": "0x9c6710",
     "dyes/SlotInfo": "0x389e90",
     "dyes/TintAction": "0x405400",
@@ -3074,6 +3076,8 @@
     "creatures/type.kind": "0x4c",
     "creatures/type.qname": "0x20",
     "creatures/type.size": "0x40",
+    "dinput/read.state": "0xb0",
+    "dinput/reader.device": "0x8",
     "dyes/action.secondary": "0x8",
     "dyes/it.bases_server": "0xc8",
     "dyes/it.empty": "0x158",
@@ -6813,6 +6817,21 @@
       },
       "features": {
         "client.crosshair_trace": "static"
+      }
+    },
+    "client-dinput-pad": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "dinput/PadStateRead": "static"
+      },
+      "constants": {
+        "dinput/read.state": "static",
+        "dinput/reader.device": "static"
+      },
+      "features": {
+        "ui.pad_input.dinput": "static"
       }
     },
     "client-game-input": {

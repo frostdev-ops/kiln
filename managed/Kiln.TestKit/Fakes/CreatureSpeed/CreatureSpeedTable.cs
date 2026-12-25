@@ -199,7 +199,7 @@ internal static unsafe class CreatureSpeedTable
         lock (s.Lock) status->Rows = (uint)s.Rows.Count;
         if (h.Options.Side == HarnessSide.JoinedClient)
         {
-            var text = "a joined client uses game timing because the replica tracker cannot verify the body at creation"u8;
+            var text = "the test kit does not model a joined client's playback of the server's rates"u8;
             for (var i = 0; i < text.Length; i++) status->Detail[i] = text[i];
         }
         return FakeTables.Ok;

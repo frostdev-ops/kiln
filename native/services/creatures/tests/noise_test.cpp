@@ -66,6 +66,7 @@ bool g_tick = true;
 uintptr_t g_world = 0x4000;
 bool g_refl_noise = true;
 bool g_refl_dyn = true;
+bool g_refl_take_off = true;
 
 struct FakeEnemy {
     bool has_dyn = true;
@@ -129,6 +130,12 @@ bool type_info(std::string_view qname, TypeInfo* out, std::string* err) {
         out->record = 3;
         return true;
     }
+    if (qname == "keen::ecs::StartFlyingEvent" && g_refl_take_off) {
+        out->qname = std::string(qname);
+        out->size = 24;
+        out->record = 4;
+        return true;
+    }
     *err = "unknown type";
     return false;
 }
@@ -142,6 +149,11 @@ bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, ui
         if (name == "awareness") { *offset = kOffAwareness; *size = 4; return true; }
         if (name == "flags") { *offset = kOffFlags; *size = 1; return true; }
         return false;
+    }
+    if (t.qname == "keen::ecs::StartFlyingEvent") {
+        *offset = 12;
+        *size = 4;
+        return name == "targetId";
     }
     if (t.qname == "keen::ecs::EntityTagContainer") {
         if (name == "tags") { *offset = kOffEtcTags; *size = 8; return true; }
@@ -400,6 +412,52 @@ void test_make_noise_validation_and_emission() {
     g_noise_state = KILN_PROGRAM_ACTIVE;
 }
 
+// The take-off of circle orders: one StartFlyingEvent per creature and step, where the build's reflection puts the target;
+// nothing on a step without one, and nothing across worlds.
+void test_take_off() {
+    reset_all();
+    g_logs.clear();
+    g_take_off_slot = 1;
+    alignas(16) uint64_t iter[8] = {0, 0x5678, 0, 0, 0, 0, 0, 0};
+    auto run = [&] { take_off_each(nullptr, iter, 0, nullptr); };
+    g_refl_take_off = false;
+    CHECK(!program_take_off_active() && !program_take_off_active());
+    CHECK(g_logs.size() == 1 && g_logs[0].find("StartFlyingEvent") != std::string::npos);  // said once
+    g_refl_take_off = true;
+    g_take_off_tried = false;
+    CHECK(program_take_off_active());
+    run();
+    CHECK(g_emitted.empty());
+    program_take_off(42);
+    program_take_off(43);
+    program_take_off(42);
+    run();
+    run();
+    CHECK(g_emitted.size() == 2);
+    for (size_t i = 0; i < g_emitted.size(); ++i) {
+        const auto& ev = g_emitted[i];
+        int64_t at = 0;
+        uint32_t rest = 1, target = 0, tail = 1;
+        std::memcpy(&at, ev.bytes.data(), 8);
+        std::memcpy(&rest, ev.bytes.data() + 8, 4);
+        std::memcpy(&target, ev.bytes.data() + 12, 4);
+        std::memcpy(&tail, ev.bytes.data() + 16, 4);
+        CHECK(ev.hash == 0xabdb7892u && ev.size == 24 && at == g_prog_time && rest == 0 && target == 42 + i && tail == 0);
+    }
+    g_emitted.clear();
+    program_take_off(42);
+    KilnWorldEvent stop{};
+    stop.size = sizeof stop;
+    stop.event = KILN_WORLD_STOPPING;
+    stop.kind = KILN_WORLD_SERVER;
+    world_event(&stop, nullptr);
+    run();
+    CHECK(g_emitted.empty());
+    g_program_state = KILN_PROGRAM_REFUSED;
+    CHECK(!program_take_off_active());
+    g_program_state = KILN_PROGRAM_ACTIVE;
+}
+
 void test_last_noise_readback() {
     reset_all();
     const KilnEntity enemy = 100, wildlife = 200, player = 7;
@@ -486,6 +544,7 @@ int main() {
 
     test_make_noise_validation_and_emission();
     test_last_noise_readback();
+    test_take_off();
 
     std::printf("noise_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

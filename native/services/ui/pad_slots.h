@@ -73,4 +73,29 @@ private:
     int active_ = -1;
 };
 
+/** Who feeds a controller slot: nobody, XInput, or one of the game's DirectInput readers (dinput_pad.h). `turn` is
+ *  another number for each new owner, so a source knows a slot it lost and got back from one it kept. */
+struct PadOwner {
+    static constexpr int kNobody = -1, kXinput = 4;  // 0..3: that DirectInput reader
+    int who = kNobody;
+    uint32_t turn = 0;
+    bool reader() const { return who >= 0 && who < kXinput; }
+};
+
+/** The owner of each slot. Not thread-safe: input.cpp holds its mutex. */
+class PadOwners {
+public:
+    PadOwner of(uint32_t slot) const { return slot < 4 ? own_[slot] : PadOwner{}; }
+    /** `who` has the slot from now on; its turn. */
+    uint32_t take(uint32_t slot, int who) {
+        if (slot >= 4) return 0;
+        if (own_[slot].who != who) own_[slot] = {who, own_[slot].turn + 1};
+        return own_[slot].turn;
+    }
+    void give_back(uint32_t slot) { take(slot, PadOwner::kNobody); }
+
+private:
+    PadOwner own_[4];
+};
+
 }  // namespace kiln::ui
