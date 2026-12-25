@@ -1,5 +1,43 @@
 # Quests (Kiln.Quests): part 3 of 3
 
+## QuestJournalMode — Where a quest is shown (JSON `journal`).
+enum: Chat, Native
+
+## QuestKind — Whose engine a quest belongs to.
+enum: Vanilla, Kiln
+
+## QuestLog — A character's quests (`Quests.Of`), read when it is made.
+- `Active { get; } -> IEnumerable<QuestEntry>` — The quests that are active.
+- `All { get; } -> IReadOnlyList<QuestEntry>` — Every quest: the game's journal quests, then Kiln quests.
+- `Completed { get; } -> IEnumerable<QuestEntry>` — The quests that are done.
+- `Find(string idOrName) -> QuestEntry?` — By id (`quest:0x8755c335`, `0x8755c335`, `mymod:tobin`, or a Kiln quest's id within its mod) or name...
+- `Kiln { get; } -> IEnumerable<QuestEntry>` — The quests mods defined.
+- `Player { get; } -> EntityId` — The player entity this list was made for.
+- `StatusOf(string idOrName) -> QuestStatus` — The status of the quest `idOrName` (as for `QuestLog.Find`); `QuestStatus.Locked` when there is no such quest.
+- `Vanilla { get; } -> IEnumerable<QuestEntry>` — The game's own journal quests.
+
+## QuestMarker — A step's map marker.
+- `QuestMarker(WorldPosition? At = null, double Radius = 0, bool Waypoint = true, UiText? Name = null, string? Base = null)`
+- `At { get; init; } -> WorldPosition?` — A fixed place (null: the step's other place decides).
+- `Base { get; init; } -> string?` — The marker template to copy.
+- `Name { get; init; } -> UiText?` — The marker's name on the map (default the step's text).
+- `Radius { get; init; } -> double` — The marker's radius in metres; 0 when none is given.
+- `Waypoint { get; init; } -> bool` — Also write the player's waypoint, the game's own map and compass pin (default true).
+
+## QuestNpcDefinition — An NPC a quest or conversation refers to: a game NPC, or a new one (`QuestNpcDefinition.Clone`), found by its template or placed in the world...
+- `At { get; set; } -> WorldPosition?` — Where it stands (the JSON's `place.at`): with no entity found, this spot still counts as the NPC.
+- `Clone { get; set; } -> bool` — A new NPC: a copy of `QuestNpcDefinition.Template` under its own GUID, one per world.
+- `CloneGuid { get; set; } -> Guid?` — The clone's GUID.
+- `CloneName { get; set; } -> string?` — The clone's template name; null derives it.
+- `Dialogue { get; set; } -> string?` — The conversation it opens.
+- `FullId { get; } -> string` — `<modId>:<id>`, or just the id outside a mod.
+- `Id { get; init; } -> string` — The NPC's id.
+- `ModId { get; } -> string` — The mod that defined it.
+- `Name { get; set; } -> UiText?` — The NPC's display name.
+- `Place { get; set; } -> QuestPlace?` — Where Kiln puts it in the world, once it can: on real ground, outside every base unless `QuestPlace.InBase`.
+- `TalkRange { get; set; } -> double` — How close a player must be to talk (metres).
+- `Template { get; set; } -> string?` — Template name of the entity (of a clone: the base).
+
 ## QuestObjective — One thing to do in a step.
 - `At { get; set; } -> WorldPosition?` — Reach: the place.
 - `static Collect(string item, int count = 1) -> QuestObjective` — A collect objective: hold `count` of `item` (name or id).

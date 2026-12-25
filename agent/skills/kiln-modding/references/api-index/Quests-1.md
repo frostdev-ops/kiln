@@ -217,6 +217,99 @@ enum: Start, Stop
 - `SystemLevel { get; init; } -> int?` — What the game's own altar, water-source and fog rules read (`ServerProgressSystem.progressLevel`).
 - `WaterSources { get; init; } -> int` — The number of water sources that exist now (not the permitted maximum).
 
+## GuideCategoryDefinition `1.0.0` — The lore category a `GuideKind.Lore` guide belongs to: a vanilla game category tag id (`"0x..."`), a reference to a custom category (`"catId"` or...
+- `Art { get; set; } -> string?` — Optional client tile art for a custom lore category (`FbUiTileArtConfig`): a custom `UiTexture` GUID, or a vanilla...
+- `static Custom(string id, UiText title, string? art = null, (float X, float Y)? pivot = null, float? scale = null) -> GuideCategoryDefinition` — Defines a new custom lore category with a localized title and optional tile art.
+- `static FromGame(uint tagId) -> GuideCategoryDefinition` — References a vanilla game lore category by its 32-bit loca tag id.
+- `Id { get; init; } -> string?` — The category id: a local id (letters, digits, '_' and '-') for a custom category of this mod, `"<mod>:<id>"` for...
+- `IsCustom { get; } -> bool` — True when this defines a new custom category with a localized `GuideCategoryDefinition.Title`.
+- `Pivot { get; set; } -> (float X, float Y)?` — Tile art pivot (`FbUiTileArtConfig.pivot`).
+- `static Reference(string id) -> GuideCategoryDefinition` — References a category by id (`"0x..."`, a GUID, a local custom category id, or `"mod:id"`).
+- `Scale { get; set; } -> float?` — Tile art scale tweak (`FbUiTileArtConfig.scaleTweak`).
+- `Title { get; set; } -> UiText?` — Localized label for a new custom lore category defined by this mod.
+
+## GuideDefinition `1.0.0` — A guide entry in the game's native journal (`JournalCollectionResource`): tutorial-style or lore-style, with one or more pages, optional custom lore category, and...
+- `Category { get; set; } -> GuideCategoryDefinition?` — Lore category for `GuideKind.Lore` guides; ignored on `GuideKind.Tutorial`.
+- `DisplayName { get; } -> string` — The guide's display name (its title, else `GuideDefinition.FullId`); never null or empty.
+- `EntryId { get; } -> uint` — The stable deterministic `JournalCollectionResource.entryId` (`NativeIds.Guide`); 0 when `GuideDefinition.ModId` is...
+- `FullId { get; } -> string` — `<modId>:<id>`, or just `GuideDefinition.Id` outside a mod.
+- `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
+- `Kind { get; set; } -> GuideKind` — Tutorial tab or Lore tab (default `GuideKind.Tutorial`).
+- `Knowledge { get; set; } -> string?` — Knowledge name, `"0x..."`, or `"query:0x..."` when `GuideDefinition.Unlock` is `GuideUnlock.Knowledge`.
+- `ModId { get; } -> string` — The mod that defined it.
+- `Page(string id) -> GuidePageDefinition?` — The page with this id (case-sensitive); null when there is none.
+- `Pages { get; set; } -> List<GuidePageDefinition>` — The guide's pages, in display order.
+- `Priority { get; set; } -> int` — Sort priority in the journal list.
+- `Scope { get; set; } -> GuideScope` — Who owns `GuideUnlock.Code` unlock state (default `GuideScope.Player`).
+- `Title { get; set; } -> UiText` — Localized guide title shown in the journal list and Document Reader header.
+- `Unlock { get; set; } -> GuideUnlock` — How the guide becomes visible (default `GuideUnlock.Start`).
+
+## GuideKind `1.0.0` — Which section of the game's journal shows a guide (`JournalCollectionResource.isTutorial`).
+enum: Tutorial, Lore
+
+## GuidePageDefinition `1.0.0` — One page of a journal guide (`JournalEntryResource`).
+- `DisplayName { get; } -> string` — The page's display name (its title, else text, else id); never null or empty.
+- `Id { get; init; } -> string` — Letters, digits, '_' and '-'.
+- `ItemIcon { get; set; } -> string?` — Optional item thumbnail drawn in the Document Reader's item box (`JournalEntryResource.itemIconId`): an item...
+- `Knowledge { get; set; } -> string?` — Knowledge name, `"0x..."`, or `"query:0x..."` when `GuidePageDefinition.Unlock` is `GuidePageUnlock.Knowledge`.
+- `Text { get; set; } -> UiText` — Localized page body text.
+- `Title { get; set; } -> UiText?` — Localized page header.
+- `Unlock { get; set; } -> GuidePageUnlock` — How this page becomes visible (default `GuidePageUnlock.Inherit`).
+- `Voice { get; set; } -> string?` — Optional voice-over line: a name in the mod's cooked audio, or a GUID.
+
+## GuidePageState `1.0.0` — Unlock status of one page of a journal guide for a holder (`Guides.State`).
+- `GuidePageState(string Id, string DisplayName, uint EntryId, GuidePageUnlock Unlock, bool Unlocked, bool NativeBuilt)`
+- `DisplayName { get; init; } -> string` — The page's display name; never null or empty.
+- `EntryId { get; init; } -> uint` — The deterministic `JournalEntryResource.entryId`.
+- `Id { get; init; } -> string` — The page's id.
+- `NativeBuilt { get; init; } -> bool` — True when this page was compiled into the game's boot journal.
+- `Unlock { get; init; } -> GuidePageUnlock` — The page's unlock mode.
+- `Unlocked { get; init; } -> bool` — True when the page is currently unlocked for the holder.
+
+## GuidePageUnlock `1.0.0` — How an individual page of a guide becomes visible in the game's journal.
+enum: Inherit, Start, Code, Knowledge
+
+## GuideResult `1.0.0` — The answer to a guide unlock or lock request (`Guides.Unlock`, `Guides.Lock`).
+- `GuideResult(bool Ok, string Reason, bool Changed = false)`
+- `Changed { get; init; } -> bool` — True when the persisted unlock state actually changed.
+- `Ok { get; init; } -> bool` — True when the request succeeded (including when the guide or page was already in that state).
+- `Reason { get; init; } -> string` — Why it was refused; empty when `Ok`.
+
+## Guides `1.0.0` — Native journal guides: tutorial-style and lore-style multi-page entries built into Enshrouded's journal at boot, with server-side unlock/lock control and persistence...
+- `static Define(GuideDefinition guide) -> GuideDefinition` — Registers a journal guide as the calling mod's (it goes away when the mod unloads; unlock state stays in the world's...
+- `static Definitions { get; } -> IReadOnlyList<GuideDefinition>` — Every guide defined now, ordered by full id.
+- `static Find(string id, string? modId = null) -> GuideDefinition?` — A guide by full id (`<mod>:<id>`), or by its local id when `modId` is given or only one mod defines it.
+- `static IsUnlocked(Player player, string guide, string? page = null) -> bool` — True when `guide` (or its `page`) is currently unlocked for a player in game.
+- `static IsUnlocked(QuestHolder holder, string guide, string? page = null) -> bool` — True when `guide` (or its `page`) is currently unlocked for `holder`.
+- `static Lock(Player player, string guide, string? page = null) -> GuideResult` — Locks a `GuideUnlock.Code` guide (or page) for a player in game.
+- `static Lock(QuestHolder holder, string guide, string? page = null) -> GuideResult` — Locks a previously unlocked `GuideUnlock.Code` guide (or `GuidePageUnlock.Code` page) for `holder`, updates...
+- `static State(Player player, string guide) -> GuideState?` — The current unlock state of `guide` and its pages for a player in game; null when not defined.
+- `static State(QuestHolder holder, string guide) -> GuideState?` — The current unlock state of `guide` and all of its pages for `holder`; null when no such guide is defined.
+- `static States(Player player) -> IReadOnlyList<GuideState>` — The current unlock state of every defined guide for a player in game.
+- `static States(QuestHolder holder) -> IReadOnlyList<GuideState>` — The current unlock state of every defined guide for `holder`, ordered by full id.
+- `static Unlock(Player player, string guide, string? page = null) -> GuideResult` — Unlocks a `GuideUnlock.Code` guide (or page) for a player in game.
+- `static Unlock(QuestHolder holder, string guide, string? page = null) -> GuideResult` — Unlocks a `GuideUnlock.Code` guide (or a `GuidePageUnlock.Code` page of it) for `holder`, persists the unlock, and...
+
+## GuideScope `1.0.0` — Who owns the unlock state of a `GuideUnlock.Code` guide or page.
+enum: Player, World
+
+## GuideState `1.0.0` — Unlock status of a journal guide and its pages for a holder (`Guides.State`).
+- `GuideState(string FullId, string DisplayName, GuideKind Kind, GuideScope Scope, uint EntryId, uint CategoryId, GuideUnlock Unlock, bool Unlocked, bool NativeBuilt, IReadOnlyList<GuidePageState> Pages)`
+- `CategoryId { get; init; } -> uint` — The resolved lore category tag id (0 for tutorials or uncategorized lore).
+- `DisplayName { get; init; } -> string` — The guide's display name; never null or empty.
+- `EntryId { get; init; } -> uint` — The deterministic `JournalCollectionResource.entryId`.
+- `FullId { get; init; } -> string` — The guide's full id (`<mod>:<id>`).
+- `Kind { get; init; } -> GuideKind` — Tutorial or Lore.
+- `NativeBuilt { get; init; } -> bool` — True when this guide was compiled into the game's boot journal.
+- `Page(string id) -> GuidePageState?` — The state of one page by id (case-sensitive); null when there is none.
+- `Pages { get; init; } -> IReadOnlyList<GuidePageState>` — Each page's state, in order.
+- `Scope { get; init; } -> GuideScope` — Player or World.
+- `Unlock { get; init; } -> GuideUnlock` — The guide's unlock mode.
+- `Unlocked { get; init; } -> bool` — True when the guide itself is currently unlocked for the holder.
+
+## GuideUnlock `1.0.0` — How a guide becomes visible in the game's journal.
+enum: Start, Code, Knowledge
+
 ## Journal — The game's journal of vanilla quests (server side; the client builds its quest log from its own copy and the replicated knowledge, so granting a step's visibility...
 - `static Find(string name) -> JournalQuest?` — A quest by "quest:0x...", "0x..." or its entry id; null when there is none.
 - `static Find(uint entryId) -> JournalQuest?` — A quest by its entry id; null when there is none.
@@ -473,74 +566,3 @@ enum: World, Player
 
 ## KnowledgeOp — A change to the game's knowledge.
 enum: Grant, Revoke, Set
-
-## KnowledgeOperation — One knowledge operation (the game's KnowledgeUnlockOperation) and the player it is for.
-- `KnowledgeOperation()`
-- `KnowledgeOperation(uint Id, KnowledgeType Type, uint Value, EntityId Player)`
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Player { get; init; } -> EntityId` — The player entity the operation is for.
-- `Type { get; init; } -> KnowledgeType` — The knowledge object's type.
-- `Value { get; init; } -> uint` — The operation's value, as the game stores it; what it means follows `Type`.
-
-## KnowledgeQuery — A requirement exactly as the game stores it (KnowledgeQueryData): a knowledge object compared to a value, or a named query (`KnowledgeQueryType.Extern`).
-- `KnowledgeQuery()`
-- `KnowledgeQuery(uint Id, KnowledgeQueryType Type, KnowledgeCompare Compare, uint CompareValue, bool PlayerOnly = false)`
-- `Compare { get; init; } -> KnowledgeCompare` — How the object's value is compared with `CompareValue`.
-- `CompareValue { get; init; } -> uint` — The value to compare with.
-- `Deconstruct(out uint Id, out KnowledgeQueryType Type, out KnowledgeCompare Compare, out uint CompareValue, out bool PlayerOnly) -> void`
-- `Equals(KnowledgeQuery other) -> bool`
-- `Id { get; init; } -> uint` — The knowledge id to compare, or the named query's id when `Type` is `KnowledgeQueryType.Extern`.
-- `IsEmpty { get; } -> bool` — True when `Id` is 0: there is no requirement.
-- `static IsSet(uint id) -> KnowledgeQuery` — "this Bool knowledge is set".
-- `static operator !=(KnowledgeQuery left, KnowledgeQuery right) -> bool`
-- `static operator ==(KnowledgeQuery left, KnowledgeQuery right) -> bool`
-- `PlayerOnly { get; init; } -> bool` — Read the player's own object even in shared progression (the game's `isExplicitPlayerKnowledgeQuery`).
-- `Type { get; init; } -> KnowledgeQueryType` — The kind of requirement.
-
-## KnowledgeQueryType — The kind of a requirement (the game's KnowledgeQueryDataType).
-enum: Extern, SimpleBool, SimpleCount, SimpleFlag
-
-## KnowledgeRequestEvent — A client asked the server for knowledge itself (the player input TriggerKnowledgeAction; the vanilla client does this for some tutorial and UI knowledge).
-- `Held { get; } -> bool` — The veto holds it: the decision of the handlers counts.
-- `Id { get; } -> uint` — The knowledge id the client asked for.
-- `Name { get; } -> string?` — The catalog name of the id (`npc:...`, `quest:0x...`), or null.
-- `Player { get; } -> Player?` — The player; null when they left in the meantime.
-- `PlayerEntity { get; } -> EntityId` — The entity of the player whose client sent the request.
-- `Step { get; } -> ulong` — The server-world step of the request.
-- `Type { get; } -> KnowledgeType` — The type of the object the client asked for.
-- `Value { get; } -> uint` — The value the client sent.
-
-## KnowledgeResult — What a change did.
-- `KnowledgeResult(ulong Request, KnowledgeOp Op, EntityId Target, uint Id, bool Ok, string Status, uint Before, uint After, bool Changed, int Steps, string Reason)`
-- `After { get; init; } -> uint` — The target's value after the apply.
-- `Before { get; init; } -> uint` — The target's value before the apply.
-- `Changed { get; init; } -> bool` — True when the value changed.
-- `ExperienceDropped { get; init; } -> bool` `0.2.41` — For a grant made with `KnowledgeGrantOptions.SuppressExperience`: true when its XP entries were taken out again...
-- `ExperienceQueued { get; init; } -> int` `0.2.41` — For a grant: the XP entries the game queued for it (one per player whose player object with an experience value...
-- `Id { get; init; } -> uint` — The knowledge id.
-- `Ok { get; init; } -> bool` — True when the game applied the request.
-- `Op { get; init; } -> KnowledgeOp` — The change that was asked for.
-- `Reason { get; init; } -> string` — Why a change was refused or did nothing, in words; empty on a plain success.
-- `Request { get; init; } -> ulong` — The id of the request this answers; 0 when it was refused at once.
-- `Status { get; init; } -> string` — The result code as text.
-- `Steps { get; init; } -> int` — The number of server steps from the request to the apply.
-- `Target { get; init; } -> EntityId` — The target's entity; `EntityId.None` for the world.
-
-## KnowledgeScope — The knowledge of one target: the world (`Knowledge.World`) or one player (`Knowledge.For`).
-- `Get(string name) -> KnowledgeState?` — The name's state, as `KnowledgeScope.Get` (tick thread).
-- `Get(uint id) -> KnowledgeState?` — The id's state (tick thread); null when the id is not an object of this kind of target.
-- `Grant(string name, uint value = 1) -> Task<KnowledgeResult>` — Grants a name, as `KnowledgeScope.Grant`.
-- `Grant(uint id, uint value = 1) -> Task<KnowledgeResult>` — Grants through the game's own knowledge apply (XP, triggers, replication: the game's).
-- `GrantWith(uint id, uint value, KnowledgeGrantOptions options) -> Task<KnowledgeResult>` `0.2.41` — A grant through the game's own apply, with options (`KnowledgeScope.Grant` is the same without them): with...
-- `Has(string name) -> bool` — True when the name holds, as `KnowledgeScope.Has`; a query is evaluated (tick thread).
-- `Has(uint id) -> bool` — True when the id is set; for a name with a requirement (an NPC's unlock, a quest step, a named query) the...
-- `IsWorld { get; } -> bool` — True for the world's knowledge.
-- `List() -> IReadOnlyList<KnowledgeState>` — Every set id of this target, each with its object's type (`KnowledgeState.Type`; Unknown with...
-- `Revoke(string name, int flag = -1) -> Task<KnowledgeResult>` — Revokes a name, as `KnowledgeScope.Revoke` (tick thread).
-- `Revoke(uint id, int flag = -1) -> Task<KnowledgeResult>` — Clears the id (Flags: one flag, or all with -1).
-- `Set(string name, uint value) -> Task<KnowledgeResult>` — Writes an exact value for a name, as `KnowledgeScope.Set` (tick thread).
-- `Set(uint id, uint value) -> Task<KnowledgeResult>` — Writes an exact value (a direct write: no XP, no query-trigger event).
-- `Target { get; } -> EntityId` — 0 = the world.
-- `TryWithholdExperience(IReadOnlyCollection<uint> ids) -> KnowledgeGuardResult` `0.2.42` — `KnowledgeScope.WithholdExperience` with its refusals as a result instead of exceptions: the ids are held for the...
-- `WithheldExperience { get; } -> IReadOnlyCollection<uint>` `1.0.0` — The ids this mod withholds the XP of for this player: what `KnowledgeScope.WithholdExperience` or...
-- `WithholdExperience(IReadOnlyCollection<uint> ids) -> void` `0.2.41` — The XP of these ids is withheld for this player during play: when one of them is set for the player (by their own...
