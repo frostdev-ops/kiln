@@ -1673,6 +1673,74 @@
       ],
       "note": "Installed lazily on the tick thread while a rule set carries AirJumps or AirJumpSpeed and taken out again when none does (air.cpp tick()). Also on the path, captured inside sigdb patterns: rules/CurrentEntityId."
     },
+    "rules.updrafts": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "abilities/StartSequence",
+          "gameplay/ProgramTime"
+        ],
+        "constants": [
+          "players/motion.flags"
+        ],
+        "literals": [
+          "native/services/rules/updraft_math.h:11 keen::ecs::LocomotionFlags IsUpdraftDepleted=0x40",
+          "native/services/rules/updraft_math.h:12 keen::actor::SequenceTrigger Jump=10, ExternalOverride=24"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/UpdraftSpent",
+          "mode": "steer",
+          "at": "native/services/rules/updraft.cpp:232"
+        },
+        {
+          "symbol": "rules/UpdraftStart",
+          "mode": "steer",
+          "at": "native/services/rules/updraft.cpp:232"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the game's test of 'updraft used' is shown a byte of this thread's own that says what the rule allows (the character's component is not written)",
+          "via": [
+            "rules/UpdraftSpent"
+          ],
+          "constants": [
+            "players/motion.flags"
+          ],
+          "at": "native/services/rules/updraft.cpp:131"
+        },
+        {
+          "what": "the sequence and the trigger of a further updraft's start named: the game's selector picks none after the first",
+          "via": [
+            "rules/UpdraftStart"
+          ],
+          "at": "native/services/rules/updraft.cpp:147"
+        }
+      ],
+      "api": [
+        "PlayerRules.UpdraftsPerFlight"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-updraft.json:1",
+        "native/services/rules/updraft.cpp:6-20",
+        "native/services/rules/updraft.cpp:112-156",
+        "native/services/rules/updraft.cpp:193-260",
+        "native/services/rules/updraft_math.h:20-70"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set carries UpdraftsPerFlight and taken out again when none does (updraft.cpp tick()). The sequence's number is read from kiln.gamedata."
+    },
     "rules.noclip": {
       "kind": "sigdb-feature",
       "sides": [

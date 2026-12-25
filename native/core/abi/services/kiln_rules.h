@@ -148,6 +148,8 @@ enum {
     KILN_RULES_FLIGHT_POSE_LEVITATE = 0xC000000u,
     /* since 1.0 (HOOK2_AIR_JUMPS): air_jumps below counts; without the bit the game's own double jump stands */
     KILN_RULES_AIR_JUMPS = 0x10000000u,
+    /* since 1.0 (HOOK2_UPDRAFTS): updrafts below counts; without the bit the game's one updraft stands */
+    KILN_RULES_UPDRAFTS = 0x20000000u,
 };
 
 /* KilnRulesPlayer.active_altar_placement: ordinary object and hammer placement within a single active altar. */
@@ -222,6 +224,10 @@ typedef struct KilnRulesPlayer {
      * same values on both, or the client is corrected every step) */
     uint32_t air_jumps;
     float air_jump_speed;
+    /* since 1.0 (size 112): with KILN_RULES_UPDRAFTS (HOOK2_UPDRAFTS), how many updrafts the glider gives before the
+     * character is back on the ground, instead of the game's one; 0 = none. At least a second apart. Server world and the
+     * client's prediction world (the same number on both, or the client is corrected) */
+    uint32_t updrafts;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -286,6 +292,7 @@ enum {
  * asks, on the tick after the first world, and come out again when none does */
 enum {
     KILN_RULES_HOOK2_AIR_JUMPS = 0x01u, /* the game's double jump (AIR_JUMPS, air_jump_speed) */
+    KILN_RULES_HOOK2_UPDRAFTS = 0x02u,  /* the glider's updraft (UPDRAFTS) */
 };
 
 /* map_reveal modes (client) */

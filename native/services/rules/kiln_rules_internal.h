@@ -82,7 +82,8 @@ enum {
     KILN_RULES_CLIENT_FLIGHT_SPEEDS = 1u << 6, /* CanPredictFlightSpeeds */
     KILN_RULES_CLIENT_NOCLIP_HOLD = 1u << 7,   /* NoClipTrack.Restoring: keep NOCLIP on in server hooks */
     KILN_RULES_CLIENT_AIR_JUMPS = 1u << 8,     /* CanPredictAirJumps */
-    KILN_RULES_CLIENT_ALL = 0x17Fu             /* all client prediction bits, without NOCLIP_HOLD */
+    KILN_RULES_CLIENT_UPDRAFTS = 1u << 9,      /* CanPredictUpdrafts */
+    KILN_RULES_CLIENT_ALL = 0x37Fu             /* all client prediction bits, without NOCLIP_HOLD */
 };
 
 /* Extra policy flags in KilnRulesPolicyNative.allow_extra. */
@@ -115,6 +116,7 @@ enum {
     KILN_RULES_EXT_FLIGHT_SPEEDS = 1u << 17,
     KILN_RULES_EXT_AIR_JUMPS = 1u << 18,
     KILN_RULES_EXT_AIR_JUMP_SPEED = 1u << 19,
+    KILN_RULES_EXT_UPDRAFTS = 1u << 20,
 };
 
 /* Server policy limits mirrored from Kiln.Rules' rules.json (RulesLimits). */
@@ -133,7 +135,7 @@ typedef struct KilnRulesPolicyNative {
 
 /* External (Native + Gate) contribution for one entity, read by Kiln.Rules during Combine(). */
 typedef struct KilnRulesExternal {
-    uint32_t size;              /* sizeof(KilnRulesExternal) (132) */
+    uint32_t size;              /* sizeof(KilnRulesExternal) (136) */
     uint32_t present_flags;     /* KILN_RULES_* bits (among the 20 bool rules) present in Native or Gate */
     uint32_t flag_values;       /* effective external values for bits in present_flags */
     uint32_t gate_bool_mask;    /* subset of present_flags coming from the Gate layer (can override managed true to false) */
@@ -197,7 +199,7 @@ typedef struct KilnRulesInternalApi {
 static_assert(sizeof(KilnRulesPolicyNative) == 40 && offsetof(KilnRulesPolicyNative, min_build_cost) == 8 &&
                   offsetof(KilnRulesPolicyNative, allow_extra) == 32,
               "KilnRulesPolicyNative v1 (Kiln-internal)");
-static_assert(sizeof(KilnRulesExternal) == 132 && offsetof(KilnRulesExternal, values) == 24,
+static_assert(sizeof(KilnRulesExternal) == 136 && offsetof(KilnRulesExternal, values) == 24,
               "KilnRulesExternal v1 (Kiln-internal)");
 static_assert(sizeof(KilnRulesGateLayer) == 48 && offsetof(KilnRulesGateLayer, floats) == 20 &&
                   offsetof(KilnRulesGateLayer, saved_float_below) == 32 &&

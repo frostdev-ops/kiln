@@ -131,6 +131,7 @@ inline KilnRulesPlayer sanitize(const KilnRulesPlayer& in) {
     d.flight_vertical_speed = flight_math::vertical(d.flight_vertical_speed, flight_math::kClimb);
     d.flight_vertical_sprint = flight_math::vertical(d.flight_vertical_sprint, flight_math::kFast);
     if (!(d.flags & KILN_RULES_AIR_JUMPS)) d.air_jumps = 0;
+    if (!(d.flags & KILN_RULES_UPDRAFTS)) d.updrafts = 0;
     d.air_jump_speed = std::isfinite(d.air_jump_speed) && d.air_jump_speed > 0.0f ? d.air_jump_speed : 0.0f;
     return d;
 }
@@ -276,6 +277,10 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
         h.air_jumps = 0;
         h.air_jump_speed = 0.0f;
     };
+    const auto no_updrafts = [&h] {
+        h.flags &= ~KILN_RULES_UPDRAFTS;
+        h.updrafts = 0;
+    };
 
     if (!(client_mask & KILN_RULES_CLIENT_PREDICT)) {
         h.flags &= ~(kGlideFlags | kFlightFlags | KILN_RULES_NOCLIP);
@@ -285,8 +290,10 @@ inline KilnRulesPlayer apply_client_mask(const KilnRulesPlayer& effective, uint3
         h.flight_vertical_speed = flight_math::kClimb;
         h.flight_vertical_sprint = flight_math::kFast;
         no_air_jumps();
+        no_updrafts();
     }
     if (!(client_mask & KILN_RULES_CLIENT_AIR_JUMPS)) no_air_jumps();
+    if (!(client_mask & KILN_RULES_CLIENT_UPDRAFTS)) no_updrafts();
     if (!(client_mask & KILN_RULES_CLIENT_FLIGHT)) {
         h.flags &= ~kFlightFlags;
         h.flight_vertical_speed = flight_math::kClimb;
@@ -814,6 +821,11 @@ public:
                 out.native_extra_mask |= KILN_RULES_EXT_AIR_JUMP_SPEED;
                 out.values.air_jump_speed = std::max(out.values.air_jump_speed, v.air_jump_speed);
             }
+            if (v.flags & KILN_RULES_UPDRAFTS) {
+                out.native_extra_mask |= KILN_RULES_EXT_UPDRAFTS;
+                out.values.flags |= KILN_RULES_UPDRAFTS;
+                out.values.updrafts = std::max(out.values.updrafts, v.updrafts);
+            }
         }
 
         // 2. Gate layer sits on top of Native layers.
@@ -861,6 +873,8 @@ private:
             if (v.flags & KILN_RULES_AIR_JUMPS)
                 r.air_jumps = (r.flags & KILN_RULES_AIR_JUMPS) ? std::max(r.air_jumps, v.air_jumps) : v.air_jumps;
             r.air_jump_speed = std::max(r.air_jump_speed, v.air_jump_speed);
+            if (v.flags & KILN_RULES_UPDRAFTS)
+                r.updrafts = (r.flags & KILN_RULES_UPDRAFTS) ? std::max(r.updrafts, v.updrafts) : v.updrafts;
             r.flags |= v.flags & ~KILN_RULES_FLIGHT_POSE_MASK;
             if (v.flags & KILN_RULES_FLIGHT_POSE_MASK)
                 r.flags = (r.flags & ~KILN_RULES_FLIGHT_POSE_MASK) | (v.flags & KILN_RULES_FLIGHT_POSE_MASK);

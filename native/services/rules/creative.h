@@ -31,6 +31,8 @@ bool actor_gliding(void* actor);  // the Actor is gliding (its HangGliding state
 bool any_no_glider();
 bool any_fall_speed();
 bool any_air();  // some snapshot carries AIR_JUMPS or an air_jump_speed now
+bool any_updraft();  // some snapshot carries UPDRAFTS now
+uint32_t program_entity(void* program_ctx);  // a program's current entity (0: none)
 // The glider's gravity tap is armed (rules.cpp sync_rule_hooks): FallSpeed's top speed waits for its falling gravity.
 bool fall_gravity_armed();
 bool any_tool_radius();  // some snapshot carries a tool radius other than 1 now (tuning.cpp's fast path)
@@ -188,6 +190,19 @@ bool placed();
 uint64_t jumps();  // jumps in the air a rule's player took
 uint64_t faults();
 }  // namespace kiln_rules_air
+
+namespace kiln_rules_updraft {
+// UpdraftsPerFlight's two mid hooks (updraft.cpp; feature rules.updrafts; docs/re/rules.md 7.5). Boot: resolves and
+// checks, places nothing. Returns the KILN_RULES_HOOK2_UPDRAFTS bit when available; `off` says why not.
+uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off);
+void world_started();  // the first world started (on_world)
+// On the tick thread: the hooks are in while, after the first world, some snapshot carries the rule. 1: placed or taken
+// out now; -1: placing failed now (the rule stays off).
+int tick();
+bool placed();
+uint64_t updrafts();  // updrafts a rule's player started
+uint64_t faults();
+}  // namespace kiln_rules_updraft
 
 namespace kiln_rules_landing {
 // The landing read (landing.cpp; feature rules.landing; since 0.2.0-dev.32.17): resolves the sigdb half at boot (`off`
