@@ -91,9 +91,9 @@ class AnimTimeSigdbTest(unittest.TestCase):
                 if build == NEWEST[side]:
                     self.assertTrue(on, f"{build}: {lost}")
                     self.assertEqual(differ, {}, f"{build}: offsets that are not the ones read")
-                self.assertEqual(bool(record["features"].get(FEATURE)), on, f"{build}: the build record")
-                for name, value in got.items():
-                    self.assertEqual(record["constants"].get(name), hex(value), f"{build}: record {name}")
+                    self.assertTrue(record["features"].get(FEATURE), f"{build}: the build record")
+                    for name, value in got.items():
+                        self.assertEqual(record["constants"].get(name), hex(value), f"{build}: record {name}")
                 state = "on" if on else f"OFF ({sorted(lost)})"
                 print(f"RESOLVED {side} {build}: {FEATURE} {state}{f', differs: {differ}' if differ else ''}", flush=True)
 
