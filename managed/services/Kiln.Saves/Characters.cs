@@ -464,6 +464,15 @@ internal static class CharacterStore
 
     internal static void SetSent(CharacterKey c, long revision) => SetMeta(c, "sent", revision);
 
+    /// <summary>The revision of a leave save's copy sent to a player who had left already (0: none). It does not count in
+    /// <see cref="RevisionOf"/> until the player's copy shows it.</summary>
+    internal static long LeftOf(CharacterKey c) => Meta(c, "left");
+
+    internal static void SetLeft(CharacterKey c, long revision)
+    {
+        if (LeftOf(c) != revision) SetMeta(c, "left", revision);
+    }
+
     /// <summary>The last storage pair this world sent to the character's copy (<see cref="PlayerStorageDocument.PairId(long, long, string)"/>, 0: none).</summary>
     internal static long StorageSentOf(CharacterKey c) => Meta(c, "storageSent");
 

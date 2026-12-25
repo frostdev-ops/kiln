@@ -204,6 +204,10 @@ internal sealed class PlayerStorageDocument
         return PairId(document.GetProperty("revision").GetInt64(), current.GetProperty("worldRev").GetInt64(), current.GetProperty("witness").GetString() ?? "");
     }
 
+    /// <summary>Whether a pair here, the current one or a kept one, is the one <paramref name="pair"/> names (<see cref="PairId(long, long, string)"/>).</summary>
+    internal bool Has(long pair) => !ReadOnly && Entries().SelectMany(e => Pairs(e.Pair, e.Revision))
+        .Any(p => PairId(p.Revision, p.WorldRev, p.Witness) == pair);
+
     /// <summary>The current pair's name (<see cref="PairId(long, long, string)"/>).</summary>
     internal long CurrentPairId => PairId(Revision, Number(Data["current"]!["worldRev"]), Text(Data["current"]!["witness"]));
 

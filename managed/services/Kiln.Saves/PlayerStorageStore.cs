@@ -286,6 +286,25 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         }
     }
 
+    /// <summary>Whether the player's copy <paramref name="offered"/> shows the storage this world sent it last: that pair is
+    /// in it, in use or kept.</summary>
+    /// <param name="same">It does not show it, and holds the same items as this world all the same.</param>
+    internal bool Shows(CharacterKey character, string? offered, out bool same)
+    {
+        same = false;
+        PlayerStorageDocument? theirs = null;
+        if (offered is not null)
+        {
+            try { theirs = PlayerStorageDocument.Read(offered, character.Id); }
+            catch (InvalidDataException) { return false; }  // the join says so
+        }
+        if (theirs?.Has(CharacterStore.StorageSentOf(character)) == true) return true;
+        same = theirs is not { ReadOnly: true } && Read(character) is { ReadOnly: false } mine
+            && PlayerStorageDocument.HeldId(mine.Data["current"]!.AsObject())
+                == (theirs is null ? PlayerStorageDocument.NoItems : PlayerStorageDocument.HeldId(theirs.Data["current"]!.AsObject()));
+        return false;
+    }
+
     /// <summary>The character came back: nothing of the visit before is sent any more, not even before this one's join.</summary>
     internal void NewVisit(CharacterKey character)
     {
