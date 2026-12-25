@@ -973,6 +973,10 @@ A copy of the villagers' graph (`402df515-5965-4b01-a17b-17d482a91af4`) is made 
 makes it, does not get the states other mods add [for villagers](#for-villagers-too): those go into the villagers' graph
 alone. Point templates of your own at the copy and leave the villagers' graph to all mods.
 
+Kiln asks the graph a template names, not the graph it was copied from (since 0.2.0-dev.33.33): a creature on a copy keeps
+its points for [creature visuals](creature-attachments.md), and [villager combat](../services/villager-combat.md) and the
+downed poses ask the copy which states it enters.
+
 ### After an update
 
 After a game update the graph is cooked again from the new game's, as [every cooked file](cooking.md) is: by the launcher,
