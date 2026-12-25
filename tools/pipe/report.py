@@ -233,5 +233,5 @@ def log(run, name, store):
             out.append(f"--- try {i} of {len(tries)}: {t['verdict']}" + (f", {t['message']}" if t.get("message") else ""))
         out.append("(it was never started)" if t["log"] is None and text is None else "(its log is no longer in the store)" if text is None else
                    text.decode(errors="replace").rstrip("\n"))
-    out += [f"pipe: {f['message']}" for f in r["findings"][:20]]
+    out += ["pipe: " + ": ".join(filter(None, (f.get("file"), f["message"]))) for f in r["findings"][:20]]
     return "\n".join(out)

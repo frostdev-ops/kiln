@@ -534,6 +534,7 @@ class Engine:
                 return True
         no = self.before(s)
         if no:
+            self._unlock(t)
             self._halt("STOPPED", no)
             return True
         t.state, t.grant, t.since, t.held = "running", (cores, ram), time.monotonic(), 0.0

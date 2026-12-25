@@ -31,6 +31,7 @@ class Hooks(SmallBuild):
         try:
             with patch.dict(os.environ, self.env(), clear=True), contextlib.redirect_stdout(out), pipe.Loaded([]) as l:
                 code, run = pipe.start(l, runs_.Machine(), target, **asks)
+                os.close(run.lock)  # a command that ends does that
         finally:
             os.chdir(was)
         return code, run, out.getvalue()
@@ -80,6 +81,7 @@ class Hooks(SmallBuild):
         self.assertEqual(0, code, out)
         self.assertEqual([("x", "FAIL", [{"file": "a.so", "message": "too new"}])], asked, "only what the step itself found")
         self.assertIn("accepted  x: a.so may be (the list)", self.pipe("status", want=0).stdout)
+        self.assertIn("pipe: a.so: too new", self.pipe("log", "x", want=0).stdout)
         self.assertEqual("FAIL", run.result("x")["verdict"], "the result stays what it is")
         code, _, _ = self.start("x", excuse=lambda *_: None)
         self.assertEqual(1, code)
