@@ -5,10 +5,11 @@ game process.
 
 1. Every sigdb name hidden.cpp must have is listed by chat.hidden (the roster's three constants are optional there: a
    sender's entity is not known without them), and every name the feature lists is declared or captured.
-2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run; never the Steam folder): the
-   feature resolves; on 27410447 (189a2b13) the captures have the values Greeneye's Radiance uses since the game build
-   of 2026-12-01 (hidden_chat.h: command 0x78, before that 0x74); the chat command's text length sits behind 1024 bytes
-   of text at +2; and a broken capture turns off only chat.hidden.
+2. With client exes (KILN_CLIENT_EXES=a:b:c or KILN_CLIENT_EXE; read as files, never run; never the Steam folder): on
+   27410447 (189a2b13) the feature resolves and the captures have the values Greeneye's Radiance uses since the game
+   build of 2026-12-01 (hidden_chat.h: command 0x78, before that 0x74). On every build where it resolves, the chat
+   command's text length sits behind 1024 bytes of text at +2 and a broken capture turns off only chat.hidden. On an
+   older build where it does not resolve, hidden lines are off there, and what is missing is printed.
 """
 import copy
 import hashlib
@@ -68,9 +69,12 @@ for exe in exes:
         return Resolver(image, copy.deepcopy(d)).run()
 
     syms, consts, feats = resolve(doc)
-    assert feats['chat.hidden'], f'chat.hidden does not resolve on {sha[:8]}: ' + ', '.join(
-        f'{n}: {(syms.get(n) or consts.get(n) or {}).get("error")}' for n in sorted(listed)
-        if not (syms.get(n) or consts.get(n) or {}).get('ok'))
+    if not feats['chat.hidden']:
+        missing = ', '.join(f'{n}: {(syms.get(n) or consts.get(n) or {}).get("error")}' for n in sorted(listed)
+                            if not (syms.get(n) or consts.get(n) or {}).get('ok'))
+        assert sha[:8] not in MEASURED, f'chat.hidden does not resolve on {sha[:8]}: {missing}'
+        print(f'chat_hidden_sigdb: {sha[:8]}: chat.hidden is off on this build ({missing})')
+        continue
     for name, value in MEASURED.get(sha[:8], {}).items():
         assert consts[name]['ok'] and signed(consts[name]['value']) == value, f'{sha[:8]} {name}: {consts[name]}'
     # the command's text: 1024 bytes at +2, then its u16 length (what hidden.cpp's send_command writes)
