@@ -45,6 +45,15 @@ def reader(tree):
     return lambda path: tree.read(path).decode("utf-8", "replace") if path in tree.files else None
 
 
+def by_hand(graph, steps):
+    """`pipe run TARGET` starts no step that takes a release out or back, whatever words go with it: nobody would have said go or signed off."""
+    own = {n for t in (READY, GO, UNDO) if t in graph.targets for x in graph.targets[t][1] for n in graph.entries.get(x, ())}   # none: its input folder was not given
+    found = [s.name for s in steps if s.kind == "effect" and s.name in own]
+    if found:
+        raise PipeError(f"{', '.join(found[:3])}{' …' if found[3:] else ''}: only a release's own commands start this, since they ask for the receipt, the sign-offs "
+                        "and the hold: pipe run release:VERSION, pipe go VERSION [--only STEP], pipe undo VERSION")
+
+
 def state_of(version):
     return release.State(release.private()["state"], version)
 
@@ -84,9 +93,8 @@ def machine_of(a):
 # ---------------------------------------------------------------- exceptions
 
 def excuse(accepts, earlier=None):
-    """The engine's question about a red or unsure step. Every single finding must be covered by a line for exactly this check and this
-    file. earlier: {(step, key): line} of `pipe accept` in the run before."""
-    lines = {(x["check"], x["file"]): x["reason"] for x in accepts}
+    """The engine's question about a red or unsure step. Every single finding needs a line of its own, with exactly this check, this file and
+    these words. earlier: {(step, key): line} of `pipe accept` in the run before."""
 
     def ask(result, findings):
         old = (earlier or {}).get((result["step"], result["key"]))
@@ -94,15 +102,24 @@ def excuse(accepts, earlier=None):
             return {"reason": old["reason"], "by": old["by"]}
         if result["verdict"] != "FAIL" or not findings:
             return None
-        reasons = [lines.get((result["step"], f.get("file"))) for f in findings]
-        if not all(reasons):
-            return None
+        lines, reasons = [x for x in accepts if x["check"] == result["step"]], []
+        for f in findings:
+            line = next((x for x in lines if (x["file"], x["finding"]) == said(f)), None)
+            if line is None:
+                return None
+            lines.remove(line)
+            reasons.append(line["reason"])
         return {"reason": "; ".join(dict.fromkeys(reasons)), "by": BY_DATA}
     return ask
 
 
+def said(finding):
+    """What an [[accept]] line says of it: the file, and the finding's words in one line."""
+    return finding.get("file"), " ".join(finding["message"].split())
+
+
 def accept(pipe, a):
-    """`pipe accept STEP --release VERSION`: one [[accept]] line for each file the check found something in."""
+    """`pipe accept STEP --release VERSION`: one [[accept]] line for each thing the check found."""
     if not is_version(a.release):
         raise PipeError(f"--release {a.release}: not a version")
     all_ = runs_.Runs(pipe.places()[1])
@@ -112,8 +129,8 @@ def accept(pipe, a):
         raise PipeError(f"no run has a result of {a.step}: pipe run release:{a.release} first")
     if r["verdict"] != "FAIL":
         raise PipeError(f"{a.step} is {r['verdict']} in run {run.name}: only a red check gets an [[accept]] line")
-    files = list(dict.fromkeys(f["file"] for f in r["findings"] if f.get("file")))
-    if not files:
+    found = [said(f) for f in r["findings"] if f.get("file")]
+    if not found:
         raise PipeError(f"{a.step} names no file in what it found, and an exception names one: mend what it found")
     with pipe.Loaded([]) as l:
         path = f"{l.tree.repo}/{release.data_path(a.release)}"
@@ -122,13 +139,16 @@ def accept(pipe, a):
             text = f.read()
     except FileNotFoundError:
         raise PipeError(f"{release.data_path(a.release)} does not exist") from None
-    old = {(x["check"], x["file"]) for x in release.parse_data(text, a.release)["accept"]}
-    new = [f for f in files if (a.step, f) not in old]
+    old, new = [(x["file"], x["finding"]) for x in release.parse_data(text, a.release)["accept"] if x["check"] == a.step], []
+    for f in found:
+        old.remove(f) if f in old else new.append(f)
     quoted = lambda s: json.dumps(s, ensure_ascii=False)
-    text = text.rstrip("\n") + "\n" + "".join(f"\n[[accept]]\ncheck = {quoted(a.step)}\nfile = {quoted(f)}\nreason = {quoted(' '.join(a.reason.split()))}\n" for f in new)
+    text = text.rstrip("\n") + "\n" + "".join(f"\n[[accept]]\ncheck = {quoted(a.step)}\nfile = {quoted(f)}\nfinding = {quoted(words)}\nreason = {quoted(' '.join(a.reason.split()))}\n"
+                                              for f, words in new)
     release.parse_data(text, a.release)
     formats.write_atomic(path, text.encode())
-    print(f"{len(new)} [[accept]] written into {release.data_path(a.release)} for {a.step}: {', '.join(new) or 'all were there already'}\n"
+    print(f"{len(new)} [[accept]] written into {release.data_path(a.release)} for {a.step}{'' if new else ': all were there already'}\n" +
+          "".join(f"  {f}: {words}\n" for f, words in new) +
           f"commit it, then pipe run release:{a.release} again")
     return 0
 
@@ -149,6 +169,8 @@ def faults_of(tree, version):
 
 def plan(pipe, a):
     version = release_of(a.target)
+    if a.only or a.fresh or a.anew or a.ahead or a.post or a.json or a.machines > 1:
+        raise PipeError(f"pipe plan release:{version} always shows all of it, on this machine: it takes --input, --cores, --ram-gb and --has")
     machine = runs_.Machine(a.cores, a.ram_gb, [*a.has, "pc"])
     with pipe.Loaded(a.input) as l:
         faults = faults_of(l.tree, version)
@@ -163,7 +185,7 @@ def plan(pipe, a):
         if data.get("channels"):
             print(f"Kiln {version} for {', '.join(data['channels'])}, API {data['api']}: \"{data['headline']}\"")
         for x in data["accept"]:
-            print(f"accepted {x['check']}: {x['file']}: {x['reason']}")
+            print(f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}")
         code = EXIT["FAIL"] if faults else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
@@ -241,8 +263,9 @@ def say_signs(signs):
 def run(pipe, a):
     """`pipe run release:VERSION`: the checks, the receipt, and everything that can be ready before "go"."""
     version = release_of(a.target)
-    if a.only or a.fresh or a.keep_going:
-        raise PipeError(f"pipe run release:{version} always does all of it; for one step: pipe run STEP")
+    if a.only or a.fresh or a.keep_going or a.anew or a.ahead or a.cold or a.post:
+        raise PipeError(f"pipe run release:{version} always does all of it, on the machine with the private file: it takes --input, --cores, --ram-gb and --has; "
+                        "for one check: pipe run STEP")
     state, machine = state_of(version), machine_of(a)
     given = runs_.folders_of(a.input)
     lacks = [k for k in INPUTS if k not in given]
@@ -629,8 +652,8 @@ def describe(state):
         (prepared and waits, "WAITS FOR A SIGN-OFF"),
         (prepared, "READY"),
         (True, "BEING PREPARED")) if true)
-    accepted = [{"check": x["check"], "file": x["file"], "reason": x["reason"]} for x in r["release"]["accept"]] if r else []
-    accepted += [{"check": s["step"], "file": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
+    accepted = [{k: x[k] for k in ("check", "file", "finding", "reason")} for x in r["release"]["accept"]] if r else []
+    accepted += [{"check": s["step"], "file": "", "finding": "", "reason": f"{s['accepted']['reason']} ({s['accepted']['by']})"} for s in (r or {"steps": []})["steps"]
                  if s["accepted"] and s["accepted"]["by"] != BY_DATA]
     return {"schema": release.SCHEMA, "version": state.version, "answer": answer, "receipt": n["receipt"], "made": r and r["made"], "commit": r and r["commit"],
             "public": n["public"], "held": held, "open": n["open"] if n["go"] else [], "done": sorted(s for s, v in n["done"].items() if v == "PASS"), "steps": n["steps"],
@@ -654,7 +677,7 @@ def status(a):
     for x in d["sign_off"]:
         print(f"  sign-off  {x['name']}: {'OPEN: ' + x['open'] if x['open'] else x['file'] + ' is there'}")
     for x in d["accepted"]:
-        print(f"  accepted  {x['check']}: {x['file'] + ': ' if x['file'] else ''}{x['reason']}")
+        print(f"  accepted  {x['check']}: {x['file'] + ': ' + x['finding'] + ': ' if x['file'] else ''}{x['reason']}")
     go = f"pipe go {v} --receipt {(d['receipt'] or '')[:12]}"
     following = {"NOT PREPARED": f"pipe run release:{v} --input release=DIR --input image=DIR --input symbols=DIR",
                  "BEING PREPARED": f"pipe run release:{v} …, the same command again goes on",

@@ -315,6 +315,10 @@ pipe go VERSION --receipt 0123456789ab
    Without `--receipt` it only takes a patch, and only when the private file has `standing_go = "patches"`.
 3. **Finished** is a release when every step of `[target.publish]` was read back. Anything that was left out, red or forgotten is `open` in `pipe status VERSION`.
 
+**Only these commands publish.** `pipe run` refuses the effects of `publish-ready`, `publish` and `publish-undo`, as targets and as single steps, whatever is given with it:
+started that way nobody would have said go or signed off, and only the manifests step looks at the hold by itself. One step alone is `pipe go VERSION --only STEP`. Checks that wait for none of these effects run with `pipe run` like any other. `run release:VERSION`, `go` and `undo` work
+on the machine that has the private file, without `--post`: a door and its helpers build and check what goes into the folders, and take no part in publishing them.
+
 **The hold** wins over every go until the first channel manifest is out: `pipe hold`, or `hold = "…"` in the data file on the disk. `go` asks before every step,
 and the manifests step asks once more right before each file; that question and the line "public" in the ledger are one, so a hold is in time or is told that it is not.
 Before "go" it stops `pipe run` at the first step that sends something out. A stable release is a pre-release on GitHub until the manifests step, since GitHub's "latest" is the stable channel.
@@ -335,7 +339,8 @@ which nobody can take back, the page's number of versions is written down; the n
 **`pipe undo VERSION`** stops a go that runs, puts the manifests back, then GitHub's release (a draft again), the image tags, the site, the feed and the links; only where they still
 name this release. It says what it can't take back, and ends with 2 when the build that players are offered now lacks files on the web server.
 
-**Exceptions** name one check, one file and a reason. `pipe accept STEP --release VERSION --reason "…"` writes them for what a red check found.
+**Exceptions** name one check, one file, one finding in the check's own words, and a reason. Anything else that the check finds in that file is red as before, and so are the same words
+a second time. `pipe accept STEP --release VERSION --reason "…"` writes one for each thing that a red check found. Read them before you commit them.
 
 **In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`

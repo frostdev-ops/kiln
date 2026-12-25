@@ -268,6 +268,7 @@ def cmd_run(a):
         return publish.run(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     with Loaded(a.input) as l:
+        publish.by_hand(l.graph, pick(l, a.target, a.only, a.anew, a.ahead))
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post)[0]
 
 

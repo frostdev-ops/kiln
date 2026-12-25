@@ -139,8 +139,8 @@ def parse_data(text, version):
         else:
             bad += [f"nexus.files names {x!r}; known: {', '.join(NEXUS_FILES)}" for x in n["files"] if x not in NEXUS_FILES]
     for a in d.get("accept", []) if isinstance(d.get("accept"), list) else []:
-        if not isinstance(a, dict) or set(a) != {"check", "file", "reason"} or not all(LINE[0](x) for x in a.values()):
-            bad.append(f"an [[accept]] needs exactly check, file and reason, each one line of text: {a!r}")
+        if not isinstance(a, dict) or set(a) != {"check", "file", "finding", "reason"} or not all(LINE[0](x) for x in a.values()):
+            bad.append(f"an [[accept]] needs exactly check, file, finding and reason, each one line of text: {a!r}")
         elif re.search(r"[*?\[\]]", a["check"] + a["file"]):
             bad.append(f"an [[accept]] names one check and one file, never a pattern: {a['check']!r}, {a['file']!r}")
     signs = d["sign_off"] if isinstance(d.get("sign_off"), list) else []

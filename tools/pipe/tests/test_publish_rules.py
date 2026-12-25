@@ -88,7 +88,7 @@ class Rules(Prepared):
     def test_words_in_the_receipt(self):
         """The whole data file is in it, and it goes into the download folder and to GitHub."""
         w = self.world(self.fresh)
-        w.data(accept='\n[[accept]]\ncheck = "check-sums"\nfile = "a"\nreason = "that darn file"\n')
+        w.data(accept='\n[[accept]]\ncheck = "check-sums"\nfile = "a"\nfinding = "b"\nreason = "that darn file"\n')
         w.commit("an exception")
         r = w.prepare(want=1)
         self.assertIn("matches entry 1 of words.banned", r.out)
@@ -191,26 +191,62 @@ class Rules(Prepared):
         self.assertIn("not in site.files", w.prepare(want=1).out)
         self.nothing_public(w)
 
-    def test_an_exception_names_one_check_and_one_file(self):
+    def test_only_a_releases_own_commands_publish(self):
+        """`pipe run` of a publish target, or of one step of it, would ask nobody for a go or a sign-off."""
+        w = self.world(self.ready)
+        given = [*w.inputs(), "--input", f"receipt={w.state}/{V}/{w.receipt[:12]}/in"]
+        before = w.manifests()
+        for args in (("publish",), ("publish-ready",), ("publish-undo",), ("publish-manifests",), ("publish-branch",), ("publish", "--keep-going"), ("publish", "--only", "publish-folder")):
+            with self.subTest(args):
+                r = w.pipe("run", *args, *given)
+                self.assertEqual(4, r.code, r.out)
+                self.assertIn("only a release's own commands start this", r.out)
+        self.assertEqual(before, w.manifests())
+        self.nothing_public(w)
+        r = w.pipe("run", "check-release-data", *given)
+        self.assertEqual(0, r.code, f"a check changes nothing, so anybody may run it: {r.out}")
+
+    def test_a_release_takes_no_shortcut(self):
         w = self.world(self.fresh)
-        finding = {"verdict": "FAIL", "message": "1 file", "findings": [{"file": "linux/some.so", "message": "it needs glibc 2.39"}]}
-        put(f"{w.kiln}/pipeline/run/check-sums.sh", f"#!/bin/sh\necho '{json.dumps(finding)}' >\"$PIPE_REPORT\"\nexit 1\n", 0o755)
-        w.commit("a check that is red")
+        for command, words, needle in (("plan", ("--json",), "always shows all of it"), ("plan", ("--post", f"{w.base}/box"), "always shows all of it"), ("plan", ("--ahead",), "always shows all of it"),
+                                       ("run", ("--post", f"{w.base}/box"), "on the machine with the private file"), ("run", ("--cold", "--post", f"{w.base}/box"), "always does all of it"),
+                                       ("run", ("--ahead",), "always does all of it"), ("run", ("--anew", "check-sums"), "always does all of it")):
+            with self.subTest(words):
+                r = w.pipe(command, f"release:{V}", *words)
+                self.assertEqual(4, r.code, r.out)
+                self.assertIn(needle, r.out)
+
+    def test_an_exception_names_one_finding(self):
+        w = self.world(self.fresh)
+        finding = {"verdict": "FAIL", "message": "1 file", "findings": [{"file": "linux/some.so", "message": "it needs\nglibc 2.39"}]}
+
+        def red(why):
+            put(f"{w.kiln}/pipeline/run/check-sums.sh", f"#!/bin/sh\n# {why}\ncat >\"$PIPE_REPORT\" <<'EOF'\n{json.dumps(finding)}\nEOF\nexit 1\n", 0o755)
+            w.commit(why)
+        red("a check that is red")
         self.assertIn("FAIL  SHA256SUMS matches the folder", w.prepare(want=1).out)
-        self.assertIn("it needs glibc 2.39", w.pipe("log", "check-sums").out)
+        self.assertIn("linux/some.so: it needs", w.pipe("log", "check-sums").out)
         r = w.pipe("accept", "check-sums", "--release", V, "--reason", "that file only runs on newer systems")
         self.assertEqual(0, r.code, r.out)
-        self.assertIn('file = "linux/some.so"', read(f"{w.kiln}/{DATA}"))
+        self.assertIn('file = "linux/some.so"\nfinding = "it needs glibc 2.39"\n', read(f"{w.kiln}/{DATA}"))
         self.assertIn("in no commit", w.prepare(want=4).out)
         w.commit("an exception")
         w.prepare()
-        self.assertIn("accepted  check-sums: linux/some.so: that file only runs on newer systems", w.pipe("status", V).out)
-        # another file is another finding
-        finding["findings"][0]["file"] = "linux/other.so"
-        put(f"{w.kiln}/pipeline/run/check-sums.sh", f"#!/bin/sh\necho '{json.dumps(finding)}' >\"$PIPE_REPORT\"\nexit 1\n", 0o755)
-        w.commit("red in another file")
-        self.assertIn("FAIL  SHA256SUMS matches the folder", w.prepare(want=1).out)
-        self.assertIn("linux/other.so", w.pipe("log", "check-sums").out)
+        self.assertIn("accepted  check-sums: linux/some.so: it needs glibc 2.39: that file only runs on newer systems", w.pipe("status", V).out)
+        # something else in that file, the same words in another file, and the same words a second time are other findings
+        same = finding["findings"][0]
+        for why, found in (("something else", [{**same, "message": "it needs glibc 2.41"}]), ("another file", [{**same, "file": "linux/other.so"}]), ("the same again", [same, same])):
+            with self.subTest(why):
+                finding["findings"] = found
+                red(why)
+                self.assertIn("FAIL  SHA256SUMS matches the folder", w.prepare(want=1).out)
+                self.assertIn(found[-1]["file"], w.pipe("log", "check-sums").out)
+        # and a line for each of them is enough
+        r = w.pipe("accept", "check-sums", "--release", V, "--reason", "this one too")
+        self.assertEqual(0, r.code, r.out)
+        self.assertIn("1 [[accept]] written", r.out)
+        w.commit("two exceptions")
+        w.prepare()
 
 
 if __name__ == "__main__":

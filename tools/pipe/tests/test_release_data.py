@@ -53,7 +53,8 @@ class DataFile(unittest.TestCase):
                              (GOOD.replace('"beta"]', '"nightly"]'), "channels must be a list out of stable, dev, beta"), (GOOD.replace("One line", "x" * 161), "has 161 characters"),
                              (GOOD.replace(f'version = "{V}"', 'version = "0.2.0-dev.33.33"'), f"the file is {V}'s"), (GOOD.replace("schema = 1", "schema = 2"), "schema must be 1"),
                              (GOOD.replace('files = ["runtime"]', 'files = ["runtimes"]'), "nexus.files names 'runtimes'"), (GOOD.replace(f'"{API}"', '"79"'), "a version like"),
-                             (GOOD + '[[accept]]\ncheck = "check-*"\nfile = "a"\nreason = "b"\n', "never a pattern"), (GOOD + '[[accept]]\ncheck = "a"\nreason = "b"\n', "exactly check, file and reason"),
+                             (GOOD + '[[accept]]\ncheck = "check-*"\nfile = "a"\nfinding = "c"\nreason = "b"\n', "never a pattern"),
+                             (GOOD + '[[accept]]\ncheck = "a"\nfile = "a"\nreason = "b"\n', "exactly check, file, finding and reason"),
                              (GOOD.replace("sign_off = []\n", ""), "sign_off is missing: it must be [[sign_off]] tables, or []"), (GOOD.replace("sign_off = []\n", "") + SIGN.replace("must_say", "says"), "needs exactly name"),
                              (GOOD.replace("sign_off = []\n", "") + SIGN.replace("ok.txt", "/etc/ok.txt"), "is a plain name"), (GOOD.replace("sign_off = []\n", "") + 2 * SIGN, "name the same file"),
                              (GOOD.replace("sign_off = []\n", "") + SIGN.replace('["OK"]', "[]"), "needs exactly name"), ("schema = ", "not valid TOML")):

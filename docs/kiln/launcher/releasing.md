@@ -738,6 +738,21 @@ Each release:
    `/linux`, `/deb`, `/server`, `/runtime`) lists every file of the release with its size and SHA-256. In the site
    repository: `node scripts/kiln-release-data.mjs ~/Kiln-release/kiln-$V --verify`, commit
    `src/data/kilnRelease.json`, deploy. Do it after step 5, so the files are there when the page names them.
+
+### Publishing with `pipe`
+
+`pipe` (`tools/pipe/README.md`, "A release") does steps 4, 5 and 7 as steps that look first, do only what is missing and are read back, so each command can be
+started again after a break. What a person decides about a release is one file beside its notes, `docs/kiln/release-notes/$V.toml`
+(`tools/release/release.example.toml`); hosts, folders and logins are in a private file that `KILN_RELEASE_PRIVATE` names (`tools/release/private.example.toml`).
+
+1. `tools/pipe/pipe plan release:$V` before the build: is the data in order, what would be done, what can nobody take back.
+2. After the build: `pipe run server-image --input release=DIR` makes the image folder, and `pipe run publish-ask --input release=DIR` asks every service once and changes nothing.
+3. `pipe run release:$V --input release=DIR --input image=DIR --input symbols=DIR`: the checks, the receipt, and everything that nobody is offered yet. It ends with the `go` command.
+4. `pipe go $V --receipt ID` publishes exactly the files of that receipt. `pipe status $V` says how far it is and what is open.
+5. `pipe hold $V --reason "..."` stops it until `--lift`, as long as no channel names the release. `pipe undo $V` takes it back and says what can't be taken back.
+
+The steps that publish start only through these commands: `pipe run publish`, or one of its steps by name, is refused, since nobody would have said go or signed off.
+Publish one release with `publish.sh` or with `pipe`, not with both. `publish.sh` stays as it is until a release went out with `pipe`.
 8. Nexus Mods (optional): `python3 -I tools/release/nexus.py ~/Kiln-release/kiln-$V` shows what would go up (a dry
    run, GET calls only; release.sh runs it at the end when the key is there), then add `--publish` to upload. It
    uploads the Nexus build (nexus/), never the direct one. When an upload fails half way (a storage error), run it

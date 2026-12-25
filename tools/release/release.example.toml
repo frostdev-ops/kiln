@@ -19,7 +19,8 @@ name     = "the labs on these files"  # `pipe plan` shows each one as there or o
 file     = "hold-check.txt"
 must_say = ["OK by", "{commit}"]      # {commit}: the first 10 digits of the commit that was built, so an OK for an older build does not count
 
-[[accept]]                            # an exception: one check, one file, the reason. Never a pattern. `pipe accept STEP --release VERSION` writes it
-check  = "check-glibc-rest"
-file   = "linux/some.so"
-reason = "why this may be so"
+[[accept]]                            # an exception: one thing that one check found in one file. Never a pattern. `pipe accept STEP --release VERSION` writes it
+check   = "check-glibc-rest"
+file    = "linux/some.so"
+finding = "the words of the check, in one line"       # other words, or the same words a second time, are not covered
+reason  = "why this may be so"
