@@ -1,0 +1,97 @@
+schema  = 1
+id      = "combat.weapon-hits"
+about   = "A blow with each kind of weapon, and a blow against a guard, lands while a mod listens to hits, as it does without one"
+level   = "server"
+gate    = true
+touches = ["managed/services/Kiln.Combat/**", "native/services/combat/**", "mods/tests/lab-agent/**", "mods/tests/hit-listener/**"]
+limit_s = 420
+
+[server]
+new  = true
+mods = ["lab-agent", "hit-listener"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "items.equip", "combat.hits"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+# the game's own training dolls: they stand still and have health for hundreds of blows
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Ada", by = [0, 0.2, 1.6] }
+as       = "doll"
+
+[[step]]
+do       = "spawn"
+template = "Prop_Castle_TargetDummy_TrainingDoll_01"
+at       = { near = "Ada", by = [0, 0.2, -7] }
+as       = "far_doll"
+
+# each weapon: two blows while no mod listens, then two while one does
+[[step]]
+who    = "Ada"
+do     = "blows"
+at     = "doll"
+times  = 2
+weapons = { sword = "Weapon_T1_1H_Sword_01", axe = "Weapon_T1_1H_Axe_01", mace = "Weapon_T1_1H_Mace_Craft", greatsword = "Weapon_T1_2H_GreatSword_01", greataxe = "Weapon_T1_2H_GreatAxe_01", hammer = "Weapon_T1_2H_Hammer_01", daggers = "Weapon_T1_2H_Daggers_01_DPS", wand = "Weapon_T1_1H_Wand_01_Fire", felling_axe = "Tool_T1_Axe_Scrap_Grassland", pickaxe = "Tool_T1_Pickaxe_Scrap_Grassland" }
+as     = "close_by"
+
+[[step]]
+who    = "Ada"
+do     = "blows"
+at     = "far_doll"
+times  = 2
+needs  = ["Ammo_T1_Arrow_Flint_lvl5", "Ammo_T1_Spell_Fire_Bolt_lvl5"]
+weapons = { bow = "Weapon_T1_2H_Bow_01", staff = "Weapon_T1_2H_Staff_01" }
+as     = "far_off"
+
+# a creature strikes at a raised shield, again without a listener and with one
+[[step]]
+who      = "Ada"
+do       = "guard"
+weapon   = "Weapon_T1_1H_Sword_01"
+shield   = "Shield_T1_DPS"
+attacker = "Enemy_Vukah_Melee"
+as       = "guarded"
+
+[[fact]]
+id     = "one-handed weapons land beside a listener"
+expect = 'landed("beside", close_by, "sword", "axe", "mace")'
+
+[[fact]]
+id     = "two-handed weapons land beside a listener"
+expect = 'landed("beside", close_by, "greatsword", "greataxe", "hammer", "daggers")'
+
+[[fact]]
+id     = "a wand lands beside a listener"
+expect = 'landed("beside", close_by, "wand")'
+
+[[fact]]
+id     = "tools land beside a listener"
+expect = 'landed("beside", close_by, "felling_axe", "pickaxe")'
+
+[[fact]]
+id     = "a bow's and a staff's shots land beside a listener"
+expect = 'landed("beside", far_off, "bow", "staff")'
+
+[[fact]]
+id     = "a guard takes a creature's blow beside a listener"
+expect = "guarded.beside >= 1"
+
+[[fact]]
+id     = "the listener heard those hits"
+expect = 'count("hit-listener.heard") >= 24'
+
+[[control]]
+id     = "every weapon in hand lands while no mod listens"
+expect = 'landed("alone", close_by)'
+
+[[control]]
+id     = "every shot lands while no mod listens"
+expect = 'landed("alone", far_off)'
+
+[[control]]
+id     = "the guard takes a blow while no mod listens"
+expect = "guarded.alone >= 1"
