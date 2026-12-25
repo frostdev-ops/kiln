@@ -50,18 +50,26 @@ All calls run on the tick thread, on a server.
   4,096 distinct texts retained per process. Remove an offer before adding another text for the same entity.
   A stock game or content definition keeps precedence if it already defines that text ID.
 - `OfferOptions`: `Sequence` (`OfferSequences.Touch` by default), `RangeMeters` (32 by default), `LowPriority`,
-  `BuildMode`.
+  `BuildMode`. `RangeMeters` is the prompt's range; see Rules for how far a press counts.
 - The handler gets `OfferAccepted(Player, Entity)` and runs as your mod. An exception is logged in your log.
 
 ## Rules
 
 - `Status` turns from `Pending` to `Active` a step or two after `Add`, whether or not a player is near. From then on
   the prompt is there for a player within `RangeMeters`, also when nobody moves.
-- `RangeMeters` narrows the game's own reach and never widens it: the game shows a prompt only to a player within about
-  1.25 m of the entity's body. `RangeMeters` is measured to the entity's position, so on a large creature choose at
-  least half its length and 1.25 m: with less, a player at its side can see a prompt that the server then declines.
+- **A press is taken as far as the game holds the prompt lit**, not only within `RangeMeters` (since 0.2.0-dev.33.33).
+  The game counts in whole metres: it lights the prompt once a player is within `RangeMeters` + 2 m and lets it go once
+  every player is farther than `RangeMeters` + 6 m. Kiln takes a press up to that second number, so a lit prompt does
+  not stand there doing nothing, and a creature that runs or a slow connection does not lose a press. A handler that
+  wants the player closer checks the distance itself.
+- The game shows a prompt only to a player within about 1.25 m of the entity's body (2.5 m in build mode), so `RangeMeters`
+  never widens the game's own reach. It is measured to the entity's position: only on a body that reaches more than
+  about `RangeMeters` + 3 m from that position can a player still see a prompt that the server declines. Give such a
+  creature a larger `RangeMeters`. The game does not clear its "offered" mark when players leave, so there is no way to
+  take such a prompt off the screen.
 - If the entity already had a `CheckPlayerInRange`, that distance decides from where the game offers it; `RangeMeters`
-  still decides who may accept.
+  still decides how far a press is taken. kiln.log says it once for a prompt, when that distance lights it farther out
+  than the press reaches.
 - `Replace` does not wait: `Status` says `Pending` until the new offer is on. A player who pressed E on the old one
   runs neither handler (the old one is on its way off, the new one is not for them). With the same words and options
   only the handler changes, at once. The same words with another option (a range, say) are another offer: the old one
@@ -73,7 +81,8 @@ All calls run on the tick thread, on a server.
   ones it added. If the game replaced the offer meanwhile, Kiln leaves it alone.
 - When your mod unloads, Kiln removes its offers. Entities that go away drop their offers. When the server world
   closes, including a host returning to the menu, every offer and handler is dropped. Add offers again in the next world.
-- At acceptance, the server checks the guest's distance to the target's current position against `RangeMeters`. The
-  game validates the current offer ID. A nearby player can keep a prompt active for the target; each guest must be in
-  range to accept it.
+- At acceptance, the server checks the guest's distance to the target's current position: `RangeMeters` + 6 m, between
+  whole metres. The game validates the current offer ID. A nearby player can keep a prompt active for the target; each
+  guest must be in reach to accept it. A press from farther off is declined, and kiln.log says so once for a prompt (the
+  distance, the reach, your mod).
 - Needs kiln.gameplay with `component_change` and kiln.world (`Offers.Available`).

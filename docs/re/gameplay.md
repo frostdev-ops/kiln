@@ -122,9 +122,17 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   that (255 at most).
 - **What a player sees is narrower.** `interaction_query_new` (S `0xa9170`, C `0x2ad240`) takes a lit offer as a candidate only
   within 1.25 m of the entity's collision shape (2.5 m round the building spark in build mode): S `0xa4720`, `0xa50f0`,
-  distance S `0xa44a0`; C `0x2a8410`. So the margin shows no prompt 2 to 6 m outside the range. `Offers` measures its range
-  to the entity's position: only on a body that reaches farther than range - 1.25 m from it can a prompt show that is then
-  declined.
+  distance S `0xa44a0`; C `0x2a8410`. So the margin shows no prompt 2 to 6 m outside the range. The other limit is the
+  body: the game measures to the nearest collision shape, `Offers` to the entity's position.
+- **The offered mark stays [static]** (server 27410843, S `0xa8c90` read whole). `interaction_offer` runs only on entities
+  with `PlayerInRange` and writes `isOffered` there (+0x2d, and `ClientInteractionOffer` +8). Nothing clears them when the
+  component goes off, so a prompt, once lit, ends only by the candidate's own geometry above. There is no distance at
+  which Kiln could take a prompt off the screen for one player: the mark is the entity's.
+- **`Offers` takes a press up to `d + 2` whole metres** (since 0.2.0-dev.33.33): the same measure and number at which the
+  game lets the component go, so a lit prompt is never one that does nothing. Before, it asked for the range in true
+  metres. A press is sure to be taken up to a true distance of range + 4.2 m (whole metres read at most 1.73 m too far),
+  and a body that reaches `e` m from its position shows the prompt up to `e` + 1.25 m: only with `e` above about
+  range + 3 m can one still be shown and declined.
 - **The game's own data** (server 27410843, 12454 templates): every template with an offer has `CheckPlayerInRange`, at 100
   (1983), 32 (604), 5 (40), 4 (22) or 255 (21), never 0. 362 of the 1724 looks a prop can start from have neither. A component
   Kiln adds to a template starts zeroed, so a placed block's offer gets 32 there.
