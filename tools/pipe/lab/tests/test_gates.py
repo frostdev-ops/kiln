@@ -49,6 +49,8 @@ CASES = {
         "both-crash": (dict(both=dict(loaders="crash")), "INFRA", "does not last here either"),
         "eml-does-nothing": (dict(loaders="eml"), "FAIL", "EML's mod changed the game's data"),
         "shroudforge-does-nothing": (dict(loaders="shroudforge"), "FAIL", "ShroudForge's mod wrote into the running game"),
+        "it-is-never-let-in": (dict(loaders="shut"), "FAIL", "ShroudForge's mod wrote into the running game"),
+        "it-is-never-let-in-on-a-slow-server": (dict(loaders="shut", rate=30), "UNSURE", "the game never let ShroudForge in at"),
         "one-mistake-ends-all": (dict(loaders="mistake"), "FAIL", "ShroudForge goes on with the other mod"),
         "it-is-called-again": (dict(loaders="again"), "FAIL", "is taken out, once"),
         "a-stop-ends-badly": (dict(exit=5), "FAIL", "the server with the mods stops with code 0"),

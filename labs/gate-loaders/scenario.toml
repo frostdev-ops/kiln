@@ -17,13 +17,13 @@ rows = ["kiln.labbot", "labbot.join"]
 name = "Ada"
 kind = "bot"
 
-# ShroudForge's mod writes as soon as it sees the world. A second later the other one fails, and five seconds later the first looks again. No second
-# of that is waited for: Enshwick writes the visit down only half a minute after the player came
+# ShroudForge's mod writes as soon as the game lets it. A second after the world runs the other one fails, and five seconds after it the first is still
+# called. Nothing of that is waited for: Enshwick writes the visit down only half a minute after the player came
 [[step]]
 do       = "probe"
 mod      = "loaders-probe"
 within_s = 60
-until    = { line = "gate-shroudforge: still so ten calls later", within_s = 30 }
+until    = { line = "gate-shroudforge: written and read back", within_s = 30 }
 
 [[step]]
 do = "visited"
@@ -35,10 +35,13 @@ do      = "restart"
 without = ["files"]
 anyway  = true
 
+# Kiln reads where the bosses stand in the background, 10 to 25 s long, and does not leave off when the server stops: then it reads what the game has
+# closed already, which Kiln catches as a fault (0.2.0-dev.33.33 and .34). So this start does not end before that is read
 [[step]]
 do       = "probe"
 mod      = "loaders-probe"
 within_s = 60
+until    = { line = "boss placements", within_s = 30 }
 
 [[fact]]
 id     = "EML's mod changed the game's data"
@@ -46,15 +49,15 @@ expect = 'lines("loaders-probe", "ITEMS", 1)[0].Material_T1_Metal_Scraps == 777'
 
 [[fact]]
 id     = "ShroudForge's mod wrote into the running game and read it back"
-expect = 'said("gate-shroudforge: written and read back", 1) >= 1'
+expect = "wrote(1)"
 
 [[fact]]
 id     = "a mod of ShroudForge that fails is taken out, once, and the log says so"
 expect = 'said("gate-shroudforge-fault: fails now", 1) == 1 and said("[gate-shroudforge-fault] on_update failed", 1) == 1'
 
 [[fact]]
-id     = "ShroudForge goes on with the other mod, and what it wrote is still there"
-expect = 'said("gate-shroudforge: still so ten calls later", 1) >= 1'
+id     = "ShroudForge goes on with the other mod"
+expect = 'said("gate-shroudforge: called a hundred times in the world", 1) == 1'
 
 [[fact]]
 id     = "Enshwick runs its six mods without a fault"

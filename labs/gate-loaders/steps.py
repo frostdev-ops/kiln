@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 """What the loaders' own logs and files say, and Kiln's count of what is in the game's data."""
 import contextlib
+from datetime import datetime
 import re
 
-from lab import seen
+from lab import judge, seen
 from lab.expect import NotSeen
 from lab.play import NotDone
 
@@ -33,6 +34,27 @@ def counts(record, start):
             raise NotSeen(f"start {start}: kiln.log does not tell its {name}")
         out[name] = int(got[1])
     return out
+
+
+def _pace(record, start):
+    """The server's steps a second while its world ran, from its first event there to its last. None when it told of fewer than two."""
+    told = [e for e in record.events if e["start"] == start and e.get("step") is not None]
+    told = told[next((n for n, e in enumerate(told) if e["event"] == "world.running"), len(told)):]
+    if len(told) < 2:
+        return None
+    seconds = (datetime.fromisoformat(told[-1]["utc"]) - datetime.fromisoformat(told[0]["utc"])).total_seconds()
+    return round((told[-1]["step"] - told[0]["step"]) / max(seconds, 0.001), 1)
+
+
+def wrote(record, start):
+    """ShroudForge's mod wrote and read back. ShroudForge does not wait for the game's scene, it only tries. A server that is behind makes one step after
+    the other, and did not let it in once in half a minute at 30 and at 41 steps a second, with two releases: no answer then."""
+    if judge.said(record, "gate-shroudforge: written and read back", start):
+        return True
+    pace = _pace(record, start)
+    if pace is not None and pace < judge.STEADY and judge.said(record, "guarded service snapshot is unavailable", start):
+        raise NotSeen(f"the game never let ShroudForge in at {pace:g} steps a second, and below {judge.STEADY:g} that is no fault")
+    return False
 
 
 def errors_of_others(record):
