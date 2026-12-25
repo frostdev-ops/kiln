@@ -341,6 +341,14 @@ with what was read (a character with no sidecar yet: none there), both backed up
 character's Kiln data is only in its older `<id>.json.prev`, which Kiln reads when `<id>.json` is missing). A read-only
 save stays as it is.
 
+**Parts in mods' places** (since 0.2.0-dev.33.34). Above the slots, the Body parts tab has every place of an installed
+mod (`bodyPlaces` blocks) with "None" and each part a mod has for it, then the worn part's three colours: the
+character's own, a swatch, or on the desktop any colour. A pick writes the layer's `Places`, as Kiln saves it
+(`{"mod-id:place": {"part": item, "colors": [0xRRGGBB or null, ...]}}`); hidden regions the save already holds stay.
+The 3D view draws the part beside the game's, and bones of a mod's own at rest. Clothes and gear don't hide it there,
+and hidden regions stay drawn: one line under the part says so. A game Kiln older than 0.2.0-dev.33.34 gets no places
+offered, and the server character profile editor has none.
+
 ## The byte forms
 
 For tools that read saves (the launcher's save editor, `crates/kiln-manage/src/saves.rs`): `CharacterLook.Decode` and
