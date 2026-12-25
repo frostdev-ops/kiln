@@ -5,7 +5,8 @@ schema = 1
 discover = "tools/pipe/tests/test_*.py"
 run      = "pipeline/run/pipe-tests.sh {name}"
 src      = ["tools/pipe/**", "pipeline/steps.toml", "pipeline/checks/release.toml", "pipeline/run/*", "tools/release/release.sh",
-            "tools/release/checks.sh", "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py", "tools/release/lib/release.py"]
+            "tools/release/checks.sh", "tools/release/lib/pipe-checks.sh", "tools/release/lib/pipe_checks.py", "tools/release/lib/release.py",
+            "tools/release/linux-build/start-test.sh", "tools/release/linux-build/paths.sh"]
 needs    = ["git", "g++", "objdump"]
 cores    = 2
 ram_gb   = 2

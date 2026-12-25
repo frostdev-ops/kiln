@@ -97,6 +97,18 @@ class TheCatalogue(MadeUp):
         asked = {self.graph.steps[s].entry for s in self.graph._names("release-checks")}
         self.assertEqual({"check-rpm"}, set(self.graph.entries) - asked)
 
+    def test_the_start_test_wants_only_the_folder_that_its_step_gives_it(self):
+        """The step of the Nexus build has no linux/. The made-up distro ends the script before it needs Docker."""
+        started = "--distro ubuntu22|arch2024\n"
+        for kind, has, says in (("nexus", "nexus/linux", started), ("nexus", "linux", "start-test: no Nexus Linux build\n"),
+                                ("direct", "linux", started), ("direct", "nexus/linux", "usage: ")):
+            with self.subTest(kind=kind, has=has):
+                rel = f"{self.home}/start-{kind}-{has.replace('/', '-')}"
+                os.makedirs(f"{rel}/{has}")
+                r = bash(f"{RELEASE}/linux-build/start-test.sh {rel} --distribution {kind} --distro made-up --out {rel}-out")
+                self.assertEqual(2, r.returncode)
+                self.assertTrue(r.stderr.startswith(says), r.stderr)
+
 
 class TheSwitch(MadeUp):
     def stage(self, **env):
