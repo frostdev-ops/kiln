@@ -258,7 +258,7 @@ limit_s = 180
 est_s   = 16
 why     = "Nexus AppImage starts on a clean Ubuntu 22.04 (distribution nexus; screenshot in checks/start-ubuntu22-nexus)"
 
-# A cargo test of the sources, not a look at the finished files: the longest of all. Both crates embed files from all over the repository.
+# A cargo test of the sources, not a look at the finished files: the longest of all. Both crates embed files from all over the repository. They compile in a container: ram_gb books that memory, it does not limit it.
 [check.check-nexus-off-launcher]
 run     = "pipeline/run/check-nexus-off.sh launcher"
 src     = ["Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**", "templates/**", "tools/**",
@@ -271,7 +271,7 @@ env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
 tier    = "release"
 class   = "network"
 cores   = 8
-ram_gb  = 2
+ram_gb  = 5
 limit_s = 900
 est_s   = 130
 why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and pass (skipped when the release has Nexus on)"
@@ -288,7 +288,7 @@ env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
 tier    = "release"
 class   = "network"
 cores   = 6
-ram_gb  = 2
+ram_gb  = 4
 limit_s = 900
 est_s   = 100
 why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and pass (skipped when the release has Nexus on)"
