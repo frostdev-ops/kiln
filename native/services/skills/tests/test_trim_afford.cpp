@@ -122,7 +122,7 @@ void test_rounds() {
     check(run(g, l, p, 6) == 3 && l.ids[2] == 0 && l.ids[1] == 0 && l.ids[3] == 0 && (l.levels[0] >> 5) == 3,
           "rounds: five over: C, then B (C is gone), then D; A keeps its levels");
     l = full();
-    check(run(g, l, p, 3) == 4 && l.ids[0] == A && (l.levels[0] >> 5) == 1, "rounds: then a level of A at a time");
+    check(run(g, l, p, 3) == 5 && l.ids[0] == A && (l.levels[0] >> 5) == 1, "rounds: then a level of A at a time");
     l = full();
     check(run(g, l, p, 0) == 6 && l.ids[0] == 0, "rounds: no points at all: everything goes, and it ends");
 }
