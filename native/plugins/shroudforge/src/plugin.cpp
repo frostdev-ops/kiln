@@ -110,7 +110,7 @@ struct KfcGuardFault {
     uint32_t params;
     char guard[124];
 };
-static_assert(sizeof(KfcGuardFault) == 160);
+static_assert(sizeof(KfcGuardFault) == 160);  // kiln-game-value: no game layout, the fork's own struct (kiln/abi/guard_fault.h)
 using KfcNextGuardFault = bool(__cdecl*)(KfcGuardFault*);
 // the fork's restore-only entry (kiln/abi/restore_clean.h)
 using RestoreClean = int32_t(__cdecl*)(const wchar_t* game, char* reason, size_t reason_size);
