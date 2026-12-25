@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
+from pathlib import Path
 
 PIPE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PIPE not in sys.path:
@@ -139,6 +141,26 @@ class SmallBuild(MadeUp):
         """A repository with one more step whose script is given, and the target `one`."""
         self.write(f"run/{name}.sh", "#!/bin/bash\n" + textwrap.dedent(script))
         self.steps(STEPS + f'\n[step.{name}]\nrun = "run/{name}.sh"\nwhy = "{name}"\nkind = "{kind}"\n{textwrap.dedent(fields)}\n{more}')
+
+
+def keep_what_fits(repo):
+    """For a made-up repository that has the real steps.toml, but not every file of pipeline/checks/: takes out the targets that name steps
+    of a file that is not there, and the fetch and build steps that nobody needs then. A check always stays."""
+    main = Path(repo, "pipeline/steps.toml")
+    text = main.read_text(encoding="utf-8")
+    files = [tomllib.loads(p.read_text(encoding="utf-8")) for p in (main, *main.parent.glob("checks/*.toml"))]
+    steps = {name: e for f in files for kind in ("step", "check") for name, e in f.get(kind, {}).items()}
+    targets = {name: t["steps"] for name, t in files[0]["target"].items() if steps.keys() >= set(t["steps"])}
+    needed = set()
+    todo = [name for names in targets.values() for name in names] + [n for n, e in steps.items() if e.get("kind", "check") == "check"]
+    while todo:
+        name = todo.pop().partition(":")[0].partition("/")[0]
+        if name not in needed:
+            needed.add(name)
+            todo += steps[name].get("deps", ())
+    for name in [f"target.{n}" for n in files[0]["target"] if n not in targets] + [f"step.{n}" for n in files[0]["step"] if n not in needed]:
+        text = re.sub(rf"(?ms)^\[{re.escape(name)}\]\n.*?(?=^\[|\Z)", "", text)
+    main.write_text(text, encoding="utf-8")
 
 
 def alive(pid):

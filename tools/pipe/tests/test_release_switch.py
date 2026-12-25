@@ -10,7 +10,7 @@ import subprocess
 import tomllib
 import unittest
 
-from tests.made_up import PIPE, MadeUp
+from tests.made_up import PIPE, MadeUp, keep_what_fits
 
 import graph as graphs
 import keys
@@ -46,7 +46,7 @@ class TheCatalogue(MadeUp):
                 for x in (e["run"].split()[0], *e["src"]):  # a file for each pattern: what is in it does not matter here
                     if ":" not in x and not os.path.exists(f"{self.repo}/{x.replace('*', 'x')}"):
                         self.write(x.replace("*", "x"), "", 0o755)
-        self.drop_other_targets()
+        keep_what_fits(self.repo)
         self.commit()
         self.rel = f"{self.home}/release"
         for f in FILES:
@@ -59,23 +59,6 @@ class TheCatalogue(MadeUp):
         tree = keys.Tree.of(self.repo, f"{self.home}/scratch")
         self.addCleanup(os.chdir, os.getcwd())
         self.graph = graphs.load(tree, {"release": keys.Folder("release", self.rel)})
-
-    def drop_other_targets(self):
-        """A target that names steps of another file of pipeline/checks/, which is not here."""
-        both = [f"{self.repo}/pipeline/{p}" for p in ("steps.toml", "checks/release.toml")]
-        read = []
-        for p in both:
-            with open(p, "rb") as f:
-                read.append(tomllib.load(f))
-        here = {n for d in read for kind in ("step", "check") for n in d.get(kind, {})}
-        with open(both[0], encoding="utf-8") as f:
-            text = f.read()
-        for name, target in read[0]["target"].items():
-            if not here >= set(target["steps"]):
-                text, n = re.subn(rf"(?ms)^\[target\.{re.escape(name)}\]\n.*?(?=^\[|\Z)", "", text)
-                self.assertEqual(1, n, name)
-        self.write("pipeline/steps.toml", text)
-        self.assertIn("release-checks", tomllib.loads(text)["target"])
 
     def old_lines(self):
         """The texts that run_checks of checks.sh gives a normal dev release, from running it with a check that only writes them down."""
@@ -148,8 +131,7 @@ class TheCatalogue(MadeUp):
     def test_every_check_of_this_file_is_asked_for(self):
         """check-rpm is not: only a stable release has an rpm, and pipe-checks.sh asks for it then."""
         asked = {self.graph.steps[s].entry for s in self.graph._names("release-checks")}
-        checks = {s.entry for s in self.graph.steps.values() if s.kind != "fetch"}
-        self.assertEqual({"check-rpm"}, checks - asked)
+        self.assertEqual({"check-rpm"}, set(self.graph.entries) - asked)
 
     def test_the_start_test_wants_only_the_folder_that_its_step_gives_it(self):
         """The step of the Nexus build has no linux/. The made-up distro ends the script before it needs Docker."""
