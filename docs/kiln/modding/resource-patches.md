@@ -543,8 +543,8 @@ public override void OnBoot(BootContext boot)
 
 `Materials` changes what the game reads when it builds water ground from terrain that has been changed (dug or built),
 per 8 m square. Untouched terrain uses ground data the game made in advance (`keen::WaterDisplacingResource`), which keeps
-each material's original behaviour: a material changed from `Boil` to `Waterproof` still boils water there. This was read
-in the game's code and data; it has not been tried in a running game.
+each material's original behaviour: a material changed from `Boil` to `Waterproof` still boils water there. A player
+saw exactly that in a game: after digging, the water stayed on the ground they had disturbed and nowhere else.
 
 All four factories take explicit GUIDs and work without a boot snapshot. Verify the GUIDs for your game build.
 The client archive can contain several water worlds. Select the one shared with the server. If boot game data
