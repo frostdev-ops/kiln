@@ -1,13 +1,13 @@
 schema  = 1
 id      = "gate-loaders"
-about   = "Mods of EML, ShroudForge and Enshwick do on one server what they are made for, and the game is as before when they are taken out"
+about   = "Mods of EML, ShroudForge and Enshwick do on one server what they are made for, one with a mistake harms nobody, and the game is as before without them"
 level   = "server"
 gate    = true
 touches = ["native/plugins/**", "gpl/kiln-eml/**", "crates/sfi/**", "native/core/**", "managed/services/Kiln.Content/**", "managed/services/Kiln.Eml/**"]
 limit_s = 300
 
 # In files/: Enshwick's six example mods as its v1.0.0 has them (github.com/enshwick/enshwick, licenses/Enshwick-LICENSE.txt), with which a server
-# of 0.2.0-dev.33.31 crashed, and one small mod each for EML and ShroudForge
+# of 0.2.0-dev.33.31 crashed, one small mod each for EML and ShroudForge, and a second one for ShroudForge with a mistake in it
 [server]
 new  = true
 mods = ["lab-agent", "loaders-probe"]
@@ -17,7 +17,8 @@ rows = ["kiln.labbot", "labbot.join"]
 name = "Ada"
 kind = "bot"
 
-# ShroudForge's mod writes as soon as it sees the world
+# ShroudForge's mod writes as soon as the game lets it. A second after the world runs the other one fails, and five seconds after it the first is still
+# called. Nothing of that is waited for: Enshwick writes the visit down only half a minute after the player came
 [[step]]
 do       = "probe"
 mod      = "loaders-probe"
@@ -28,15 +29,19 @@ until    = { line = "gate-shroudforge: written and read back", within_s = 30 }
 do = "visited"
 as = "visits"
 
-# an owner takes the mods out again
+# an owner takes the mods out again. A fact asks how the stop with them went
 [[step]]
 do      = "restart"
 without = ["files"]
+anyway  = true
 
+# Kiln reads where the bosses stand in the background, 10 to 25 s long, and does not leave off when the server stops: then it reads what the game has
+# closed already, which Kiln catches as a fault (0.2.0-dev.33.33 and .34). So this start does not end before that is read
 [[step]]
 do       = "probe"
 mod      = "loaders-probe"
 within_s = 60
+until    = { line = "boss placements", within_s = 30 }
 
 [[fact]]
 id     = "EML's mod changed the game's data"
@@ -44,7 +49,15 @@ expect = 'lines("loaders-probe", "ITEMS", 1)[0].Material_T1_Metal_Scraps == 777'
 
 [[fact]]
 id     = "ShroudForge's mod wrote into the running game and read it back"
-expect = 'said("gate-shroudforge: written and read back", 1) >= 1'
+expect = "wrote(1)"
+
+[[fact]]
+id     = "a mod of ShroudForge that fails is taken out, once, and the log says so"
+expect = 'said("gate-shroudforge-fault: fails now", 1) == 1 and said("[gate-shroudforge-fault] on_update failed", 1) == 1'
+
+[[fact]]
+id     = "ShroudForge goes on with the other mod"
+expect = 'said("gate-shroudforge: called a hundred times in the world", 1) == 1'
 
 [[fact]]
 id     = "Enshwick runs its six mods without a fault"
@@ -71,12 +84,16 @@ id     = "Enshwick's script counted the player's visit"
 expect = "visits == [1]"
 
 [[fact]]
+id     = "the server with the mods stops with code 0, and the next start has the world that it saved"
+expect = 'count("server.ended", "start == 1 and code == 0") == 1 and len(saved(1)) > 0 and last(saved(1)) == world(2).revision'
+
+[[fact]]
 id     = "without the mods the game has its own numbers again"
 expect = 'lines("loaders-probe", "ITEMS", 2)[0].Material_T1_Metal_Scraps != 777 and lines("loaders-probe", "ITEMS", 2)[0].Material_T1_Wood_Logs != 999'
 
 [[fact]]
-id     = "no error line"
-expect = "len(errors()) == 0"
+id     = "no error line but that of the mod that fails"
+expect = "len(errors_of_others()) == 0"
 
 [[control]]
 id     = "the probe read the game's data in both starts"

@@ -7,7 +7,8 @@ discover = "pipeline/run/tests/rust_*.py"
 run      = "pipeline/run/runtime-tests.sh {name}"
 src      = ["pipeline/run/tests/rust_*.py", "pipeline/run/*.sh", "pipeline/run/rust-stubs.py", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py",
             "pipeline/run/unpack.py", "pipeline/steps.toml", "crates/kiln-manage/build.rs", "launcher/src-tauri/tauri.conf.json",
-            "launcher/src-tauri/Cargo.toml", "tools/launcher/shipped-runtime.sh", "tools/pipe/**"]
+            "launcher/src-tauri/**/Cargo.toml", "crates/**/Cargo.toml", "gpl/**/Cargo.toml", "runner/**/Cargo.toml", "pipeline/checks/rust.toml",
+            "tools/launcher/shipped-runtime.sh", "tools/pipe/**"]
 needs    = ["git"]
 cores    = 1
 ram_gb   = 1
@@ -16,8 +17,8 @@ class    = "pure"
 limit_s  = 120
 est_s    = 5
 owner    = "pipeline"
-protects = "that no release gets a Rust program with an old version, source, crate, feature, compiler or embedded file"
-why      = "the steps of the Rust programs: {name}"
+protects = "that no release gets a Rust program with an old version, source, crate, feature, compiler or embedded file, and that no Rust test is left out without a word"
+why      = "the steps and the checks of the Rust programs: {name}"
 
 [check.crates-alone]
 run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kilnctl'"
@@ -54,7 +55,8 @@ protects = "that both programs of the launcher use one build of its library"
 why      = "the launcher's library is one build for the direct and the Nexus Mods program"
 
 [check.rust-tests]
-run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --features full' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp'"
+# the last one: two tests of what kiln-manage says without a feature (the command line ships without sfi-scan)
+run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --all-features' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp' '-p kiln-manage --lib -- without_the_feature needs_the_feature'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", ".github/workflows/nuget-publish.yml", "agent/**", "crates/**", "docker/**",
             "docs/**", "launcher/**", "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**",
             "tests/fixtures/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/cargo-each.sh", "pipeline/run/launcher.sh"]
@@ -72,7 +74,7 @@ protects = "kiln-manage, kilnctl and the command line, and that the linter and t
 why      = "the Rust tests of kiln-manage, kilnctl, kiln-cli and kiln-stamp"
 
 [check.rust-launcher]
-run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib' '-p kiln-launcher-update'"
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi' '-p kiln-launcher-update'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
             "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh"]
 covers   = ["launcher/src-tauri/tests/*.rs"]
