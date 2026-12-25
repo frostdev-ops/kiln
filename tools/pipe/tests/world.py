@@ -484,6 +484,7 @@ why = "no secret in any file"
         for path, line in (("managed/Kiln.Api/Mods.cs", f'    public const string ApiVersion = "{API}";'), ("managed/Kiln.Api/PublicAPI.Shipped.txt", f'const Kiln.Mods.ApiVersion = "{API}" -> string!'),
                            ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", f"<KilnModApiVersion>{API}</KilnModApiVersion>"), ("crates/kiln-manage/src/profile.rs", f'pub const KILN_API: &str = "{API}";')):
             put(f"{self.kiln}/{path}", line + "\n")
+        put(f"{self.kiln}/managed/api-history.tsv", "kind\tproject\tentry\trelease\tmod_api\nmanaged\tKiln.Api\tKiln.Mods\t<=0.2.0-dev.26\t<=0.2.1\n")
         self.git("init", "-q", "-b", "main")
         self.git("remote", "add", "origin", "../remote/kiln.git")
         self.commit("what was built")

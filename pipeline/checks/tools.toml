@@ -57,3 +57,13 @@ est_s    = 60
 owner    = "framework"
 protects = "the measuring mod for cells and mods that share them"
 why      = "the measuring mod against a stand-in game, with sanitizers"
+
+[check.fork-pins]
+run      = "pipeline/run/rule.py pipeline/run/fetch.py pins"
+src      = ["pipeline/run/fetch.py", "pipeline/steps.toml", "third_party/shroudforge.commit"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "release"
+protects = "that a release does not end at a fetch step whose sum belongs to the pin before"
+why      = "the step that fetches a fork names the commit that its submodule is pinned to"

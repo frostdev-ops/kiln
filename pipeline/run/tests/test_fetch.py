@@ -161,10 +161,10 @@ class Fetch(unittest.TestCase):
         fork, commit = self.repo("some/fork", {"run.sh": "outer\n", ".gitmodules": f'[submodule "x"]\n\tpath = deep/x\n\turl = file://{inner}\n'}, ("deep/x", at))
         ours, _ = self.repo("ours", {"run.sh": ""}, ("third/fork", commit))
         pin = self.write("view/third/fork.commit", f"{commit}\n")
-        fetch.fork(self.out(), f"file://{fork}", pin)     # as a step: the engine's file with the pin
+        fetch.fork(self.out(), f"file://{fork}", pin, commit)     # as a step: the engine's file with the pin
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(ours)
-        fetch.fork(self.out("two"), f"file://{fork}", "third/fork.commit")   # as `fetch.py update` in a checkout
+        fetch.fork(self.out("two"), f"file://{fork}", "third/fork.commit", commit)   # as `fetch.py update` in a checkout
         with open(f"{self.tmp}/out/source.tar", "rb") as a, open(f"{self.tmp}/two/source.tar", "rb") as b:
             self.assertEqual(a.read(), b.read())
         unpack.source(f"{self.tmp}/src", f"{self.tmp}/out/source.tar")
@@ -173,7 +173,32 @@ class Fetch(unittest.TestCase):
             with open(f"{self.tmp}/src/KILN-SOURCE-{n}", encoding="utf-8") as f:
                 said[n] = f.read()
         self.assertEqual((f"some/fork {commit}\n", "1767323045\n", [{"path": "deep/x", "commit": at}]), (said["COMMIT"], said["EPOCH"], json.loads(said["SUBMODULES.json"])))
-        self.assertIn("third/other is no submodule here", self.refused(fetch.fork, f"{self.tmp}/two", f"file://{fork}", "third/other.commit"))
+        self.assertIn("third/other is no submodule here", self.refused(fetch.fork, f"{self.tmp}/two", f"file://{fork}", "third/other.commit", commit))
+        self.assertIn(f"third/fork is pinned to {commit}, and the sha256 in its step is the one of {at}", self.refused(fetch.fork, f"{self.tmp}/two", f"file://{fork}", "third/fork.commit", at))
+
+    def test_a_pin_that_moved(self):
+        """The rule says it when the pin is committed, not a release that fetches; update writes the new commit and the new sum."""
+        fork, old = self.repo("some/fork", {"run.sh": "old\n"})
+        ours, _ = self.repo("ours", {"run.sh": ""}, ("third/fork", old))
+        steps = f'[step.zero]\ncores = 1\n\n[step.two]\nrun = "pipeline/run/fetch.py fork file://{fork} third/fork.commit {old}"\nkind = "fetch"\nsha256 = "11"\n'
+        self.write("ours/pipeline/steps.toml", steps)
+        said = lambda *a: subprocess.run([sys.executable, f"{RUN}/fetch.py", *a], cwd=ours, capture_output=True, text=True)  # noqa: E731
+        self.assertEqual((0, ""), (said("pins").returncode, said("pins").stderr))
+        new = "1" * 40
+        subprocess.run(["git", "update-index", "--cacheinfo", f"160000,{new},third/fork"], cwd=ours, check=True)
+        r = said("pins")
+        self.assertEqual((1, True), (r.returncode, f"third/fork is pinned to {new}, and the sha256 in [step.two] is the one of {old}" in r.stderr), r.stderr)
+        self.write("ours/pipeline/steps.toml", steps.replace(old, new))
+        subprocess.run(["git", "update-index", "--cacheinfo", f"160000,{old},third/fork"], cwd=ours, check=True)
+        os.makedirs(f"{ours}/pipeline/run")
+        os.symlink(f"{RUN}/fetch.py", f"{ours}/pipeline/run/fetch.py")
+        r = said("update", "two")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual((0, ""), (said("pins").returncode, said("pins").stderr))
+        with open(f"{ours}/pipeline/steps.toml", encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(old, text)
+        self.assertNotIn('"11"', text)
 
     def test_update_writes_the_new_sum_of_one_step(self):
         self.write("pipeline/run/made.py", "import os\nopen(os.environ['PIPE_OUT'] + '/f', 'w').write('new')\n")

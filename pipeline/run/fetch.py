@@ -7,13 +7,15 @@
     fetch.py npm    LOCK                          npm.tar: every package of a package-lock.json that Linux x64 installs, checked likewise
     fetch.py nuget  LIST                          nuget.tar: the packages of a list with lines "id version sha256"
     fetch.py git    URL COMMIT                    source.tar: the files of a commit and of its submodules, as git's objects have them
-    fetch.py fork   URL SUBMODULE.commit          the same for the commit that a submodule of this repository is pinned to, with the notes about
-                                                  it that tools/release/lib/sf-source.sh leaves in a source export (KILN-SOURCE-…)
+    fetch.py fork   URL SUBMODULE.commit COMMIT   the same for the commit that a submodule of this repository is pinned to, with the notes about
+                                                  it that tools/release/lib/sf-source.sh leaves in a source export (KILN-SOURCE-…).
+                                                  COMMIT says which one the step's sha256 belongs to: another pin needs "update"
     fetch.py file   URL                           the file itself, under its own name
     fetch.py files  LIST                          files.tar: the files of a list with lines "name sha256 url"
 
     fetch.py update [STEP…]                       in a checkout: runs these fetch steps (all) and writes their new sha256 into
-                                                  the step files (pipeline/steps.toml, pipeline/checks/). For after a lock file or a list changed.
+                                                  the step files (pipeline/steps.toml, pipeline/checks/). For after a lock file, a list or a pin changed.
+    fetch.py pins                                 exit 1 when a submodule is pinned to another commit than its step names
 
 The tar holds plain files, sorted, without times or owners. Its SHA-256 is in the step: other bytes end the step."""
 import base64
@@ -184,13 +186,31 @@ def git(out, url, commit, notes=None):
     pack(f"{out}/source.tar", files, commit)
 
 
-def fork(out, url, pin):
+def pinned(pin):
     if os.path.exists(pin):
         with open(pin, encoding="ascii") as f:
-            commit = f.read().strip()
-    else:  # that file is there only for a step; in a checkout git has the pin
-        said = subprocess.run(["git", "ls-files", "-s", "--", pin.removesuffix(".commit")], stdout=subprocess.PIPE, text=True, check=True).stdout.split()
-        commit = said[1] if said[:1] == ["160000"] else stop(f"{pin}: {pin.removesuffix('.commit')} is no submodule here")
+            return f.read().strip()
+    # that file is there only for a step; in a checkout git has the pin
+    said = subprocess.run(["git", "ls-files", "-s", "--", pin.removesuffix(".commit")], stdout=subprocess.PIPE, text=True, check=True).stdout.split()
+    return said[1] if said[:1] == ["160000"] else stop(f"{pin}: {pin.removesuffix('.commit')} is no submodule here")
+
+
+def moved(name, pin, commit):
+    now = pinned(pin)
+    return "" if now == commit else f"{pin.removesuffix('.commit')} is pinned to {now}, and the sha256 in {name} is the one of {commit}: pipeline/run/fetch.py update"
+
+
+def pins():
+    with open("pipeline/steps.toml", "rb") as f:
+        runs = {n: s["run"].split() for n, s in tomllib.load(f)["step"].items() if s.get("run", "").startswith("pipeline/run/fetch.py fork ")}
+    bad = [x for x in (moved(f"[step.{n}]", *run[3:5]) for n, run in runs.items()) if x]
+    if bad or not runs:
+        stop("\n".join(bad) or "pipeline/steps.toml has no step that runs fetch.py fork")
+
+
+def fork(out, url, pin, commit):
+    if why := moved("its step", pin, commit):
+        stop(why)
     name = "/".join(url.removesuffix(".git").split("/")[-2:])
     git(out, url, commit, lambda when, inside: {
         "KILN-SOURCE-COMMIT": f"{name} {commit}\n".encode(), "KILN-SOURCE-EPOCH": f"{when}\n".encode(),
@@ -231,7 +251,11 @@ def update(names):
                 bring(d)
             out = f"{tmp}/{name}"
             os.mkdir(out)
-            subprocess.run([sys.executable, *steps[name]["run"].split()], env={**os.environ, "PIPE_OUT": out, "PIPE_DEP": tmp}, check=True)
+            run = steps[name]["run"].split()
+            if run[1:2] == ["fork"]:
+                run[4] = pinned(run[3])
+                texts[place[name]] = texts[place[name]].replace(steps[name]["run"], " ".join(run))
+            subprocess.run([sys.executable, *run], env={**os.environ, "PIPE_OUT": out, "PIPE_DEP": tmp}, check=True)
             (made,) = os.listdir(out)
             with open(f"{out}/{made}", "rb") as f:
                 done[name] = hashlib.file_digest(f, "sha256").hexdigest()
@@ -256,6 +280,8 @@ def main(argv):
     what = {"crates": crates, "npm": npm, "nuget": nuget, "git": git, "fork": fork, "file": file, "files": files}
     if argv[:1] == ["update"]:
         update(argv[1:])
+    elif argv == ["pins"]:
+        pins()
     elif argv and argv[0] in what:
         what[argv[0]](os.environ["PIPE_OUT"], *argv[1:])
     else:
