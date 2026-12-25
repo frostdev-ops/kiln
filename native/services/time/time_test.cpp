@@ -390,7 +390,7 @@ void owner_hold_tests() {
                   offsetof(KilnTimeApi, reset_weather_by) == offsetof(KilnTimeApi, weather_change_owner) + sizeof(void*) &&
                   sizeof(KilnTimeApi) == offsetof(KilnTimeApi, reset_weather_by) + sizeof(void*),
                   "v5 appends the owner functions after client_get");
-    static_assert(KILN_TIME_VERSION == 5u, "v5 is the holds with an owner");
+    static_assert(KILN_TIME_VERSION == 6u, "v5 is the holds with an owner, v6 the client's weather");
     constexpr KilnOwner A = 11, B = 22, C = 33, D = 44;
     reset_scale_state();
     float applied = -99;
