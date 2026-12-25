@@ -5,7 +5,7 @@
 rule.py [--find REGEX] [--warn REGEX] SCRIPT [ARGUMENT…]
 
 Exit 0 of the script passes, 1 is a finding. Everything else, a Python traceback too, means that the rule could not run:
-BROKEN, never a red rule. --find: which lines of the output are findings (default: all but the last). --warn: lines that are
+BROKEN, never a red rule. $PIPE_DEP in an argument is the folder of the dependencies' outputs. --find: which lines of the output are findings (default: all but the last). --warn: lines that are
 shown although the rule passed.
 """
 import json
@@ -33,6 +33,7 @@ def main(argv):
         rule = re.compile(argv[1])
         find, warn = (rule, warn) if argv[0] == "--find" else (find, rule)
         argv = argv[2:]
+    argv = [a.replace("$PIPE_DEP", os.environ.get("PIPE_DEP", "")) for a in argv]
     words = [sys.executable, "-I", "-B", *argv] if argv[0].endswith(".py") else argv
     r = subprocess.run(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     text = r.stdout.decode(errors="replace")

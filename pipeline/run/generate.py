@@ -4,7 +4,7 @@
 
 It writes into a copy of the sources, never into the working tree. What matches the patterns of the check's `fixes` goes to
 $PIPE_OUT; pipe puts those files in place. --clear: generated files that go before it starts, for a generator that refuses when
-one of them is no longer made.
+one of them is no longer made. $PIPE_DEP in an argument is the folder of the dependencies' outputs.
 """
 import glob
 import os
@@ -30,6 +30,7 @@ def main(argv):
                 os.chmod(p, os.stat(p).st_mode | 0o200)
     for p in {p for x in clear for p in found(x, tree)}:
         os.unlink(f"{tree}/{p}")
+    argv = [a.replace("$PIPE_DEP", os.environ.get("PIPE_DEP", "")) for a in argv]
     words = [sys.executable, "-I", "-B", *argv] if argv[0].endswith(".py") else argv
     code = subprocess.run(words, cwd=tree, stdin=subprocess.DEVNULL).returncode
     if code:
