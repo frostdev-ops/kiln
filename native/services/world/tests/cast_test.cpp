@@ -187,6 +187,20 @@ void every_wait_ends() {
     b.observe(id, standing(2), 4001 + 4 * kLandedLimitMs);
     CHECK(ends(b) == std::vector<uint32_t>{KILN_CAST_END_NONE});
 
+    // on a creature while the destination loads: the landing is dropped, as in the action before it
+    b.ask(7, to(3, 500), 0, &id);
+    b.passed(id, true, 0, 0);
+    b.observe(id, standing(), 1);
+    CHECK(b.observe(id, s, 4000));
+    b.take_reports();
+    CHECK(b.landing(id).move);
+    Seen up = held;
+    up.rider = true;
+    b.observe(id, up, 6000);
+    CHECK(b.landing(id).cancel);
+    b.observe(id, standing(), 6016);
+    CHECK(ends(b) == std::vector<uint32_t>{KILN_CAST_END_MOUNTED});
+
     // the wait ran out: they stayed, and the cast says why, once the game dropped its Teleport
     b.ask(7, to(3, 500), 0, &id);
     b.passed(id, true, 0, 0);

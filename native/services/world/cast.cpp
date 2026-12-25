@@ -139,22 +139,27 @@ void on_ask(const AskTap::Event& ev) {
 
 struct StartedCtx {
     void* program;
+    bool ours;  // a cast's request
 };
 void started_body(void* p) {
-    const uint32_t entity = server_player(static_cast<StartedCtx*>(p)->program);
+    const auto& x = *static_cast<StartedCtx*>(p);
+    const uint32_t entity = server_player(x.program);
     if (!entity) return;
+    if (travel_grants_of(entity) & KILN_TRAVEL_WAIT_FOR_GROUND) wait_travel_started(entity);
+    if (x.ours) return;
     std::lock_guard lock(g_mu);
     g_book.game_started(entity, now_ms(), !g_watchers.empty());
     publish_locked();
 }
 void on_started(const StartedTap::Event& ev) {
-    if (t_pass.id && t_pass.input == ev.input) {
-        t_pass.started = true;
+    const bool ours = t_pass.id && t_pass.input == ev.input;
+    if (ours) t_pass.started = true;
+    // the player's own travel: it matters to a cast that runs for them, and to watchers. Any travel matters to the rule
+    // that holds its landing
+    if (!travel_grants_have(KILN_TRAVEL_WAIT_FOR_GROUND) &&
+        (ours || (!g_work.load(std::memory_order_acquire) && !g_watching.load(std::memory_order_acquire))))
         return;
-    }
-    // the player's own travel: it matters to a cast that runs for them, and to watchers
-    if (!g_work.load(std::memory_order_acquire) && !g_watching.load(std::memory_order_acquire)) return;
-    StartedCtx c{ev.programCtx};
+    StartedCtx c{ev.programCtx, ours};
     unsigned long code = 0;
     if (!seh_call(&started_body, &c, &code)) casts_off("the travel start's hook faulted", code);
 }
@@ -220,11 +225,7 @@ cast::Seen look(uint32_t player, const KilnCombatApi* health) {
     s.exists = exists(player);
     if (!s.exists) return s;
     uint32_t size = 0;
-    const auto* actor = static_cast<const uint8_t*>(component(player, component_hash("Actor"), &size));
-    uint64_t state = 0;
-    if (F.dead && actor && size >= static_cast<uint32_t>(L.actor_state) + sizeof state &&
-        seh_copy(&state, actor + L.actor_state, sizeof state))
-        s.dead = (state & travel_dead_bit()) != 0;
+    s.dead = (travel_actor_state(player) & travel_dead_bit()) != 0;
     s.rider = pairs::is_rider(player);
     s.teleport = open_teleport(player) != nullptr;
     s.held = wait_holding(player);
@@ -410,7 +411,8 @@ KilnResult KILN_CALL cast_request(KilnOwner owner, const KilnTravelCastRequest* 
     place();  // tried again each tick while a hook is refused; a cast that waits too long ends REFUSED
     if (wait_first) {
         wait_want();
-        if (!wait_place()) return KILN_ERR_UNAVAILABLE;
+        wait_place();  // as above: the action takes seconds, and the hook is tried again each tick
+        if (!wait_parts()) return KILN_ERR_UNAVAILABLE;
     }
     std::lock_guard lock(g_mu);
     const KilnResult rc = g_book.ask(owner, *req, now_ms(), out);
@@ -506,6 +508,12 @@ void cast_ready(bool gate) {
 }
 
 uint32_t cast_parts() { return casts_on() ? static_cast<uint32_t>(KILN_WORLD_TRAVEL_CAST) : 0; }
+
+void cast_follow() {
+    if (!casts_on()) return;
+    g_wanted.store(true, std::memory_order_release);
+    place();
+}
 
 // Server Pre: a hook the game would not take last tick, and the casts' deadlines.
 void cast_pre() {

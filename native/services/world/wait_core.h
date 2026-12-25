@@ -19,7 +19,7 @@ enum class State : uint8_t {
     Waiting,     // the game wants to move it and is passed over each step
     Released,    // the destination is loaded: the game moves it
     LandAnyway,  // the time ran out and the caller chose to go on
-    Stay         // the time ran out: the entity stays where it is
+    Stay         // the time ran out, or the wait was broken off: the entity stays where it is
 };
 // What the game's apply step does with one pending traveller.
 enum class Verdict : uint8_t { Pass, Skip, Abandon };
@@ -41,6 +41,7 @@ struct Hold {
     State state = State::Armed;
     bool land_anyway = false;
     bool gone = false;  // the game has no pending teleport for it any more
+    bool broken = false;  // Stay: not the time, the traveller died or got on a creature
     uint8_t ready = 0;
     uint32_t wait_ms = kDefaultWaitMs;
     double expires = 0;  // Armed: until when it counts; gone: until when it is still readable
@@ -88,10 +89,12 @@ public:
     }
 
     // Job thread, for every pending traveller the game is about to move. rule: this entity's travel rules say to wait.
-    Verdict at_apply(uint32_t entity, const Spot& spot, bool rule, double now) {
+    // rider: it sits on a creature. A rider's teleport does not start to wait; one that waits already goes on waiting.
+    Verdict at_apply(uint32_t entity, const Spot& spot, bool rule, double now, bool rider = false) {
         std::lock_guard lock(mu_);
         Hold* h = find(entity);
-        if (h && (h->gone || (h->state == State::Armed && now > h->expires))) {
+        if (rider) rule = false;
+        if (h && (h->gone || (h->state == State::Armed && (rider || now > h->expires)))) {
             holds_.erase(holds_.begin() + (h - holds_.data()));
             h = nullptr;
         }
@@ -126,10 +129,12 @@ public:
         return Verdict::Pass;
     }
 
-    // Tick thread, once a step. pending(entity): the game still has a teleport of it to apply. ready(spot): the
-    // destination is loaded now. Neither is called under the lock.
-    template <class Pending, class ReadyFn>
-    void step(double now, Pending&& pending, ReadyFn&& ready) {
+    // Tick thread, once a step. pending(entity): the game still has a teleport of it to apply. over(entity, source): it
+    // no longer travels (it died, or got on a creature), so it stays. ready(spot): the destination is loaded now. None is
+    // called under the lock. Returns who stays from now on: the caller takes their teleport out of the game.
+    template <class Pending, class OverFn, class ReadyFn>
+    std::vector<uint32_t> step(double now, Pending&& pending, OverFn&& over, ReadyFn&& ready) {
+        std::vector<uint32_t> stay;
         std::vector<Hold> seen;
         {
             std::lock_guard lock(mu_);
@@ -138,7 +143,8 @@ public:
         for (Hold& s : seen) {
             if (s.state == State::Armed || s.gone) continue;
             const bool still = pending(s.entity);
-            const bool loaded = still && s.state == State::Waiting && now - s.since < s.wait_ms && ready(s.spot);
+            const bool broken = still && s.state == State::Waiting && over(s.entity, s.source);
+            const bool loaded = still && !broken && s.state == State::Waiting && now - s.since < s.wait_ms && ready(s.spot);
             std::lock_guard lock(mu_);
             Hold* h = find(s.entity);
             if (!h || h->serial != s.serial || h->gone || h->state == State::Armed) continue;
@@ -148,8 +154,10 @@ public:
                 continue;
             }
             if (h->state != State::Waiting) continue;
-            if (now - h->since >= h->wait_ms) {
-                h->state = h->land_anyway ? State::LandAnyway : State::Stay;
+            if (broken || now - h->since >= h->wait_ms) {
+                h->broken = broken;
+                h->state = h->land_anyway && !broken ? State::LandAnyway : State::Stay;
+                if (h->state == State::Stay) stay.push_back(h->entity);
                 continue;
             }
             h->ready = loaded && !apart(s.spot, h->spot) ? static_cast<uint8_t>(h->ready + 1) : 0;
@@ -160,14 +168,16 @@ public:
             return (h.gone && now >= h.expires) || (h.state == State::Armed && now > h.expires);
         });
         count_.store(static_cast<uint32_t>(holds_.size()), std::memory_order_release);
+        return stay;
     }
 
-    // What this entity's hold is doing, for whoever armed it. false: there is none.
-    bool state(uint32_t entity, State* out) const {
+    // What this entity's hold is doing, for whoever armed it. false: there is none. broken: see Hold.
+    bool state(uint32_t entity, State* out, bool* broken = nullptr) const {
         std::lock_guard lock(mu_);
         for (const Hold& h : holds_)
             if (h.entity == entity) {
                 if (out) *out = h.state;
+                if (broken) *broken = h.broken;
                 return true;
             }
         return false;
@@ -197,6 +207,7 @@ private:
         h.since = now;
         h.spot = spot;
         h.ready = 0;
+        h.broken = false;
     }
     Hold* find(uint32_t entity) {
         for (Hold& h : holds_)
@@ -208,6 +219,60 @@ private:
     std::vector<Hold> holds_;
     std::atomic<uint32_t> count_{0};
     uint32_t serial_ = 0;
+};
+
+// Who started a travel a moment ago. A travel rule holds only these: the game uses the same teleport to bring a player
+// back after death, from outside the world and out of rock, and none of those may wait or be dropped. Any thread.
+class Travellers {
+public:
+    static constexpr size_t Max = 64;
+
+    void started(uint32_t entity, double now) {
+        if (!entity) return;
+        std::lock_guard lock(mu_);
+        std::erase_if(all_, [&](const One& o) { return o.entity == entity || now - o.since > kLastMs; });
+        if (all_.size() < Max) all_.push_back({entity, now});
+        count_.store(static_cast<uint32_t>(all_.size()), std::memory_order_release);
+    }
+    bool travels(uint32_t entity, double now) const {
+        if (!any()) return false;
+        std::lock_guard lock(mu_);
+        return std::any_of(all_.begin(), all_.end(), [&](const One& o) { return o.entity == entity && now - o.since <= kLastMs; });
+    }
+    // Tick thread, once a step. dead(entity): a travel ends with the traveller's life. Not called under the lock.
+    template <class DeadFn>
+    void step(double now, DeadFn&& dead) {
+        if (!any()) return;
+        std::vector<One> seen;
+        {
+            std::lock_guard lock(mu_);
+            seen = all_;
+        }
+        for (const One& s : seen) {
+            if (now - s.since <= kLastMs && !dead(s.entity)) continue;
+            std::lock_guard lock(mu_);
+            std::erase_if(all_, [&](const One& o) { return o.entity == s.entity && o.since == s.since; });
+            count_.store(static_cast<uint32_t>(all_.size()), std::memory_order_release);
+        }
+    }
+    bool any() const { return count_.load(std::memory_order_acquire) != 0; }
+    void clear() {
+        std::lock_guard lock(mu_);
+        all_.clear();
+        count_.store(0, std::memory_order_release);
+    }
+
+    // kiln-game-value: not a game value: the travel action's own few seconds and some room (cast_core.h kCastLimitMs)
+    static constexpr double kLastMs = 7000;
+
+private:
+    struct One {
+        uint32_t entity;
+        double since;
+    };
+    mutable std::mutex mu_;
+    std::vector<One> all_;
+    std::atomic<uint32_t> count_{0};
 };
 
 }  // namespace kw::wait

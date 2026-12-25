@@ -2318,7 +2318,7 @@
         {
           "symbol": "world/TeleportApplyHold",
           "mode": "steer",
-          "at": "native/services/world/wait.cpp:74-112"
+          "at": "native/services/world/wait.cpp:76-118"
         }
       ],
       "writes": [
@@ -2327,14 +2327,14 @@
           "via": [
             "world/TeleportApplyHold"
           ],
-          "at": "native/services/world/wait.cpp:103"
+          "at": "native/services/world/wait.cpp:109"
         },
         {
-          "what": "the applied flag of a pending keen::ecs::Teleport whose wait ran out, so that the game removes it without moving anybody",
+          "what": "the applied flag of a pending keen::ecs::Teleport whose wait ran out or whose traveller died, set between two steps, so that the game removes it without moving anybody",
           "constants": [
             "world/teleport.applied"
           ],
-          "at": "native/services/world/wait.cpp:94-100"
+          "at": "native/services/world/wait.cpp:132-135"
         }
       ],
       "api": [
@@ -2344,11 +2344,11 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-teleport-wait.json:6-24",
-        "native/services/world/wait_core.h:81-131",
-        "native/services/world/wait.cpp:114-127"
+        "native/services/world/wait_core.h:93-185",
+        "native/services/world/wait.cpp:119-144"
       ],
       "confidence": "checked",
-      "note": "Hooked only when the first travel asks to wait; with nobody waiting the hook reads nothing of the game. Embervale Teleport, Town Portals and Hollow Halls Progression (Greeneye0, MIT) showed that a traveller can be left for the next step; docs/re/world.md 'Landing where the ground is loaded'."
+      "note": "Hooked only when the first travel asks to wait; with nobody waiting the hook reads nothing of the game. PlayerRules.TravelWaitForGround also needs world.travel_casts, whose world/TravelStarted tells a travel from a respawn or a rescue. Embervale Teleport, Town Portals and Hollow Halls Progression (Greeneye0, MIT) showed that a traveller can be left for the next step; docs/re/world.md 'Landing where the ground is loaded'."
     },
     "world.travel_casts": {
       "kind": "sigdb-feature",
@@ -2431,7 +2431,8 @@
       "api": [
         "Teleport.Cast",
         "Teleport.CurrentCast",
-        "TeleportCastEvent"
+        "TeleportCastEvent",
+        "PlayerRules.TravelWaitForGround"
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-travel.json:60-63",

@@ -30,8 +30,10 @@ enum {
     KILN_TRAVEL_WHILE_FALLING = 1u << 1, /* travel while falling */
     KILN_TRAVEL_UNDER_WATER = 1u << 2,   /* travel while under water */
     KILN_TRAVEL_WHILE_GLIDING = 1u << 3, /* travel while the glider is open */
-    KILN_TRAVEL_WAIT_FOR_GROUND = 1u << 4, /* the game's own travels land only once the destination is loaded; after
-                                              10 s without that the player stays (server grants only) */
+    KILN_TRAVEL_WAIT_FOR_GROUND = 1u << 4, /* a travel the player started lands only once the destination is loaded;
+                                              after 10 s without that the player stays. Never a respawn or another
+                                              teleport of the game's. Needs the CAST and the WAIT part (server grants
+                                              only) */
 };
 #define KILN_TRAVEL_ALL_GRANTS 31u
 
@@ -71,8 +73,9 @@ enum {
  * meanwhile as it does for a travel whose ground search has no answer yet. Every wait has an end: after its time (10 s
  * unless said, at most 60) the traveller stays where they are, or, with LAND_ANYWAY, the game moves them as it would
  * have. It is asked for per travel (KILN_CAST_WAIT_FOR_GROUND, KILN_TELEPORT_WAIT_FOR_GROUND of kiln.world) or, for
- * the game's own travels, per player (KILN_TRAVEL_WAIT_FOR_GROUND). A player seated on a creature never waits. The
- * hook goes in with the first request. */
+ * the game's own travels, per player (KILN_TRAVEL_WAIT_FOR_GROUND). A player seated on a creature does not start to
+ * wait. A traveller who waits is not held still. One who dies stays where they are; one who gets on a creature gives a
+ * travel up, while a mod's teleport goes on. The hook goes in with the first request. */
 
 /* KilnTravelCast.state */
 enum {

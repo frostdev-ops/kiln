@@ -46,7 +46,9 @@ internal static unsafe class RulesTravel
     {
         if (GrantsOf(rules) == 0) return rules;
         var parts = Parts;
-        if (rules.TravelWaitForGround && (parts & TravelNative.WaitPart) == 0)
+        // the cast part tells which teleports are travels: a respawn or a rescue of the game's must not wait
+        const uint Wait = TravelNative.WaitPart | TravelNative.CastPart;
+        if (rules.TravelWaitForGround && (parts & Wait) != Wait)
             rules = rules with { TravelWaitForGround = false, Denied = [.. rules.Denied, "travelWaitForGroundUnavailable"] };
         if ((GrantsOf(rules) & CheckGrants) == 0) return rules;
         if ((parts & TravelNative.GrantPart) == 0)

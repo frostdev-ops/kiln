@@ -216,7 +216,8 @@ KilnResult refuse_unsupported(uint32_t grants) {
     const uint32_t have = parts_now();
     if ((grants & KILN_TRAVEL_WHILE_GLIDING) && !(have & kGlide)) return KILN_ERR_UNAVAILABLE;
     if ((grants & kCheckGrants) && !(have & kGrant)) return KILN_ERR_UNAVAILABLE;
-    if ((grants & KILN_TRAVEL_WAIT_FOR_GROUND) && !wait_parts()) return KILN_ERR_UNAVAILABLE;
+    // the rule holds only a travel the player started, and the casts' hooks are what tells it
+    if ((grants & KILN_TRAVEL_WAIT_FOR_GROUND) && (!wait_parts() || !cast_parts())) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -229,6 +230,7 @@ KilnResult KILN_CALL t_set(KilnOwner owner, KilnEntity player, uint32_t grants) 
     if (grants & KILN_TRAVEL_WAIT_FOR_GROUND) {
         wait_want();
         wait_place();
+        cast_follow();
     }
     return KILN_OK;
 }
@@ -293,6 +295,16 @@ void travel_report_row(const char* name, bool on, bool faulted, const char* what
 int travel_world_kind(void* program_ctx) { return world_kind_of(program_ctx); }
 
 uint64_t travel_dead_bit() { return g_bits.dead; }
+uint64_t travel_actor_state(uint32_t entity) {
+    uint32_t size = 0;
+    const auto* actor = static_cast<const uint8_t*>(component(entity, component_hash("Actor"), &size));
+    uint64_t state = 0;
+    return F.dead && actor && size >= static_cast<uint32_t>(L.actor_state) + sizeof state &&
+                   seh_copy(&state, actor + L.actor_state, sizeof state)
+               ? state
+               : 0;
+}
+uint32_t travel_busy_refusal(uint64_t state) { return travel::busy_refusal(state, g_bits); }
 
 uint32_t travel_grants_of(uint32_t entity) { return g_grants.of(entity); }
 bool travel_grants_have(uint32_t mask) { return g_grants.any(mask); }

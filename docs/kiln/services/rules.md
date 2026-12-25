@@ -788,9 +788,11 @@ var check = Teleport.CanTravel(player);   // server, tick thread: Allowed, Refus
 
 `TravelWaitForGround` (since 1.0) is a fifth switch of another kind: the game's own travels (the map's, an altar's)
 move this player only once the destination is loaded on the server. After 10 s without that they stay where they are.
-It is the server's alone, so it works for a player without Kiln too. It is not for a player on a creature, and it does
-not change `Teleport.To`, which asks with `TeleportOptions.WaitForGround`. Where the build cannot do it, it is listed in
-`Denied` as `travelWaitForGroundUnavailable`.
+It is the server's alone, so it works for a player without Kiln too. Only a travel the player started waits: the respawn
+after a death and the game bringing somebody back from outside the world go as always. The player is not held still while
+they wait ([what they can do meanwhile](world.md#travel-actions-the-games-own-cast-since-10)). It is not for a player on a
+creature, and it does not change `Teleport.To`, which asks with `TeleportOptions.WaitForGround`. Where the build cannot do
+it, it is listed in `Denied` as `travelWaitForGroundUnavailable`.
 
 ```csharp
 Rules.Apply(player, new PlayerRules { TravelWaitForGround = true });

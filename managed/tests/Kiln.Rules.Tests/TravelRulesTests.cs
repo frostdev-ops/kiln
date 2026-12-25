@@ -174,11 +174,14 @@ public sealed class TravelRulesTests : IDisposable
         var e = RulesTravel.Supported(both);
         Assert.Equal(15u, RulesTravel.GrantsOf(e));
         Assert.Equal(["travelWaitForGroundUnavailable"], e.Denied);
-        RulesTravel.PartsOverride = TravelNative.WaitPart;
+        RulesTravel.PartsOverride = TravelNative.WaitPart | TravelNative.CastPart;
         e = RulesTravel.Supported(both);
         Assert.Equal(TravelNative.WaitForGround, RulesTravel.GrantsOf(e));
         Assert.Equal(["travelUnavailable"], e.Denied);
+        // without the cast part nobody can tell a travel from a respawn, so nothing waits
         RulesTravel.PartsOverride = TravelNative.GrantPart | TravelNative.GlidePart | TravelNative.WaitPart;
+        Assert.Equal(["travelWaitForGroundUnavailable"], RulesTravel.Supported(both).Denied);
+        RulesTravel.PartsOverride = TravelNative.GrantPart | TravelNative.GlidePart | TravelNative.WaitPart | TravelNative.CastPart;
         Assert.Same(both, RulesTravel.Supported(both));
     }
 

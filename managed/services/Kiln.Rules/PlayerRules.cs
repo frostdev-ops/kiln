@@ -122,10 +122,11 @@ public sealed record PlayerRules
 
     /// <summary>The game's own fast travels (the map's, an altar's) move this player only once the destination is loaded
     /// on the server, so that they are never put into unloaded ground. After 10 s without that the player stays where
-    /// they are. The server's alone: it works for a player without Kiln too. Not for a player seated on a creature, and
-    /// not for <see cref="Teleport.To"/>, which asks with <see cref="TeleportOptions.WaitForGround"/>. Effective rules
+    /// they are. The server's alone: it works for a player without Kiln too. Only a travel the player started waits, never
+    /// the respawn after a death or the game bringing somebody back into the world. Not for a player seated on a creature,
+    /// and not for <see cref="Teleport.To"/>, which asks with <see cref="TeleportOptions.WaitForGround"/>. Effective rules
     /// deny it where this build has no hook for it (<c>travelWaitForGroundUnavailable</c>;
-    /// <see cref="Teleport.CanWaitForGround"/>). Since 1.0.</summary>
+    /// <see cref="Teleport.CanWaitForGround"/> and <see cref="Teleport.CanCast"/>). Since 1.0.</summary>
     public bool? TravelWaitForGround { get; init; }
 
     // ---- costs ----

@@ -1701,8 +1701,13 @@ streaming point is set:
   without moving anybody.
 
 `kiln.queries` says whether the destination is loaded (two steps in a row before it is let through). Only the server's
-world is held. A player's teleport by a travel rule is told apart from Kiln's own by whether `kiln.world` pushed it.
-Nothing is hooked until a travel asks to wait.
+world is held. Nothing is hooked until a travel asks to wait.
+
+The game uses the same component for more than travels: the respawn after a death, bringing a player back when their
+time outside the world is over, and getting one out of rock. A travel rule therefore holds only a teleport that comes
+within 7 s of that player's `world/TravelStarted`, that `kiln.world` did not push, and not once the player has died. A
+traveller who dies while waiting (or, for a travel, gets on a creature) stays: Kiln sets `applied` between two steps, so
+the seat of a rider does not take it for a move (`rider_departures.h` looks for the flag to change during the step).
 
 ## Sending a player everything near again (since 1.0)
 Client 27410447 and server 27410843 [static, not yet seen in the game]. Town Portals (GreeneyeDS / Greeneye0, MIT)

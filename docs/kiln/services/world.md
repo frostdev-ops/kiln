@@ -85,7 +85,9 @@ kind answers false (a rock's `MiningNode`, for example; `Harvesting.TargetOf` is
 - **Waiting for the ground** (since 1.0). With `TeleportOptions.WaitForGround` the entity is moved only once the
   destination is loaded on the server, so it is never put into ground that is not there yet. For a player the game
   starts loading the place while it waits. Nothing loads it for other entities: they go only where the ground is loaded
-  already. A player on a creature is moved as before.
+  already. A player on a creature is moved as before. Nobody is held still while they wait: a player walks, glides, jumps
+  and fights on, and gets on a creature too, until the game moves them. If they die meanwhile, they stay where they fell
+  (`Failed`, and `Reason` says so).
 
 ```csharp
 var r = await Teleport.To(player, far, new TeleportOptions { WaitForGround = true, GroundWait = TimeSpan.FromSeconds(20) });
@@ -127,10 +129,13 @@ Events.On<TeleportCastEvent>(e =>                   // every travel, the game's 
 - **Cancel** takes effect at the landing: the character plays the action to its end and stays where it is.
 - **Breaking off.** When the game breaks an action off (a hit, a jump, a dodge) Kiln sees it because no move comes; the
   event follows within 7 s of the start.
-- **Riders:** a player seated on a creature gets no cast.
+- **Riders:** a player seated on a creature gets no cast (`End = Mounted`). Getting on one ends a cast, also while its
+  landing waits for the ground.
 - **Waiting for the ground.** `TeleportCastOptions.WaitForGround`, with `GroundWait` and `OnGroundTimeout` as for
   `Teleport.To`: after the action the player is moved only once the destination is loaded. With `Stay` the cast then
-  ends `Canceled` with `End = NotLoaded`.
+  ends `Canceled` with `End = NotLoaded`. During that wait the player can do everything, as after any other action: they
+  walk, go on falling or gliding, and use their jumps and updrafts (`PlayerRules.AirJumps`, `UpdraftsPerFlight`). Being hit
+  no longer ends the travel; dying does.
 - **The game's own travels** are followed only while a `TeleportCastEvent` handler is subscribed;
   `Teleport.CurrentCast(player)` reads the one that runs. At the landing Kiln.Gameplay's `TeleportEvent` still comes,
   with the target a cast set.

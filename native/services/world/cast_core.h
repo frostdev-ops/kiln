@@ -228,7 +228,11 @@ public:
             return false;
         }
         // LANDING
-        if (s.held) c->landed = now;  // the wait has its own limit
+        if (s.held) {
+            c->landed = now;  // the wait has its own limit
+            // on a creature while the destination loads: a rider gets no cast, their seat would take them back
+            if (s.rider && !(c->rec.flags & KILN_CAST_F_FROM_GAME) && !c->stop) c->stop = KILN_CAST_END_MOUNTED;
+        }
         if (s.count != c->count) {  // moved: a cancel that came after the landing was written is too late
             c->rec.state = KILN_CAST_ARRIVED;
             report(*c);

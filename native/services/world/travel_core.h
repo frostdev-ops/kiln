@@ -52,6 +52,13 @@ inline uint32_t refusals(uint8_t answer, uint64_t state, const StateBits& b) {
     return r;
 }
 
+// Why the game would not start a travel its own check let through: a glide and a long fall are actions of their own. 0: the
+// character was busy with another.
+inline uint32_t busy_refusal(uint64_t state, const StateBits& b) {
+    if (state & b.gliding) return KILN_TRAVEL_REFUSED_GLIDING;
+    return (state & b.falling) ? static_cast<uint32_t>(KILN_TRAVEL_REFUSED_FALLING) : 0u;
+}
+
 // `game` with what `grants` takes away. Nothing lifts death.
 inline uint32_t with_grants(uint32_t game, uint32_t grants, uint64_t state, const StateBits& b) {
     uint32_t r = game;

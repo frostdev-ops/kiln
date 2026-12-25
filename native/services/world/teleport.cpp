@@ -693,9 +693,12 @@ void teleport_pre(const KilnTickInfo* tick) {
                     if (q.state == PUSHED && (q.flags & KILN_TELEPORT_WAIT_FOR_GROUND)) {
                         if (wait_holding(q.entity)) {
                             q.t_push = now;  // the wait has its own limit; the watchdog counts from its end
-                        } else if (wait_stayed(q.entity) && !component(q.entity, kTeleport, nullptr)) {
-                            finish(q, KILN_TELEPORT_FAILED, KILN_TELEPORT_NOT_LOADED,
-                                   "the destination did not load in time; the entity was not moved", results);
+                        } else if (bool broken = false;
+                                   wait_stayed(q.entity, &broken) && !component(q.entity, kTeleport, nullptr)) {
+                            finish(q, KILN_TELEPORT_FAILED, broken ? 0 : KILN_TELEPORT_NOT_LOADED,
+                                   broken ? "the entity died while its destination was loading; it was not moved"
+                                          : "the destination did not load in time; the entity was not moved",
+                                   results);
                             break;
                         }
                     }
