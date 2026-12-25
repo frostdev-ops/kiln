@@ -223,6 +223,27 @@ public static unsafe partial class Chat
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, uint, uint*, int> SendTaggedBy;
     }
 
+    // since 1.0: hidden lines (HiddenLines.cs), after send_tagged_by
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableHidden
+    {
+        public TableTagged Base;
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, NativeStr, int> HiddenSend;
+        public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, NativeStr, int> HiddenSendTo;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, NativeStr, delegate* unmanaged[Cdecl]<HiddenLines.NativeLine*, void*, void>,
+            void*, ulong*, int> HiddenSubscribe;
+        public delegate* unmanaged[Cdecl]<ulong, int> HiddenUnsubscribe;
+        public delegate* unmanaged[Cdecl]<HiddenLines.NativeStatus*, int> HiddenStatus;
+        public delegate* unmanaged[Cdecl]<uint, uint, int> HiddenRefuse;
+    }
+
+    // kiln.chat with hidden lines, else null (an older kiln-chat.dll, a fake without them)
+    internal static TableHidden* HiddenTable()
+    {
+        var t = T;
+        return t != null && t->Header.Size >= (uint)sizeof(TableHidden) ? (TableHidden*)t : null;
+    }
+
     // kiln.chat with the owned members (the Gate records each line for the mod that sent it), else null
     private static TableTail* Owned(Table* t) => t->Header.Size >= (uint)sizeof(TableTail) ? (TableTail*)t : null;
 
@@ -235,7 +256,11 @@ public static unsafe partial class Chat
     private static Table* _table;
     private static Table* T => _table != null ? _table : (_table = Services.Get<Table>("kiln.chat", 1));
 
-    internal static void ResetTableForTests() => _table = null;
+    internal static void ResetTableForTests()
+    {
+        _table = null;
+        HiddenLines.ResetForTests();
+    }
 
     private static readonly object Lock = new();
     private static readonly List<(ChatMessageHandler Handler, ModContext? Owner, int Faults)> Handlers = new();

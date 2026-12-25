@@ -29,6 +29,8 @@
 //  - Connection records (ServerPlayers, GameServer+0x1E0, 16 x 0x148 B): +0 handle (index = handle & 0x3F),
 //    +4 peer handle (reader = peer & 0x7F), +0xA state, +0x10 permission bits, +0x18 player entity, +0x20 name
 //    {ptr, len}, +0x48 account hash. The GameServer pointer comes from the ChatReceive hook (every frame).
+//  - Hidden lines (type 255, hidden.cpp): the ChatLogAdd subscriber hands them over and does nothing else with them; while
+//    no mod uses them and the server does not refuse them, such a line passes as the game would have it.
 #include <windows.h>
 
 #include <algorithm>
@@ -50,6 +52,8 @@
 #include "kiln_hook.hpp"
 #include "services/kiln_chat.h"
 #include "../owner_retire.h"
+#include "hidden.h"
+#include "hidden_lines.h"
 
 namespace {
 namespace gf = kiln::gate::functions;
@@ -251,7 +255,7 @@ constexpr uint8_t kLineTyped = 0, kLineNotice = 4;
 // the client's renderer never reads tag2). only_reader >= 0 narrows it to that reader.
 // Returns false when the game refused it; *addressed = the target reader will be sent the line.
 bool add_line(uint8_t* sys, uint8_t type, uint32_t handle, uint64_t account, const char* text, size_t len, int only_reader,
-              bool* addressed, uint32_t tag2 = 0) {
+              bool* addressed, uint32_t tag2 = 0, bool counted = true) {
     *addressed = false;
     ChatResult r{};
     StrView v{text, len};
@@ -260,7 +264,7 @@ bool add_line(uint8_t* sys, uint8_t type, uint32_t handle, uint64_t account, con
         logf(KILN_LOG_WARN, "chat: ChatLogAdd refused a line (code %u)", r.code);
         return false;
     }
-    g_sent.fetch_add(1);
+    if (counted) g_sent.fetch_add(1);
     uint8_t* node = nullptr;
     if (!guarded_copy(&node, sys + C.inbox_tail, sizeof node) || !node) return true;
     if (at<uint32_t>(node, C.n_handle) != handle || at<uint32_t>(node, C.n_len) != len) {
@@ -331,6 +335,7 @@ bool from_receive_loop(uintptr_t ret) {
 
 void on_chat_log_add_before(gf::chat::chatLogAdd::BeforeEvent& ev) {
     if (t_in_kiln_add || ev.cancelled()) return;
+    if (ev.type == kiln::hidden::kLineType) return khidden::on_line(ev);
     StrView view{};
     if (g_receive_ret && ev.type == 0 && g_sub_count.load(std::memory_order_relaxed) > 0 && ev.text &&
         guarded_copy(&view, ev.text, sizeof view) && view.data && view.size > 0 &&
@@ -351,6 +356,38 @@ void on_server_receive_before(gf::net::serverReceive::BeforeEvent& ev) {
         logf(KILN_LOG_INFO, "chat: GameServer at %p", static_cast<void*>(gs));
     }
 }
+
+// Kiln's one link on ChatLogAdd: at the start when players' lines or server lines work, else at the first use of hidden
+// lines.
+bool hook_add() {
+    static std::mutex mutex;
+    static bool hooked = false;
+    std::lock_guard lock(mutex);
+    if (hooked) return true;
+    auto add_sub = gf::chat::chatLogAdd::before(g_owner, &on_chat_log_add_before, 0, 0, "chat/ChatLogAdd");
+    if (!add_sub) {
+        logf(KILN_LOG_ERROR, "chat: hooking ChatLogAdd at rva 0x%llx failed (%d)",
+             static_cast<unsigned long long>(g_add_target - g_base), static_cast<int>(add_sub.status()));
+        return false;
+    }
+    add_sub.detach();
+    hooked = true;
+    return true;
+}
+
+// ---- what hidden.cpp uses ----
+bool receive_loop_call(uintptr_t ret) { return g_receive_ret && from_receive_loop(ret); }
+bool add_hidden(const KilnChatPlayer& to, const char* text, size_t len) {
+    uint8_t* sys = chat_sys();
+    if (!sys) return false;
+    bool addressed = false;
+    return add_line(sys, kiln::hidden::kLineType, to.connection, to.account, text, len, static_cast<int>(to.reader), &addressed,
+                    0, false) &&
+           addressed;
+}
+bool can_receive_lines() { return g_receive_ret != 0; }
+bool can_send_lines() { return g_can_send && g_can_players; }
+bool hosting() { return g_gs.load(std::memory_order_relaxed) != nullptr; }
 
 // ---- delivery (tick thread, Pre) ----
 void deliver(Pending& p) {
@@ -419,6 +456,7 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
                  collect_players(nullptr, 0));
         }
     }
+    khidden::on_server_step();
     std::vector<Pending> q;
     {
         std::lock_guard lock(g_queue_mutex);
@@ -441,6 +479,7 @@ void drop_world(const char* why) {
     }
     g_gs.store(nullptr);
     g_logged_ready = false;
+    khidden::on_server_world_closed();
     logf(KILN_LOG_INFO, "chat: server world closed (%s); GameServer released, %zu queued line(s) dropped", why, dropped);
 }
 
@@ -493,6 +532,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     std::lock_guard lock(g_subs_mutex);
     std::erase_if(g_subs, [&](const std::shared_ptr<Sub>& s) { return s->owner == owner && (s->live.store(false), true); });
     g_sub_count.store(static_cast<uint32_t>(g_subs.size()));
+    khidden::on_owner_retiring(owner);
 }
 
 KilnResult KILN_CALL send_tagged(KilnEntity to, KilnStr text, uint32_t tag2, uint32_t* delivered) {
@@ -772,7 +812,13 @@ const KilnChatApi kTable = {{sizeof(KilnChatApi), KILN_CHAT_VERSION},
                             &send_by,
                             &say_by,
                             &inject_by,
-                            &send_tagged_by};
+                            &send_tagged_by,
+                            &khidden::send,
+                            &khidden::send_to,
+                            &khidden::subscribe,
+                            &khidden::unsubscribe,
+                            &khidden::status,
+                            &khidden::refuse};
 
 bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK; }
 bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(name)}); }
@@ -822,16 +868,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     recv_sub.detach();
     if (receive_ok || g_can_send) {
-        auto add_sub = gf::chat::chatLogAdd::before(owner, &on_chat_log_add_before, 0, 0, "chat/ChatLogAdd");
-        if (!add_sub) {
-            logf(KILN_LOG_ERROR, "chat: hooking ChatLogAdd at rva 0x%llx failed (%d)",
-                 static_cast<unsigned long long>(add - g_base), static_cast<int>(add_sub.status()));
-            g_can_send = false;
-        } else {
-            add_sub.detach();
-            g_can_receive = receive_ok;
-        }
+        if (hook_add()) g_can_receive = receive_ok;
+        else g_can_send = false;
     }
+    khidden::start({api, owner, &receive_loop_call, &find_by, &collect_players, &add_hidden, &can_receive_lines,
+                    &can_send_lines, &hosting, &hook_add});
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);

@@ -11,8 +11,11 @@ public static unsafe partial class Chat
         /// <summary>The native table is here (the core's row).</summary>
         public const string Service = "kiln.chat";
 
+        /// <summary>A game client's side of hidden lines (<see cref="HiddenLines"/>).</summary>
+        public const string Hidden = "chat.hidden";
+
         /// <summary>The sigdb features kiln.chat serves.</summary>
-        public static readonly string[] Features = ["chat.send", "chat.receive", "chat.players"];
+        public static readonly string[] Features = ["chat.send", "chat.receive", "chat.players", Hidden];
     }
 
     internal static readonly ServiceCapRows Rows = new(Caps.Service, ReportCapabilities);

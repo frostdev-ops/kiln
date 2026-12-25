@@ -12,7 +12,7 @@ internal static class ChatConfig
     private static readonly object Lock = new();
     private static WatchedFiles.Text? _text;  // what the values below were parsed from
     private static UnknownCommandPolicy? _unknownCommands;
-    private static bool? _rich, _plainClickHints;
+    private static bool? _rich, _plainClickHints, _hiddenLines;
     private static IReadOnlyDictionary<string, ChatText>? _prefixes;
 
     public static string? FilePath
@@ -70,6 +70,20 @@ internal static class ChatConfig
         }
     }
 
+    /// <summary>The file's <c>"hiddenLines"</c>: false makes the server drop every hidden line and tell joining players'
+    /// games so; null when it doesn't say (allowed).</summary>
+    public static bool? HiddenLines
+    {
+        get
+        {
+            lock (Lock)
+            {
+                Refresh();
+                return _hiddenLines;
+            }
+        }
+    }
+
     /// <summary>The file's <c>"prefixes"</c>: mod id (or "kiln") -> the prefix of its rich lines (markup, ChatText.Parse);
     /// null when it doesn't say.</summary>
     public static IReadOnlyDictionary<string, ChatText>? Prefixes
@@ -93,7 +107,7 @@ internal static class ChatConfig
         if (ReferenceEquals(text, _text)) return;
         _text = text;
         _unknownCommands = null;
-        _rich = _plainClickHints = null;
+        _rich = _plainClickHints = _hiddenLines = null;
         _prefixes = null;
         if (text is null || !text.Exists) return;
         try
@@ -108,6 +122,8 @@ internal static class ChatConfig
             if (error is not null) Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {path}: {error}");
             else if (_unknownCommands is { } u)
                 Backend.Current.Log(0, LogLevel.Info, $"kiln.chat: {path}: unknown commands {(u == UnknownCommandPolicy.Reply ? "get Kiln's reply" : "pass through")}");
+            _hiddenLines = ParseHidden(doc.RootElement, out var hidden);
+            if (hidden is not null) Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {path}: {hidden}");
             (_rich, _plainClickHints, _prefixes) = ParseRich(doc.RootElement, out var errors);
             foreach (var msg in errors) Backend.Current.Log(0, LogLevel.Warn, $"kiln.chat: {path}: {msg}");
         }
@@ -135,6 +151,16 @@ internal static class ChatConfig
                     return null;
             }
         }
+        return null;
+    }
+
+    /// <summary>The <c>hiddenLines</c> key of a chat.json root; null (and no error) when absent.</summary>
+    internal static bool? ParseHidden(JsonElement root, out string? error)
+    {
+        error = null;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("hiddenLines", out var v)) return null;
+        if (v.ValueKind is JsonValueKind.True or JsonValueKind.False) return v.GetBoolean();
+        error = $"hiddenLines must be true or false, not {v.GetRawText()}; ignored";
         return null;
     }
 
@@ -186,7 +212,7 @@ internal static class ChatConfig
         {
             _text = null;
             _unknownCommands = null;
-            _rich = _plainClickHints = null;
+            _rich = _plainClickHints = _hiddenLines = null;
             _prefixes = null;
         }
     }

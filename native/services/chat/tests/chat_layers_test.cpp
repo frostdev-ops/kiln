@@ -25,6 +25,10 @@
 //                                           is a link of its own, so kiln.chat, that Kiln link and kiln.ui's chat log see the
 //                                           game's call
 //   chat_layers_test.exe greeneye-first     the Greeneye mod hooks before kiln.chat and kiln-emf install
+//   chat_layers_test.exe hidden-server      hidden lines on a server (hidden.cpp): what mods hear, what is passed on, parts,
+//                                           the server's own messages, a sender who leaves, the server's setting
+//   chat_layers_test.exe hidden-client      hidden lines in a game client: nothing hooked before a mod uses them, sending
+//                                           through the UI command loop with text chat off, what arrives, pacing
 #include <windows.h>
 
 #include <algorithm>
@@ -54,6 +58,7 @@
 #include "greeneye_mod.h"
 #include "services/kiln_chat.h"
 #include "services/kiln_ui.h"
+#include "../hidden_lines.h"
 
 namespace chain = kiln::hooks::chain;
 
@@ -172,6 +177,19 @@ uint8_t g_sys_storage[512];               // the "ChatMessagesSystem" the hooks 
 uint8_t* const g_sys = g_sys_storage + 64;
 uint8_t g_gs_storage[512];                // the "GameServer": +0x20 holds the chat system pointer (chat/gs.chat)
 uint8_t g_client_storage[0x110];          // the "GameClient": +0xF8 holds the chat system pointer
+// Hidden lines. The server modes' inbox keeps its newest node (chat/sys.inbox_tail) so that a line can be narrowed to one
+// reader; a client's server-line handler takes the type and the sender's handle from here.
+bool g_keep_node = false;
+uint8_t g_node[64];
+volatile uint8_t g_recv_type = 0;
+volatile uint32_t g_recv_handle = 9;
+uint8_t g_ui_app[0x40], g_ui_host[0x40], g_ui_client[0x80];  // application -> client host -> game client
+struct Dispatched {
+    uint8_t cmd[0x410];
+    uint8_t allowed;  // the game client's "text chat allowed" byte while the command was dispatched
+};
+std::vector<Dispatched> g_dispatched;
+std::atomic<int> g_loop_runs{0};
 }  // namespace
 
 extern "C" {
@@ -183,6 +201,16 @@ __declspec(noinline) ChatResult* game_chat_log_add(ChatResult* out, uint8_t* sys
         std::lock_guard lock(g_game_mutex);
         g_inbox.push_back({type, std::string(text->data, static_cast<size_t>(text->size)), sys, handle, account, tag1, tag2,
                            time ? time->time : 0, time ? time->has : -1});
+        if (g_keep_node) {
+            const auto len = static_cast<uint32_t>(text->size);
+            const uint32_t others = 1;  // reader 0 is done with it: only reader 1 is still to be sent it
+            std::memcpy(g_node + 8, &len, 4);
+            std::memcpy(g_node + 12, &handle, 4);
+            std::memcpy(g_node + 16, &account, 8);
+            std::memcpy(g_node + 24, &others, 4);
+            uint8_t* node = g_node;
+            std::memcpy(sys + 8, &node, sizeof node);
+        }
     }
     out->code = 0;
     out->value = tag1 + tag2 + (time ? static_cast<uint32_t>(time->has) : 7u);
@@ -218,7 +246,7 @@ __declspec(noinline) uintptr_t game_client_receive(uint8_t* sys, const char* tex
     ChatResult r{};
     StrView v{text, std::strlen(text)};
     OptTime t{};
-    game_chat_log_add(&r, sys, 0, &v, 0, 0, 9, 777, &t);
+    game_chat_log_add(&r, sys, g_recv_type, &v, 0, 0, g_recv_handle, 777, &t);
     return r.code + 3000;
 }
 
@@ -233,6 +261,17 @@ __declspec(noinline) uint8_t* game_client_send(uint8_t* out, uint8_t* sys, uint8
     out[0] = static_cast<uint8_t>(kind + a + b + (text ? 0 : 1));
     out[0] = 0;
     return out;
+}
+__declspec(noinline) void game_ui_loop(uint8_t* app) {
+    g_last_gc = app;
+    ++g_loop_runs;
+}
+__declspec(noinline) void game_ui_dispatch(uint8_t* client, uint8_t* cmd) {
+    std::lock_guard lock(g_game_mutex);
+    Dispatched d{};
+    std::memcpy(d.cmd, cmd, sizeof d.cmd);
+    d.allowed = client[0x30];
+    g_dispatched.push_back(d);
 }
 }
 
@@ -334,12 +373,13 @@ KilnResult KILN_CALL a_build_info(KilnBuildInfo* out) {
     return KILN_OK;
 }
 std::unique_ptr<kiln::gate::GameFunctionsCore> g_gf_core;
+int g_hidden = 0;  // 1: the hidden-server mode, 2: the hidden-client mode
 
 bool KILN_CALL a_feature(KilnStr name) {
     const std::string n(name.ptr, name.len);
     // qualified/emf.net_client: this image is one of emf.net_client's reviewed ones (sigdb client.d/emf-net.json)
     return n == "chat.receive" || n == "chat.send" || n == "emf.net_client" || n == "qualified/emf.net_client" ||
-           n == "chat.ui.log";
+           n == "chat.ui.log" || (g_hidden == 1 && n == "chat.players") || (g_hidden == 2 && n == "chat.hidden");
 }
 // The first `call rel32` to ChatLogAdd inside fn (E8 + rel32; the return address is the call + 5), 0 when none.
 uintptr_t add_call_in(const void* fn) {
@@ -361,6 +401,8 @@ KilnResult KILN_CALL a_symbol(KilnStr name, uintptr_t* out) {
     else if (n == "chat/MarkSent") v = reinterpret_cast<uintptr_t>(&game_chat_notice);
     else if (n == "emf/ClientOutboxFlush") v = reinterpret_cast<uintptr_t>(&game_client_flush);
     else if (n == "emf/ChatClientSend") v = reinterpret_cast<uintptr_t>(&game_client_send);
+    else if (n == "clientitems/UiCommandLoop") v = reinterpret_cast<uintptr_t>(&game_ui_loop);
+    else if (n == "clientitems/UiDispatch") v = reinterpret_cast<uintptr_t>(&game_ui_dispatch);
     else if (n == "chat/ReceiveAddLine") v = add_call_in(reinterpret_cast<const void*>(&game_chat_receive));  // the call
     else if (n == "chatui/ClientReceiveAddLine") {  // the return point of the client handler's call
         const uintptr_t c = add_call_in(reinterpret_cast<const void*>(&game_client_receive));
@@ -378,7 +420,14 @@ KilnResult KILN_CALL a_constant(KilnStr name, int64_t* out) {
         {"chat/node.len", 8},         {"chat/node.handle", 12},      {"chat/node.account", 16},
         {"chat/node.mask", 24},       {"chat/node.text", 28},
         // kiln-emf's client chat layout: the GameClient's chat slot (g_client_storage) and ChatResult.value's offset
-        {"emf/gc.chat", 0xF8},        {"emf/chat_add.value", offsetof(ChatResult, value)}};
+        {"emf/gc.chat", 0xF8},        {"emf/chat_add.value", offsetof(ChatResult, value)},
+        // the player records of the hidden-server mode, at g_gs_storage + 0x80, two of them
+        {"chat/gs.players", 0x80},    {"chat/gs.player_stride", 0x60}, {"chat/gs.players_size", 0xC0},
+        {"chat/player.peer", 4},      {"chat/player.permissions", 8},  {"chat/player.entity", 0x0C},
+        {"chat/player.name", 0x10},   {"chat/player.account", 0x28},   {"chat/player.state", 0x30},
+        // the game client of the hidden-client mode
+        {"chat/cmd.send_chat", 0x78}, {"chat/cmd.tail", 0x404},        {"chat/client.allowed", 0x30},
+        {"chat/client.local_handle", 0x20}, {"clientitems/app.client_host", 8}, {"clientitems/host.client", 0x10}};
     auto it = k.find(std::string(name.ptr, name.len));
     if (it == k.end()) return KILN_ERR_NOT_FOUND;
     *out = it->second;
@@ -400,8 +449,20 @@ KilnResult KILN_CALL a_subscribe_tick(KilnOwner, int32_t phase, KilnTickFn fn, v
     if (out) *out = 1;
     return KILN_OK;
 }
-KilnResult KILN_CALL a_subscribe_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle* out) {
+std::vector<KilnWorldEventFn> g_world_fns;
+KilnResult KILN_CALL a_subscribe_world(KilnOwner, KilnWorldEventFn fn, void*, KilnHandle* out) {
+    g_world_fns.push_back(fn);
     if (out) *out = 2;
+    return KILN_OK;
+}
+// The hidden-client mode's world: one client world, stepped on this thread.
+uintptr_t g_client_world = 1;
+KilnTickFn g_post = nullptr;
+uintptr_t KILN_CALL a_world(uint32_t kind) { return kind == KILN_WORLD_CLIENT ? g_client_world : 0; }
+bool KILN_CALL a_on_world_thread(uint32_t) { return true; }
+KilnResult KILN_CALL a_subscribe_world_tick(KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void*, KilnHandle* out) {
+    if (kind == KILN_WORLD_CLIENT && phase == KILN_TICK_POST) g_post = fn;
+    if (out) *out = 4;
     return KILN_OK;
 }
 bool KILN_CALL a_on_tick_thread() { return true; }
@@ -587,6 +648,308 @@ std::string order_labels() {
     }
     return s;
 }
+
+// ---- hidden lines ----
+KilnStr ks(const char* p) { return KilnStr{p, std::strlen(p)}; }
+KilnStr ks(const std::string& s) { return KilnStr{s.data(), s.size()}; }
+struct Heard {
+    std::string data;
+    uint32_t from, connection;
+    KilnEntity entity;
+    uint64_t account;
+};
+void KILN_CALL hear(const KilnChatHidden* m, void* user) {
+    static_cast<std::vector<Heard>*>(user)->push_back(
+        {std::string(m->data.ptr, m->data.len), m->from, m->connection, m->entity, m->account});
+}
+int g_faults = 0;
+void KILN_CALL hear_and_fault(const KilnChatHidden*, void*) {
+    ++g_faults;
+    RaiseException(0xE0000001, 0, 0, nullptr);
+}
+std::string long_text() {
+    std::string s;
+    for (int i = 0; i < 3000; ++i) s.push_back(static_cast<char>('a' + i % 26));
+    return s;
+}
+KilnChatHiddenStatus hidden_status(const KilnChatApi* chat) {
+    KilnChatHiddenStatus s{};
+    s.size = sizeof s;
+    check(chat->hidden_status(&s) == KILN_OK, "hidden_status answers");
+    return s;
+}
+Line newest() {
+    std::lock_guard lock(g_game_mutex);
+    return g_inbox.empty() ? Line{} : g_inbox.back();
+}
+int finish() {
+    std::printf("%d passed, %d failed\n", g_pass, g_fail);
+    std::puts(g_fail ? "FAILED" : "all passed");
+    std::fflush(stdout);
+    return g_fail ? 1 : 0;
+}
+
+void set_player(uint32_t index, uint32_t handle, uint32_t entity, uint64_t account, uint32_t reader, const char* name) {
+    uint8_t* r = g_gs_storage + 0x80 + index * 0x60;
+    std::memset(r, 0, 0x60);
+    const auto length = static_cast<uint64_t>(std::strlen(name));
+    std::memcpy(r, &handle, 4);
+    std::memcpy(r + 4, &reader, 4);
+    std::memcpy(r + 0x0C, &entity, 4);
+    std::memcpy(r + 0x10, &name, sizeof name);
+    std::memcpy(r + 0x18, &length, 8);
+    std::memcpy(r + 0x28, &account, 8);
+    r[0x30] = 1;
+}
+
+int hidden_server(const KilnChatApi* chat) {
+    set_player(1, 0x41, 7, 4242, 1, "Ann");
+    auto typed = [](const std::string& line) { game_chat_receive(g_gs_storage, reinterpret_cast<uintptr_t>(line.c_str()), 255, 0x41); };
+    auto step = [] { g_pre(nullptr, nullptr); };
+
+    // nobody listens: the game's own handling
+    size_t n = inbox_size();
+    typed("kt early");
+    step();
+    check(inbox_size() == n + 1 && newest().type == 255 && newest().text == "kt early",
+          "with no mod listening a hidden line is added at once, as it came");
+    check(hidden_status(chat).server == KILN_CHAT_HIDDEN_WORKS, "a hosting server says hidden lines work");
+
+    // two mods on one channel
+    static std::vector<Heard> a, b, kept;
+    KilnHandle ha = 0, hb = 0, hf = 0, hk = 0;
+    check(chat->hidden_subscribe(5, KILN_SIDE_SERVER, 0, ks("kt"), &hear, &a, &ha) == KILN_OK &&
+              chat->hidden_subscribe(6, KILN_SIDE_SERVER, 0, ks("kt"), &hear, &b, &hb) == KILN_OK,
+          "two mods listen on one channel");
+    check(chat->hidden_subscribe(5, KILN_SIDE_SERVER, 0, ks("two words"), &hear, &a, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "a channel has no space");
+    n = inbox_size();
+    typed("kt hello");
+    check(inbox_size() == n + 1, "without KEEP the line is passed on as the game would");
+    step();
+    check(a.size() == 1 && b.size() == 1 && a[0].data == "hello" && a[0].from == KILN_CHAT_HIDDEN_FROM_PLAYER &&
+              a[0].connection == 0x41 && a[0].entity == 7 && a[0].account == 4242,
+          "both mods get the message with its sender: connection, entity, account");
+    n = inbox_size();
+    typed("zz something");
+    step();
+    check(inbox_size() == n + 1 && a.size() == 1, "another channel's line passes and reaches no one here");
+
+    // a long message, a part missing
+    const std::string big = long_text();
+    const auto lines = kiln::hidden::encode("kt", big, 7);
+    check(lines.size() > 2, "a long message takes several lines", std::to_string(lines.size()));
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (i != 1) typed(lines[i]);
+    step();
+    check(a.size() == 1, "a message with a part missing is not handed out");
+    typed(lines[1]);
+    step();
+    check(a.size() == 2 && a[1].data == big && b.size() == 2, "the last part completes it, whole, for both");
+
+    // KEEP
+    check(chat->hidden_subscribe(8, KILN_SIDE_SERVER, KILN_CHAT_HIDDEN_KEEP, ks("mine"), &hear, &kept, &hk) == KILN_OK,
+          "a mod keeps its channel");
+    n = inbox_size();
+    typed("mine only for the server");
+    step();
+    check(inbox_size() == n && kept.size() == 1 && kept[0].data == "only for the server",
+          "a kept channel's line is not passed on to any player");
+
+    // a handler that faults
+    check(chat->hidden_unsubscribe(hb) == KILN_OK &&
+              chat->hidden_subscribe(9, KILN_SIDE_SERVER, 0, ks("kt"), &hear_and_fault, nullptr, &hf) == KILN_OK &&
+              chat->hidden_subscribe(6, KILN_SIDE_SERVER, 0, ks("kt"), &hear, &b, &hb) == KILN_OK,
+          "a faulting mod is put between the two");
+    typed("kt again");
+    step();
+    typed("kt and again");
+    step();
+    check(g_faults == 1 && a.size() == 4 && b.size() == 4,
+          "a handler that faults is removed after its first fault; the others hear both lines",
+          "faults " + std::to_string(g_faults) + ", a " + std::to_string(a.size()) + ", b " + std::to_string(b.size()));
+
+    // a revoked owner
+    check(g_retiring != nullptr, "kiln.chat observes owner retirement");
+    g_retiring(6, nullptr);
+    typed("kt after the unload");
+    step();
+    check(a.size() == 5 && b.size() == 4, "an unloaded mod hears nothing more");
+    check(chat->hidden_subscribe(6, KILN_SIDE_SERVER, 0, ks("kt"), &hear, &b, &hb) == KILN_ERR_REVOKED,
+          "and cannot listen again");
+
+    // the server's own message, to one player
+    n = inbox_size();
+    check(chat->hidden_send_to(5, 999, ks("kt"), ks("pong")) == KILN_ERR_NOT_FOUND, "no such player");
+    check(chat->hidden_send_to(5, 7, ks("kt"), ks("pong")) == KILN_OK, "the server answers a player");
+    step();
+    check(inbox_size() == n + 1 && newest().type == 255 && newest().text == "kt pong" && newest().handle == 0x41 &&
+              newest().account == 4242,
+          "added as a hidden line in the reader's own name",
+          "'" + newest().text + "' type " + std::to_string(newest().type));
+    check(hidden_status(chat).sent == 1, "one line counted as sent");
+
+    // a sender who leaves half way
+    const size_t heard = a.size();
+    const uint64_t dropped = hidden_status(chat).dropped;
+    const auto half = kiln::hidden::encode("kt", big, 9);
+    typed(half[0]);
+    step();
+    std::memset(g_gs_storage + 0x80 + 0x60, 0, 0x60);  // the player is gone
+    Sleep(1100);
+    step();
+    check(hidden_status(chat).dropped > dropped, "a sender who leaves takes its half message along");
+    set_player(1, 0x41, 7, 4242, 1, "Ann");
+    for (size_t i = 1; i < half.size(); ++i) typed(half[i]);
+    step();
+    check(a.size() == heard, "the other parts alone make nothing");
+
+    // the server's setting
+    check(chat->hidden_refuse(KILN_SIDE_SERVER, 1) == KILN_OK, "the server refuses hidden lines");
+    n = inbox_size();
+    typed("kt not now");
+    step();
+    check(inbox_size() == n && a.size() == heard, "players' hidden lines are dropped: not passed on, not heard");
+    check(chat->hidden_send_to(5, 7, ks("kt"), ks("no")) == KILN_ERR_UNAVAILABLE &&
+              hidden_status(chat).server == KILN_CHAT_HIDDEN_REFUSED,
+          "the server sends none itself and says why");
+    game_chat_notice(g_sys, "Bob joined.", 4);
+    check(inbox_size() == n + 1, "ordinary lines are not touched");
+    check(chat->hidden_refuse(KILN_SIDE_SERVER, 0) == KILN_OK, "allowed again");
+    typed("kt back");
+    step();
+    check(a.size() == heard + 1 && a.back().data == "back", "and heard again");
+
+    check(count_log("E chat: ", "hidden-line subscriber faulted") == 1, "the faulting mod is named in kiln.log once");
+    return finish();
+}
+
+int hidden_client(const KilnChatApi* chat) {
+    uint8_t* host = g_ui_host;
+    uint8_t* client = g_ui_client;
+    const uint32_t own = 9;
+    std::memcpy(g_ui_app + 8, &host, sizeof host);
+    std::memcpy(g_ui_host + 0x10, &client, sizeof client);
+    std::memcpy(g_ui_client + 0x20, &own, sizeof own);
+    g_ui_client[0x30] = 0;  // the server has text chat off
+    const auto loop = reinterpret_cast<uintptr_t>(&game_ui_loop);
+    static std::vector<Heard> a, b;
+
+    auto arrives = [](const std::string& line, uint32_t from, uint8_t type = 255) {
+        g_recv_type = type;
+        g_recv_handle = from;
+        game_client_receive(g_sys, line.c_str());
+    };
+    auto step = [] {
+        if (g_post) g_post(nullptr, nullptr);
+    };
+    auto taken = [] {
+        std::lock_guard lock(g_game_mutex);
+        std::vector<Dispatched> d;
+        d.swap(g_dispatched);
+        return d;
+    };
+    auto text_of = [](const Dispatched& d) {
+        uint16_t length = 0;
+        std::memcpy(&length, d.cmd + 0x402, sizeof length);
+        return std::string(reinterpret_cast<const char*>(d.cmd + 2), std::min<size_t>(length, 0x400));
+    };
+
+    // nothing uses hidden lines yet
+    check(chain::chain_of(loop).empty() && g_post == nullptr, "no mod uses hidden lines: nothing of theirs is hooked");
+    size_t n = inbox_size();
+    arrives("kt early", 7);
+    check(inbox_size() == n + 1, "and a hidden line reaches the game's chat as it came");
+    check(chat_log_texts().empty(), "kiln.ui's chat log keeps no hidden line");
+    check(hidden_status(chat).client == KILN_CHAT_HIDDEN_WORKS, "in a world, hidden lines work");
+
+    // the first use
+    KilnHandle ha = 0, hb = 0;
+    check(chat->hidden_subscribe(5, KILN_SIDE_CLIENT, 0, ks("kt"), &hear, &a, &ha) == KILN_OK, "a mod listens");
+    check(!chain::chain_of(loop).empty() && g_post != nullptr, "the first use follows the UI command loop and the world's step");
+
+    // sending, with text chat off
+    check(chat->hidden_send(5, ks("kt"), ks("hello")) == KILN_OK, "the mod sends");
+    game_ui_loop(g_ui_app);
+    auto d = taken();
+    check(d.size() == 1 && d[0].cmd[0] == 0x78 && d[0].cmd[1] == 255 && text_of(d[0]) == "kt hello",
+          "one chat command with line type 255 goes to the game's dispatcher",
+          d.empty() ? "none" : "'" + text_of(d[0]) + "'");
+    check(!d.empty() && d[0].allowed == 1 && g_ui_client[0x30] == 0,
+          "text chat off: allowed for this one command and put back");
+    check(chat->hidden_send(5, ks("two words"), ks("x")) == KILN_ERR_INVALID_ARGUMENT, "a channel has no space");
+
+    // what comes back
+    n = inbox_size();
+    arrives("kt hello", own);
+    arrives("kt pong", own);
+    arrives("kt hi", 7);
+    check(inbox_size() == n, "with a mod using hidden lines none of them reaches the chat");
+    step();
+    check(a.size() == 3 && a[0].data == "hello" && a[0].from == KILN_CHAT_HIDDEN_FROM_ECHO && a[1].data == "pong" &&
+              a[1].from == KILN_CHAT_HIDDEN_FROM_SERVER && a[2].data == "hi" && a[2].from == KILN_CHAT_HIDDEN_FROM_PLAYER &&
+              a[2].connection == 7,
+          "own echo, the server's answer and another player are told apart", std::to_string(a.size()));
+    n = inbox_size();
+    arrives("kt typed by a player", 7, 0);
+    step();
+    check(inbox_size() == n + 1 && a.size() == 3, "an ordinary line that looks like one is shown as the game shows it");
+
+    // two mods on one channel
+    check(chat->hidden_subscribe(6, KILN_SIDE_CLIENT, 0, ks("kt"), &hear, &b, &hb) == KILN_OK, "a second mod listens");
+    arrives("kt both", 7);
+    step();
+    check(a.size() == 4 && b.size() == 1 && b[0].data == "both", "both mods get it");
+
+    // a long message: split, paced, put together
+    const std::string big = long_text();
+    check(chat->hidden_send(5, ks("kt"), ks(big)) == KILN_OK, "the mod sends a long message");
+    std::vector<std::string> sent;
+    const ULONGLONG start = GetTickCount64();
+    while (GetTickCount64() - start < 10000) {
+        game_ui_loop(g_ui_app);
+        for (const Dispatched& x : taken()) sent.push_back(text_of(x));
+        if (!hidden_status(chat).waiting) break;
+        Sleep(50);
+    }
+    const ULONGLONG took = GetTickCount64() - start;
+    check(sent.size() > 8 && took >= 1000, "several lines leave a few a second, not all at once",
+          std::to_string(sent.size()) + " lines in " + std::to_string(took) + " ms");
+    for (const std::string& line : sent) arrives(line, 7);
+    step();
+    check(a.size() == 5 && a.back().data == big && a.back().from == KILN_CHAT_HIDDEN_FROM_PLAYER,
+          "another game puts them together into the one message");
+
+    // refused by the server
+    check(chat->hidden_refuse(KILN_SIDE_CLIENT, 1) == KILN_OK &&
+              chat->hidden_send(5, ks("kt"), ks("x")) == KILN_ERR_UNAVAILABLE &&
+              hidden_status(chat).client == KILN_CHAT_HIDDEN_REFUSED,
+          "a server that refuses hidden lines: nothing is sent, and the mod can read why");
+    check(chat->hidden_refuse(KILN_SIDE_CLIENT, 0) == KILN_OK, "another server takes them");
+
+    // leaving the world drops what waits
+    check(chat->hidden_send(5, ks("kt"), ks("too late")) == KILN_OK, "a line waits");
+    KilnWorldEvent stopping{};
+    stopping.kind = KILN_WORLD_CLIENT;
+    stopping.event = KILN_WORLD_STOPPING;
+    for (KilnWorldEventFn fn : g_world_fns) fn(&stopping, nullptr);
+    game_ui_loop(g_ui_app);
+    check(taken().empty() && hidden_status(chat).waiting == 0, "nothing of the old world is sent in the next");
+    g_client_world = 0;
+    check(chat->hidden_send(5, ks("kt"), ks("x")) == KILN_ERR_UNAVAILABLE &&
+              hidden_status(chat).client == KILN_CHAT_HIDDEN_NOT_IN_GAME,
+          "in no world, nothing is sent");
+    g_client_world = 1;
+
+    // a revoked owner
+    check(g_retiring != nullptr, "kiln.chat observes owner retirement");
+    g_retiring(6, nullptr);
+    arrives("kt last", 7);
+    step();
+    check(a.size() == 6 && b.size() == 2, "an unloaded mod hears nothing more",
+          "a " + std::to_string(a.size()) + ", b " + std::to_string(b.size()));
+    return finish();
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -678,6 +1041,13 @@ int main(int argc, char** argv) {
         g_gf_core = std::make_unique<kiln::gate::GameFunctionsCore>(gf_env);
         kiln::gate::functions::bind(g_gf_core->table());
     }
+    g_hidden = mode == "hidden-server" ? 1 : mode == "hidden-client" ? 2 : 0;
+    g_keep_node = g_hidden == 1;
+    if (g_hidden == 2) {
+        g_api.world = &a_world;
+        g_api.on_world_thread = &a_on_world_thread;
+        g_api.subscribe_world_tick = &a_subscribe_world_tick;
+    }
     kemf::g_api = &g_api;
     kemf::g_owner = 2;
     kui::g_api = &g_api;
@@ -732,6 +1102,11 @@ int main(int argc, char** argv) {
         install_emf();
     }
     check(kui::chat_log_install(), "kiln.ui's chat log links ChatLogAdd (the last link, as in the game)");
+    if (g_hidden) {
+        const auto* api = static_cast<const KilnChatApi*>(g_chat_table);
+        if (!api || !g_pre) return std::puts("FAIL kiln.chat did not start"), 1;
+        return g_hidden == 1 ? hidden_server(api) : hidden_client(api);
+    }
     if (mode == "front-last") install_front();
     if (mode == "greeneye") install_greeneye();
     const bool front = mode == "front" || mode == "front-last" || greeneye;
