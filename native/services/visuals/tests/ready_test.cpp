@@ -301,6 +301,10 @@ void fake_world() {
     g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void*, uint32_t, uint32_t*) -> KilnResult {
         return KILN_ERR_NOT_FOUND;
     };
+    g_world.register_program_world = [](KilnOwner, uint32_t, const KilnProgramDesc*, KilnHandle*) -> KilnResult {
+        return KILN_ERR_UNAVAILABLE;
+    };
+    g_world.unbind_program_world = [](KilnHandle) -> KilnResult { return KILN_OK; };
     fake_wraps();
 }
 // kiln-world's own on_ready (ecs_prod_ready): the bits first, then the row, on the boot thread.
