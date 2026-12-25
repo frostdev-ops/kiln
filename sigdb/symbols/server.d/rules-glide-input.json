@@ -4,7 +4,7 @@
   "comment": "PlayerRules.GlideSteer's TurnFactor and DiveOnHeldForward (glide_input.cpp; docs/re/rules.md 7.7): one place in actor_rotation and one in player_control_locomotion, statically matched in the server build 27410843 and the client build 27410447. Greeneye0's Air Time does both in its own way (MIT, Copyright (c) 2026 Greeneye0).",
   "symbols": {
     "rules/GlideTurnStep": {
-      "comment": "actor_rotation's glider branch, right after the yaw step is held to yawAngleSpeed x dt: xmm7 = this step's yaw change in radians (the next instructions add the old yaw, xmm15). rbp = the frame of rules/GlideSteer. Server 0x827de, client 0x271c6e",
+      "comment": "actor_rotation's glider branch, right after the yaw step is held to yawAngleSpeed x dt: xmm7 = this step's yaw change in radians (the next instructions add the old yaw, xmm15). rbp = the frame of rules/GlideSteer. rules/GlideSteer's pattern starts at this very instruction; its hook sits 83 bytes further on. Server 0x827de, client 0x271c6e",
       "find": [
         { "scope": { "symbol": "rules/GlideSteerInput", "size": 1024 }, "pattern": "F3 0F 10 97 ?? ?? 00 00 F3 41 0F 5C F6 F3 0F 59 D4 F3 41 0F 58 FF" }
       ]
