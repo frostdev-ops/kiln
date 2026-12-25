@@ -242,8 +242,8 @@ public static class GameUserSettings
             {
                 IReadOnlyList<KeyChord>? keys = KeysOf(Entry(keyboard, names)) ?? DefaultKeys(action)?.Select(vk => new KeyChord(vk, KeyMods.None)).ToArray();
                 // Preset A has Interact on Y, Preset B on X; what else a preset binds is not in the file
-                PadButtons? buttons = PadOf(Entry(pad, names))
-                    ?? (action == GameAction.Interact ? basis == "PresetB" ? PadButtons.X : PadButtons.Y : null);
+                var buttons = PadOf(Entry(pad, names));
+                if (buttons == null && action == GameAction.Interact) buttons = basis == "PresetB" ? PadButtons.X : PadButtons.Y;
                 bindings[action] = new GameBinding(action, keys, buttons);
                 key.Append(keys == null ? "?" : string.Join(',', keys.Select(k => k.VirtualKey))).Append('/')
                     .Append(buttons is { } b ? ((uint)b).ToString(CultureInfo.InvariantCulture) : "?").Append(';');
