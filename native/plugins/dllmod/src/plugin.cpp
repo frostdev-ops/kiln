@@ -507,6 +507,11 @@ void KILN_CALL on_ready(void*) {
         else H.mod_log(level, mod, text);
     };
     g_session.settings = &settings_for;
+    g_session.mark_start = [](const std::string& id, const std::string& name, const fs::path& dll, bool* skip) {
+        auto mark = std::make_shared<kcompat::StartGuard>(H, kKind, id, name, std::vector<fs::path>{dll});
+        *skip = mark->skip();
+        return std::shared_ptr<void>(std::move(mark));
+    };
 
     // find
     const kcompat::EnginePlan plan = kcompat::plan_engine(H, kKind);
@@ -584,8 +589,21 @@ void KILN_CALL on_ready(void*) {
         return;
     }
 
+    // the crash guard: a mod whose last start never returned says so now; the world start below stays refused for it
+    bool held = false;
+    for (auto& m : g_session.mods) {
+        if (m.status != "waiting") continue;
+        bool skip = false;
+        g_session.mark_start(m.id, m.name.empty() ? m.id : m.name, m.dll, &skip);  // the returned mark ends at once
+        if (!skip) continue;
+        m.status = "skipped";
+        m.reason = kcompat::kCrashSkippedReason;
+        m.crash_skipped = true;
+        held = true;
+        H.mod_log(KILN_LOG_WARN, m.id, m.reason + "; a world start is refused until it may start or is switched off");
+    }
     // 3. nothing to run: nothing is hooked
-    if (!any) {
+    if (!any && !held) {
         set_status("idle", "");
         write_status();
         return;
