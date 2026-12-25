@@ -440,6 +440,26 @@ Every Enshrouded update changes the server program. Kiln checks the build at eve
 - **Server build 27054986: keep it at 15 players.** A 16th player joining once a base exists can crash the server. This
   is the game's issue, not Kiln's.
 
+### A mod that was starting when the server stopped (since 1.0)
+
+Before a mod starts, Kiln writes down which one, and takes the note away when the start returns. If the server stops in
+between, the next start leaves that mod out, and `kiln.log` says so:
+
+```
+crash guard: Night Raids (greeneye): skipped, the game may have crashed while it was starting (<time>). It is tried again when its file changes; ...
+```
+
+It says "may have" because a power cut or a killed process during a start leaves the same note. To start the mod again, do
+one of these:
+
+- replace its files (an update does this);
+- delete `kiln/state/start-guard/server/skipped.json`, or only that mod's entry in it, then restart the server;
+- in the launcher, open the server's Overview and press **Try again**.
+
+`kiln/state/native.json` names the skipped mods too, under `startSkipped`. Each server folder has its own list, so two
+servers on one machine never read each other's, and a player's client on the same PC has a list of its own. A world that
+opens without a skipped mod is a world that misses a mod (below).
+
 ### A start that misses one mod (since 1.0)
 
 Placed things of a mod that is missing at a start are kept as plain ones of the game where Kiln can hold them still (chests,
