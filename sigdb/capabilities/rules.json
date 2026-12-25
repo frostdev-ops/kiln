@@ -1741,6 +1741,60 @@
       ],
       "note": "Installed lazily on the tick thread while a rule set carries UpdraftsPerFlight and taken out again when none does (updraft.cpp tick()). The sequence's number is read from kiln.gamedata."
     },
+    "rules.landing_roll": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.rules",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.rules"
+        ],
+        "symbols": [
+          "abilities/TriggerSequence"
+        ],
+        "literals": [
+          "native/services/rules/roll.cpp:43 the store of the trigger (7 bytes) and the call (5): the hook goes on 12 bytes later",
+          "native/services/rules/roll.cpp:44 abilities/TriggerSequence's result, 24 bytes"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/LandingRoll",
+          "mode": "steer",
+          "at": "native/services/rules/roll.cpp:122"
+        },
+        {
+          "symbol": "rules/LandingRollOther",
+          "mode": "steer",
+          "at": "native/services/rules/roll.cpp:122"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the call that starts the roll is stepped over and its 24-byte answer left empty",
+          "via": [
+            "rules/LandingRoll",
+            "rules/LandingRollOther"
+          ],
+          "at": "native/services/rules/roll.cpp:61-63"
+        }
+      ],
+      "api": [
+        "PlayerRules.NoLandingRoll"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/rules-roll.json:1",
+        "native/services/rules/roll.cpp:6-14",
+        "native/services/rules/roll.cpp:53-68",
+        "native/services/rules/roll.cpp:88-133"
+      ],
+      "note": "Installed lazily on the tick thread while a rule set carries NoLandingRoll and taken out again when none does (roll.cpp tick())."
+    },
     "rules.noclip": {
       "kind": "sigdb-feature",
       "sides": [
