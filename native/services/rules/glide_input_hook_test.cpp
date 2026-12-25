@@ -80,6 +80,7 @@ float turn(uint32_t entity, float step, bool player = true) {
 struct Character {
     uint32_t entity = 3;
     alignas(16) uint8_t motion[0x200]{};
+    uint8_t after_hook = 0;  // the byte as the hook left it, before the program's own test
     // one step with the stick's forward axis at `z`: the axis the program hands on
     float step(bool gliding, float z, uintptr_t high_bits = 0) {
         alignas(16) uint8_t frame[0x200]{};
@@ -91,6 +92,7 @@ struct Character {
         r.r13 = reinterpret_cast<uintptr_t>(&entity);
         r.rax = high_bits | (gliding ? 1u : 0u);
         kiln_rules_glide_input::kBody[kiln_rules_glide_input::kDive](r);
+        after_hook = motion[kReady];
         // the game: not gliding clears the byte; a stick at or under half sets it; until then forward is capped at 0
         if (!gliding) {
             motion[kReady] = 0;
@@ -221,7 +223,8 @@ int main() {
         check(flight(other) == a, "a player without the switch: the game's");
         Character high;
         high.entity = 5;
-        check(high.step(false, 1.0f, 0xABCDEF00u) == 1.0f && high.motion[kReady] == 0, "only al answers 'gliding'");
+        high.step(false, 1.0f, 0xABCDEF00u);
+        check(high.after_hook == 0, "only al answers 'gliding': nothing is written for one that is not");
     }
 
     // ---- the server world and a joined player's game: the same input, the same path ----
