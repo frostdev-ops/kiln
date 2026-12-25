@@ -1,4 +1,5 @@
 {
+  "format": 1,
   "side": "client",
   "comment": "kiln.bases.client (kiln-items, 1.0): the bases a game client knows, on the client's input object (the object at clientitems/client.input). Patterns of GreeneyeDS's Find and Quick Deposit (MIT, Copyright (c) 2026 Greeneye0): the object's displacement to the base registry, to the permissions the registry points back at, and to the player's position. Read only, nothing is hooked here.",
   "symbols": {
