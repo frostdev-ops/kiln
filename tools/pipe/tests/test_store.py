@@ -266,7 +266,7 @@ class TheJournal(MadeUp):
         with open(path, "ab") as f:
             f.write(b'{"schema":1,"t":"2026-')
         j = formats.Journal(path)
-        j.write("done", verdict="PASS", exit=0, wall_s=1.0)
+        j.write("done", verdict="PASS", exit=0, wall_s=1.0, message="")
         j.close()
         self.assertEqual(["end", "done"], [e["ev"] for e in formats.Journal.read(path)])
 
@@ -274,12 +274,12 @@ class TheJournal(MadeUp):
         j, write = formats.Journal(f"{self.home}/journal.jsonl"), os.write
 
         def part(fd, data):
-            if len(data) <= 20:
+            if len(data) <= 40:   # well before the end of the line, however long it is
                 raise OSError(errno.ENOSPC, "No space left on device")
             return write(fd, data[:20])
         with mock.patch.object(formats.os, "write", part), self.assertRaises(OSError):
-            j.write("done", verdict="FAIL", exit=1, wall_s=1.0)
-        j.write("done", verdict="PASS", exit=0, wall_s=1.0)
+            j.write("done", verdict="FAIL", exit=1, wall_s=1.0, message="")
+        j.write("done", verdict="PASS", exit=0, wall_s=1.0, message="")
         j.close()
         self.assertEqual(["PASS"], [e["verdict"] for e in formats.Journal.read(j.path)])
 
