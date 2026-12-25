@@ -24,7 +24,7 @@
 
 namespace kiln::hidden {
 
-inline constexpr uint8_t kLineType = 255;    // the chat line type the game never draws (it uses 0 to 4)
+inline constexpr uint8_t kLineType = 255;    // a chat line type the game never draws (it uses 0 to 5)
 inline constexpr size_t kPlainLine = 1024;   // the game's chat length: the longest line written or read
 inline constexpr size_t kFrameLine = 240;    // the longest frame Kiln writes (Greeneye's Town Portals sends this much)
 inline constexpr size_t kMaxChannel = 32;
