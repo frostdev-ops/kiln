@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # kiln.chat, kiln-emf's client hooks and kiln.ui's chat log layered on one function (ChatLogAdd) in the real kiln.hooks v2
-# registry engine, under plain Wine, no game (chat_layers_test.cpp). Eight processes: kiln.chat first, kiln-emf first, an
+# registry engine, under plain Wine, no game (chat_layers_test.cpp). Ten processes: kiln.chat first, kiln-emf first, an
 # EMF mod's hook in front of both (added first or last), another module's detour over the entry that calls its trampoline
-# (foreign), with and without unwind data, and a Greeneye mod's hook (hot.cpp) after or before them. Exit code 0 = every
-# check passed.
+# (foreign), with and without unwind data, a Greeneye mod's hook (hot.cpp) after or before them, and hidden lines on a
+# server and in a game client (hidden.cpp). Exit code 0 = every check passed.
 #   KILN_OUT=<build dir> native/services/chat/tests/run.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +17,7 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 rc=0
-for mode in chat-first emf-first front front-last foreign foreign-bare greeneye greeneye-first; do
+for mode in chat-first emf-first front front-last foreign foreign-bare greeneye greeneye-first hidden-server hidden-client; do
   echo "== chat-layers-test ($mode)"
   wine "$exe" "$mode" || rc=1
 done
