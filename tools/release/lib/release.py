@@ -574,8 +574,14 @@ def extract(kind, path, dest):
                 raise ValueError("unrecognized RPM payload; expected compressed cpio")
             sub = os.path.join(dest, f"payload-{level}")
             os.mkdir(sub)
-            subprocess.run(["7z", "x", "-y", f"-o{sub}", "--", payload], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            if head.startswith(b"\x28\xb5\x2f\xfd"):   # 7z reads zstd since 24.01 only
+                if not shutil.which("zstd"):
+                    raise ValueError("this rpm is packed with zstd: the program zstd is needed to open it")
+                with open(os.path.join(sub, "payload"), "wb") as f:
+                    subprocess.run(["zstd", "-q", "-d", "-c", "--", payload], check=True, stdout=f, stderr=subprocess.PIPE)
+            else:
+                subprocess.run(["7z", "x", "-y", f"-o{sub}", "--", payload], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             os.remove(payload)
             if cpio:
                 break

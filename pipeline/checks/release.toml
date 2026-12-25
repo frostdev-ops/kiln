@@ -162,7 +162,7 @@ why     = "the direct builds still hold their self-update (feeds, updater key, p
 [check.check-rpm]
 run     = "pipeline/run/check-rpm.sh"
 src     = ["tools/release/lib/release.py", "release:linux/*.rpm"]
-needs   = ["7z"]
+needs   = ["7z", "zstd"]
 tier    = "release"
 class   = "release"
 ram_gb  = 2

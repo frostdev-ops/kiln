@@ -65,8 +65,7 @@ def rpm_fixture(data, compressor="gzip"):
     if compressor == "gzip":
         payload = gzip.compress(body, mtime=0)
     else:
-        import compression.zstd
-        payload = compression.zstd.compress(body)
+        payload = subprocess.run(["zstd", "-q", "-c"], input=body, stdout=subprocess.PIPE, check=True).stdout
     return lead + header([], b"") + header(entries, store) + payload
 
 
@@ -389,13 +388,18 @@ class LinuxReleaseTests(unittest.TestCase):
     def test_rpm_compressed_payload_is_actually_checked(self):
         for compression in ("gzip", "zstd"):
             with self.subTest(compression=compression):
-                if compression == "zstd" and sys.version_info < (3, 14):
-                    self.skipTest("Python 3.14 packs zstd")
+                if compression == "zstd" and not shutil.which("zstd"):
+                    self.skipTest("no zstd here")
                 p = self.dir / f"probe-{compression}.rpm"
                 p.write_bytes(rpm_fixture(self.elf().read_bytes(), compression))
                 s = self.scan(p)
                 self.assertEqual(s.elfs, 1, s.problems)
                 self.assertTrue(any("GLIBC_2.99" in p for p in s.problems), s.problems)
+                which = shutil.which
+                with patch.object(release.shutil, "which", lambda x: None if x == "zstd" else which(x)):
+                    s = self.scan(p)
+                # a newer 7z has unpacked it by itself; an older one cannot, and then the message names what is missing
+                self.assertTrue(s.elfs == 1 or compression == "zstd" and any("the program zstd is needed" in p for p in s.problems), s.problems)
 
     def test_empty_linux_package_cannot_pass(self):
         p = self.elf("empty.AppImage")
