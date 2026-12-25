@@ -7,6 +7,9 @@ namespace Kiln;
 
 internal interface IBoneSink
 {
+    /// <summary>The bone sets of the loaded mods, after a commit of blocks: replaces the last list.</summary>
+    void Sets(IReadOnlyList<BoneSetFile> sets);
+
     /// <summary>The clips of the loaded mods, after a commit of blocks: replaces the last list.</summary>
     void Clips(IReadOnlyList<BoneClipFile> clips);
 
@@ -19,6 +22,9 @@ internal interface IBoneSink
     /// <summary>Where a bone was drawn last. False: it isn't drawn.</summary>
     bool Drawn(uint entity, uint set, uint joint, out BoneDrawnRow bone);
 }
+
+/// <summary>A cooked bone set (.kbones). <paramref name="Set"/>: the FNV-1a 32 number of "mod:set" (UTF-8), never 0.</summary>
+internal readonly record struct BoneSetFile(uint Set, string Path);
 
 /// <summary>A cooked clip. <paramref name="Clip"/>: the FNV-1a 32 number of "mod:clip" (UTF-8). <paramref name="Set"/>: its bone
 /// set's number, 0 when it moves the player's bones only.</summary>
