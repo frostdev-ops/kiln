@@ -103,7 +103,8 @@ Both tables take the same fields. An unknown field, table or option ends the com
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
-`[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`.
+`[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
+(a target may also stand in `pipeline/checks/*.toml`, beside its steps).
 
 ### What a step sees
 
@@ -367,7 +368,7 @@ a second time. `pipe accept STEP --release VERSION --reason "…"` writes one fo
 
 **In a step's script**, `publish-lib.sh` gives the release (`$V $API $BUILD $TOP $CHANNELS …`), the private values (`$P_host_root` for `host.root`) and `need host.root`, which ends
 the step with a clear text when the private file has no such value. A script defines `look` and `act` and ends with `effect "$@"`; a step from before "go" ends with `prepare "$@"`
-and only looks while a go runs. A new step also needs its line in a target of `steps.toml`; a test says so.
+and only looks while a go runs. A new step also needs its line in a target of `pipeline/checks/publish.toml`; a test says so.
 
 The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, files, inputs}`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest verdict class image env began wall_s built reused_from accepted`, each row of `files` and `inputs.NAME`

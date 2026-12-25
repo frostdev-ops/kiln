@@ -1,7 +1,19 @@
-# The checks on a finished release folder: pipe run release-checks --input release=FOLDER (the target is in ../steps.toml).
+# The checks on a finished release folder: pipe run release-checks --input release=FOLDER.
 # Each one is a function of tools/release/checks.sh, moved: `why` is the text of its PASS/FAIL line there. Several steps with the same `why`
 # are parts of one check and make one line together.
 schema = 1
+
+[target.release-checks]
+why   = "what a finished release folder must pass: pipe run release-checks --input release=FOLDER"
+# in the order of their lines; the first ones are in steps.toml
+steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
+         "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
+         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
+         "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
+         "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
+         "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
+         "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
+         "check-third-party-compiler", "check-shroudforge-source"]
 
 [check.check-sig]
 run     = "pipeline/run/check-sig.sh"
@@ -372,7 +384,7 @@ why     = "the NuGet feed in sdk/feed: its index.json at https://frostdev.io/kil
 
 [check.check-authenticode-files]
 run     = "pipeline/run/check-authenticode.sh files"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "release:runtime/kiln-runtime-*.zip", "release:**/*.exe", "release:**/*.dll"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:**/*.exe", "release:**/*.dll"]
 needs   = ["osslsigncode"]
 tier    = "release"
 class   = "release"
@@ -384,7 +396,7 @@ why     = "Authenticode signatures verify"
 
 [check.check-authenticode-direct]
 run     = "pipeline/run/check-authenticode.sh setup windows"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "release:runtime/kiln-runtime-*.zip", "release:windows/*-setup.exe"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:windows/*-setup.exe"]
 deps    = ["stage:launcher-windows", "stage:runtime"]
 needs   = ["osslsigncode", "7z"]
 tier    = "release"
@@ -397,7 +409,7 @@ why     = "Authenticode signatures verify"
 
 [check.check-authenticode-nexus]
 run     = "pipeline/run/check-authenticode.sh setup nexus/windows"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "release:runtime/kiln-runtime-*.zip", "release:nexus/windows/*-setup.exe"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:nexus/windows/*-setup.exe"]
 deps    = ["stage:launcher-windows", "stage:runtime"]
 needs   = ["osslsigncode", "7z"]
 tier    = "release"
@@ -410,7 +422,7 @@ why     = "Authenticode signatures verify"
 
 [check.check-authenticode-runtime]
 run     = "pipeline/run/check-authenticode.sh runtime"
-src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "release:runtime/kiln-runtime-*.zip"]
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip"]
 deps    = ["stage:runtime"]
 needs   = ["osslsigncode", "unzip"]
 tier    = "release"
