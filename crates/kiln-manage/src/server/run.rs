@@ -2033,7 +2033,7 @@ mod restart_tests {
                 if want == RESTART_EXIT_CODE {
                     mark(&launched.dir, run);
                 }
-                let (s, root, prefix) = (s.clone(), root.clone(), inst.prefix.clone());
+                let (s, folder, prefix) = (s.clone(), root.clone(), inst.prefix.clone());
                 play = Some(std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(1500));
                     s.stop(saved);
@@ -2044,7 +2044,7 @@ mod restart_tests {
                         // the next run in this prefix is not this run's server, and its logs say nothing about this one
                         std::thread::sleep(Duration::from_millis(1000));
                         std::fs::write(s.log(), b"").unwrap();
-                        named("enshrouded_server.exe", &root, &prefix, "another-run")
+                        named("enshrouded_server.exe", &folder, &prefix, "another-run")
                     })
                 }));
                 // Wine's launcher: with Wine at work it ends by itself in the end, without it never
