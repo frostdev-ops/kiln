@@ -38337,57 +38337,6 @@
           "callingConvention": "win64",
           "sret": false
         },
-        "render.instanceCreate": {
-          "id": 722,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "render/InstanceCreate",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "any",
-          "params": [
-            "scene:opaquePtr@rcx",
-            "model:constOpaquePtr@rdx",
-            "transform:constOpaquePtr@r8"
-          ],
-          "returns": "u32",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [],
-          "capability": "",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
-        },
-        "render.instanceDelete": {
-          "id": 723,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "render/InstanceDelete",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "any",
-          "params": [
-            "scene:opaquePtr@rcx",
-            "handles:constOpaquePtr@rdx"
-          ],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [],
-          "capability": "",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
-        },
         "render.instanceBind": {
           "id": 724,
           "since": "1.0.0",

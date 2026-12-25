@@ -3,7 +3,7 @@
 symbol -> address on client 27410447 and server 27410843). These tests never execute a game binary.
 
 Every one resolves to its reviewed address, matches once, starts a function, and is what a gameFunctions entry names; a
-function on both sides has an entry for both. Without an exe only the last two run.
+function on both sides has an entry for both. No function has two entries. Without an exe only the catalog's checks run.
 
     KILN_LISTED_CLIENT_EXE=<read-only enshrouded.exe 27410447> KILN_LISTED_SERVER_EXE=<enshrouded_server.exe 27410843> \\
         python3 -I tools/sigport/tests/test_listed_functions.py
@@ -51,6 +51,20 @@ LEAVES = {
 }
 
 
+# Functions that two released entries name. A released name stays, so these stay; no other function may be listed twice.
+TWICE = {
+    ("combat.isEnemyFaction", "npcai.factionHostileValue"),
+    ("combat.isFriendFaction", "npcai.factionFriendValue"),
+    ("content.itemShown", "tools.rootIdentity"),
+    ("items.attrChangedU32", "players.attrRecompute"),
+    ("items.guidToItemId", "ui.entityCheckGuidToSeq"),
+    ("players.skillTreeConnected", "skills.treeConnected"),
+    ("players.skillUiRebuild", "skills.uiRebuild"),
+    ("rules.playerNameplates", "ui.doCachedHealthWidgets"),
+    ("ui.frameEnd", "ui.uiScopeClose"),
+}
+
+
 # Getters that take nothing: their return type is the whole signature.
 NO_PARAMS = {"render/HideThreshold"}
 
@@ -64,7 +78,8 @@ class Catalog(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         doc = json.loads((ROOT / "schema/registry/gameFunctions.json").read_text())
-        cls.by_symbol = {entry["symbol"]: entry for entry in doc["entries"]}
+        cls.entries = doc["entries"]
+        cls.by_symbol = {entry["symbol"]: entry for entry in cls.entries}
 
     def test_every_symbol_has_an_entry_for_its_sides(self):
         for symbol in sorted(set(LISTED["client"]) | set(LISTED["server"])):
@@ -78,6 +93,17 @@ class Catalog(unittest.TestCase):
                 entry = self.by_symbol[symbol]
                 if set(entry["modes"]) - {"observe"} and symbol not in NO_PARAMS:
                     self.assertTrue(entry["params"])
+
+    def test_no_function_has_two_entries(self):
+        for side in ("client", "server"):
+            symbols = json.loads((ROOT / f"sigdb/builds/{side}/{SHA[side]}.json").read_text())["symbols"]
+            at = {}
+            for entry in self.entries:
+                if entry["side"] in (side, "both"):
+                    at.setdefault(symbols[entry["symbol"]], []).append(entry["id"])
+            twice = {tuple(sorted(ids)) for ids in at.values() if len(ids) > 1}
+            with self.subTest(side):
+                self.assertEqual(set(), twice - TWICE, "list a function once: the released entry is the one to use")
 
 
 class Signatures:

@@ -2323,7 +2323,7 @@
       "modes": [
         "call"
       ],
-      "doc": "Makes a render instance of a model at a place and returns its handle, 0 on failure. guid: the model's 16 bytes. transform: the game's render transform, 56 bytes (position, rotation, scale). It takes the instance's own model reference. Call only from inside a client render program that holds RenderScene (the world's thread).",
+      "doc": "Makes a render instance of a model at a place and returns its u32 handle, 0 on failure. guid: the model's 16 bytes. transform: 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. The instance takes its own model reference; render.removeInstances gives it back. Watch out: not internally locked. Call only from inside a client render program that holds RenderScene (the world's thread); Kiln refuses the call on the render thread, so a before-hook on render.instanceStage calls the function at its address. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.",
       "params": [
         { "name": "renderer", "reg": "rcx", "type": "opaquePtr" },
         { "name": "guid", "reg": "rdx", "type": "opaquePtr" },
@@ -2342,7 +2342,7 @@
       "modes": [
         "call"
       ],
-      "doc": "Removes the render instances of a list of handles and gives their model references back. handles: { u32* data; u64 count }. Call only from inside a client render program that holds RenderScene (the world's thread).",
+      "doc": "Removes the render instances of a list of handles from the scene and gives their model references back. handles: { u32* data; u64 count }; a handle whose instance is gone is skipped. Remove your own before your mod unloads. Watch out: not internally locked; the same places and threads as render.createInstance. Kiln's own way: Ui.World.Outline and Visuals.",
       "params": [
         { "name": "renderer", "reg": "rcx", "type": "opaquePtr" },
         { "name": "handles", "reg": "rdx", "type": "opaquePtr" }
@@ -27261,65 +27261,6 @@
       "notes": "Has 0 direct call sites in the client binary (verified real engine function by body and error strings); thread='any' is inferred from sibling scene functions and is not internally locked."
     },
     {
-      "id": "render.instanceCreate",
-      "displayName": "Create Render Instance",
-      "side": "client",
-      "thread": "any",
-      "symbol": "render/InstanceCreate",
-      "callingConvention": "win64",
-      "stability": "internal",
-      "modes": [
-        "call"
-      ],
-      "doc": "Adds a model instance to the rendered scene and returns its u32 handle. transform is 0x38 bytes: s64[3] world position (32.32 fixed-point metres), f32[4] rotation quaternion, f32[3] scale. Watch out: not internally locked; call only when the render scene is not concurrently staging or drawing (such as in a render.instanceStage before-hook), and pair with render.instanceDelete. Kiln's own way: Ui.World.Outline, Visuals, and CreatureAttachments.",
-      "params": [
-        {
-          "name": "scene",
-          "type": "opaquePtr",
-          "reg": "rcx"
-        },
-        {
-          "name": "model",
-          "type": "constOpaquePtr",
-          "reg": "rdx"
-        },
-        {
-          "name": "transform",
-          "type": "constOpaquePtr",
-          "reg": "r8"
-        }
-      ],
-      "returns": "u32",
-      "notes": "Not internally synchronized; safe only when the render scene is not concurrently staging or rendering (for example, inside render.instanceStage before-hooks)."
-    },
-    {
-      "id": "render.instanceDelete",
-      "displayName": "Delete Render Instances",
-      "side": "client",
-      "thread": "any",
-      "symbol": "render/InstanceDelete",
-      "callingConvention": "win64",
-      "stability": "internal",
-      "modes": [
-        "call"
-      ],
-      "doc": "Removes one or more render instances from scene. handles points to a slice {u32* pointer, usize count}. Watch out: not internally locked; delete instances only when the scene is not concurrently staging or rendering and before unloading. Kiln's own way: Ui.World.Outline and Visuals.",
-      "params": [
-        {
-          "name": "scene",
-          "type": "opaquePtr",
-          "reg": "rcx"
-        },
-        {
-          "name": "handles",
-          "type": "constOpaquePtr",
-          "reg": "rdx"
-        }
-      ],
-      "returns": "void",
-      "notes": "Not internally synchronized; safe only at a render scene sync point (such as render.instanceStage before-hooks)."
-    },
-    {
       "id": "render.instanceBind",
       "displayName": "Bind Render Instances",
       "side": "client",
@@ -27401,7 +27342,7 @@
         "observe",
         "before"
       ],
-      "doc": "Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged, so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.",
+      "doc": "Packs all dirty render instance records on scene for GPU submission once per frame on the render thread. Watch out: runs every rendered frame on the render thread; a before-hook is the safe sync point to create, move, or delete custom render instances before they are staged (create and delete at the functions' addresses, see render.createInstance), so keep work minimal. Kiln's own way: RenderFrameEvent and Ui.World.Outline.",
       "params": [
         {
           "name": "scene",
