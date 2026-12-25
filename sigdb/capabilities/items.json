@@ -1309,7 +1309,7 @@
         "Items.Catalog"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2513"
+        "native/services/items/items.cpp:2514"
       ],
       "confidence": "checked",
       "note": "the item registry walked for the catalog (max stack, flags)"
@@ -1480,7 +1480,7 @@
         "Items.InPlaceEquipsAvailable"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2654-2678",
+        "native/services/items/items.cpp:2655-2679",
         "native/services/items/equip.cpp:202-237",
         "native/services/items/equip.cpp:338-355",
         "native/services/items/equip.cpp:380-580",
@@ -1652,7 +1652,7 @@
         "Items.EquipSet"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2652-2663",
+        "native/services/items/items.cpp:2653-2664",
         "native/services/items/setexec.cpp:90-161",
         "native/services/items/setexec.cpp:370-374",
         "native/services/items/sets.cpp:502-506",
@@ -1696,7 +1696,7 @@
         "Items.Fuel"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2624-2626",
+        "native/services/items/items.cpp:2625-2627",
         "native/services/items/engine.cpp:1096-1193",
         "native/services/items/engine.h:140-147"
       ],
@@ -2499,7 +2499,7 @@
         "Items.GiveEquip"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2670-2671",
+        "native/services/items/items.cpp:2671-2672",
         "native/services/items/qualified_code.h:10-28",
         "native/services/items/engine.cpp:2566-2668",
         "managed/services/Kiln.Items/GiveEquip.cs:95-121"
@@ -2542,7 +2542,7 @@
         "Items.InPlaceEquipsAvailable"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2677-2684",
+        "native/services/items/items.cpp:2678-2685",
         "native/services/items/qualified_code.h:14-16",
         "native/services/items/engine.cpp:2598-2604",
         "native/services/items/equip.cpp:456-519"
@@ -2585,7 +2585,7 @@
             "items/attr.fuel_max",
             "items/attr.level"
           ],
-          "at": "native/services/items/items.cpp:2637-2656"
+          "at": "native/services/items/items.cpp:2638-2657"
         }
       ],
       "api": [
@@ -2593,7 +2593,7 @@
         "ItemInstanceRef"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2637-2656"
+        "native/services/items/items.cpp:2638-2657"
       ],
       "confidence": "guess",
       "note": "whether stamping writes game memory or only reads the id counter was not settled from the resolve lines; class 4 until traced"
@@ -2759,7 +2759,7 @@
             "items/SlotTransfer",
             "items/SlotTransferAmount"
           ],
-          "at": "native/services/items/items.cpp:2524-2532"
+          "at": "native/services/items/items.cpp:2525-2533"
         }
       ],
       "api": [
@@ -2770,7 +2770,7 @@
         "ExtraEquipmentSlot.Unequip"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2524-2532",
+        "native/services/items/items.cpp:2525-2533",
         "native/services/items/xfer.cpp:636-637"
       ],
       "confidence": "checked"
@@ -2795,7 +2795,7 @@
         "Items.ContainerName"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2582-2598"
+        "native/services/items/items.cpp:2583-2599"
       ],
       "confidence": "checked",
       "note": "container names read from the string table (its map must have the item registry's layout); writes are items.rename"
@@ -2873,15 +2873,15 @@
             "items/world.program_count",
             "items/world.program_stride"
           ],
-          "at": "native/services/items/items.cpp:882"
+          "at": "native/services/items/items.cpp:883"
         }
       ],
       "api": [
         "Items (program-thread work)"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2515-2517",
-        "native/services/items/items.cpp:882"
+        "native/services/items/items.cpp:2516-2518",
+        "native/services/items/items.cpp:883"
       ],
       "confidence": "guess",
       "note": "the registration wraps RegisterAllPrograms; not walked past the call site"
@@ -2916,7 +2916,7 @@
         "Items.Read"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2504-2513"
+        "native/services/items/items.cpp:2505-2514"
       ],
       "confidence": "checked",
       "note": "inventory components and item infos read through GetComponent and the registry maps"
@@ -2967,7 +2967,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/items.json:1393",
-        "native/services/items/items.cpp:2500",
+        "native/services/items/items.cpp:2501",
         "native/services/items/engine.cpp:697-737",
         "managed/services/Kiln.Items/Items.cs:335"
       ],
@@ -3004,14 +3004,14 @@
             "items/strings.pool_used",
             "items/strings.bitmap"
           ],
-          "at": "native/services/items/items.cpp:2601-2625"
+          "at": "native/services/items/items.cpp:2602-2626"
         }
       ],
       "api": [
         "Items.Rename"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2601-2628"
+        "native/services/items/items.cpp:2602-2629"
       ],
       "confidence": "checked"
     },
@@ -3054,7 +3054,7 @@
         "Items.Scan"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2514"
+        "native/services/items/items.cpp:2515"
       ],
       "confidence": "checked",
       "note": "entities' inventories found through the storage's entity map (ReadOtherImpl, HashMapFindEntity: reads)"
@@ -3475,9 +3475,9 @@
           ],
           "literals": [
             "native/services/items/engine.h:132 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)",
-            "native/services/items/items.cpp:2484-2485 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
+            "native/services/items/items.cpp:2485-2486 tx.result must be 0x7000..0x10000, tx.ops below 0x200 (the tx size is derived from tx.result)"
           ],
-          "at": "native/services/items/items.cpp:2469-2498"
+          "at": "native/services/items/items.cpp:2470-2499"
         }
       ],
       "api": [
@@ -3486,7 +3486,7 @@
         "Items.Transaction"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2469-2498",
+        "native/services/items/items.cpp:2470-2499",
         "native/services/items/engine.h:132",
         "native/services/items/transaction_layout.h:14-23"
       ],
@@ -3513,14 +3513,14 @@
             "items/QuickStack",
             "items/MoveAll"
           ],
-          "at": "native/services/items/items.cpp:2527-2531"
+          "at": "native/services/items/items.cpp:2528-2532"
         }
       ],
       "api": [
         "Items.AreaDeposit"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2524-2533"
+        "native/services/items/items.cpp:2525-2534"
       ],
       "confidence": "checked"
     },
@@ -3573,7 +3573,7 @@
             "gameplay/pi.sort.target"
           ],
           "literals": [
-            "native/services/items/items.cpp:2577-2579 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
+            "native/services/items/items.cpp:2578-2580 frame layout bounds: sort.tx 8-aligned below 0x8000, pages a negative disp8, input below 0x200, target below 0x5C0"
           ],
           "at": "native/services/items/xfer.cpp:599-608"
         }
@@ -3582,7 +3582,7 @@
         "Items.KeepRules"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2561-2581",
+        "native/services/items/items.cpp:2562-2582",
         "native/services/items/xfer.cpp:595-605"
       ],
       "confidence": "checked"
@@ -3758,7 +3758,7 @@
           "constants": [
             "items/tx.result"
           ],
-          "at": "native/services/items/items.cpp:2469-2498"
+          "at": "native/services/items/items.cpp:2470-2499"
         }
       ],
       "evidence": [
@@ -3894,7 +3894,7 @@
           "literals": [
             "native/services/items/engine.h:132 kSetupBlock 0xF0 (InventoryTx setup block size, compiled in)"
           ],
-          "at": "native/services/items/items.cpp:2469-2498"
+          "at": "native/services/items/items.cpp:2470-2499"
         }
       ],
       "api": [
@@ -3902,7 +3902,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_items.h:36",
-        "native/services/items/items.cpp:2469-2659",
+        "native/services/items/items.cpp:2470-2660",
         "native/services/items/transaction_layout.h:25-39"
       ],
       "confidence": "checked"
@@ -3976,8 +3976,8 @@
         "Items.EquipLayout"
       ],
       "evidence": [
-        "native/services/items/items.cpp:2134",
-        "native/services/items/items.cpp:2834",
+        "native/services/items/items.cpp:2135",
+        "native/services/items/items.cpp:2836",
         "native/services/items/equip.cpp:1734-1827"
       ],
       "confidence": "checked"
@@ -4150,7 +4150,7 @@
       "evidence": [
         "native/services/items/toolwear_table.cpp:351-361",
         "native/core/abi/services/kiln_toolwear.h:28",
-        "native/services/items/items.cpp:2819"
+        "native/services/items/items.cpp:2820"
       ],
       "confidence": "checked"
     },
@@ -5316,7 +5316,7 @@
       ],
       "evidence": [
         "native/services/items/engine.cpp:1481",
-        "native/services/items/items.cpp:2556"
+        "native/services/items/items.cpp:2557"
       ],
       "confidence": "checked"
     },

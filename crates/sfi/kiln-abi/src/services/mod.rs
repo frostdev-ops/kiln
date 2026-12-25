@@ -23,6 +23,7 @@ pub mod kiln_client_bases;
 pub mod kiln_client_build_cursor;
 pub mod kiln_client_crosshair;
 pub mod kiln_client_game_input;
+pub mod kiln_client_places;
 pub mod kiln_client_skill_input;
 pub mod kiln_combat;
 pub mod kiln_combat_cast;
