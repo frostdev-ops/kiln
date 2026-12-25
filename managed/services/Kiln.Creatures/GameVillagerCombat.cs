@@ -209,7 +209,7 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
             VillagerAnimStateNative.Clear(Owner.Native, v);
             return;
         }
-        var (fall, idle) = VillagerDownedPoses.Resolve();
+        var (fall, idle) = VillagerDownedPoses.Resolve(v);
         var stateId = pose == VillagerDownedPose.Fall
             ? (fall != 0 ? fall : idle)
             : (idle != 0 ? idle : fall);
@@ -305,53 +305,29 @@ internal static unsafe class VillagerBrainsNative
 }
 
 /// <summary>Resolves the downed animation state ids from kiln.playeranim's live graph (no hardcoded hashes) and
-/// verifies that the served merged villager graph enters each id.</summary>
+/// verifies that the graph the villager uses enters each id (<see cref="VillagerMoves.EnteredBy"/>).</summary>
 internal static class VillagerDownedPoses
 {
-    private static readonly object Gate = new();
-    private static bool _cached;
-    private static uint _fall, _idle;
-
-    // Seams for tests (mirror VillagerMoves).
-    internal static Func<PlayerAnimGraphState> Graph = () => PlayerAnimStates.VillagerGraph;
+    // Seam for tests.
     internal static Func<string, IReadOnlyList<PlayerAnimGameState>> Find = PlayerAnimStates.FindGameStates;
-    internal static Func<uint, bool> Enters = PlayerAnimStates.VillagerEnters;
 
-    internal static (uint Fall, uint Idle) Resolve()
+    /// <summary>The falling and lying states this villager's graph enters; 0: none.</summary>
+    [TickThreadOnly]
+    internal static (uint Fall, uint Idle) Resolve(EntityId villager)
     {
-        if (Graph() != PlayerAnimGraphState.Merged) return (0, 0);
-        lock (Gate)
-        {
-            if (_cached) return (_fall, _idle);
-            var fall = FirstEntered("SM_Main/Die_FullBody");
-            var idle = FirstEntered("SM_Die_Idle_Fullbody/Death_Loop");
-            if (idle == 0) idle = FirstEntered("SM_Main/Die_Idle_Fullbody");
-            if (fall != 0 || idle != 0)
-            {
-                _fall = fall;
-                _idle = idle;
-                _cached = true;
-            }
-            return (fall, idle);
-        }
+        if (VillagerMoves.EnteredBy(villager) is not { } enters) return (0, 0);
+        var fall = FirstEntered("SM_Main/Die_FullBody", enters);
+        var idle = FirstEntered("SM_Die_Idle_Fullbody/Death_Loop", enters);
+        if (idle == 0) idle = FirstEntered("SM_Main/Die_Idle_Fullbody", enters);
+        return (fall, idle);
     }
 
-    private static uint FirstEntered(string name)
+    private static uint FirstEntered(string name, Func<uint, bool> enters)
     {
         foreach (var s in Find(name))
             foreach (var id in s.Ids)
-                if (id != 0 && Enters(id)) return id;
+                if (id != 0 && enters(id)) return id;
         return 0;
-    }
-
-    internal static void Reset()
-    {
-        lock (Gate)
-        {
-            _cached = false;
-            _fall = 0;
-            _idle = 0;
-        }
     }
 }
 

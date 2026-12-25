@@ -325,14 +325,17 @@ public static unsafe partial class PlayerAnimStates
         return new AnimationGraphInfo(graph, (AnimationGraphSource)info.Source, info.Mod.ToString(), IsHash(hash) ? hash : NoHash);
     }
 
-    internal static bool GraphEnters(Guid graph, uint stateId)
+    internal static bool GraphEnters(Guid graph, uint stateId) => GraphEntersOrUnknown(graph, stateId) == true;
+
+    /// <summary><see cref="GraphEnters"/>, or null when the graph cannot be read (nothing serves it, or its bytes do not decode).</summary>
+    internal static bool? GraphEntersOrUnknown(Guid graph, uint stateId)
     {
         var t = T;
-        if (!PlayerAnimNative.HasGraphs(t)) return false;
+        if (!PlayerAnimNative.HasGraphs(t)) return null;
         var guid = stackalloc byte[16];
         graph.TryWriteBytes(new Span<byte>(guid, 16));
         uint enters = 0;
-        return t->GraphEnters(guid, stateId, &enters) == PlayerAnimNative.Ok && enters == 1;
+        return t->GraphEnters(guid, stateId, &enters) == PlayerAnimNative.Ok ? enters == 1 : null;
     }
 
     /// <summary>The game's own states with this name, <c>State</c> or <c>Machine/State</c>. Empty: the game's graph has
