@@ -9930,6 +9930,7 @@
             "aim": 160,
             "attributes_bytes": 184,
             "attributes_field": 176,
+            "auto_collect": 240,
             "buffs": 56,
             "cancel_action": 88,
             "client_action_bytes": 120,
@@ -9953,12 +9954,13 @@
             "release_gear_visibility": 232,
             "scan": 32,
             "sequence_name": 80,
+            "set_auto_collect": 248,
             "set_gear_visibility": 224,
             "slot_item": 64,
             "source_info": 16,
             "status": 8
           },
-          "size": 240
+          "size": 256
         },
         "KilnPlayerStateStatus": {
           "align": 8,
@@ -9980,7 +9982,7 @@
           "size": 200
         }
       },
-      "sha256": "3a338eff118bf6397b0e4419c8bde922f12825866753d82fbfd7949a1be59583"
+      "sha256": "04914a0501ab309e4b1bd9768d5f353d437bb6bed5281d9ccd32c4408acbc0e9"
     },
     "native/core/abi/services/kiln_preview.h": {
       "function_macros": [],
@@ -17749,7 +17751,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "4be03e8ddad7d7766d66b00ab2934413208e29c6112b48398dcc68f317784407",
+    "src/layout.rs": "d610b1793266cc2c24058a9c2b56fe0cd7a4f2d331b3b1cdbc1d1936fd3e2f79",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17834,7 +17836,7 @@
     "src/services/kiln_player_action_holds.rs": "0c0f26edf19c541df18440c65b3714e7e76a5b37185124ce4b85dce46f589ecc",
     "src/services/kiln_playeranim.rs": "0f05625a71e3ab357dac4c3e356845258c5a4461372d1f72889faaccadee928d",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
-    "src/services/kiln_playerstate.rs": "2003ceb1cb8aa4af8c61e21c49be2f6dd9b1429e65270b04b923a617cfe78d2a",
+    "src/services/kiln_playerstate.rs": "edf36b383bcaaeb90894ade83ce1f02998425665f5e9ac2bd81a8c9f96cd9088",
     "src/services/kiln_preview.rs": "f0f9b498158c79b08c92036ff2becd16d4adebbba46a10dd12a2a075b9db8718",
     "src/services/kiln_profile.rs": "cc064c64b92eb0ee536e4bc0dffc975af1b5dc898d738e16b8c12ae552e0be6c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
