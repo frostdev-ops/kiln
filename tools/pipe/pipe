@@ -280,7 +280,7 @@ class Door:
         def loop():
             while True:
                 if any("stop" in m for m in self.line.news()):
-                    engine.halt_now()
+                    engine.halt_now("its door said stop")
                 time.sleep(0.2)
         threading.Thread(target=loop, daemon=True, name="door").start()
 
@@ -527,7 +527,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if far:
         engine.packs = packs.Packs(door.shared, store, l.graph.shared_caches, say, l.graph.unsealed_caches)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, lambda *_: engine.halt_now())
+        signal.signal(s, lambda n, _: engine.halt_now(f"it was ended here with {signal.Signals(n).name}"))
     if proof:
         door.listen(engine)
     run.journal.write("begin", run=run.name, target=target, commit=l.tree.commit, tree=l.tree.tree, dirty=l.tree.dirty, machine=machine.name,

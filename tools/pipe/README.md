@@ -281,7 +281,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `take` | `step key from` (a stored result) |
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
-| `done` | `verdict exit wall_s` |
+| `done` | `verdict exit wall_s message` (what stopped the run: a signal, its door, `pipe undo`; else empty) |
 | `stage` | `stage files` (with `--stages`: this stage was listed, and so many files are there now) |
 | `helper` | `name state cores ram_gb message` (`joined` or `gone`) |
 | `send` | `step to` (after `start`: it runs on that helper) |

@@ -157,6 +157,7 @@ class AsItGoes(Beside):
             self.until("source", "zip", "each/a-1.0.zip")
             p.send_signal(how)
             self.assertEqual(code, p.wait(20))
+        self.assertEqual("it was ended here with SIGTERM", events(self)[-1]["message"])
         self.stage("setup")
         p = self.begin()
         self.stage("folder")

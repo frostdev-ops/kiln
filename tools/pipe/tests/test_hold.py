@@ -220,7 +220,7 @@ class Hold(Several):
             self.until(lambda m=machine: any(e["ev"] == "start" and e["step"].startswith("slow") for e in self.lines(m)), "a slow step")
             self.door._say(self.door.talks[""], message={"schema": 1, "stop": 1})
             self.ended(p, machine, 5, 20)
-            self.assertEqual("STOPPED", self.lines(machine)[-1]["verdict"])
+            self.assertEqual(("STOPPED", "its door said stop"), tuple(self.lines(machine)[-1][k] for k in ("verdict", "message")))
             self.door.cut("")
 
     def test_what_killed_ones_left_is_tidied(self):

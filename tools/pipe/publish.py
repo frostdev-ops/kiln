@@ -632,7 +632,7 @@ def go(pipe, a):
                     while not over.wait(0.5):
                         if state.now()["undoing"]:
                             pipe.say("pipe undo takes this release back: stopping")
-                            engine.halt_now()
+                            engine.halt_now("pipe undo")
                             return
                 threading.Thread(target=look, daemon=True).start()
 
