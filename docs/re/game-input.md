@@ -70,6 +70,11 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 | `Interact` | 5 `ContextualAction` | + 6 `_Tap`, 7 `_Hold` | building's dismantle uses 5 and 7 |
 | `Special` (since 0.2.0-dev.33.18) | 9 `SpecialAbility` | + 10 `_Tap`, 11 `_Hold` | the held weapon's special; optional: a build without the three names has no `Special` |
 
+`SecondaryButton` (since 1.0) is not a bit of its own: 30 `Block` when the record's `inputMode` is `KeyboardMouse`, 50
+`RangedCombatArm` otherwise, with anything in hand ("Aiming" says what writes each). The server has the same device
+byte beside the word (`keen::ecs::PlayerInput.fromClientInputMode`), so kiln.playerstate reads the button for a player
+without anything new on the wire. Not checked in a running game.
+
 `_Tap`, `_Hold` and `_Release` are separate input actions of the game (their own jump-table entries), not derived by the
 server: a press Kiln writes for one sample carries no `_Hold`, so a held button turned into one-sample presses gives
 light attacks instead of the heavy attack the game's own hold would give. Which server program reads which bit was not

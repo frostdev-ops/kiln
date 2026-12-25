@@ -427,7 +427,7 @@
             "keen::ecs::SelectionInput@size",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1448"
+          "at": "native/core/src/services/client_game_input.cpp:1467"
         }
       ],
       "api": [
@@ -441,9 +441,9 @@
       "evidence": [
         "native/core/src/services/caps.cpp:607-629",
         "native/core/src/services/client_game_input.cpp:514-529",
-        "native/core/src/services/client_game_input.cpp:1379",
-        "native/core/src/services/client_game_input.cpp:1886-1904",
-        "native/core/src/services/client_game_input.cpp:1964-2003",
+        "native/core/src/services/client_game_input.cpp:1398",
+        "native/core/src/services/client_game_input.cpp:1905-1923",
+        "native/core/src/services/client_game_input.cpp:1983-2022",
         "native/core/src/services/client_game_input_service.cpp:438-456",
         "native/core/src/services/client_game_input_service.cpp:489-507"
       ],
@@ -500,7 +500,7 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:634-654",
-        "native/core/src/services/client_game_input.cpp:2027-2061",
+        "native/core/src/services/client_game_input.cpp:2046-2080",
         "native/core/src/services/client_game_input_service.cpp:509-547"
       ],
       "confidence": "checked",
@@ -558,7 +558,7 @@
           "native/core/src/services/client_game_input.h:43 kHudInGame=1 keen::HudScreenType InGame",
           "native/core/src/services/client_game_input.h:44 kRangedAimAndCharge=2 keen::ranged_weapon::State",
           "native/core/src/services/client_game_input.h:45 kWeaponBow=0 keen::ranged_weapon::WeaponType",
-          "native/core/src/services/client_game_input.cpp:1153 an item name containing \"Bow\" counts as a bow"
+          "native/core/src/services/client_game_input.cpp:1169 an item name containing \"Bow\" counts as a bow"
         ]
       },
       "hooks": [
@@ -583,7 +583,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1464",
+          "at": "native/core/src/services/client_game_input.cpp:1483",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -615,7 +615,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1560",
+          "at": "native/core/src/services/client_game_input.cpp:1579",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -625,7 +625,7 @@
           "via": [
             "client/InputObserved"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1253",
+          "at": "native/core/src/services/client_game_input.cpp:1272",
           "enums": [
             "keen::InputMode.KeyboardMouse"
           ],
@@ -640,7 +640,7 @@
           "via": [
             "client/InputObserved"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1456",
+          "at": "native/core/src/services/client_game_input.cpp:1475",
           "layouts": [
             "keen::ecs::ClientPlayerInput.clientOnlyPlayerInput",
             "keen::ecs::ClientOnlyPlayerInput.inventoryStockSelection",
@@ -659,9 +659,9 @@
       "evidence": [
         "native/core/src/services/caps.cpp:574-598",
         "native/core/src/services/client_game_input_service.cpp:424-438",
-        "native/core/src/services/client_game_input.cpp:1013-1032",
-        "native/core/src/services/client_game_input.cpp:1174-1193",
-        "native/core/src/services/client_game_input.cpp:1352-1393"
+        "native/core/src/services/client_game_input.cpp:1029-1048",
+        "native/core/src/services/client_game_input.cpp:1190-1209",
+        "native/core/src/services/client_game_input.cpp:1371-1412"
       ],
       "confidence": "checked",
       "note": "also reads keen::ecs::NetworkRangedWeapon through GetComponent with sigdb client/nrw.* offsets (read only) and, for the held kind and the aim, kiln.items' item_info, or where that has no such item (a joined client) keen::ItemInfo.equipment.slot, flags and debugName of the client world's g38_items::ItemRegistry, by name from the build's reflection"
@@ -707,7 +707,7 @@
             "client/input.play",
             "client/play.held_item"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1464",
+          "at": "native/core/src/services/client_game_input.cpp:1483",
           "enums": [
             "keen::ecs::PlayerInputType.MainhandAction",
             "keen::ecs::PlayerInputType.MainhandAction_Tap",
@@ -735,7 +735,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1560",
+          "at": "native/core/src/services/client_game_input.cpp:1579",
           "layouts": [
             "keen::ecs::ClientPlayerInput@size"
           ]
@@ -751,10 +751,10 @@
       "evidence": [
         "native/core/src/services/client_game_input_service.cpp:318",
         "native/core/src/services/client_game_input_service.cpp:424-438",
-        "native/core/src/services/client_game_input.cpp:1013-1032",
-        "native/core/src/services/client_game_input.cpp:1261-1290",
-        "native/core/src/services/client_game_input.cpp:1464",
-        "native/core/src/services/client_game_input.cpp:1556-1562",
+        "native/core/src/services/client_game_input.cpp:1029-1048",
+        "native/core/src/services/client_game_input.cpp:1280-1309",
+        "native/core/src/services/client_game_input.cpp:1483",
+        "native/core/src/services/client_game_input.cpp:1575-1581",
         "native/core/src/services/client.cpp:232"
       ],
       "confidence": "checked",
@@ -808,7 +808,7 @@
             "keen::ecs::ClientPlayerInputData.movementStick",
             "keen::ecs::ClientPlayerInput@size"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1439"
+          "at": "native/core/src/services/client_game_input.cpp:1458"
         }
       ],
       "api": [
@@ -818,8 +818,8 @@
       ],
       "evidence": [
         "native/core/src/services/caps.cpp:655-679",
-        "native/core/src/services/client_game_input.cpp:2077-2096",
-        "native/core/src/services/client_game_input.cpp:1566-1571",
+        "native/core/src/services/client_game_input.cpp:2096-2115",
+        "native/core/src/services/client_game_input.cpp:1585-1590",
         "native/core/src/services/client_game_input_service.cpp:456-469",
         "native/core/src/services/client_game_input_service.cpp:572-589"
       ],
@@ -1725,7 +1725,7 @@
           "constants": [
             "client/cpi.digital"
           ],
-          "at": "native/core/src/services/client_game_input.cpp:1464"
+          "at": "native/core/src/services/client_game_input.cpp:1483"
         }
       ],
       "api": [

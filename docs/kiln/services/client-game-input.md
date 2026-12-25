@@ -95,10 +95,22 @@ clear the family.
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
 | `Glide` (since 1.0, `KILN_GAME_ACTION_GLIDE` 9) | `Glider` | - | open or close the glider (the jump key, in the air) |
+| `SecondaryButton` (since 1.0, `KILN_GAME_ACTION_SECONDARY_BUTTON` 10), keyboard and mouse | `Block` | - | right mouse, whatever is in the hand |
+| `SecondaryButton`, controller | `RangedCombatArm` | - | the aim trigger, whatever is in the hand |
 
 `Jump` and `Glide` are two inputs of the game that one key drives: with the game's own bindings the jump key gives both at
 once, so [tap or hold](#tap-or-hold-since-10) can tell them apart. `Glide`'s bit is named, not numbered; on a build
 without it `Glide` is never held, and a request that names it is refused (`KILN_ERR_UNAVAILABLE`).
+
+**The button itself (since 1.0).** `SecondaryAttack` and `Block` say what the game does with an input; a mod that aims
+something of its own wants the button. `SecondaryButton` is the right mouse button with keyboard and mouse (the input of
+the `Block` binding: a player who moved Block moved this too) and the aim trigger on a controller, decided at each sample
+by the device, the same with a sword, a bow, a wand, a tool or an empty hand. Read it like any action (`IsHeld`,
+`IsHeldInGame`, `WasPressed`, the sample's edges). Reading takes nothing from the game: the item still blocks or aims. To
+keep it from the game, release it or hold it released (`ToolInput`'s `HoldActions`), which takes that input only. A play or
+a press of it presses that input, and the item does with it what it does with the real button. A player who set block or
+aim to toggle still reads as the button is pressed here: the toggle is applied after the sample. A server reads a player's
+as `PlayerInputButtons.SecondaryButton` ([player state](player-state.md#server-input-samples)).
 
 **The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
 `RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit

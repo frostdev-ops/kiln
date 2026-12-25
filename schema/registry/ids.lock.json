@@ -11593,7 +11593,8 @@
                 "sneak",
                 "sprint",
                 "special",
-                "glide"
+                "glide",
+                "secondaryButton"
               ]
             },
             "samples": {

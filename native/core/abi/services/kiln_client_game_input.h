@@ -38,7 +38,10 @@
  * SNEAK Sneak (55; the key as held: the game's sneak toggle setting is evaluated after it); since 0.2.0-dev.33.4 SPRINT
  * Sprint (53; the key as held); since 0.2.0-dev.33.18 SPECIAL the weapon's special SpecialAbility (9), family adds
  * SpecialAbility_Tap/_Hold (10, 11); since 1.0 GLIDE the glider's Glider (37; with the game's own bindings the jump key
- * gives JUMP and GLIDE together). The bit numbers are the build's, read by name from its reflection (client 26430625's
+ * gives JUMP and GLIDE together) and SECONDARY_BUTTON, the right mouse button and the pad's aim trigger as themselves:
+ * with keyboard and mouse (the record's inputMode) Block (30, the right mouse button unless the player bound Block
+ * elsewhere), with a controller RangedCombatArm (the trigger), whatever is in hand; decided at each sample. A build whose
+ * reflection lacks inputMode has no bits for it. The bit numbers are the build's, read by name from its reflection (client 26430625's
  * above; 27054636: RangedCombatArm 51, Shoot 52, _Tap 53, Sprint 54, Sneak 56). A build without an action's names has
  * none of its bits: it is never held there, and pressing it changes nothing (a play refuses it: UNSUPPORTED). Append
  * only.
@@ -196,7 +199,8 @@ enum {
     KILN_GAME_ACTION_SPRINT = 7, /* since 0.2.0-dev.33.4 */
     KILN_GAME_ACTION_SPECIAL = 8, /* since 0.2.0-dev.33.18: the weapon's special (SpecialAbility) */
     KILN_GAME_ACTION_GLIDE = 9,   /* since 1.0: the glider (Glider) */
-    KILN_GAME_ACTION_COUNT = 10,
+    KILN_GAME_ACTION_SECONDARY_BUTTON = 10, /* since 1.0: the second mouse button or the pad's aim trigger, whatever is in hand */
+    KILN_GAME_ACTION_COUNT = 11,
 };
 
 /* KilnGameInputSample.held_kind: Kiln.ActionKind's numbers (kiln.combat's action speed uses the same), or NONE. */

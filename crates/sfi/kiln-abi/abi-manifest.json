@@ -2589,7 +2589,7 @@
           "size": 24
         }
       },
-      "sha256": "8a3a8d80ae536d93897caffacc7df6457a0b2effe70a52ad7fb05e236538784b"
+      "sha256": "5c3cdf697013a861231f8e6f7f51aced42e4bf132799932fe9bf477508c6df98"
     },
     "native/core/abi/services/kiln_client_places.h": {
       "function_macros": [],
@@ -10284,7 +10284,7 @@
           "size": 200
         }
       },
-      "sha256": "34834cd72d8b7207fba3ca4741345296ee67481cd799ea2020b302b65248d966"
+      "sha256": "1f826a4a1aab09f9d54eb62f37997938ae870f1ea30cbe32e48b7ea40b09efcd"
     },
     "native/core/abi/services/kiln_preview.h": {
       "function_macros": [],
@@ -18348,7 +18348,7 @@
     "src/services/kiln_client_bases.rs": "0809714c9637f8ff899db7d49f014512a3865bdb9d611c7b74a31715792d0998",
     "src/services/kiln_client_build_cursor.rs": "38f5415afe8e705a1984f2b3a528af6f26f53122e9ec976a0c97fc10c3621729",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
-    "src/services/kiln_client_game_input.rs": "64dbfcf39ef41919a93fcee459554f4fc59b61a62e98900638d0140115208e91",
+    "src/services/kiln_client_game_input.rs": "db2c19d0a38baa0367f3ad9a149b131f12bb1f977296d787d1ebeed946cad5e9",
     "src/services/kiln_client_places.rs": "08774a34c1e1cc78972a0e2af94ff6400028c1c9d626011b93a298b9b037f3e3",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
     "src/services/kiln_combat.rs": "fe68b9dafe5a709298232709e7ba1c0124122ba44c71605ae516c1f36e51d2b2",
@@ -18413,7 +18413,7 @@
     "src/services/kiln_player_action_holds.rs": "0c0f26edf19c541df18440c65b3714e7e76a5b37185124ce4b85dce46f589ecc",
     "src/services/kiln_playeranim.rs": "c8ac47185bd6aed1d0579e127dcdb3b71df142fd3d9c70a544145013fcda3cb1",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
-    "src/services/kiln_playerstate.rs": "3e288c942237e5386561526ed2743936dc229da4b4bd8f734d897b1fada71ec5",
+    "src/services/kiln_playerstate.rs": "c21f22282bced2806791fa7794b130326d7331f4d36e0ef61d6ffbda74cc8515",
     "src/services/kiln_preview.rs": "f0f9b498158c79b08c92036ff2becd16d4adebbba46a10dd12a2a075b9db8718",
     "src/services/kiln_profile.rs": "cc064c64b92eb0ee536e4bc0dffc975af1b5dc898d738e16b8c12ae552e0be6c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",

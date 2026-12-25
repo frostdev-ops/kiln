@@ -975,6 +975,10 @@ bool make_layout(const Bits& b, Layout* out) {
     l.down[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) : 0;
     l.family[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) | bit(b.special_tap) | bit(b.special_hold) : 0;
     l.down[KILN_GAME_ACTION_GLIDE] = l.family[KILN_GAME_ACTION_GLIDE] = bit(b.glider);  // 0 without it (kNoBit)
+    // the pad's trigger here, the right mouse button's Block at a keyboard sample (sample_layout): without the record's
+    // inputMode the two cannot be told apart, and the action has no bits
+    l.down[KILN_GAME_ACTION_SECONDARY_BUTTON] = l.family[KILN_GAME_ACTION_SECONDARY_BUTTON] =
+        b.input_mode && b.keyboard_mouse != kNoBit ? bit(b.ranged_arm) : 0;
     // v3 plays: the game mapper's Hold, Tap and Release triggers of the same keys (docs/re/game-input.md "Holds, taps and
     // releases"); the other actions are Pressed triggers only. Every time not named is the mapper's default (0.6 s).
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a) {
@@ -1006,6 +1010,18 @@ Layout aim_layout(const Layout& l, bool block_aims) {
         out.family[KILN_GAME_ACTION_SECONDARY_ATTACK] |= l.down[KILN_GAME_ACTION_BLOCK];
     }
     return out;
+}
+
+Layout sample_layout(const Layout& l, bool keyboard, bool item_aims) {
+    Layout out = aim_layout(l, keyboard && item_aims);
+    if (keyboard && l.down[KILN_GAME_ACTION_SECONDARY_BUTTON])
+        out.down[KILN_GAME_ACTION_SECONDARY_BUTTON] = out.family[KILN_GAME_ACTION_SECONDARY_BUTTON] =
+            l.down[KILN_GAME_ACTION_BLOCK];
+    return out;
+}
+
+uint32_t held_actions(const Layout& base, const Layout& l, uint64_t word) {
+    return (decode(base, word) & ~(1u << KILN_GAME_ACTION_SECONDARY_BUTTON)) | decode(l, word);
 }
 
 bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
@@ -1216,9 +1232,9 @@ Step repeat_step(RepeatState& s, bool active, uint64_t now_ms, uint32_t interval
 }
 
 namespace {
-// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
-bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
-    if (!l.input_mode || !g_item.found || (g_item.equip_slot != kSlotMidRange && g_item.equip_slot != kSlotRanged)) return false;
+// The sample's device is keyboard and mouse (the record's inputMode; false where the build has none).
+bool keyboard_sample(const Layout& l, uintptr_t record, const Game& g) {
+    if (!l.input_mode) return false;
     uint8_t mode = 0;
     if (!g.read(&mode, record + l.input_mode, sizeof mode)) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
@@ -1226,6 +1242,9 @@ bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
     }
     return mode == l.keyboard_mouse;
 }
+
+// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
+bool item_aims() { return g_item.found && (g_item.equip_slot == kSlotMidRange || g_item.equip_slot == kSlotRanged); }
 
 // Every sample's last word on the aim: `asked` the bits Kiln pressed at it, `word` the digitalInput it leaves. The player
 // can set RangedCombatArm and Block to toggle; the game then turns each press into on or off, and no release ends it. So
@@ -1280,8 +1299,8 @@ void observe(const Observation& o, const Game& g) {
         if (item_id && !g.item(item_id, &g_item)) g_item = ItemFacts{};
     }
     // the actions, with the aim of the item in hand: held by any of the game's aim keys, pressed as the one that aims it
-    const Layout l = aim_layout(base, block_aims(base, o.record, g));
-    const uint32_t held = decode(base, digital) | decode(l, digital);
+    const Layout l = sample_layout(base, keyboard_sample(base, o.record, g), item_aims());
+    const uint32_t held = held_actions(base, l, digital);
     const uint32_t pressed = same ? held & ~g_prev_held : held;
     g_prev_session = o.session;
     g_prev_entity = o.entity;
@@ -1488,7 +1507,7 @@ void observe(const Observation& o, const Game& g) {
         g_pending_n = pending_from;
         if (f.down) g_play_gap = KILN_GAME_REFUSED_FAULT;
     }
-    const uint32_t sent_actions = decode(base, sent) | decode(l, sent);
+    const uint32_t sent_actions = held_actions(base, l, sent);
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
         if (sent_actions & (1u << a)) g_down_at[a] = now_ms;
     if (guard.stick) publish_movement(own_move, guard.stick_kiln, shared_move);
