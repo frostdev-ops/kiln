@@ -48,6 +48,7 @@ A negative or not-a-number strength, an `EyeLimit` of 0 or less and a negative `
 - A hold for one player goes before every hold for everyone, however new.
 - On a player's screen a client mod's hold goes before the server's.
 - A mod's holds end when it unloads. A player's holds end when that player leaves. Holds for everyone outlive a hosted world.
+- A mod that has unloaded can't hold or release anything: the call does nothing, said once in the log.
 - `NightLight.State` is what is in force for a player without a hold of their own, `StateFor(player)` for that player;
   `ClientNightLight.State` is what is in force here. Each has `Held`, the values asked for, `EyeLimit`, `HeldBy` (the mod id, or
   empty), `DisplayName` (the mod's name, or "The game's night"), `FromServer` and `OwnHold` (the calling mod's own hold).

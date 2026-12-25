@@ -163,6 +163,24 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     }
 
     [Fact]
+    public void A_mod_that_unloaded_holds_nothing()
+    {
+        _other.Retire();
+        As(_other, () =>
+        {
+            ClientNightLight.Hold(0.1f);
+            NightLight.Hold(0.1f);
+            NightLight.HoldFor(new EntityId(5), NightLightOptions.Of(0.1f));
+            ClientNightLight.Release();
+            Assert.Null(ClientNightLight.State.OwnHold);
+        });
+        Assert.False(NightLight.State.Held);
+        Assert.False(NightLight.StateFor(new EntityId(5)).Held);
+        Assert.False(ClientNightLight.State.Held);
+        Assert.Empty(Set);
+    }
+
+    [Fact]
     public void Hooks_not_placed_yet_are_tried_again_until_they_are()
     {
         _hooked = 0;

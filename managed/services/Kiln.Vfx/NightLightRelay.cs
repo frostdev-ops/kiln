@@ -8,6 +8,8 @@
 // Client: what is drawn is the newest client mod's hold, else the server's: a hosting client reads its own server's holds, a joined
 // client what its server last sent (dropped when the connection goes). It goes to kiln.nightlight when it changes, from the call that
 // changed it and from the client world's tick.
+using System.Reflection;
+
 namespace Kiln;
 
 internal static unsafe class NightLightRelay
@@ -93,6 +95,8 @@ internal static unsafe class NightLightRelay
     private static float Seconds(TimeSpan t) => (float)Math.Clamp(t.TotalSeconds, 0, 3600);
 
     // ---- the calls of mods (any thread) ----
+    // api and calling: the public member and the code that called it. Off the mod's callbacks (its own thread, a timer) the call is
+    // still that mod's, and a mod that has unloaded holds and releases nothing (docs/kiln/services/README.md, "Late calls").
 
     private static void Check(NightLightOptions o)
     {
@@ -108,11 +112,11 @@ internal static unsafe class NightLightRelay
         if (o.Fade < TimeSpan.Zero) throw new ArgumentOutOfRangeException("options", o.Fade, "Fade is 0 or more");
     }
 
-    public static void HoldServer(EntityId player, NightLightOptions options)
+    public static void HoldServer(EntityId player, NightLightOptions options, string api, Assembly calling)
     {
         Check(options);
+        if (!Owner(api, calling, out var owner)) return;
         Start();
-        var owner = Owner();
         lock (Lock)
         {
             Server.Set(owner, player, options);
@@ -126,9 +130,9 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static void ReleaseServer(EntityId player)
+    public static void ReleaseServer(EntityId player, string api, Assembly calling)
     {
-        var owner = ModContext.CurrentMod;
+        if (!ModContext.TryCallerOrRetired(api, calling, out var owner)) return;
         lock (Lock)
         {
             if (Server.Release(owner, player) is not { } gone) return;
@@ -138,10 +142,10 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static void HoldLocal(NightLightOptions options)
+    public static void HoldLocal(NightLightOptions options, string api, Assembly calling)
     {
         Check(options);
-        var owner = Owner();
+        if (!Owner(api, calling, out var owner)) return;
         lock (Lock)
         {
             Local.Set(owner, EntityId.None, options);
@@ -150,9 +154,9 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static void ReleaseLocal()
+    public static void ReleaseLocal(string api, Assembly calling)
     {
-        var owner = ModContext.CurrentMod;
+        if (!ModContext.TryCallerOrRetired(api, calling, out var owner)) return;
         lock (Lock)
         {
             if (Local.Release(owner, EntityId.None) is not { } gone) return;
@@ -161,21 +165,25 @@ internal static unsafe class NightLightRelay
         Changed();
     }
 
-    public static NightLightState ServerState(EntityId player)
+    public static NightLightState ServerState(EntityId player, string api, Assembly calling)
     {
-        var owner = ModContext.CurrentMod;
+        var known = ModContext.TryCallerOrRetired(api, calling, out var owner, kind: LateCallKind.StillReads);
         lock (Lock)
         {
             var state = State(Server.Winner(player) is { } h ? Message(h) : null, fromServer: true);
-            return state with { OwnHold = Server.Own(owner, player)?.Options };
+            return known ? state with { OwnHold = Server.Own(owner, player)?.Options } : state;
         }
     }
 
-    public static NightLightState LocalScreenState()
+    public static NightLightState LocalScreenState(string api, Assembly calling)
     {
-        var owner = ModContext.CurrentMod;
+        var known = ModContext.TryCallerOrRetired(api, calling, out var owner, kind: LateCallKind.StillReads);
         var (value, fromServer) = InForce();
-        lock (Lock) return State(value, fromServer) with { OwnHold = Local.Own(owner, EntityId.None)?.Options };
+        lock (Lock)
+        {
+            var state = State(value, fromServer);
+            return known ? state with { OwnHold = Local.Own(owner, EntityId.None)?.Options } : state;
+        }
     }
 
     private static NightLightState State(SetMsg? m, bool fromServer) => m is null
@@ -186,16 +194,20 @@ internal static unsafe class NightLightRelay
             HeldBy = m.Id, DisplayName = m.Name.Length > 0 ? m.Name : "Kiln", FromServer = fromServer,
         };
 
-    /// <summary>The calling mod, watched so that its holds end when it unloads.</summary>
-    private static ModContext? Owner()
+    /// <summary>The calling mod (null: Kiln's own), watched so that its holds end when it unloads. False for a mod that has
+    /// unloaded (logged once): nothing would end a hold of it.</summary>
+    private static bool Owner(string api, Assembly calling, out ModContext? owner)
     {
-        var mod = ModContext.CurrentMod;
-        if (mod is null) return null;
-        if (!mod.Alive) throw new InvalidOperationException("the mod is unloading");
+        if (!ModContext.TryCaller(api, calling, out owner)) return false;
+        if (owner is not { } mod) return true;
         lock (Lock)
-            if (Watched.Add(mod))
-                mod.Retiring += () => Retire(mod);
-        return mod;
+        {
+            if (Watched.Contains(mod)) return true;
+            if (mod.TryOnRetiring(() => Retire(mod))) return Watched.Add(mod);
+        }
+        ModContext.LateCall(api, mod);  // it went meanwhile
+        owner = null;
+        return false;
     }
 
     internal static void Retire(ModContext mod)
@@ -413,6 +425,7 @@ internal static unsafe class NightLightRelay
         ModContext.CurrentMod = null;
         try
         {
+            using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
             work();
         }
         finally

@@ -4,6 +4,8 @@
 // AppearanceRuntime.cs; the catalogue of the loaded mods' places, parts and regions is BodyPlaceCatalog.cs; what a Kiln
 // client shows is BodyPlacesClient.cs.
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -324,9 +326,11 @@ public static class BodyPlaces
     /// <param name="part">The part's item; null: the place empty.</param>
     /// <param name="colors">Colours of its own; null: the character's.</param>
     /// <returns>False without a game client that draws parts in places, or for a place or part no loaded mod has.</returns>
-    [ClientOnly, TickThreadOnly]
+    [ClientOnly, TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TryOn(EntityId character, BodyPlaceRef place, LookItemRef? part, PartColors? colors = null)
     {
+        // a mod that unloaded tries nothing on: nothing would take it off again before the next world
+        if (!ModContext.TryCaller("BodyPlaces.TryOn", Assembly.GetCallingAssembly(), out _)) return false;
         if (character.IsNone || !AppearanceRuntime.IsClient || BodyPlaceCatalog.FindPlace(place.Key) is not { } p) return false;
         var number = BodyPlaceCatalog.NumberOf(p.Key);
         if (part is not { IsNone: false } item) return BodyPlacesClient.TryOn(character.Value, number, null);
