@@ -808,7 +808,6 @@
 "render/HideThreshold",
 "render/ImportImage",
 "render/InstanceBind",
-"render/InstanceFlag",
 "render/InstanceStage",
 "render/InstanceTransform",
 "render/MapVertices",

@@ -4217,7 +4217,7 @@ namespace render::instanceFlag {
 
 inline constexpr const char* kId = "render.instanceFlag";
 inline constexpr uint32_t kStableId = 0x00360324u;
-inline constexpr const char* kSymbol = "render/InstanceFlag";
+inline constexpr const char* kSymbol = "visuals/SetUnanimated";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
 inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;

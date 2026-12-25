@@ -805,7 +805,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.groupCreate` | Skeleton Group Create | client | render | internal | call | `-` | `render/GroupCreate` | - |
 | `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `render/GroupPose` | - |
 | `render.groupDestroy` | Skeleton Group Destroy | client | render | internal | call | `-` | `render/GroupDestroy` | - |
-| `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `render/InstanceFlag` | - |
+| `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `visuals/SetUnanimated` | - |
 | `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `render/SkeletonSubmit` | - |
 | `render.brickTreeCreate` | Terrain Brick Tree Create | client | render | internal | call, observe, before, after | `-` | `render/BrickTreeCreate` | - |
 | `render.brickTreeDestroy` | Terrain Brick Tree Destroy | client | any | internal | observe | `-` | `render/BrickTreeDestroy` | - |
@@ -9600,10 +9600,10 @@ Destroys a skeleton group made with render.groupCreate. Watch out: don't use the
 
 ### `render.instanceFlag`
 
-Sets the one-byte switch at 0x13c of a render instance. Watch out: what the switch does isn't known, so try it before you rely on it. Kiln's own way: Visuals.
+Sets the one-byte switch at 0x13c of a render instance and marks the instance for upload. The game sets it once, on a model without an animation graph. Watch out: what it changes in the picture isn't measured, so try it before you rely on it. Kiln's own way: Visuals.
 
 - Stable id: `0x00360324`
-- Symbol: `render/InstanceFlag` (client, any, win64)
+- Symbol: `visuals/SetUnanimated` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), instance: u32 (edx), on: bool (r8b)
 - Returns: `void`

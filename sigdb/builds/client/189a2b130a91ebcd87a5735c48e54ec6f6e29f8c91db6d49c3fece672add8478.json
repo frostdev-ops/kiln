@@ -89,7 +89,7 @@
     }
   },
   "declared": {
-    "symbols": 3013,
+    "symbols": 3012,
     "constants": 3007,
     "features": 588
   },
@@ -1647,7 +1647,6 @@
     "render/HideThreshold": "0xeaea00",
     "render/ImportImage": "0x1054c70",
     "render/InstanceBind": "0x114220",
-    "render/InstanceFlag": "0x114490",
     "render/InstanceStage": "0x1175c0",
     "render/InstanceTransform": "0x118b60",
     "render/MapVertices": "0x14a3e0",
@@ -11119,7 +11118,6 @@
         "render/GroupCreate": "static",
         "render/GroupDestroy": "static",
         "render/GroupPose": "static",
-        "render/InstanceFlag": "static",
         "render/MipSolver": "static",
         "render/ProjectionDescription": "static",
         "render/ProjectionMatrix": "static",
