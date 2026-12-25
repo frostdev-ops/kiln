@@ -346,8 +346,8 @@ mod (`bodyPlaces` blocks) with "None" and each part a mod has for it, then the w
 character's own, a swatch, or on the desktop any colour. A pick writes the layer's `Places`, as Kiln saves it
 (`{"mod-id:place": {"part": item, "colors": [0xRRGGBB or null, ...]}}`); hidden regions the save already holds stay.
 The 3D view draws the part beside the game's, and bones of a mod's own at rest. Clothes and gear don't hide it there,
-and hidden regions stay drawn: one line under the part says so. A game Kiln older than 0.2.0-dev.33.34 gets no places
-offered, and the server character profile editor has none.
+and hidden regions stay drawn: one line under the part says so (also for a mod's hairstyle or beard that hides one). A
+game Kiln older than 0.2.0-dev.33.34 gets no places offered, and the server character profile editor has none.
 
 ## The byte forms
 
