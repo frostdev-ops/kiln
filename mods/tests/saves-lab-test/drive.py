@@ -270,6 +270,22 @@ def server_document(world, character, revision=None):
     return None
 
 
+def set_aside(current, key):
+    return holding([r for r in records(current["parked"]) if r[0] == key])
+
+
+def unbacked(before, after, key):
+    """What the server saved against what the character file got, between two saved captures. The witness is the hash of
+    the captured inventory (the character the player's game is sent). Stacks gone from the set-aside list while the
+    captured inventory is the same are lost; the list unchanged while the inventory changed would be doubled."""
+    moved = Counter(set_aside(before, key)) - Counter(set_aside(after, key))
+    if moved and before["witness"] == after["witness"]:
+        return f"{sum(moved.values())} item(s) left the set-aside list and the captured inventory did not change (lost)"
+    if not moved and before["witness"] != after["witness"]:
+        return "the captured inventory changed and the set-aside list did not (doubled)"
+    return ""
+
+
 # ---------------------------------------------------------------------------------------------------- the player
 players = []
 tokens = [0]
@@ -687,48 +703,71 @@ def release():
     ledger["held"] = held
 
 
+def leave_save(p, since):
+    saved = p.wait(r"saves-lab-test: SAVED (PlayerLeft|Unknown) True (\d+)", since)
+    if not saved:
+        raise Incomplete("no world save of the player leaving was reported")
+    return saved[1], int(saved[2])
+
+
+def captured(p, revision, what):
+    """The character's storage document of one world save, which has to hold a capture of that very save."""
+    current = server_document("A", p.character, revision)["current"]
+    check(current["worldRev"] == revision, f"{what}: the character was captured with save {revision} (its document says {current['worldRev']})")
+    return current
+
+
 def leave():
     p = on_a()
     key = BAG + ".held2"
     held = holding([r for r in p.held() if r[0] == key])
     if not held:
         raise Incomplete(f"nothing under {key} to release")
+    # control: leaving alone changes nothing in the captured inventory
+    before = captured(p, p.save(), "control")
+    since = len(lines())
+    p.leave()
+    reason, revision = leave_save(p, since)
+    control = captured(p, revision, f"control leave ({reason})")
+    check(control["witness"] == before["witness"] and set_aside(control, key) == held, "control: a leave without a release keeps the captured inventory and the list")
+    planted = json.loads(json.dumps(control))
+    planted["parked"][key]["records"].pop()
+    check("lost" in unbacked(before, planted, key), f"planted loss in the document: the judge sees it ({unbacked(before, planted, key)})")
+    check("doubled" in unbacked(before, {**control, "witness": "planted"}, key), "planted change of the inventory alone: the judge sees it")
+    p.join().ready()
     # room for half: the other half stays for the stop point
     filler = ledger["filler"] if "filler" in ledger else items(p, 80, "filler")
     filled = p.sl("fill", ",".join(map(str, filler)))
     given = {i: n for i, n in filled["given"]}
     free = dict(list(given.items())[:len(held) // 2])
     p.sl("drop", ",".join(f"{i}:{n}" for i, n in free.items()))
-    p.save()
+    before = captured(p, p.save(), "before the release")
     since = len(lines())
     token, _ = p.sl("release", key, f"cmd={p.name}", f"leave={p.bot.id}", wait=False)
-    saved = p.wait(r"saves-lab-test: SAVED (PlayerLeft|Unknown) True (\d+)", since)
+    reason, revision = leave_save(p, since)
     done = p.wait(rf"saves-lab-test: {token} (OK|FAIL) (.*)", since, 20)
     result = p.wait(rf"release of {re.escape(key)} for {p.name}: (.*)", since, 20)
     p.pump(4)
     info(f"/playerstorage release asked in the tick the player leaves: {done[2][:120] if done else 'nothing'}; then: {result[1][:120] if result else 'no result logged'}")
-    if not saved:
-        raise Incomplete("no world save of the player leaving was reported")
-    info(f"the save when the bot left is reported with the reason {saved[1]}")
-    revision = int(saved[2])
-    seen = [stacks for reason, at, stacks in backpacks(lines()[since:]) if reason == saved[1] and at == revision]
-    in_pack = among(seen[-1], held) if seen else {}
-    doc = server_document("A", p.character, revision)
-    parked = holding([r for r in records(doc["current"]["parked"]) if r[0] == key])
-    check(set(held) <= set(parked) | set(in_pack), f"release while leaving: the save of the leave ({revision}) has all of {brief(held)}: {brief(parked)} set aside, {brief(in_pack)} in the leaving backpack")
-    check(not set(parked) & set(in_pack), "release while leaving: none both set aside and in the backpack at the leave save")
-    latest = holding([r for r in records(server_document("A", p.character)["current"]["parked"]) if r[0] == key])
-    if gone := set(held) - set(latest) - set(in_pack):
-        info(f"after the leave the server's newest save has {len(gone)} of the stacks neither set aside nor in a backpack it saw: the release ran after the player had left")
+    info(f"the save when the bot left is reported with the reason {reason}")
+    after = captured(p, revision, "release while leaving")
+    left = set_aside(after, key)
+    out_of_list = {i: n for i, n in held.items() if i not in left}
+    fault = unbacked(before, after, key)
+    check(not fault and all(n <= held.get(i, 0) for i, n in left.items()),
+          f"release while leaving: the save of the leave ({revision}) has {brief(left)} set aside and {brief(out_of_list)} released into the captured inventory"
+          f" (witness {before['witness'][-6:]} -> {after['witness'][-6:]}){': ' + fault if fault else ''}")
+    latest = server_document("A", p.character)["current"]
+    info(f"newest document after the leave: world save {latest['worldRev']}, {brief(set_aside(latest, key))} set aside")
     p.gone()
     stop()
     start("head", "A")
     p.join().ready()
     again = holding([r for r in p.held() if r[0] == key])
     backpack = p.state()["backpack"]
-    check(set(held) <= set(again) | set(backpack), f"after the next join: every one of the {len(held)} stacks is set aside ({len(again)}) or in the backpack ({len(set(held) & set(backpack))})")
+    check(set(left) <= set(again), f"after the next join: what the leave's save had set aside is there ({len(left)} -> {len(again)})")
     check(all(held.get(i) == n for i, n in again.items()) and not set(again) & set(backpack), "after the next join: nothing twice or changed")
-    if back := set(again) - set(latest):
+    if back := set(again) - set(left):
         info(f"after the next join {len(back)} released stack(s) are set aside again: the bot came back without them (its backpack starts anew), so Kiln takes the save that matches its character")
     ledger["held2"] = again
 
@@ -770,6 +809,7 @@ def stop_release():
     held = again
     if not held:
         raise Incomplete(f"nothing under {key} left to release at the second stop")
+    before = captured(p, p.save(), "before the release at the stop")
     since = len(lines())
     p.sl("release", key, f"cmd={p.name}")
     stop_and_read = out / f"kiln-{server['starts']:02}-{server['world']}-{server['version']}.log"
@@ -777,12 +817,12 @@ def stop_release():
     text = stop_and_read.read_text(errors="replace").replace("\r", "").splitlines()
     result = [l for l in text if f"release of {key} for {p.name}:" in l]
     info(f"release, then the stop at once: {result[-1].split(': ', 2)[-1][:120] if result else 'no result logged'}")
-    seen = [stacks for reason, _, stacks in backpacks(text) if reason == "Shutdown"]
-    in_pack = among(seen[-1], held) if seen else {}
-    doc = server_document("A", p.character)
-    parked = holding([r for r in records(doc["current"]["parked"]) if r[0] == key])
-    check(set(held) <= set(parked) | set(in_pack), f"stop right after a release: the last save has {brief(parked)} set aside and {brief(in_pack)} in the backpack; none of {brief(held)} lost")
-    check(not set(parked) & set(in_pack), "stop right after a release: none both set aside and in the backpack")
+    after = server_document("A", p.character)["current"]
+    parked = set_aside(after, key)
+    fault = unbacked(before, after, key)
+    check(not fault and all(n <= held.get(i, 0) for i, n in parked.items()),
+          f"stop right after a release: the newest saved capture (world save {after['worldRev']}) has {brief(parked)} of {brief(held)} set aside"
+          f" (witness {before['witness'][-6:]} -> {after['witness'][-6:]}){': ' + fault if fault else ''}")
     start("head", "A")
     p.join().ready()
     again = holding([r for r in p.held() if r[0] == key])
@@ -821,6 +861,7 @@ def hard():
         same(holding(p.held()), held_all, "hard stop into a save: set aside unchanged")
     held = holding([r for r in p.held() if r[0] == key])
     if held:
+        before = captured(p, p.save(), "before the release and the hard stop")
         since = len(lines())
         token, _ = p.sl("release", key, "save", wait=False)
         p.wait(rf"saves-lab-test: {token} (OK|FAIL)|saves-lab-test: BACKPACK Request", since, 20)
@@ -828,10 +869,11 @@ def hard():
         seen = backpacks(lines()[since:])
         stop(kill=True)
         in_pack = among(seen[-1][2], held) if seen else {}
+        after = server_document("A", p.character)["current"]
+        fault = unbacked(before, after, key)
+        check(not fault, f"hard stop at a release: the newest saved capture on disk (world save {after['worldRev']}) is whole{': ' + fault if fault else ''}")
         start("head", "A")
         p.join().ready()
-        doc = server_document("A", p.character)
-        parked = holding([r for r in records(doc["current"]["parked"]) if r[0] == key])
         again = holding([r for r in p.held() if r[0] == key])
         check(set(held) <= set(again) | set(in_pack), f"hard stop at a release and its save: after the restart {brief(again)} set aside, the save before the stop saw {brief(in_pack)} in the backpack; none of {brief(held)} lost")
         check(all(held.get(i) == n for i, n in again.items()), "after the restart: nothing there twice or changed")
