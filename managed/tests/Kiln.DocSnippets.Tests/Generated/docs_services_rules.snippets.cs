@@ -7,7 +7,7 @@ namespace DocSnippets.docs_services_rules_4
     using static DocSnippets.docs_services_rules_4.Stubs;
     internal static class Stubs
     {
-        public static PlayerRef player => default!;
+        public static EntityId player => default!;
     }
     public sealed partial class Snippet : Mod
     {
@@ -26,7 +26,7 @@ namespace DocSnippets.docs_services_rules_5
     using static DocSnippets.docs_services_rules_5.Stubs;
     internal static class Stubs
     {
-        public static PlayerRef player => default!;
+        public static EntityId player => default!;
     }
     public sealed partial class Snippet : Mod
     {

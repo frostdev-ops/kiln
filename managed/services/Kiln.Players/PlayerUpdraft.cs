@@ -35,6 +35,7 @@ public static unsafe partial class PlayerStates
 public sealed partial record Player
 {
     /// <summary><see cref="PlayerStates.InUpdraft"/> of this player. Server tick thread. Since mod API 1.0.0.</summary>
+    [TickThreadOnly]
     public bool InUpdraft => PlayerStates.InUpdraft(Entity);
 
     /// <summary>Ends the updraft lifting this player (<see cref="PlayerStates.EndUpdraft"/>). Server tick thread. Since mod
