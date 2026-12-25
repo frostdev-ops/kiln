@@ -82,6 +82,7 @@ inline bool parse(const nlohmann::ordered_json& j, Spec* out, std::string* err) 
 // The id of a mod's own knowledge: FNV-1a of the UUIDv5 of "<mod>:know:<name>" in game byte order, as
 // native/services/quests/questpack.cpp (derive_guid) and managed NativeIds.Knowledge.
 inline uint32_t mod_knowledge_id(const std::string& mod, const std::string& name) {
+    // kiln-game-value: not a game value: Kiln's own UUID namespace (6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77)
     static constexpr uint8_t ns[16] = {0x6f, 0x6d, 0x2a, 0x44, 0x53, 0xc1, 0x5c, 0x52, 0x9d, 0x51, 0x0a, 0x3c, 0x6e, 0x1f, 0x2b, 0x77};  // RFC order
     const std::string text = mod + ":know:" + name;
     std::vector<uint8_t> in(ns, ns + 16);
