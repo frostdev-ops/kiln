@@ -85,6 +85,11 @@ def newest(paths):
     return max(filter(is_version, versions), default=None, key=order)
 
 
+def kind(version):
+    """stable (1.0.0), dev (0.2.0-dev.34) or beta (1.0.0-beta.2, a test build)"""
+    return "beta" if "-beta." in version else "dev" if "-" in version else "stable"
+
+
 def new_york_day(t=None):
     """The day a release's pages show is the New York day it went out."""
     return (t or datetime.datetime.now(datetime.timezone.utc)).astimezone(zoneinfo.ZoneInfo("America/New_York")).date().isoformat()

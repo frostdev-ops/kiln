@@ -33,6 +33,55 @@ class Rules(unittest.TestCase):
         self.assertEqual((1, 2, 3600, 10), (s.cores, s.ram_gb, s.limit_s, s.est_s))
         self.assertEqual(["a"], [x.name for x in g.wanted("all")])
 
+    def test_a_step_that_only_some_releases_have(self):
+        text = """
+            [input.release]
+            why = "the folder"
+            [stage.all]
+            why = "all"
+            steps = ["zip", "rpm", "shop"]
+            files = ["release/a-{version}.zip", "release/shop/a-{version}.zip"]
+            [target.all]
+            why = "all"
+            steps = ["zip", "rpm", "shop", "look"]
+            [step.zip]
+            run = "run/a.sh"
+            why = "the zip"
+            kind = "pack"
+            out = ["release/a-*.zip"]
+            [step.rpm]
+            like = "zip"
+            only = ["stable"]
+            out = ["release/*.rpm"]
+            [step.shop]
+            like = "zip"
+            only = ["stable", "dev"]
+            src = ["src/x.cpp"]
+            out = ["release/shop/*.zip"]
+            [check.look]
+            run = "run/a.sh"
+            why = "looks"
+            deps = ["zip", "rpm", "shop:release/shop/*", "stage:all"]
+            """
+        d = graph.parse({"pipeline/steps.toml": 'schema = 1\n[settings]\nunnamed_paths = "off"\n' + textwrap.dedent(text)})
+        tree = {**TREE, "src/deep/y.cpp": "100644"}
+        for version, there, files in (("1.0.0", ["look", "rpm", "shop", "zip"], 2), ("1.0.0-dev.3", ["look", "shop", "zip"], 2), ("1.0.0-beta.3", ["look", "zip"], 1)):
+            with self.subTest(version):
+                one = graph.only_for(d, version)
+                g = graph.expand(one, tree, {})
+                self.assertEqual(there, sorted(g.steps))
+                self.assertEqual(there, sorted(g.targets["all"][1]))
+                self.assertEqual([x for x in ("zip", "rpm", "shop") if x in there], list(g.steps["look"].deps))
+                made = graph.makes(one, "all")["all"]
+                self.assertEqual(([x for x in ("zip", "rpm", "shop") if x in there], files), (made["steps"], len(made["files"])))
+                self.assertNotIn("src/x.cpp", g.unnamed)
+        with self.assertRaisesRegex(PipeError, "shop: the release that this commit is made for has no such step"):
+            g.wanted("shop")
+        with self.assertRaisesRegex(PipeError, r"1.0.0-beta.1 is a release of the kind beta, and \[target.t\] has no step for it"):
+            graph.only_for(graph.parse({"pipeline/steps.toml": "schema = 1\n" + OK + 'only = ["dev"]\n[target.t]\nwhy = "t"\nsteps = ["a"]\n'}), "1.0.0-beta.1")
+        self.refused("only lists the kinds of release that have this step, out of stable, dev, beta", OK + 'only = ["nightly"]')
+        self.refused("only lists the kinds", OK + "only = []")
+
     def test_unknown_things(self):
         self.refused("unknown field 'sorce'", OK + 'sorce = ["src/**"]')
         self.refused("Did you mean src", OK + 'srcs = ["src/**"]')

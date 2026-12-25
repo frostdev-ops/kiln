@@ -12,6 +12,7 @@ import re
 import shlex
 import tomllib
 
+import release
 from formats import KINDS, REUSED, STEP_NAME, STEPS_SCHEMA, PipeError
 from shards import SPLITS
 
@@ -24,7 +25,7 @@ FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
     "reads": TEXTS, "split": TEXT, "shards": NUMBER, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
-    "owner": TEXT, "protects": TEXT, "covers": TEXTS, "fix": TEXT, "fixes": TEXTS,
+    "owner": TEXT, "protects": TEXT, "covers": TEXTS, "fix": TEXT, "fixes": TEXTS, "only": TEXTS,
 }
 CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
@@ -97,6 +98,7 @@ class Declared:
     stamped: tuple = ()
     shared_caches: tuple = ()
     target_files: dict = dataclasses.field(default_factory=dict)   # name -> its file
+    left_out: dict = dataclasses.field(default_factory=dict)       # name -> (where, table) of what only another kind of release has: only_for
 
 
 @dataclasses.dataclass
@@ -110,6 +112,7 @@ class Graph:
     absent: dict = dataclasses.field(default_factory=dict)  # entry -> input folder that was not given
     tables: dict = dataclasses.field(default_factory=dict)  # entry -> (file, its table), the absent ones too
     shared_caches: tuple = ()   # names of caches that travel to other machines
+    left_out: tuple = ()        # entries that only another kind of release has
 
     def wanted(self, target):
         """The steps of a target and everything they need, dependencies first."""
@@ -143,6 +146,8 @@ class Graph:
             asked = self.targets[target][1]
         elif target in self.entries or target in self.steps or target in self.absent:
             asked = [target]
+        elif target.split("/")[0] in self.left_out:
+            raise PipeError(f"{target}: the release that this commit is made for has no such step (`only` in its table)")
         else:
             known = [*self.targets, *self.entries, *self.absent, *self.steps]
             raise PipeError(f"no target, step or entry is called {target!r}.{_near(target, known)}\n"
@@ -334,6 +339,8 @@ def _rules(d, bad):
             bad.append(f"{at}: a cache has a plain name")
         if ("fix" in e) != ("fixes" in e) or ("fix" in e and kind != "check"):
             bad.append(f"{at}: fix (the command that makes the files) and fixes (which files) go together, on a check")
+        if "only" in e and (not e["only"] or set(e["only"]) - set(release.CHANNELS)):
+            bad.append(f"{at}: only lists the kinds of release that have this step, out of {', '.join(release.CHANNELS)}")
         for k in ("name", "reads", "split"):
             if k in e and "discover" not in e:
                 bad.append(f"{at}: {k} goes with discover")
@@ -393,6 +400,29 @@ def _rules(d, bad):
         for p in m["files"]:
             if p.split("/")[0] not in d.inputs or not _inside(p) or re.search(r"[*?\[{}]", p.replace("{version}", "")):
                 bad.append(f"{STEPS_FILE}: [stage.{stage}] files: {p!r} is not the path of one file below an input folder's name; only {{version}} is filled in")
+            elif not any(pattern(o).fullmatch(p) for x in m["steps"] for o in d.entries.get(x, ("", {}))[1].get("out", []) if _is(o, TEXT)):
+                bad.append(f"{STEPS_FILE}: [stage.{stage}] files: {p!r} is in the out of none of its steps")
+
+
+def only_for(d, version):
+    """Declared as the release `version` has it: without the entries whose `only` does not name its kind, as if nobody had written them."""
+    kind = release.kind(version)
+    gone = {n: x for n, x in d.entries.items() if kind not in x[1].get("only", (kind,))}
+    if not gone:
+        return d
+
+    def left(names):
+        return [x for x in names if x.partition(":")[0].split("/")[0] not in gone]
+    entries = {n: (path, {**e, "deps": left(e["deps"])} if "deps" in e else e) for n, (path, e) in d.entries.items() if n not in gone}
+    makers = {}
+    for stage, m in d.makers.items():
+        steps = left(m["steps"])
+        made = [pattern(p) for x in steps for p in entries[x][1].get("out", [])]
+        makers[stage] = {"steps": steps, "files": [f for f in m["files"] if any(p.fullmatch(f) for p in made)]}
+    empty = [f"[stage.{n}]" for n, m in makers.items() if not m["steps"]] + [f"[target.{n}]" for n, (_, x) in d.targets.items() if not left(x)]
+    if empty:
+        raise PipeError(f"{version} is a release of the kind {kind}, and {empty[0]} has no step for it: `only` takes them all out")
+    return dataclasses.replace(d, entries=entries, makers=makers, targets={n: (why, left(x)) for n, (why, x) in d.targets.items()}, left_out=gone)
 
 
 def _flat(d, name, above, bad):
@@ -552,6 +582,8 @@ def expand(d, tree, inputs, read=None):
                 steps[one.name] = one
                 entries[name].append(one.name)
 
+    for path, e in d.left_out.values():   # their files count as named all the same
+        named.update(shlex.split(e["run"])[:1], *(repo.match(p) for p in e.get("src", []) if ":" not in p and "{" not in p and not p.startswith("!")))
     for n, s in steps.items():
         deps = {}  # step -> the patterns of its outputs; an empty list stands for all of them
         for x in s.deps:
@@ -578,7 +610,7 @@ def expand(d, tree, inputs, read=None):
     if bad:
         raise PipeError("the step files are wrong:\n  " + "\n  ".join(dict.fromkeys(bad)))
     unnamed = [p for p in repo.paths if p not in named and p != STEPS_FILE and not CHECKS.fullmatch(p) and tree[p] != "pin"]
-    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries), d.shared_caches)
+    return Graph(steps, entries, dict(d.targets), dict(d.inputs), unnamed, d.unnamed_paths, absent, dict(d.entries), d.shared_caches, tuple(d.left_out))
 
 
 def _with(paths, more):
@@ -712,7 +744,8 @@ def declared(tree):
              if p == STEPS_FILE or (CHECKS.fullmatch(p) and p not in NOT_ENTRIES)}
     if STEPS_FILE not in texts:
         raise PipeError(f"{tree.repo} has no {STEPS_FILE}: this is not a repository pipe knows")
-    return parse(texts)
+    version = release.newest(tree.files)
+    return only_for(parse(texts), version) if version else parse(texts)
 
 
 def check_inputs(d, names):

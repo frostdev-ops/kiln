@@ -130,6 +130,7 @@ entry of the same table and file that this one does not name itself: for a step 
 | `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
 | `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
 | `covers` | files that look like a test, or tools with `--check`, that this entry runs besides what it discovers and names | `[]` |
+| `only` | the kinds of release that have this step, out of `stable` (1.0.0), `dev` (0.2.0-dev.34) and `beta` (a test build, 1.0.0-beta.2). For any other it is as if nobody had written it: targets, stages, their `files` and `deps` go without it. The kind is that of the version of the newest data file | every kind |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
