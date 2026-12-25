@@ -355,7 +355,8 @@ internal sealed class PlayerStorageDocument
     /// <param name="world">This world (<see cref="Seen"/>).</param>
     /// <param name="apart">Their copy was left as it came before, so this server's has gone its own way since.</param>
     /// <param name="known">False: it is not certain what their copy had. Nothing is held for a storage only an older Kiln
-    /// saved, unless their copy shows that it never had it, nor in a world that was put back to an older save.</param>
+    /// saved, unless their copy shows that it never had it, nor in a world that was put back to an older save. Nor is what came
+    /// here with another copy than theirs.</param>
     internal List<(string Key, JsonObject Bag)> OnlyHere(PlayerStorageDocument theirs, string? world, bool apart, out bool known)
     {
         known = true;
@@ -366,6 +367,10 @@ internal sealed class PlayerStorageDocument
         List<string> Had(int i) => seen is not null && seen.Held == mine[i].Id ? ItemsWithout(mine[i].Entry.Pair, seen.Without) : Items(mine[i].Entry.Pair);
 
         var mark = !KeepsShared ? null : seen is not null && seen.Revision >= (Shared?.Revision ?? -1) ? seen : Shared;
+        // What came here with a player's copy is never held: as a rule the world it is from still has it and holds it there, and
+        // held here as well it would come twice. When their copy does not show it (another computer's, or one that another server
+        // put in its place), kiln.log says that it was here: after a way there and back no world counts it as its own.
+        var other = mark?.Held is { } last && !ReferenceEquals(mark, seen) && last != NoItems && line.All(t => t.Id != last);
         if (mark?.Held is not null)
         {
             // This world was put back to an older save: their copy went on from a later one of it.
@@ -374,7 +379,11 @@ internal sealed class PlayerStorageDocument
             var same = mine.FindIndex(e => line.Any(t => t.Id == e.Id && Pairs(e.Entry.Pair, e.Entry.Revision)
                 .Any(p => p.Witness.Length != 0 && Pairs(t.Entry.Pair, t.Entry.Revision).Contains(p))));
             var marked = mine.FindIndex(e => e.Id == mark.Held);
-            if (marked >= 0 && (same < 0 || marked <= same)) return Beyond(Had(marked));
+            if (marked >= 0 && (same < 0 || marked <= same))
+            {
+                known = !other;
+                return Beyond(Had(marked));
+            }
             if (same >= 0) return Beyond(Had(same));
             if (mark.Held == NoItems) return Beyond([]);
             // Their copy had a storage of this world that is not here any more: what it shows counts.
