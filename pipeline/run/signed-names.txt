@@ -101,6 +101,7 @@ kiln/services/kiln-gameplay.dll
 kiln/services/kiln-items.dll
 kiln/services/kiln-markers.dll
 kiln/services/kiln-net.dll
+kiln/services/kiln-nightlight.dll
 kiln/services/kiln-npcai.dll
 kiln/services/kiln-npcspeech.dll
 kiln/services/kiln-pacing.dll

@@ -74,6 +74,22 @@ class Stage(unittest.TestCase):
         self.assertIn("no release signed before: kiln/services/kiln-new.dll\n", text)
         self.assertIn("signed-names.txt", text)
 
+    def test_the_list_is_asked_before_a_release(self):
+        self.put("src/tools/package/stage.sh", b"rsync -a --exclude='kiln-labbot.*' --include='*.dll' x y\n")
+        for path, text in (("native/services/a_b", b"kiln_service(a-b CLIENT)\n"), ("native/services/labbot", b"kiln_service(labbot)\n"), ("native/plugins/compat", b"# Builds no plugin\n"),
+                           ("native/plugins/set", b"kiln_plugin(set)\nadd_library(kiln-set-labprobe SHARED x.cpp)\n")):
+            self.put(f"src/{path}/CMakeLists.txt", text)
+        code, text = self.run_("names")
+        self.assertEqual(1, code)
+        self.assertIn("this check does not know any more", text)
+        self.put("src/managed/services/Kiln.Map/Kiln.Map.csproj", b"")
+        code, text = self.run_("names")
+        self.assertEqual(1, code)
+        self.assertIn("  kiln/host/Kiln.Map.dll (managed/services/Kiln.Map/Kiln.Map.csproj)\n  kiln/plugins/kiln-set.dll (native/plugins/set/CMakeLists.txt)\n"
+                      "  kiln/services/kiln-a-b.dll (native/services/a_b/CMakeLists.txt)\nAdd them", text)
+        self.put("src/pipeline/run/signed-names.txt", b"kiln/host/Kiln.Map.dll\nkiln/plugins/kiln-set.dll\nkiln/services/kiln-a-b.dll\n")
+        self.assertEqual((0, "3 DLLs of services and plugins, each on the list\n"), self.run_("names"))
+
     def test_a_file_that_is_gone_is_only_said(self):
         os.remove(f"{self.t}/dep/runtime-stage/core/kiln/host/Kiln.Host.dll")
         code, text = self.run_("split")

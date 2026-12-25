@@ -4,9 +4,12 @@
 
     release-stage.py split    adds the licences, takes the debug symbols of Kiln's native code out, and lays apart what is to be signed:
                               unsigned/ (Kiln's own Windows files), rest/ (all others), symbols/, and THIRD-PARTY-NOTICES.txt
+    release-stage.py names    (a check) are the DLLs that the sources make on the list of what a release signs? split asks again with the real files, but
+                              that is in the middle of a release
     release-stage.py join     puts signed/ (sign.py runtime) and rest/ together again, and zips them: release/runtime/kiln-runtime-VERSION.zip
 
 A name in unsigned/, rest/ and signed/ begins with its component, as in the stage."""
+import glob
 import os
 import re
 import shutil
@@ -59,9 +62,28 @@ def notices(stage, version):
     return "".join(out)
 
 
+def listed():
+    return {x for x in read(NAMES).split("\n") if x and not x.startswith("#")}
+
+
+def names():
+    lab = set(re.findall(r"--exclude='(kiln-[a-z0-9-]+)\.\*'", read("tools/package/stage.sh")))   # built, and never in a runtime
+    made = {f"kiln/host/{os.path.basename(p)[:-len('.csproj')]}.dll": p for p in glob.glob("managed/services/*/*.csproj")}
+    for kind in ("service", "plugin"):
+        for p in glob.glob(f"native/{kind}s/*/CMakeLists.txt"):
+            made |= {f"kiln/{kind}s/kiln-{n}.dll": p for n in re.findall(rf"^\s*kiln_{kind}\(([a-z0-9-]+)", read(p), re.M) if f"kiln-{n}" not in lab}
+    kinds = {os.path.dirname(x) for x in made}
+    if len(kinds) != 3:
+        stop(f"no DLL found but in {', '.join(sorted(kinds)) or 'no folder'}: this check does not know any more how the sources name them")
+    lacks = sorted(made.keys() - listed())
+    if lacks:
+        stop("a release would stop at files that it does not know as Kiln's own:\n" + "\n".join(f"  {x} ({made[x]})" for x in lacks) + f"\nAdd them to {NAMES} (sorted)")
+    print(f"{len(made)} DLLs of services and plugins, each on the list")
+
+
 def split():
     out, stage = os.environ["PIPE_OUT"], f"{os.environ['PIPE_DEP']}/runtime-stage"
-    listed = {x for x in read(NAMES).split("\n") if x and not x.startswith("#")}
+    known = listed()
     text = notices(stage, need("KILN_RELEASE_VERSION"))
     for name in ("THIRD-PARTY-NOTICES.txt", "rest/core/kiln/THIRD-PARTY-NOTICES.txt"):
         os.makedirs(os.path.dirname(f"{out}/{name}"), exist_ok=True)
@@ -81,11 +103,11 @@ def split():
                 to, symbols = "symbols", symbols + 1
         os.makedirs(os.path.dirname(f"{out}/{to}/{name}"), exist_ok=True)
         shutil.copy2(f"{stage}/{name}", f"{out}/{to}/{name}")
-    if signed - listed:
-        stop(f"the runtime has Windows files that no release signed before: {', '.join(sorted(signed - listed))}\n"
+    if signed - known:
+        stop(f"the runtime has Windows files that no release signed before: {', '.join(sorted(signed - known))}\n"
              f"  If they are Kiln's own, add them to {NAMES} (sorted). Nothing else gets Kiln's signature.")
-    if listed - signed:
-        print(f"release-stage: in {NAMES}, but not in this runtime: {', '.join(sorted(listed - signed))}")
+    if known - signed:
+        print(f"release-stage: in {NAMES}, but not in this runtime: {', '.join(sorted(known - signed))}")
     if not symbols:
         stop("no debug symbols beside the native DLLs: a crash of this build could never be read")
     print(f"release-stage: {len(signed)} files to sign, {symbols} files with debug symbols kept out of the release")
@@ -131,4 +153,4 @@ def join():
 
 
 if __name__ == "__main__":
-    {"split": split, "join": join}.get(" ".join(sys.argv[1:]), lambda: sys.exit(__doc__))()
+    {"names": names, "split": split, "join": join}.get(" ".join(sys.argv[1:]), lambda: sys.exit(__doc__))()
