@@ -100,6 +100,15 @@ inline float path_pitch(const Step& s) {
     return std::min(y, kMaxClimbPitch);
 }
 
+// The stick a boosted glider pitches by: PlayerInput's movement stick as pressed. `move_z` is the forward axis of the
+// move the game's control program made of it (ActorInput; null where its offset is not known). A mod's Movement hold
+// (players.action_hold_movement) clears that move and leaves the stick, and it is what the game's own glider pitches
+// by: where it says "no forward or back", the plane's stick is centred too.
+inline void plane_stick(const float pressed[2], const float* move_z, float out[2]) {
+    out[0] = pressed[0];
+    out[1] = move_z && *move_z == 0.0f ? 0.0f : pressed[1];
+}
+
 // The path's pitch (sine) from the stick, ramped from the actual incoming velocity. A previous lift impulse cannot be
 // inferred from today's sprint bit, dt or rules (and the climb/speed caps may have removed it). Instead, the current
 // lift offsets the target's vertical velocity at this step's path speed; it never accumulates as extra pitch state.

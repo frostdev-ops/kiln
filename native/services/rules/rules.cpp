@@ -788,17 +788,6 @@ bool safe_velocity(float* v, const float* game, float boost = 0.0f) {
     return finite3(v);
 }
 
-// The stick a boosted glider pitches by. PlayerInput holds what is pressed. A mod's Movement hold
-// (players.action_hold_movement) clears what the control program makes of it, ActorInput's move, which is also what the
-// game's own glider pitches by: where that says "no forward or back", the plane's stick is centred too.
-void plane_stick(const uint8_t* input, const uint8_t* ai, float out[2]) {
-    std::memcpy(out, input + L.input_stick, 2 * sizeof(float));
-    if (!ai || L.move_z < 0) return;
-    float move = 0.0f;
-    std::memcpy(&move, ai + L.move_z, sizeof move);
-    if (move == 0.0f) out[1] = 0.0f;
-}
-
 void glide_post(uint8_t* it, const GlidePre& g) {
     const auto* ai = *reinterpret_cast<const uint8_t* const*>(it + L.glide_input);
     if (ai && *reinterpret_cast<const uint16_t*>(ai + L.input_trigger) == kAbortTrigger && g.trigger != kAbortTrigger)
@@ -867,7 +856,11 @@ void glide_post(uint8_t* it, const GlidePre& g) {
                 st.view[0] = st.view[1] = st.view[2] = 0.0f;
         }
         if (L.input_stick >= 0) {
-            plane_stick(g.input, ai, st.stick);
+            float pressed[2], move = 0.0f;
+            std::memcpy(pressed, g.input + L.input_stick, sizeof pressed);
+            const bool moved = ai && L.move_z >= 0;
+            if (moved) std::memcpy(&move, ai + L.move_z, sizeof move);
+            kiln_glide::plane_stick(pressed, moved ? &move : nullptr, st.stick);
             st.has_stick = true;
         }
         pr.lift = s.glide_lift;

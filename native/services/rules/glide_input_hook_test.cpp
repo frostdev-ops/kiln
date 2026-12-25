@@ -278,30 +278,6 @@ int main() {
     set_rule(3, nullptr);
     set_rule(5, nullptr);
 
-    // ---- a mod's Movement hold and a boosted glider that is not steered ----
-    // The hold clears the move the control program writes (ActorInput), not the stick as pressed (PlayerInput), which
-    // the plane form pitches by: it takes "no forward or back" from the move.
-    {
-        uint8_t input[64] = {}, actor[64] = {};
-        const float pressed[2] = {0.5f, 1.0f};
-        const int64_t stick_was = L.input_stick, move_was = L.move_z;
-        L.input_stick = 16, L.move_z = 24;
-        std::memcpy(input + 16, pressed, sizeof pressed);
-        auto stick = [&](const uint8_t* ai, float forward) {
-            if (ai) std::memcpy(actor + 24, &forward, sizeof forward);
-            float out[2] = {};
-            plane_stick(input, ai, out);
-            return out[0] == 0.5f ? out[1] : -100.0f;
-        };
-        check(stick(actor, 1.0f) == 1.0f, "no hold: the plane pitches by the stick as pressed");
-        check(stick(actor, 0.0f) == 0.0f, "movement held: the plane's stick is centred");
-        check(stick(actor, 1.0f) == 1.0f, "the hold ends: the stick steers the plane again");
-        check(stick(nullptr, 0.0f) == 1.0f, "no ActorInput: the stick as pressed");
-        L.move_z = -1;
-        check(stick(actor, 0.0f) == 1.0f, "a build without the move's offset: the stick as pressed, as before");
-        L.input_stick = stick_was, L.move_z = move_was;
-    }
-
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }
