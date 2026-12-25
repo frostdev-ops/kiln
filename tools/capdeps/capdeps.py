@@ -136,6 +136,14 @@ def side_docs(root, side):
     return docs
 
 
+def check_sigdb_formats(root, rep):
+    """The core loads no document without "format": 1 (sigdb.cpp), so what only such a file declares is off at run time."""
+    for p in sorted(glob.glob(os.path.join(root, "sigdb/symbols/*.json")) + glob.glob(os.path.join(root, "sigdb/symbols/*.d/*.json"))):
+        with open(p, encoding="utf-8") as fh:
+            if json.load(fh).get("format") != 1:
+                rep.error(os.path.relpath(p, root), 'needs "format": 1, or the core does not load the file')
+
+
 def load_sigdb(root):
     """side -> {"symbols": set, "constants": set, "features": {name: requires}, "uses": {feature: its own names}}, over
     the side's composed documents
@@ -1144,6 +1152,7 @@ def run(root, caps_json=(), quiet=False):
         s = source(p)
         return None if s is None else len(s)
 
+    check_sigdb_formats(root, rep)
     ctx = {"sigdb": load_sigdb(root), "regmap": load_regmap(root), "engine": load_engine_sections(root),
            "types": load_types(root), "linecount": linecount}
     entries, not_rows = load_manifest(root, rep)
