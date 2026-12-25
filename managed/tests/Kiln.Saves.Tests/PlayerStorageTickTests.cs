@@ -44,6 +44,7 @@ public sealed partial class PlayerStorageStoreTests
             InGame.Clear();
             PlayersTable[1] = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&Status;
             PlayersTable[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, uint, uint*, int>)&List;
+            CharactersTable[1] = (nint)(delegate* unmanaged[Cdecl]<uint*, int>)&CharacterStatus;
             CharactersTable[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&ByHandle;
             Table(typeof(Players), (nint)PlayersTable);
             Table(typeof(PlayerCharacters), (nint)CharactersTable);
@@ -166,6 +167,16 @@ public sealed partial class PlayerStorageStoreTests
             }
             return 0;
         }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int CharacterStatus(uint* status)
+        {
+            (status[1], status[2]) = (Ids ? 1u : 0u, 1);  // Resolved, Records
+            return 0;
+        }
+
+        /// <summary>The build has character ids (a player's own can still be on its way: <see cref="Guid.Empty"/>).</summary>
+        internal static bool Ids = true;
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static int ByHandle(uint handle, byte* info)

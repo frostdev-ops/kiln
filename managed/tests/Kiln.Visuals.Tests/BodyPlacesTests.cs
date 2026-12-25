@@ -35,10 +35,22 @@ public sealed class BodyPlacesTests : IDisposable
         }
 
         public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
-        public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
+        /// <summary>Characters whose saved look can't be read (<see cref="Store"/> holds what it is).</summary>
+        public readonly HashSet<CharacterKey> Unreadable = [];
+
+        public LookOverlayValue? LoadOverlay(CharacterKey character) => TryLoadOverlay(character, out var v) ? v : null;
+
+        public bool TryLoadOverlay(CharacterKey character, out LookOverlayValue? overlay)
+        {
+            overlay = !Unreadable.Contains(character) && Store.TryGetValue(character, out var v) ? v.Copy() : null;
+            return !Unreadable.Contains(character);
+        }
+
+        public int Saves;
 
         public void SaveOverlay(CharacterKey character, LookOverlayValue? value)
         {
+            Saves++;
             if (value is null || value.IsEmpty) Store.Remove(character);
             else Store[character] = value.Copy();
         }
@@ -426,6 +438,183 @@ public sealed class BodyPlacesTests : IDisposable
         _host.Keys[P.Value] = Key;
         AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe");
         SavedLookIsStillThere();
+    }
+
+    // the saved look comes in: with the character's key, or as the copy from their game
+    private void SavedLookIsOnItsWay(bool imported, bool join = true)
+    {
+        if (!imported)
+        {
+            KeyJustKnown();
+            return;
+        }
+        if (join) Join();
+        _host.Store[Key] = Saved();
+        AppearanceRuntime.OnImported(Key);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_handler_that_cancels_the_arrival_hides_the_saved_look_and_does_not_remove_it(bool imported)
+    {
+        SavedLookIsOnItsWay(imported);
+        _handler = e => e.Cancel();
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        SavedLookIsStillThere();
+        Assert.Empty(Appearance.Of(P)!.Parts);                       // it doesn't show
+
+        // what is changed after it goes into both
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe"));
+        BodyRegions.Hide(P, "m:human-ears");
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+        Assert.Equal(9u, _host.Store[Key].Parts!["Hands"]);
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        Assert.Equal([BodyPartSlot.Hands], Appearance.Of(P)!.Parts.Keys);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, null, "probe"));
+        Assert.False(_host.Store[Key].Parts!.ContainsKey("Hands"));
+        SavedLookIsStillThere();
+
+        // the next join offers it again
+        _host.PlayerList.Clear();
+        AppearanceRuntime.Pump(1);
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(new LookItemRef(7), Appearance.Of(P)!.Parts[BodyPartSlot.Chest]);
+        SavedLookIsStillThere();
+    }
+
+    [Fact]
+    public void A_handler_that_cancels_an_empty_arrival_keeps_the_look_the_character_has()
+    {
+        Join();
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe"));
+        _host.Store.Remove(Key);   // the copy from their game has no look
+        AppearanceRuntime.OnImported(Key);
+        _handler = e => e.Cancel();
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        Assert.Equal(9u, _host.Store[Key].Parts!["Hands"]);
+        Assert.Equal(new LookItemRef(9), Appearance.Of(P)!.Parts[BodyPartSlot.Hands]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_region_hidden_and_shown_again_by_a_handler_does_not_empty_the_saved_look(bool imported, bool cancel)
+    {
+        SavedLookIsOnItsWay(imported);
+        _handler = e =>
+        {
+            BodyRegions.Hide(P, "m:human-ears");
+            SavedLookIsStillThere();   // not even for the moment: a handler that fails here would leave it so
+            BodyRegions.Show(P, "m:human-ears");
+            if (cancel) e.Cancel();
+        };
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        SavedLookIsStillThere();
+        Assert.Null(_host.Store[Key].Regions);
+        Assert.Equal(!cancel, Appearance.Of(P)!.Parts.ContainsKey(BodyPartSlot.Chest));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_a_mod_set_before_the_key_is_joined_with_the_saved_look(bool pumped)
+    {
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        if (pumped) AppearanceRuntime.Pump(1);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe"));
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Chest, new LookItemRef(8), "probe"));
+        BodyRegions.Hide(P, "m:human-ears");
+        _host.Store[Key] = Saved();
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        SavedLookIsStillThere();
+        Assert.Equal(9u, _host.Store[Key].Parts!["Hands"]);
+        Assert.Equal(7u, _host.Store[Key].Parts!["Chest"]);          // where both have something the saved look stays
+        Assert.Equal(["m:human-ears"], _host.Store[Key].Regions);
+        var look = Appearance.Of(P)!;
+        Assert.Equal((new LookItemRef(7), new LookItemRef(9)), (look.Parts[BodyPartSlot.Chest], look.Parts[BodyPartSlot.Hands]));
+        Assert.Equal(new LookItemRef(Pack), look.Places[new("m:back")].Part);
+        Assert.Equal("code", Assert.Single(BodyRegions.HiddenOn(P)).By);
+    }
+
+    [Fact]
+    public void What_a_mod_set_before_the_key_is_saved_when_nothing_was()
+    {
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe"));
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(9u, _host.Store[Key].Parts!["Hands"]);
+        Assert.Equal(new LookItemRef(9), Appearance.Of(P)!.Parts[BodyPartSlot.Hands]);
+    }
+
+    [Fact]
+    public void Two_presets_are_not_mixed_when_the_saved_look_comes_in()
+    {
+        const uint mine = 0x7f00c001, theirs = 0x7f00c002;
+        Spawn(P, Preset().Look);
+        _host.Keys.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.True(Appearance.Set(P, Appearance.Of(P)!.WithPart(BodyPartSlot.Hands, new LookItemRef(9)) with { Preset = new(theirs) }));
+        _host.Store[Key] = new LookOverlayValue { Preset = mine, Parts = new() { ["Chest"] = 7 } };
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(mine, _host.Store[Key].Preset);
+        Assert.Equal(["Chest"], _host.Store[Key].Parts!.Keys);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_saved_look_that_cannot_be_read_is_left_alone_and_the_look_works(bool imported)
+    {
+        if (imported)
+        {
+            Join();
+            Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Hands, new LookItemRef(9), "probe"));
+        }
+        SavedLookIsOnItsWay(imported, join: false);
+        _host.Unreadable.Add(Key);
+        _host.Saves = 0;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(0, _host.Saves);
+        SavedLookIsStillThere();
+        Assert.Equal(imported, Appearance.Of(P)!.Parts.ContainsKey(BodyPartSlot.Hands));   // what Kiln held goes on
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, LookItemRef.None, "probe"));
+        Assert.Equal(1, _host.Saves);                                                       // the store keeps the old one beside it
+        Assert.True(Appearance.Of(P)!.Parts.ContainsKey(BodyPartSlot.Feet));
+    }
+
+    [Fact]
+    public void Other_bytes_while_the_key_is_gone_for_a_moment_do_not_edit_the_saved_look()
+    {
+        var other = new CharacterKey(8, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-ffffffffffff"));
+        Join();
+        var skin = CharacterCatalog.SkinColors;
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { Skin = new(0x7f00a002) }));
+        Assert.Equal(0x7f00a002u, _host.Store[Key].Skin);
+        // another player has the entity now, and their character isn't known yet
+        _host.Keys.Remove(P.Value);
+        var b = new byte[CharacterLook.ComponentSize];
+        (Preset().Look with { Skin = skin.First(c => c.Id != Preset().Look.Skin).Id }).EncodeComponent(b);
+        _host.Setups[P.Value] = b;
+        AppearanceRuntime.Pump(1);
+        _host.Keys[P.Value] = other;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(0x7f00a002u, _host.Store[Key].Skin);
+        Assert.False(_host.Store.ContainsKey(other));
     }
 
     [Fact]
