@@ -19,6 +19,7 @@ start = "make-release-elsewhere $VERSION"        # started in the checkout; done
 to    = "~/kiln-releases/built"
 catalog = "~/.local/share/kiln/catalog"          # client.json and server.json, which `kiln catalog build` writes: the samples are compiled with them
 runs  = ["~/runs-of-other-machines"]   # their answers count too: no folder is released that no whole green run of release-checks saw
+check = "check-elsewhere $CHECK --for $VERSION"  # shown to whoever lacks the full check of a release; $CHECK is --full, or --base and the release before
 
 [sign]                                 # only the machine with the keys signs; it answers the steps of `pipe run release`, wherever they run
 updater = "~/keys/updater.key"         # and ~/keys/updater.key.password; the certificate's login is where tools/release/authenticode.sh looks

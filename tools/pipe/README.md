@@ -48,10 +48,13 @@ so is `PIPE_SEAL=none`; with `--unsealed` that goes, with a loud line and `"unse
 when its entry differs, when the build image changed under something that is built for it, or when something it depends on is touched. If this
 pipe cannot read the step files of then, every check counts as new. The tiers hold each other: `edit` < `merge` < `full` < `touched` < `nightly`;
 `release` stands alone and needs `--input release=DIR`. The tier `touched` is for checks that are too long for every full check: `pipe check` runs
-those that the change touches, `--full` says that it left them out. `--plan` lists every check there is, by what happens to it.
+those that the change touches, `--full` says that it left them out. `--plan` lists every check there is, by what happens to it;
+`--plan --json` is that plan as `pipe plan --json` gives it, with `notes` (what is not checked) and `base` (the commits it compared with).
+`--base` can be given twice: when main was merged in crosswise, a branch left it at two commits.
 
 What was not checked is always said, after the verdict: touched checks of the nightly tier and of a finished release, those whose input folder
-was not given, checks that are gone, changed files that no check reads, and with `--tier` the tiers above it. **A run of nothing is no pass:**
+was not given, checks that are gone, changed files that no check reads, and with `--tier` the tiers above it. A nightly check whose input folder
+was not given is left out of `--tier nightly` and named (`NOT CHECKED`); any other tier is refused without it, since a release asks for them whole. **A run of nothing is no pass:**
 if a change touches no check of the full check, the command says NOTHING CHECKED and ends with 2, with `--plan` too.
 
 `pipe fix ID` runs the check's `fix` command as a build step, so it sees what the check sees and never the working tree, and then copies
@@ -344,7 +347,7 @@ carries over any connection. The connection, the door and every helper may go aw
 - **The build image** (`saved.py`): a machine without it takes it from the shared store (`docker save | zstd`, its SHA-256 checked before
   `docker load`); then `image.py build` compares what Docker has with `built.toml`, and builds it if it is another one or none.
 - **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. For a `pipe check` the target is `check:full`,
-  another tier, or `check:ID+ID`. It gets a step when there is no room for it at home, or
+  another tier, `check:ID+ID`, or `check:changed` with the `--base COMMIT` of the run. It gets a step when there is no room for it at home, or
   when home does not offer what it needs. Never: steps with input folders or `class = "timing"`, second tries of red steps, unsealed builds. It works out the
   key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
   Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. A step whose machine or job is being ended under it gave no answer:
@@ -368,6 +371,9 @@ carries over any connection. The connection, the door and every helper may go aw
   into that job's slice. The containers that a step starts by itself go there too: with `needs = ["docker"]` and
   without the seal it finds `shims/docker` first on its `PATH`, which adds `--cgroup-parent` to `docker run`, `create` and `build`. Not to `docker compose`, and not to a builder that
   buildx starts (its own option does nothing where Docker uses systemd): `docker run` one, as `server-image.sh` does.
+- **What a run is worth**: the door writes `"door": {"trust": "release" or "", "exit": N}` into the `plan.json` that it keeps: whether the run took its files only from
+  what releases made, and how the door ended it (`null` until then). Everything else there is what another machine says. A release counts a run that a door brought only with
+  `release` and 0 (`known.py`); a run without this field was made on this machine.
 - **The machine of a run is lost**: the same command on another one, with the same door, goes on. Builds come from the shared store. The door
   tells what was found before (`before`): a red or unsure step keeps its answer, a red try still counts, an effect that happened is not done
   again; checks that passed run once more. A step that was red in an earlier run with the same inputs says so.
@@ -488,7 +494,9 @@ and only looks while a go runs. A new step also needs its line in a target of `p
 
 The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, before_freeze, pc-checks, files, inputs}`. `before_freeze` names the two checks of the commit
 that a release asks for before it is built: `pipe check --full`, and `pipe check --base vLAST`, which brings the tier `touched` for everything since the release before (`--full` takes no
-`--base`). They run on other machines; `pipe run release:VERSION` says `NOT KNOWN HERE` of one whose run is in neither run folder of this machine, and goes on. `checked` is `[{run, target, commit, steps}]`:
+`--base`). They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
+`pipe run release:VERSION` ends red before anything is signed, and says what the newest runs lack and how to start one (`build.check`). A release that has to go without says why in its data file:
+`unchecked = "…"`; that line is in the receipt. `checked` is `[{run, target, commit, steps}]`:
 the runs that saw the folder whole, one for the checks and one for the labs, or one alone; if a run made the folder, its `steps` are the whole way there from the sources. `steps` are those of `publish-checks`. `commit` was built, `top` was checked and is pushed; `release` is
 the data file; `go` says who may say go; each row of `steps` has `step kind key digest takes verdict class image env began wall_s built reused_from accepted` (`takes`: the digest of the part, where a step takes only a part of
 another's outputs), each row of `files` and `inputs.NAME`

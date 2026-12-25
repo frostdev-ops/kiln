@@ -163,6 +163,8 @@ def plan(pipe, a):
             print(f"Kiln {version} for {', '.join(data['channels'])}, API {data['api']}: \"{data['headline']}\"")
         for x in data["accept"]:
             print(f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}")
+        if data.get("unchecked"):
+            print(f"goes without its full check, if that is missing: {data['unchecked']}")
         code = EXIT["FAIL"] if faults else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
@@ -289,7 +291,7 @@ def run(pipe, a):
             pipe.say(f"these very files passed every check in {' and '.join(sorted({r['run'] for r in checked}))}")
             if not any(known.made_it(r["steps"]) for r in checked):
                 pipe.say("NOTE     no run of pipe is known that made this folder: what is signed in it is as good as the machine that built it")
-            before = full_check(pipe, l, built, version)
+            before = full_check(pipe, l, built, data)
             mine = {}
             if data["build"]:
                 release.set_values(release.build_values(data), over=True)
@@ -320,13 +322,21 @@ def run(pipe, a):
     return 0
 
 
-def full_check(pipe, l, built, version):
-    """The runs of the full check and of what was touched since the release before, on the commit that was built; it says which of them nobody knows of."""
+def full_check(pipe, l, built, data):
+    """The green runs of the full check and of what was touched since the release before, on the commit that was built. Without them nothing is released,
+    unless the release's data file says why."""
+    version = data["version"]
     found, open_ = known.before_freeze(l, built, version, run_folders(pipe))
     for r in found:
         pipe.say(f"before the freeze: {r['asked']}, green in {r['run']} @{r['commit'][:7]}, {r['steps']} steps")
+    if open_ and not data["unchecked"]:
+        how = release.private().get("build.check", "").replace("$VERSION", version)
+        raise PipeError(f"a release needs green checks of its commit, and nobody knows of these ({built[:12]}):" + "".join(
+            f"\n  {command}: " + ("; ".join(near[:3]) or "no run of it is known at all") + (f"\n    start it: {how.replace('$CHECK', command.removeprefix('pipe check '))}" if how else "")
+            for command, near in open_.items())
+            + f"\nthen the same command again goes on. A release that goes without them says why in {release.data_path(version)}: unchecked = \"…\"", "FAIL")
     for command in open_:
-        pipe.say(f"NOT KNOWN HERE: a green `{command}` of {built[:12]}. The receipt says so")
+        pipe.say(f"NOT CHECKED: no green `{command}` of {built[:12]} is known, and {release.data_path(version)} says why: {data['unchecked']}")
     return found
 
 
@@ -382,6 +392,7 @@ def before_build(l, runs):
     out = [f"FAULT    {path}: {text}" for path, text in faults_of(tree, d["version"])] or [f"{release.data_path(d['version'])}, the notes and every place that names the version are in order"]
     out.append(f"Kiln {d['version']} for {', '.join(d['channels'])}, API {d['api']}: \"{d['headline']}\"")
     out += [f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}" for x in d["accept"]]
+    out += [f"goes without its full check, if that is missing: {d['unchecked']}"] if d["unchecked"] else []
     out += [f"sign-off {s['name']}: {s['file']}, asked for before go" for s in d["sign_off"]]
     out.append(holds(l)(None) or "nothing holds it")
     others = {}

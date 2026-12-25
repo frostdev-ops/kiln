@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """A folder is released only if whole green runs of release-checks and release-gate saw exactly its content; and `pipe prove` finds one changed source line
 and one changed byte in the store. Every fault is planted here once."""
+import glob
 import json
 import os
 import shutil
@@ -160,6 +161,40 @@ exit 1
         shutil.rmtree(f"{self.w.base}/store")
         self.asked("checked as a whole", 0)
 
+    def test_what_the_door_says_stands_above_the_run(self):
+        """Any run may write into the part of the shared store that is not a release's, and a journal says what a machine wants it to say."""
+        self.w.check_whole()
+        for door, why in (({"trust": "", "exit": 0}, "it was no run for a release"), ({"trust": "release", "exit": 3}, "its door ended it with 3"),
+                          ({"trust": "release", "exit": None}, "its door has not ended it"), ({"trust": "release", "exit": 0}, None)):
+            for path in glob.glob(f"{self.w.base}/runs/*/plan.json"):
+                put(path, json.dumps({**json.loads(read(path)), "door": door}))
+            self.assertIn(why or "checked as a whole", self.asked(NONE if why else "checked as a whole", 1 if why else 0))
+
+    def test_a_release_without_its_full_check(self):
+        self.addCleanup(self.w.git, "reset", "-q", "--hard", self.w.git("rev-parse", "HEAD"))
+        self.addCleanup(shutil.rmtree, f"{self.w.state}/{V}", ignore_errors=True)   # the last run gets as far as its ledger
+        self.w.data(unchecked=None)
+        self.w.commit("nothing is said about it")
+        self.w.check_whole()
+        r = self.w.pipe("run", f"release:{V}", *self.w.inputs())
+        self.assertEqual(1, r.code, r.out)
+        self.assertIn(f"  pipe check --full: no run of it is known at all\n    start it: check-elsewhere --full --for {V}\n", r.out)
+        self.assertIn('unchecked = "', r.out)
+        self.assertEqual({"release-gate", "release-checks"}, {p.split("/")[-2].rsplit("-", 2)[0] for p in glob.glob(f"{self.w.base}/runs/*/plan.json")}, "refused before anything was signed")
+
+        def brought(name, target, exit_, **more):
+            run_ = f"{self.w.base}/runs-of-the-door/{name}"
+            put(f"{run_}/plan.json", json.dumps({"schema": 1, "run": name, "target": target, "commit": self.w.build, "tree": "", "dirty": False, "only": [], "began": "2026-12-25T00:00:00Z",
+                                                 "forecast_s": 1, "steps": [], "door": {"trust": "release", "exit": exit_}, **more}))
+            put(f"{run_}/journal.jsonl", '{"schema":1,"t":"2026-12-25T00:00:00Z","ev":"done","verdict":"PASS","exit":0,"wall_s":1}\n')
+        brought("check-full-1", "check:full", 3)
+        self.assertIn("pipe check --full: check-full-1: its door ended it with 3", self.w.pipe("run", f"release:{V}", *self.w.inputs()).out)
+        brought("check-full-2", "check:full", 0)
+        r = self.w.pipe("run", f"release:{V}", *self.w.inputs())
+        self.assertNotIn("nobody knows of these", r.out)
+        self.assertIn("before the freeze: pipe check --full, green in check-full-2 @", r.out)
+        self.assertEqual(0, r.code, r.out)
+
     def test_another_value_than_the_release_has(self):
         self.addCleanup(self.w.git, "reset", "-q", "--hard", self.w.git("rev-parse", "HEAD"))
         with open(f"{self.w.kiln}/docs/kiln/release-notes/{V}.toml", "a", encoding="utf-8") as f:
@@ -227,17 +262,25 @@ class Proved(unittest.TestCase):
                                                                             for n in sorted(os.listdir(place))])
         known.report.state = lambda run: {"answer": run.plan()["answer"]}
         os.makedirs(places[0])
-        self.assertEqual(([], [full, touched]), known.before_freeze(l, built, V, places))
+        self.assertEqual(([], {full: [], touched: []}), known.before_freeze(l, built, V, places))
         made("a-red", "check:full", answer="FAIL")
         made("b-dirty", "check:full", dirty=True)
         made("c-elsewhere", "check:full", commit=first if first != built else "0" * 40)
         made("d-no-base", "check:changed")
         made("e-young", "check:changed", base=["0" * 40])
-        self.assertEqual(([], [full, touched]), known.before_freeze(l, built, V, places))
-        made("f-full", "check:full")
+        made("ea-any-lane", "check:full", door={"trust": "", "exit": 0})
+        made("eb-refused", "check:changed", base=[built], door={"trust": "release", "exit": 3})
+        found, open_ = known.before_freeze(l, built, V, places)
+        self.assertEqual([], found)
+        for command, whys in ((full, ("a-red: its answer is FAIL", "b-dirty: it looked at a checkout with changes", "c-elsewhere: its commit ", "ea-any-lane: it was no run for a release")),
+                              (touched, ("d-no-base: it compared with something younger", "e-young: it compared with something younger", "eb-refused: its door ended it with 3"))):
+            self.assertEqual(len(whys), len(open_[command]))
+            for why, said in zip(whys, open_[command]):
+                self.assertTrue(said.startswith(why), said)
+        made("f-full", "check:full", door={"trust": "release", "exit": 0})
         made("g-touched", "check:changed", base=[built])
         found, open_ = known.before_freeze(l, built, V, places)
-        self.assertEqual([], open_)
+        self.assertEqual({}, open_)
         self.assertEqual([("f-full", full, []), ("g-touched", touched, [built])], [(r["run"], r["asked"], r["base"]) for r in found])
 
     def test_one_source_line(self):

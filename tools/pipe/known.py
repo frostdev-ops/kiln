@@ -112,6 +112,18 @@ def accepts(tree):
     return release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version)["accept"] if version else []
 
 
+def refused(plan):
+    """Why a run that a door brought does not count for a release, or "". Its journal is what another machine says; `door` in plan.json is what the door says."""
+    door = plan.get("door")
+    if door is None:   # made on this machine
+        return ""
+    if door.get("trust") != "release":
+        return "it was no run for a release, so it may have used what any other run left in the shared store"
+    if door.get("exit") != 0:
+        return "its door " + ("has not ended it" if door.get("exit") is None else f"ended it with {door['exit']}")
+    return ""
+
+
 def find(l, built, store, places, scratch):
     """The newest whole green run of each of WHOLE on exactly the files of the release folder: [{"run", "target", "commit", "steps": [rows]}],
     one alone when one run has it all. Raises, with what the runs that came nearest lack. places: the folders with runs, of this machine and
@@ -138,6 +150,8 @@ def find(l, built, store, places, scratch):
         left_out = sorted(now - names)
         if left_out:
             return f"it left out {left_out[0]}{f' and {len(left_out) - 1} more' if left_out[1:] else ''}", None
+        if refused(p):
+            return refused(p), None
         if p["dirty"]:
             return "it looked at a checkout with changes that are in no commit", None
         answer = report.state(run)["answer"]
@@ -207,8 +221,8 @@ def find(l, built, store, places, scratch):
 
 def before_freeze(l, built, version, places):
     """The newest whole green runs of the two checks that a release asks for before its commit is frozen: `pipe check --full`, and `pipe check --base` the
-    release before, which brings what is too long for every full check and was touched since then. -> (their rows for the receipt, what nobody knows of).
-    They run on other machines, whose runs only come here if somebody brings them: what is missing is said, and stops nothing."""
+    release before, which brings what is too long for every full check and was touched since then. -> (their rows for the receipt, {command nobody knows a green run of:
+    what the newest runs of it lack}). They run on other machines: their runs are in the folders that the private file names."""
     def git(*args):
         return subprocess.run(["git", "-C", l.tree.repo, *args], capture_output=True, text=True, env=l.tree.env)
 
@@ -220,16 +234,29 @@ def before_freeze(l, built, version, places):
     asked = {"check:full": "pipe check --full"}
     if last:
         asked["check:changed"] = f"pipe check --base {tags[last]}"
-    out, runs = {}, [r for place in places for r in runs_.Runs(place).all()]
-    for run in runs:
+
+    def lacks(run, p):
+        answer = report.state(run)["answer"]
+        if p["dirty"]:
+            return "it looked at a checkout with changes that are in no commit"
+        if answer not in ("PASS", "ACCEPTED"):
+            return f"its answer is {answer}"
+        if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
+            return f"its commit {p['commit'][:12]} is not one between the build ({built[:12]}) and this checkout"
+        if p["target"] == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
+            return f"it compared with something younger than {tags[last]}"
+        return refused(p)
+
+    out, near = {}, {}
+    for run in [r for place in places for r in runs_.Runs(place).all()]:
         with contextlib.suppress(PipeError):
             p = run.plan()
             what = p["target"]
-            if what not in asked or what in out or p["dirty"] or report.state(run)["answer"] not in ("PASS", "ACCEPTED"):
+            if what not in asked or what in out:
                 continue
-            if not (within(built, p["commit"]) and within(p["commit"], l.tree.commit)):
-                continue
-            if what == "check:changed" and not (p.get("base") and all(within(b, tags[last]) for b in p["base"])):
-                continue   # compared with something younger than the release before
-            out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"])}
-    return list(out.values()), [command for what, command in asked.items() if what not in out]
+            why = lacks(run, p)
+            if why:
+                near.setdefault(what, []).append(f"{run.name}: {why}")
+            else:
+                out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"])}
+    return list(out.values()), {command: near.get(what, []) for what, command in asked.items() if what not in out}
