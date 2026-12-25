@@ -98,7 +98,7 @@ if ((r.Flags & TeleportFlags.NotLoaded) != 0) Log.Info("the place did not load i
   happens then: `Stay` (the default: not moved, `Failed` with `TeleportFlags.NotLoaded`) or `Land` (moved as without the
   option). Nobody is ever left in the air waiting. Where a build cannot do it, `Teleport.CanWaitForGround` is false and
   such a teleport is refused. A player's own rules can ask for it on the game's travels:
-  [`PlayerRules.TravelWaitForGround`](rules.md#fast-travel). `ProtectedTeleport` uses it where it is there.
+  [`PlayerRules.TravelWaitForGround`](rules.md#fast-travel). `ProtectedTeleport` uses it where it is there. Not yet seen in a running game.
 
 ### Travel actions: the game's own cast (since 1.0)
 `Teleport.Cast(player, target, options)` (server, tick thread) makes a player do what they do after picking a place on
@@ -145,7 +145,7 @@ Events.On<TeleportCastEvent>(e =>                   // every travel, the game's 
   subscribes.
 - Native mods: `kiln.world.travel` (`kiln_world_travel.h`), `cast`, `cast_read`, `cast_of`, `cast_set_target`,
   `cast_cancel`, `cast_watch`. How it works in the game: [docs/re/world.md](../../re/world.md#the-travel-action-since-10).
-  Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way.
+  Embervale Teleport and Town Portals (Greeneye0, MIT) showed the way. Not yet seen in a running game.
 
 ### Tracked writes
 Since 0.2.0-dev.27. `World.TryRead` hands out a copy and `World.WriteRaw` (before: `TryWrite`) stores bytes straight

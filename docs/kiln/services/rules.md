@@ -784,7 +784,7 @@ var check = Teleport.CanTravel(player);   // server, tick thread: Allowed, Refus
   travel that starts while another action runs is missing, `travelWhileGlidingUnavailable`.
 - Gliding: the glide goes on while the travel is cast.
 - Native mods: `kiln.world.travel` (`kiln_world_travel.h`) grants the same per owner and reads the check.
-- Cost: nothing is hooked until a travel switch is set.
+- Cost: nothing is hooked until a travel switch is set. Not yet seen in a running game.
 
 `TravelWaitForGround` (since 1.0) is a fifth switch of another kind: the game's own travels (the map's, an altar's)
 move this player only once the destination is loaded on the server. After 10 s without that they stay where they are.
@@ -792,7 +792,7 @@ It is the server's alone, so it works for a player without Kiln too. Only a trav
 after a death and the game bringing somebody back from outside the world go as always. The player is not held still while
 they wait ([what they can do meanwhile](world.md#travel-actions-the-games-own-cast-since-10)). It is not for a player on a
 creature, and it does not change `Teleport.To`, which asks with `TeleportOptions.WaitForGround`. Where the build cannot do
-it, it is listed in `Denied` as `travelWaitForGroundUnavailable`.
+it, it is listed in `Denied` as `travelWaitForGroundUnavailable`. Not yet seen in a running game.
 
 ```csharp
 Rules.Apply(player, new PlayerRules { TravelWaitForGround = true });
@@ -1138,7 +1138,7 @@ The server's world and the player's own prediction both run the rule, so a playe
 its hook (kiln:rules message 2); until then, and for a player without Kiln, the server applies the game's own double
 jump to them too, so nothing pulls them back. A server without the sites denies the rules (`EffectiveRules.Denied`:
 `airJumpsUnavailable`), and `Rules.Status().AirJumps` is false. The five hooks are in only while some rule set carries
-one of the two, and come out again when none does; without the rules the game's code is untouched.
+one of the two, and come out again when none does; without the rules the game's code is untouched. Not yet seen in a running game.
 
 ## Updrafts per flight
 Since 1.0 (`native/services/rules/updraft.cpp`, the math in `updraft_math.h`; docs/re/rules.md 7.5). A `PlayerRules`

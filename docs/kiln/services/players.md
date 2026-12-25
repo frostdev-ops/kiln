@@ -118,7 +118,7 @@ if (Capabilities.Is("kiln.players") && Capabilities.Is("world.resend"))
   `NearMetres`, `FarMetres` (0 when the game's distances are not known on this build), `Cut` and `Resending`. The game
   cuts the range of a player whose game is not keeping up.
 - It is the server's work: a player without Kiln gets it too. `world.resend` says whether this build can.
-- Town Portals (GreeneyeDS / Greeneye0, MIT) showed the way.
+- Town Portals (GreeneyeDS / Greeneye0, MIT) showed the way. Not yet seen in a running game.
 
 ## Revive a downed player (since 0.2.0-dev.33.23)
 
