@@ -140,7 +140,8 @@ KilnResult game_screen(KilnUiScreen* out) {
     *out = g_test_screen;
     return KILN_OK;
 }
-int64_t game_ingame_hud() { return 1; }  // keen::HudScreenType InGame
+int g_hud_asks = 0;  // the share code's reads of the screen: none until a mod takes a share
+int64_t game_ingame_hud() { ++g_hud_asks; return 1; }  // keen::HudScreenType InGame
 }  // namespace kui
 
 namespace {
@@ -4073,8 +4074,10 @@ KilnPlayerStateApi g_fake_players{};
 KilnClientGameInputApi g_fake_game_input{};
 bool g_has_game_input = false;
 KilnResult KILN_CALL fake_movement(KilnGameInputMovement*) { return KILN_OK; }
+int g_share_asks = 0;  // lookups of what only a share needs
 const void* KILN_CALL share_service(KilnStr name, uint32_t) {
     const std::string n(name.ptr, name.len);
+    if (n == KILN_PLAYERSTATE_SERVICE || n == KILN_CLIENT_GAME_INPUT_SERVICE) ++g_share_asks;
     if (n == KILN_CLIENT_SERVICE) return &g_fake_client;
     if (n == KILN_PLAYERSTATE_SERVICE) return &g_fake_players;
     if (n == KILN_CLIENT_GAME_INPUT_SERVICE && g_has_game_input) return &g_fake_game_input;
@@ -4151,6 +4154,15 @@ void share_teardown(const KilnApi& before) {
 
 void input_shares() {
     const KilnApi before = share_setup();
+    // nothing of the shares runs until a mod takes one (no share was taken in this process before)
+    kui::g_hud_asks = g_share_asks = 0;
+    g_share_tick = nullptr;
+    screen(KILN_UI_STATE_PLAY, 5);
+    playing();
+    motion_and_click();
+    escape_key();
+    check(!kui::g_hud_asks && !g_share_asks && !g_share_tick,
+          "share: none taken: a frame, the mouse and Escape ask nothing (%d screen reads, %d lookups)", kui::g_hud_asks, g_share_asks);
     const std::vector<std::string> as_it_is = motion_and_click(), esc_as_it_is = escape_key();
     check(as_it_is.size() == 3 && esc_as_it_is.size() == 4, "share: with none, the game gets the mouse and Escape:%s",
           join(as_it_is).c_str());

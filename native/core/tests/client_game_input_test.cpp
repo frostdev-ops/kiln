@@ -83,8 +83,11 @@ struct FakeGame {
 FakeGame* g_game = nullptr;
 std::atomic<bool> g_read_fault{false}, g_write_fault{false};
 int g_writes = 0;
+uintptr_t g_watch_read = 0;  // reads of this address are counted
+int g_watched_reads = 0;
 bool fake_read(void* dst, uintptr_t src, size_t n) {
     if (g_read_fault || !src) return false;
+    if (src == g_watch_read) ++g_watched_reads;
     std::memcpy(dst, reinterpret_cast<const void*>(src), n);
     return true;
 }
@@ -3082,6 +3085,26 @@ void test_tap_or_hold() {
     gi::unsubscribe(h);
 }
 
+// Game input in use by a mod that never asks for movement: the movement stick is not read
+void test_movement_unasked() {
+    bound_play();
+    set_stick(0.25f, 1.0f);
+    g_watch_read = g_game->rec() + kStick;
+    g_watched_reads = 0;
+    visit();
+    message_now();
+    visit();
+    check(g_watched_reads == 0, "movement unasked: the stick is not read", std::to_string(g_watched_reads) + " reads");
+    KilnGameInputMovement m{};
+    m.size = sizeof m;
+    check(gi::movement(client(), &m) == KILN_OK, "movement unasked: asked");
+    g_watched_reads = 0;
+    visit();
+    check(g_watched_reads == 1 && gi::movement(client(), &m) == KILN_OK && m.player_x == 0.25f && m.player_y == 1.0f,
+          "movement unasked: read at each step once asked", std::to_string(g_watched_reads) + " reads");
+    g_watch_read = 0;
+}
+
 void test_movement() {
     bound_play();
     KilnGameInputMovement m{};
@@ -3095,6 +3118,8 @@ void test_movement() {
 
     float xy[2] = {};
     set_stick(0.25f, 1.0f);
+    check(gi::movement(client(), &m) == KILN_OK && m.player_x == 0.0f && m.player_y == 0.0f,
+          "movement: nothing until the step after the first ask");
     visit();
     stick_of(xy);
     check(gi::movement(client(), &m) == KILN_OK && m.player_x == 0.25f && m.player_y == 1.0f && m.game_x == 0.25f &&
@@ -3203,6 +3228,7 @@ int main() {
     test_step_register();
     test_glide_bits();
     test_tap_or_hold();
+    test_movement_unasked();
     test_movement();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);

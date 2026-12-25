@@ -171,12 +171,9 @@ KilnResult read_share(const KilnUiShare* in, KilnUiShare* out) {
 
 // ---- input.cpp, game.cpp, owner_retire.cpp ----
 void share_frame(const KilnUiScreen& screen) {
+    // nothing runs until a mod takes a share: share_take reads the screen itself
+    if (!g_count.load(std::memory_order_acquire)) return;
     const share::Screen now = screen_of(screen);
-    if (!g_count.load(std::memory_order_acquire)) {
-        std::lock_guard lk(g_mu);
-        g_screen = now;
-        return;
-    }
     const uint32_t gen = own_world_generation();
     change([&](std::vector<share::Ended>* out) {
         g_screen = now;

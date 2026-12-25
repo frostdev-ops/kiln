@@ -157,7 +157,8 @@
  * Movement (since 1.0). movement(out) reads the movement input (keen::ecs::ClientPlayerInputData.movementStick: x right,
  * y forward, from the camera) at the newest sample: the player's own, and what the game goes on with. A mod replaces it
  * with a kiln.ui.input share (KILN_UI_SHARE_MOVEMENT), which this service reads at each client world Pre; a play's stick
- * yields to it.
+ * yields to it. The stick is read from the first movement() call on (zeros until the next sample) and while a movement
+ * share is live; until then it is not read.
  *
  * The result (KilnGameInputResult): ACCEPTED when the step's last sample was written and the game's input message for
  * that sample copied it unchanged (KILN_GAME_RESULT_UNCHECKED: that message was not seen, the next sample came first);

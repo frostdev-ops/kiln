@@ -338,7 +338,8 @@ camera looks, each -1 to 1:
 if (GameInput.Movement is { } m) Log.Info($"the player pushes {m.Player}, the game goes on with {m.Game}");
 ```
 
-`Player` is the player's own input, `Game` what the game goes on with, `Shared` whether a mod's share replaces it. To
+`Player` is the player's own input, `Game` what the game goes on with, `Shared` whether a mod's share replaces it. The
+stick is read from the first call on (and while a movement share lives), so the very first read is zero; ask each step. To
 replace it, take a share of `GameInputChannels.Movement` ([ui.md](../ui.md#sharing-the-games-input-gameinputshare-since-10)):
 the value is the mod's, a zero stands still, and it wins over a play's stick. Null before the first sample, on a client
 without the movement input's site (client 26430625), and on a server.

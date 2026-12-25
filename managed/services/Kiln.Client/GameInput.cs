@@ -379,7 +379,8 @@ public static unsafe class GameInput
     /// <summary>The local player's movement input at the newest client step, or null where Kiln cannot read it (a
     /// server, a build without the movement input, a Kiln before 1.0). Zero and not shared when there is no fresh step.
     /// Since Kiln 1.0.</summary>
-    /// <remarks>Any thread; never throws. The first use installs game input's hooks.</remarks>
+    /// <remarks>Any thread; never throws. The first use installs game input's hooks, and the movement is read from then
+    /// on: that first read is zero.</remarks>
     /// <example><code>
     /// if (GameInput.Movement is { } m) Log.Info($"stick {m.Player}, the game gets {m.Game}");
     /// </code></example>

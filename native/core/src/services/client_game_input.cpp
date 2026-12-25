@@ -102,6 +102,7 @@ uint64_t pair(const float* xy) {
     std::memcpy(&w, xy, sizeof w);
     return w;
 }
+std::atomic<bool> g_move_wanted{false};  // a mod asked movement(): the stick is read from then on
 std::atomic<bool> g_share_move_on{false};
 std::atomic<uint64_t> g_share_move{0};
 std::atomic<uint64_t> g_move_player{0}, g_move_game{0};
@@ -1251,8 +1252,8 @@ void observe(const Observation& o, const Game& g) {
     const int32_t kind = held_kind(item_id, g_item, ranged);
     // the player's own movement input, read before anything of Kiln's goes over it (movement)
     float own_move[2] = {};
-    const bool moving = l.stick && !g_stick_why.load(std::memory_order_acquire) &&
-                        g.read(own_move, o.record + l.stick, sizeof own_move);
+    const bool moving = l.stick && (g_move_wanted.load(std::memory_order_acquire) || g_share_move_on.load(std::memory_order_acquire)) &&
+                        !g_stick_why.load(std::memory_order_acquire) && g.read(own_move, o.record + l.stick, sizeof own_move);
     publish_movement(own_move, own_move, false);
 
     KilnGameInputSample s{};
@@ -1627,6 +1628,7 @@ KilnResult movement(const Env& env, KilnGameInputMovement* out) {
     if (!env.client_side || !env.hooks || g_stick_why.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     if (!g_bound.load(std::memory_order_acquire) && install_once() == Ready::Off) return KILN_ERR_UNAVAILABLE;
     if (g_bound.load(std::memory_order_acquire) && !stick_usable(nullptr)) return KILN_ERR_UNAVAILABLE;
+    g_move_wanted.store(true, std::memory_order_release);
     KilnGameInputMovement m{};
     m.size = sizeof m;
     const int64_t at = g_game_ns.load(std::memory_order_acquire);
@@ -2035,6 +2037,7 @@ void reset_for_tests() {
     g_why.store(kUnbound, std::memory_order_release);
     g_actionbar_why.store(kActionbarUnbound, std::memory_order_release);
     g_stick_why.store(kStickUnbound, std::memory_order_release);
+    g_move_wanted.store(false, std::memory_order_release);
     g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = g_actionbar = g_plays = g_refused = 0;
     changed();
     clear_store();
