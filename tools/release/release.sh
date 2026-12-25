@@ -1560,9 +1560,15 @@ check() { # title command...
 if ((checks)); then
   if stage_run checks; then
     step "checks"
-    # shellcheck source=checks.sh
-    source "$here/checks.sh"
-    run_checks
+    if [[ " ${KILN_PIPE_STAGES:-} " == *" checks "* ]]; then
+      # shellcheck source=lib/pipe-checks.sh
+      source "$lib/pipe-checks.sh"
+      pipe_checks
+    else
+      # shellcheck source=checks.sh
+      source "$here/checks.sh"
+      run_checks
+    fi
     printf '%s\n' "${results[@]}" | tee -a "$log"
     # stamped when every check passed (with the results, for a resumed run to show); a failed one runs again
     if printf '%s\n' "${results[@]}" | grep -q '^FAIL'; then resume_py fail --work "$work" --stage checks || true; cur_stage=""

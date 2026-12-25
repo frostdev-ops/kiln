@@ -387,6 +387,20 @@ kiln-mod` from the packed templates, built against the packed SDK from the folde
 files; the Authenticode signatures (when signed); and a scan inside every file and archive (AppImage, deb, rpm,
 setup, zips, nupkgs, vsix, tarball) for game data, home paths, keys, the key's password, credentials and tokens.
 
+**The checks side by side.** With `KILN_PIPE_STAGES=checks` the stage `checks` runs them as steps of `tools/pipe` (its README; the
+steps are in `pipeline/checks/release.toml`), each as soon as the machine has room for it, instead of one after another; without the
+word nothing changes. The lines in the log are the same, plus two: every Rust program was built with the Rust that its own part pins,
+and ShroudForge's pinned commit is public and named by the runtime, the source archive and the notices. What each check printed is in
+`<work>/release.log`, indented; the engine's files are in `<work>/pipe`. `--resume` runs the checks again (a stage that was cut off goes on where it was). The clean Ubuntu 22.04 is an
+image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
+ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
+the old way by themselves and say why. The same on any finished release folder, without a build:
+
+```
+tools/pipe/pipe run release-checks --input release=DIR           # KILN_NEXUS_ENABLED as in the build; --only check-scan: one of them
+tools/pipe/pipe log check-scan-rest                              # what it printed
+```
+
 Release builds keep build paths out of the binaries (`--remap-path-prefix` for Rust, `-ffile-prefix-map` and
 `/pdbaltpath` for the native DLLs, `ContinuousIntegrationBuild` for .NET, `KILN_RELEASE_BUILD` for the "tree this
 was built from" defaults of kilnctl and kiln). The native PDBs hold the build machine's paths, so the release runtime
@@ -568,7 +582,8 @@ tools/release/remote-verify.sh $V --commit REV --out DIR --work DIR --last DIR  
 REV is the checkout's HEAD, or a commit under it when only `tools/release/` and this page changed since. The folder is
 `DIR.unchecked` until every check on the PC has passed, so a folder at `--out` is whole and good; `<work>/remote/result` says how
 the run ended (`rc=0 ...`). remote-verify.sh only reads: run it before publishing. `KILN_REMOTE_HOLD=FILE` makes a file for the
-length of the build, for tools that start jobs on the machine by themselves and look for it.
+length of the build, for tools that start jobs on the machine by themselves and look for it. `KILN_PIPE_STAGES` goes along (above, "The
+checks side by side"): the PC then sends the two images of the start test too.
 
 - **No key leaves the PC.** release.sh there has none; `authenticode.sh sign` and the updater step put a request into a
   folder (`lib/sign-relay.sh`), and `lib/sign_relay.py` on the PC fetches the file, checks it, signs it and sends it
