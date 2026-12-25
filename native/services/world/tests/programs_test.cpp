@@ -418,11 +418,11 @@ int main() {
 
     // kiln.world.budget's program_refusal (since 0.2.0-dev.33.34): why a mod's declaration has no running program
     {
-        auto why=[](const char* mod,const char* key) {
+        auto why=[](const char* mod,const char* key,uint32_t kind=KILN_WORLD_SERVER) {
             uint32_t n=0;
-            if (program_refusal(kstr(mod),kstr(key),nullptr,0,&n)!=KILN_OK) return std::string("-");
+            if (program_refusal(kstr(mod),kstr(key),kind,nullptr,0,&n)!=KILN_OK) return std::string("-");
             std::string t(n,'\0');
-            program_refusal(kstr(mod),kstr(key),t.data(),n,&n);
+            program_refusal(kstr(mod),kstr(key),kind,t.data(),n,&n);
             return t;
         };
         g_registered_once=false;
@@ -441,13 +441,42 @@ int main() {
         KilnHandle h=0;
         check(bind_program(100,kstr("writer"),kstr("full"),held.each,nullptr,&h)==KILN_ERR_UNAVAILABLE &&
               why("writer","full")=="the world's program table is full (896/896)","refused by the world: unavailable, and why");
-        note_refusal("broken-mod","","kiln.programs.json: unterminated manifest comment");
+        check(reserve_boot_program("writer","full",&held,kWorldBitServer,kWorldBitServer)==KILN_ERR_INVALID_ARGUMENT &&
+              why("writer","full").find("the name is taken")==0,"a name twice: why");
+        // One side refused, the other not: each world's bind reads its own.
+        note_refusal("writer","half",kWorldBitClient|kWorldBitPrediction,"a server mod has no client-world program");
+        check(why("writer","half",KILN_WORLD_CLIENT)=="a server mod has no client-world program" &&
+              why("writer","half",KILN_WORLD_PREDICTION)==why("writer","half",KILN_WORLD_CLIENT) && why("writer","half")=="-" &&
+              why("writer","bad",KILN_WORLD_CLIENT)=="-","a refusal is one world's");
+        note_refusal("broken-mod","",kWorldBitServer|kWorldBitClient|kWorldBitPrediction,"kiln.programs.json: unterminated manifest comment");
         uint32_t n=0;
         char one[1];
-        check(why("broken-mod","any").find("unterminated manifest comment")!=std::string::npos &&
-              program_refusal(kstr("broken-mod"),kstr("any"),one,1,&n)==KILN_ERR_BUFFER_TOO_SMALL && n>1 &&
-              program_refusal(kstr("broken-mod"),kstr("any"),nullptr,0,nullptr)==KILN_ERR_INVALID_ARGUMENT,
+        check(why("broken-mod","any").find("unterminated manifest comment")!=std::string::npos && why("broken-mod","any",KILN_WORLD_CLIENT)==why("broken-mod","any") &&
+              program_refusal(kstr("broken-mod"),kstr("any"),KILN_WORLD_SERVER,one,1,&n)==KILN_ERR_BUFFER_TOO_SMALL && n>1 &&
+              program_refusal(kstr("broken-mod"),kstr("any"),KILN_WORLD_SERVER,nullptr,0,nullptr)==KILN_ERR_INVALID_ARGUMENT &&
+              program_refusal(kstr("broken-mod"),kstr("any"),KILN_WORLD_KINDS,nullptr,0,&n)==KILN_ERR_INVALID_ARGUMENT,
               "a file that did not read refuses every key of the mod");
+        // The engine skips it in one server world and takes it in the next: the first one's reason is over.
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        KilnProgramDesc skipped=sys("mod_skipped");
+        check(reserve_boot_program("writer","skipped",&skipped,kWorldBitServer,kWorldBitServer)==KILN_OK,"reserved");
+        keep_refusal(*g_programs[0],"the engine skips it");
+        const std::string first=why("writer","skipped");
+        *reinterpret_cast<uint16_t*>(world)=10;
+        engine_on=true;
+        register_into(world);
+        engine_on=false;
+        check(first=="the engine skips it" && g_programs[0]->state.load()==KILN_PROGRAM_ACTIVE && why("writer","skipped")=="-",
+              "a program that runs now has no refusal");
+        for (Program* p : g_programs) delete p;
+        g_programs.clear();
+        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        KilnProgramDesc last=sys("mod_last");
+        for (int i=0;i<64;++i) { KilnProgramDesc d=sys(i ? "fill_"+std::to_string(i) : std::string(kWriteProgramName)); KilnHandle f=0; register_program(g_owner,&d,&f,false); }
+        check(reserve_boot_program("writer","last",&last,kWorldBitServer,kWorldBitServer)==KILN_ERR_UNAVAILABLE &&
+              why("writer","last").find("program slots stay for Kiln's own services")!=std::string::npos,"no slot left: why");
         for (Program* p : g_programs) delete p;
         g_programs.clear();
         std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);

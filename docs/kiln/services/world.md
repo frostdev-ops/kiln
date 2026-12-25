@@ -257,8 +257,8 @@ it throws `KilnUnavailableException("world.program_budget")`. A change posts `Ca
 `world.program_budget`) at the next step, measured separately for Server and Client every 25 steps while something listens; switching query kinds does not itself report a change. Native code: the table
 `kiln.world.budget` (`native/core/abi/services/kiln_world_budget.h`), a table of its own next to kiln.world. It also
 answers for a mod's `kiln.programs.json`: `program_reservation` (what was reserved when the game started) and, since
-0.2.0-dev.33.34, `program_refusal` (why a declaration has no running program: the file did not read, kiln.world did not
-accept it at boot, or the server world refused it). `EcsPrograms.Bind`, `TryBind` and `Systems.Define` put that reason in
+0.2.0-dev.33.34, `program_refusal` (why a declaration has no program in the world you name: the file did not read,
+kiln.world did not accept it for that world at boot, or the server world refused it). `EcsPrograms.Bind`, `TryBind` and `Systems.Define` put that reason in
 their answer; where none is known and the file declares the key, they say so instead of asking you to declare it.
 `World.Status` stays what it was (a legacy diagnostic).
 

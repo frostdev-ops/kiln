@@ -47,7 +47,7 @@ bool game_program_at(uint32_t kind, int32_t index, ProgramRef* out) {
 ProgramLedger program_ledger() { return g_ledger; }
 uint32_t program_quota() { return 64; }
 KilnResult KILN_CALL program_reservation(KilnStr, KilnStr, char*, uint32_t, uint32_t*) { return KILN_ERR_NOT_FOUND; }
-KilnResult KILN_CALL program_refusal(KilnStr, KilnStr, char*, uint32_t, uint32_t*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL program_refusal(KilnStr, KilnStr, uint32_t, char*, uint32_t, uint32_t*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace kw
 
 using namespace kw;

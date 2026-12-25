@@ -99,29 +99,46 @@ public sealed unsafe class EcsProgramsTests : KilnTest
         using var first=As(mod,()=>EcsPrograms.Bind("pulse",_=>{}));
         Assert.Contains("another binding holds the program",Bind("pulse"));
     }
-    // kiln.world.budget with program_refusal (32 bytes): a reason for "broken" and "refused", nothing reserved.
-    private sealed class FakeRefusals : IDisposable
+    [Fact]
+    public void A_server_bind_of_a_client_only_declaration_names_the_world_and_not_another_worlds_refusal()
+    {
+        var mod=NewMod("writer");
+        Directory.CreateDirectory(mod.Info.Directory);
+        File.WriteAllText(Path.Combine(mod.Info.Directory,"kiln.programs.json"),
+            """{"format":1,"programs":{"broken":{"world":"client"},"late":{"world":"both"}}}""");
+        using var budget=new FakeRefusals(Backend,"a server mod has no client-world program",WorldKind.Client);
+        var message=Assert.Throws<InvalidOperationException>(()=>As(mod,()=>EcsPrograms.Bind("broken",_=>{}))).Message;
+        Assert.Contains("declares it for the client world only",message);
+        Assert.Contains("\"world\": \"server\" (or \"both\")",message);
+        Assert.DoesNotContain("after the server started",message);
+        Assert.DoesNotContain("a server mod has no client-world program",message);
+        Assert.Contains("reserved nothing for the server world",As(mod,()=>EcsPrograms.TryBind("late",_=>{},WorldKind.Server)).Reason);
+    }
+    // kiln.world.budget with program_refusal (32 bytes): a reason for "broken" and "refused" in one world, nothing reserved.
+    internal sealed class FakeRefusals : IDisposable
     {
         private static byte[] _why=[];
+        private static uint _world;
         private readonly FakeServiceRegistration _service;
         private readonly byte* _table;
-        internal FakeRefusals(FakeBackend backend,string why)
+        internal FakeRefusals(FakeBackend backend,string why,WorldKind world=WorldKind.Server)
         {
+            _world=(uint)world;
             _why=System.Text.Encoding.UTF8.GetBytes(why);
             _table=(byte*)NativeMemory.AllocZeroed(32);
             *(ServiceHeader*)_table=new ServiceHeader {Size=32,Version=1};
             *(delegate* unmanaged[Cdecl]<NativeStr,NativeStr,byte*,uint,uint*,int>*)(_table+16)=&Reservation;
-            *(delegate* unmanaged[Cdecl]<NativeStr,NativeStr,byte*,uint,uint*,int>*)(_table+24)=&Refusal;
+            *(delegate* unmanaged[Cdecl]<NativeStr,NativeStr,uint,byte*,uint,uint*,int>*)(_table+24)=&Refusal;
             _service=new(backend.Tables,"kiln.world.budget",(nint)_table);
         }
         public void Dispose() { _service.Dispose(); NativeMemory.Free(_table); }
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
         private static int Reservation(NativeStr mod,NativeStr key,byte* text,uint capacity,uint* size) { *size=0;return 2; }
         [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
-        private static int Refusal(NativeStr mod,NativeStr key,byte* text,uint capacity,uint* size)
+        private static int Refusal(NativeStr mod,NativeStr key,uint world,byte* text,uint capacity,uint* size)
         {
             *size=0;
-            if (mod.ToString()!="writer" || key.ToString() is not ("broken" or "refused")) return 2;
+            if (world!=_world || mod.ToString()!="writer" || key.ToString() is not ("broken" or "refused")) return 2;
             *size=(uint)_why.Length;
             if (text==null) return 0;
             if (capacity<_why.Length) return 5;

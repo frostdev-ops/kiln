@@ -163,9 +163,12 @@ public static unsafe class EcsPrograms
                 3 when row.State == CapabilityState.Available => new EcsProgramBinding(false,
                     $"'{key}': the last binding's calls are still finishing; try again after the next client step", world, null),
                 3 => throw new KilnUnavailableException(ClientWorldCapability, row.ReasonText),
-                2 when Refusal(mod.Info.Id, key) is { } refused => new EcsProgramBinding(false, $"'{key}': kiln.world refused it: {refused}", world, null),
+                2 when Refusal(mod.Info.Id, key, world) is { } refused => new EcsProgramBinding(false, $"'{key}': kiln.world refused it: {refused}", world, null),
+                2 when DeclaredWorld(mod, key) is { } declared && (declared == "both" ? world == WorldKind.Client : declared == WorldName(world)) =>
+                    new EcsProgramBinding(false, $"'{key}': kiln.programs.json declares it, but kiln.world reserved nothing for the {world} world: " +
+                        "it was added after the game started, or kiln.log says why it was not reserved. Restart the game", world, null),
                 2 => new EcsProgramBinding(false, $"'{key}' is not reserved for the {world} world: declare it in kiln.programs.json " +
-                    $"with \"world\": \"{(world == WorldKind.Client ? "client" : "prediction")}\"{(world == WorldKind.Client ? " (or \"both\")" : "")}, rebuild the mod and restart the game", world, null),
+                    $"with \"world\": \"{WorldName(world)}\"{(world == WorldKind.Client ? " (or \"both\")" : "")}, rebuild the mod and restart the game", world, null),
                 1 => new EcsProgramBinding(false, $"'{key}': another binding holds the program (bind it once, or dispose the first)", world, null),
                 _ => new EcsProgramBinding(false, $"'{key}': kiln.world refused the binding (result {result})", world, null),
             };
@@ -185,16 +188,32 @@ public static unsafe class EcsPrograms
     private static string? BindFailure(ModContext mod, string key, int rc)
     {
         if (rc == 1) return "another binding holds the program (bind it once, or dispose the first)";
-        if (Refusal(mod.Info.Id, key) is { } refused) return $"kiln.world refused it: {refused}";
+        if (Refusal(mod.Info.Id, key, WorldKind.Server) is { } refused) return $"kiln.world refused it: {refused}";
         if (rc == 3) return "the program is not running (it faulted or its world is gone; kiln.log says which)";
         if (rc != 2) return $"kiln.world refused the binding (result {rc})";
-        bool declared;
-        try { declared = Declaration(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), "kiln.programs.json"), key) is not null; }
-        catch (Exception) { declared = false; }  // no file, or one that does not read: it declares nothing
-        return declared ? "kiln.programs.json declares it, but kiln.world reserved nothing for the server world: it was " +
-                          "added after the server started, or kiln.log says why it was not reserved. Restart the server"
-            : null;
+        return DeclaredWorld(mod, key) switch
+        {
+            null => null,
+            ("client" or "prediction") and var other => $"kiln.programs.json declares it for the {other} world only: a server bind " +
+                $"needs \"world\": \"server\"{(other == "client" ? " (or \"both\")" : "")}. Rebuild the mod and restart the server",
+            _ => "kiln.programs.json declares it, but kiln.world reserved nothing for the server world: it was " +
+                 "added after the server started, or kiln.log says why it was not reserved. Restart the server",
+        };
     }
+
+    // The "world" the mod's kiln.programs.json declares `key` for ("server" where it says none), or null: not declared, no
+    // file, or one that does not read (it declares nothing).
+    private static string? DeclaredWorld(ModContext mod, string key)
+    {
+        try
+        {
+            var text = Declaration(Path.Combine(ModFiles.ContentDirectory(mod.Info.Directory), "kiln.programs.json"), key);
+            return text is null ? null : text.Split('\n').FirstOrDefault(l => l.StartsWith("world=", StringComparison.Ordinal))?["world=".Length..] ?? "server";
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static string WorldName(WorldKind world) => world == WorldKind.Client ? "client" : world == WorldKind.Prediction ? "prediction" : "server";
 
     internal const int ProgramPending = 0, ProgramActive = 1, ProgramRefused = 2, ProgramFaulted = 3, ProgramSkipped = 4;
 
@@ -272,24 +291,26 @@ public static unsafe class EcsPrograms
     private static string? Reservation(string mod, string key)
     {
         var t = Services.Get<ReservationTable>("kiln.world.budget", 1);
-        return t == null || t->ProgramReservation == null ? null : BudgetText(t->ProgramReservation, mod, key);
+        return t == null || t->ProgramReservation == null ? null : BudgetText(t->ProgramReservation, null, mod, key, default);
     }
 
-    /// <summary>Why kiln.world refused <paramref name="key"/> of mod <paramref name="mod"/> (its kiln.programs.json did not
-    /// read, the declaration was not accepted at boot, or the server world refused the program; kiln.world.budget's
-    /// program_refusal, since 0.2.0-dev.33.34), or null: it knows of no refusal, or it is an older kiln.world.</summary>
-    internal static string? Refusal(string mod, string key)
+    /// <summary>Why kiln.world refused <paramref name="key"/> of mod <paramref name="mod"/> for <paramref name="world"/> (its
+    /// kiln.programs.json did not read, the declaration was not accepted at boot, or the server world refused the program;
+    /// kiln.world.budget's program_refusal, since 0.2.0-dev.33.34), or null: it knows of no refusal, or it is an older
+    /// kiln.world. What a running client world refuses is program_world_state's.</summary>
+    internal static string? Refusal(string mod, string key, WorldKind world)
     {
         // Appended after program_reservation (offset 24): not a member of ReservationTable, which Services.Get asks whole.
         var t = Services.Get<ReservationTable>("kiln.world.budget", 1);
         if (t == null || t->Header.Size < (uint)(sizeof(ReservationTable) + sizeof(nint))) return null;
-        var read = *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, uint, uint*, int>*)(t + 1);
-        return read == null ? null : BudgetText(read, mod, key);
+        var read = *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, uint, byte*, uint, uint*, int>*)(t + 1);
+        return read == null ? null : BudgetText(null, read, mod, key, world);
     }
 
-    // A text of kiln.world.budget for (mod, key), sized and then copied, or null.
-    private static string? BudgetText(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, uint, uint*, int> read,
-        string mod, string key)
+    // A text of kiln.world.budget for (mod, key), sized and then copied, or null: program_reservation's (`plain`) or, for one
+    // world, program_refusal's (`worlds`).
+    private static string? BudgetText(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, uint, uint*, int> plain,
+        delegate* unmanaged[Cdecl]<NativeStr, NativeStr, uint, byte*, uint, uint*, int> worlds, string mod, string key, WorldKind world)
     {
         var modBytes = Encoding.UTF8.GetBytes(mod);
         var keyBytes = Encoding.UTF8.GetBytes(key);
@@ -298,10 +319,12 @@ public static unsafe class EcsPrograms
             var who = new NativeStr { Ptr = m, Len = (nuint)modBytes.Length };
             var name = new NativeStr { Ptr = k, Len = (nuint)keyBytes.Length };
             uint length = 0;
-            if (read(who, name, null, 0, &length) != 0 || length == 0 || length > 65536) return null;
+            if ((plain != null ? plain(who, name, null, 0, &length) : worlds(who, name, (uint)world, null, 0, &length)) != 0 ||
+                length == 0 || length > 65536) return null;
             var bytes = new byte[length];
             fixed (byte* text = bytes)
-                if (read(who, name, text, length, &length) != 0 || length > bytes.Length) return null;
+                if ((plain != null ? plain(who, name, text, length, &length) : worlds(who, name, (uint)world, text, length, &length)) != 0 ||
+                    length > bytes.Length) return null;
             return Encoding.UTF8.GetString(bytes, 0, (int)length);
         }
     }

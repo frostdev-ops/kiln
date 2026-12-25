@@ -229,9 +229,9 @@ public static unsafe partial class Systems
         return new ProgramRegistration(true, null, key, binding);
     }
 
-    // kiln.world's refusal of this program as Define says it, or null when it knows of none.
+    // kiln.world's refusal of this server program as Define says it, or null when it knows of none.
     private static string? Refused(ModContext mod, string key) =>
-        EcsPrograms.Refusal(mod.Info.Id, key) is { } why ? $"{key}: kiln.world refused it: {why}" : null;
+        EcsPrograms.Refusal(mod.Info.Id, key, WorldKind.Server) is { } why ? $"{key}: kiln.world refused it: {why}" : null;
 
     /// <summary>The reservation key of query type <paramref name="type"/> (the rule Kiln.Sdk's KilnPrograms task uses).</summary>
     internal static string QueryKey(Type type, QueryAttribute query)

@@ -331,15 +331,15 @@ internal sealed unsafe class FakeWorld : IDisposable
     internal void Refuse(string mod, string key, string why)
     {
         Refused = (mod, key, why);
-        *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, uint, uint*, int>*)(_budget + 24) = &Refusal;
+        *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, uint, byte*, uint, uint*, int>*)(_budget + 24) = &Refusal;
         SetReservationSize(32);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Refusal(NativeStr mod, NativeStr key, byte* text, uint capacity, uint* size)
+    private static int Refusal(NativeStr mod, NativeStr key, uint world, byte* text, uint capacity, uint* size)
     {
         *size = 0;
-        if (mod.ToString() != F.Refused.Mod || key.ToString() != F.Refused.Key) return SystemsNative.NotFound;
+        if (world != (uint)WorldKind.Server || mod.ToString() != F.Refused.Mod || key.ToString() != F.Refused.Key) return SystemsNative.NotFound;
         var bytes = System.Text.Encoding.UTF8.GetBytes(F.Refused.Why);
         *size = (uint)bytes.Length;
         if (text != null && capacity >= bytes.Length) bytes.CopyTo(new Span<byte>(text, bytes.Length));

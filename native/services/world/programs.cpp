@@ -172,8 +172,9 @@ std::atomic<uint64_t> g_other_world_slices{0};  // slices refused because their 
 std::atomic<uint64_t> g_late_slices{0};         // slices that stopped mid-way because their world began to stop
 uint32_t g_main_tid = 0;                    // the game's main thread: kiln_plugin_main runs there
 std::set<std::string> g_reasons;            // g_mutex: interned reasons (a small set of texts)
-// g_mutex: why a mod's declaration has no program, by (mod id, key); key "": the mod's whole file (program_refusal)
-std::map<std::pair<std::string, std::string>, std::string> g_refusals;
+// g_mutex: why a mod's declaration has no program in a world of each kind, by (mod id, key); key "": the mod's whole file
+// (program_refusal)
+std::map<std::pair<std::string, std::string>, std::array<std::string, KILN_WORLD_KINDS>> g_refusals;
 thread_local std::string t_refused;         // why this thread's last registration was refused (reserve_boot_program)
 const std::string kReasonWaiting = "waiting for a client world";
 const std::string kReasonNextWorld = "registered from the next client world";
@@ -579,9 +580,10 @@ std::string order_refusal(const Program& p, uint32_t kind, const WorldSlots& slo
     return kOrderHead + order_hint(p, kind) + kOrderTail + slots.moved;
 }
 
-// A mod's declaration the server world has no running program of: kept for program_refusal (g_mutex held).
+// A mod's declaration the server world has no running program of: kept for program_refusal; "": it runs, what an earlier
+// world refused it for is over (g_mutex held).
 void keep_refusal(const Program& p, const std::string& why) {
-    if (!p.reserved_mod.empty()) g_refusals[{p.reserved_mod, p.reserved_key}] = why;
+    if (!p.reserved_mod.empty()) g_refusals[{p.reserved_mod, p.reserved_key}][KILN_WORLD_SERVER] = why;
 }
 
 void register_into(uintptr_t world) {
@@ -646,6 +648,7 @@ void register_into(uintptr_t world) {
         p->entry.store(entry);
         p->engine_id.store(*reinterpret_cast<const uint16_t*>(entry + L.entry_id));
         p->state.store(KILN_PROGRAM_ACTIVE);
+        keep_refusal(*p, "");
         KW_I("program %s registered as #%u (T%u R%u W%u S%u OT%u O%u EI%u EO%u, iterator %u bytes, flags 0x%x)",
              p->name.c_str(), p->engine_id.load(), p->T, p->R, p->W, p->S, p->OT, p->O, p->EI, p->EO, p->iter_size,
              p->flags);
@@ -1254,6 +1257,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     std::lock_guard lock(g_mutex);
     if (g_programs.size() + late_slots_kept(name) >= kMaxPrograms) {
         delete p;
+        t_refused = "kiln.world holds " + std::to_string(kMaxPrograms) + " programs at most (all of Kiln's services and mods together)";
         KW_E("program '%s' refused: kiln.world holds %d programs at most (all of Kiln's services and mods together)%s", name.c_str(),
              kMaxPrograms, g_programs.size() < kMaxPrograms ? "; the last is kept for Kiln's own write program (World.Write)" : "");
         return KILN_ERR_UNAVAILABLE;
@@ -1261,6 +1265,7 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     for (Program* q : g_programs)
         if (q->name == name) {
             delete p;
+            t_refused = "the name is taken (the same mod and key twice?)";
             KW_E("program '%s' refused: the name is taken", name.c_str());
             return KILN_ERR_INVALID_ARGUMENT;
         }
@@ -1953,9 +1958,11 @@ KilnResult reserve_program_world(const std::string& mod, const std::string& key,
     return KILN_OK;
 }
 
-void note_refusal(const std::string& mod, const std::string& key, const std::string& why) {
+void note_refusal(const std::string& mod, const std::string& key, uint32_t worlds, const std::string& why) {
     std::lock_guard lock(g_mutex);
-    g_refusals[{mod, key}] = why;
+    auto& refused = g_refusals[{mod, key}];
+    for (uint32_t kind = 0; kind < KILN_WORLD_KINDS; ++kind)
+        if (worlds & (1u << kind)) refused[kind] = why;
 }
 
 KilnResult reserve_boot_program(const std::string& mod, const std::string& key, const KilnProgramDesc* desc, uint32_t worlds,
@@ -1963,24 +1970,27 @@ KilnResult reserve_boot_program(const std::string& mod, const std::string& key, 
     t_refused.clear();
     const KilnResult rc = reserve_program_world(mod, key, desc, worlds, declared_worlds);
     if (rc != KILN_OK)
-        note_refusal(mod, key, t_refused.empty() ? "kiln.world could not reserve it (result " + std::to_string(rc) + ")" : t_refused);
+        note_refusal(mod, key, worlds, t_refused.empty() ? "kiln.world could not reserve it (result " + std::to_string(rc) + ")" : t_refused);
     return rc;
 }
 
-KilnResult KILN_CALL program_refusal(KilnStr mod, KilnStr key, char* text, uint32_t capacity, uint32_t* out_size) {
+KilnResult KILN_CALL program_refusal(KilnStr mod, KilnStr key, uint32_t kind, char* text, uint32_t capacity, uint32_t* out_size) {
     if (!out_size) return KILN_ERR_INVALID_ARGUMENT;
     *out_size = 0;
-    if (!mod.ptr || !key.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    if (!mod.ptr || !key.ptr || kind >= KILN_WORLD_KINDS) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mutex);
-    auto at = g_refusals.find({std::string(sv(mod)), std::string(sv(key))});
-    if (at == g_refusals.end()) at = g_refusals.find({std::string(sv(mod)), std::string()});
-    if (at == g_refusals.end()) return KILN_ERR_NOT_FOUND;
-    *out_size = static_cast<uint32_t>(at->second.size());
-    if (text) {
-        if (capacity < *out_size) return KILN_ERR_BUFFER_TOO_SMALL;
-        std::memcpy(text, at->second.data(), *out_size);
+    for (const std::string& name : {std::string(sv(key)), std::string()}) {  // the key's own, else the whole file's
+        const auto at = g_refusals.find({std::string(sv(mod)), name});
+        if (at == g_refusals.end() || at->second[kind].empty()) continue;
+        const std::string& why = at->second[kind];
+        *out_size = static_cast<uint32_t>(why.size());
+        if (text) {
+            if (capacity < *out_size) return KILN_ERR_BUFFER_TOO_SMALL;
+            std::memcpy(text, why.data(), *out_size);
+        }
+        return KILN_OK;
     }
-    return KILN_OK;
+    return KILN_ERR_NOT_FOUND;
 }
 
 KilnResult KILN_CALL register_program_world(KilnOwner owner, uint32_t kind, const KilnProgramDesc* d, KilnHandle* out) {
