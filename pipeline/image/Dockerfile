@@ -2,8 +2,8 @@
 # Kiln's build image: every compiler a build step needs, for Linux and Windows targets (README.md here).
 #
 # Built by image.py, never by hand: it downloads every file of lock.toml, checks its SHA-256 and hands them in as the
-# build context "dl" under the names of lock.toml. So no version and no address stands here; only apt goes online, to a
-# dated snapshot. The image holds Microsoft's CRT and Windows SDK: it is private and is never pushed to a registry.
+# build context "dl" under the names of lock.toml. So no version and no address stands here; only the steps with apt go online,
+# to a dated snapshot, and all others have no network. The image holds Microsoft's CRT and Windows SDK: it is private and is never pushed to a registry.
 #
 # Two builds have to give the same files (built.toml holds the digest of the contents): nothing here may write a time, a
 # random name or a cache. The last step empties what apt and the installers leave behind.
@@ -15,12 +15,14 @@ FROM ${BASE} AS base
 ARG APT_SNAPSHOT
 # Python's compiled files hold sets in the order of its hashes, which is another one in every process unless it is told.
 ENV DEBIAN_FRONTEND=noninteractive PYTHONHASHSEED=0
-# The snapshot service is https only and the base image has no certificates: those come first, from its own archive.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && sed -i "s/^deb /deb [snapshot=${APT_SNAPSHOT:?}] /" /etc/apt/sources.list \
- && apt-get update
+# Every package comes from the archive of that one day, also the first: one from today's archive would be another one next month,
+# and nobody could build this image again. The snapshot service is https only and the base image has no certificates, so these
+# two calls do not ask for one. What apt takes is decided by Ubuntu's signature, whose key is in the base image, not by the
+# connection. A list that does not arrive ends the build (Error-Mode); apt would go on with the others.
+RUN sed -i "s/^deb /deb [snapshot=${APT_SNAPSHOT:?}] /" /etc/apt/sources.list \
+ && echo 'APT::Update::Error-Mode "any";' >/etc/apt/apt.conf.d/90kiln \
+ && apt-get -o Acquire::https::Verify-Peer=false update \
+ && apt-get -o Acquire::https::Verify-Peer=false install -y --no-install-recommends ca-certificates
 
 # Each toolchain is unpacked in a stage of its own: they run side by side, and nothing they need for that gets into the image.
 FROM base AS unpack
@@ -30,7 +32,7 @@ RUN apt-get install -y --no-install-recommends xz-utils unzip bzip2
 FROM unpack AS nsis
 ARG JOBS=4
 RUN apt-get install -y --no-install-recommends g++ scons zlib1g-dev
-RUN --mount=type=bind,from=dl,target=/dl set -e; \
+RUN --network=none --mount=type=bind,from=dl,target=/dl set -e; \
     mkdir /src /opt/nsis /unzip; \
     tar -xjf /dl/nsis-src.tar.bz2 -C /src --strip-components=1; \
     cd /src; \
@@ -44,7 +46,7 @@ RUN --mount=type=bind,from=dl,target=/dl set -e; \
 
 # LLVM: only what cross-building for Windows needs, from LLVM's own release
 FROM unpack AS llvm
-RUN --mount=type=bind,from=dl,target=/dl set -e; mkdir /opt/llvm; \
+RUN --network=none --mount=type=bind,from=dl,target=/dl set -e; mkdir /opt/llvm; \
     xz -dc -T0 /dl/llvm.tar.xz | tar -x --no-same-owner -C /opt/llvm --strip-components=1 --wildcards '*/bin/clang' '*/bin/clang-[0-9]*' \
       '*/bin/clang-cl' '*/bin/clang++' '*/bin/lld' '*/bin/lld-link' '*/bin/ld.lld' '*/bin/llvm-rc' '*/bin/llvm-lib' \
       '*/bin/llvm-ar' '*/bin/llvm-mt' '*/bin/llvm-ranlib' '*/bin/llvm-objcopy' '*/bin/llvm-strip' '*/bin/llvm-dlltool' \
@@ -53,7 +55,7 @@ RUN --mount=type=bind,from=dl,target=/dl set -e; mkdir /opt/llvm; \
 # CMake, Ninja, .NET, Node and bun, as their makers publish them. Python 3.14 (the cook tools read zstd with its standard
 # library) with the modules the build scripts import; its compiled files carry the source's hash, not its time.
 FROM unpack AS tools-of-others
-RUN --mount=type=bind,from=dl,target=/dl set -e; mkdir /opt/cmake /opt/dotnet /opt/node /opt/python; \
+RUN --network=none --mount=type=bind,from=dl,target=/dl set -e; mkdir /opt/cmake /opt/dotnet /opt/node /opt/python; \
     tar -xzf /dl/cmake.tar.gz --no-same-owner -C /opt/cmake --strip-components=1 --exclude='*/doc/*' --exclude='*/man/*'; \
     unzip -q /dl/ninja.zip -d /opt/cmake/bin; \
     tar -xzf /dl/dotnet-sdk.tar.gz --no-same-owner -C /opt/dotnet; \
@@ -68,7 +70,7 @@ RUN --mount=type=bind,from=dl,target=/dl set -e; mkdir /opt/cmake /opt/dotnet /o
 # Rust: every version of lock.toml, installed by rustup from the files of lock.toml (the folder is laid out like Rust's
 # own server, so rustup checks each file once more against the release's manifest). There is no default: rust-tool picks.
 FROM unpack AS rust
-RUN --mount=type=bind,from=dl,target=/dl set -e; \
+RUN --network=none --mount=type=bind,from=dl,target=/dl set -e; \
     export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo RUSTUP_DIST_SERVER=file:///dl/rust; \
     install -m 755 /dl/rustup-init /tmp/rustup-init; \
     /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain none; rm /tmp/rustup-init; \
@@ -79,8 +81,8 @@ RUN --mount=type=bind,from=dl,target=/dl set -e; \
     rm -rf /opt/rustup/tmp /opt/rustup/downloads /opt/rustup/update-hashes /opt/cargo/registry /opt/cargo/env*; \
     chmod -R a+rX /opt/rustup /opt/cargo
 
-# Microsoft's CRT and Windows SDK, laid out by cargo-xwin as in every Kiln release. The files are here already, and the
-# step has no network: what lock.toml does not name cannot get in.
+# Microsoft's CRT and Windows SDK, laid out by cargo-xwin as in every Kiln release. The files are here already; it would download
+# what is missing, but has no network: what lock.toml does not name cannot get in.
 FROM unpack AS sdk
 RUN --network=none --mount=type=bind,from=dl,target=/dl set -e; mkdir -p /opt/xwin/dl /tmp/x; \
     tar -xzf /dl/cargo-xwin.tar.gz --no-same-owner -C /usr/local/bin cargo-xwin; \
@@ -112,7 +114,7 @@ COPY --from=sdk /opt/xwin /opt/xwin
 COPY --from=sdk /usr/local/bin/cargo-xwin /usr/local/bin/cargo-xwin
 COPY --from=nsis /opt/nsis /opt/nsis
 COPY --from=tools --chmod=755 enter contents versions rust-tool /usr/local/lib/kiln/
-RUN --mount=type=bind,from=dl,target=/dl set -e; install -D -m 644 /dl/rust-parts.txt /etc/kiln-image/rust-parts.txt; \
+RUN --network=none --mount=type=bind,from=dl,target=/dl set -e; install -D -m 644 /dl/rust-parts.txt /etc/kiln-image/rust-parts.txt; \
     for t in cargo rustc rustdoc; do ln -s /usr/local/lib/kiln/rust-tool "/usr/local/bin/$t"; done; \
     ln -s /opt/cargo/bin/rustup /usr/local/bin/rustup
 
@@ -121,7 +123,7 @@ ENV PATH=/usr/local/bin:/opt/python/bin:/opt/cmake/bin:/opt/dotnet:/opt/node/bin
     DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false \
     XWIN_ROOT=/opt/xwin XWIN_ARCH=x86_64 XWIN_CACHE_DIR=/tmp/xwin-cache NSIS_PATH=/opt/nsis \
     APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8 TZ=UTC
-RUN /usr/local/lib/kiln/versions >/etc/kiln-image/versions.txt; cat /etc/kiln-image/versions.txt; \
+RUN --network=none /usr/local/lib/kiln/versions >/etc/kiln-image/versions.txt; cat /etc/kiln-image/versions.txt; \
     rm -rf /var/lib/apt/lists/* /var/cache/* /var/log/* /var/tmp/* /tmp/* /run/* /root/.[a-z]* /etc/machine-id /var/lib/dbus \
       /var/lib/systemd /var/lib/dpkg/*-old /etc/*-; \
     find /usr -name .uuid -path '*/fonts/*' -delete  # random numbers of fontconfig

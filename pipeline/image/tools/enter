@@ -17,7 +17,10 @@ import time
 
 END = "/k/end"
 CGROUP = "/sys/fs/cgroup/"
-GRACE_S = 0.5  # for helpers that end by themselves right after the command, a `tee` for example
+GRACE_S = 10  # for helpers that end by themselves after the command: a `tee`, or a compiler's on a busy machine. Who is still there then
+#               may be in the middle of writing an output, and the engine takes no output of such a step
+# Docker's client puts the proxies of its user's settings into every container: they are nobody's input, and there is no network
+PROXIES = ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy")
 # the files that the step opened, written by strace; the kernel stops the step only for these calls (--seccomp-bpf), and
 # strace is a grandchild (-D), so the step's process is our child as without it
 TRACE = ["strace", "-D", "-f", "-qq", "--seccomp-bpf", "-z", "-y", "-e", "trace=open,openat,openat2,execve", "-e", "signal=none",
@@ -67,14 +70,16 @@ def reap():
 
 
 def left_behind(trace):
-    """How many processes are still there a moment after the step's command ended."""
+    """How many processes are still there some time after the step's command ended. Their names go into the log."""
     until = time.monotonic() + GRACE_S
     while True:
         reap()
-        found = {p for p, name in others().items() if not (trace and name == "strace")}
+        found = {p: name for p, name in others().items() if not (trace and name == "strace")}
         if not found or time.monotonic() > until:
             break
         time.sleep(0.02)
+    if found:
+        print(f"enter: still at work {GRACE_S} seconds after the step's command had ended: {', '.join(sorted(found.values())[:20])}", file=sys.stderr, flush=True)
     if trace:  # strace writes its last lines when the last process it follows is gone
         for p in found:
             try:
@@ -99,6 +104,9 @@ def main():
     trace = argv[:1] == ["--trace"]
     if trace:
         argv = TRACE + argv[1:]
+    for name in PROXIES:
+        os.environ.pop(name, None)
+        os.environ.pop(name.upper(), None)
     if os.environ.get("XWIN_CACHE_DIR"):  # cargo-xwin writes in the folder of its SDK and beside it; the image is read only
         os.makedirs(os.environ["XWIN_CACHE_DIR"] + "/xwin", exist_ok=True)
         for name in os.listdir(os.environ["XWIN_ROOT"]):

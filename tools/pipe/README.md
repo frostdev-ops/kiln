@@ -120,7 +120,7 @@ Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REP
 nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. `tests.run` counts what really ran, without the skipped ones: 0 makes an
 exit 0 `UNSURE`, since a check that ran nothing proves nothing. If that is in order (a suite that skips itself where it cannot run), the report says
 `"verdict": "PASS"` itself; then the step is green and `status` names it. Nothing is ever read out of a log.
-When a step ends, everything it started is ended too: also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
+When a step ends, everything it started is ended too (a sealed step that exits 0 and leaves something at work is `BROKEN`): also what called `setsid` or lost its parent. Each step runs in a systemd scope of its own
 where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME` is the beginning of the scopes' names), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
@@ -134,8 +134,10 @@ SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself 
  "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
 ```
 A dependency counts with the digest of its **output**. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
+So the same bytes have to come out of any number of cores and of an empty cache (`pipeline/image/README.md`, "In a step"). How the engine and the
+seal start a step is not in it either: whoever changes something there that a step can notice raises `KEY_SCHEMA` in `formats.py`.
 `build` and `pack` steps run in the build image (`seal.py`, `pipeline/image/README.md`), and `image` is its digest; `PIPE_SEAL=none` runs them
-outside it. A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
+outside it, and then no `effect` of the run gives out what they made (`INFRA`). A step that runs outside the image has `image = "unsealed"`; a build or pack step has `unsealed:<machine>:<12 digits>` there, so its result is
 never taken on another machine, nor after this one's PATH, system packages or a program in its `needs` changed.
 
 A dirty tree counts with its new files, as git sees them: `.gitignore` holds, and so does `.git/info/exclude` (a new file named there is
@@ -183,7 +185,8 @@ of a step may live.
 
 Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
 miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
-shown. The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
+shown. `--fresh` takes nothing from the store and gives each step empty object caches, in the run's folder.
+The step with the longest way behind it starts first. One that does not fit lets smaller ones pass for 10 seconds; then what runs has to
 end for it. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
 
 Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. The last line may be torn; a reader skips it.
@@ -208,6 +211,6 @@ formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r
 execute.run_step(step, view, out, limits) -> Ended      # starts a step that is not sealed
 seal.Seal(tree.files).run_step(step, view, out, limits) -> Ended      # starts one that is, in the build image
 ```
-`view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
+`seal.Seal` refuses `limits.net`: only a `fetch` has a network, and it is never sealed. `view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop net alive`; `Ended` says how it
 ended and what it used. Whatever starts the step holds a shared `flock` on the file `limits.alive` (if there is one) until nothing of the step lives.
 See `execute.py`.

@@ -1,4 +1,4 @@
 # Written by image.py build --pin; not by hand. contents is the digest that every key of a sealed step holds.
 schema = 1
-recipe = "46c55c7e90b5e55ab8f34b6a41845fdca882a4129ed0e57bd1bf1a44bf2072e6"
-contents = "422d392509b4fdf48face1106777a79853e0a5d28cd76fcc9822f32339beb3cd"
+recipe = "8d17f6f96e738fbe465ca26d3800ad292e1650ca8db913a24dc217679134a5c5"
+contents = "7d08f41e0add430b2d764802321aed5e3b02c7314e8554fa71653aa0e392bcfa"

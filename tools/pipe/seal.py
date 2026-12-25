@@ -30,9 +30,11 @@ import time
 import execute
 from formats import PipeError, infra
 
+SEALED = ("build", "pack")
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FULL = 8 << 20           # a disk with less free than this is full
-KILL_S = 60              # so long may Docker take to end a container
+KILL_S = 60              # so long may Docker take to end a container, or to come back after it was started again
+ASK_S = 20               # so long may it take for an answer
 NOT_THERE = re.compile(r"no such file|not found|cannot find|can't find|could not find|cannot open|can't open|could not open|couldn't read|"
                        r"couldn't open|does not exist|doesn't exist|unable to find", re.I)
 WORD = re.compile(r"[\w@+.\-/]*[\w@+\-]")
@@ -40,9 +42,13 @@ OPENED = re.compile(r"(?:\) = \d+<|execve\(\")/k/(src|in)/([^>\"]+)[>\"]")
 
 
 def sealed(step):
-    """The steps that make something. Checks, labs and effects need machines, games or the outside world. PIPE_SEAL=none: no step
-    is sealed; what is built then counts only on this machine."""
-    return step.kind in ("build", "pack") and os.environ.get("PIPE_SEAL") != "none"
+    """The steps that make something. Checks, labs and effects need machines, games or the outside world, a fetch the network; its one file is
+    known by its SHA-256. PIPE_SEAL=none: no step is sealed; what is built then counts only on this machine, and no effect gives it
+    out. PIPE_SEAL=test, for the engine's tests with their made-up steps: the same, but effects run."""
+    how = os.environ.get("PIPE_SEAL") or "auto"
+    if how not in ("auto", "none", "test"):
+        raise PipeError(f"PIPE_SEAL is {how!r}, must be auto or none")
+    return step.kind in SEALED and how == "auto"
 
 
 def images():
@@ -65,14 +71,32 @@ def digest():
 def end_left(mark):
     """Ends every container of a run whose engine was killed; mark: the run's, with which PIPE_MARK begins. Returns those it could not
     end. They end by themselves too, when `docker run` goes; this is for the one that does not."""
+    left = _end(f"label=kiln.run={mark}") if shutil.which("docker") else []
+    return left or []  # none if Docker does not answer: then no step can be started, and Seal() says why
+
+
+def _end(which, patient=False):
+    """Ends and removes the containers that Docker's filter `which` names. Returns those that are left after KILL_S; None if Docker
+    does not answer, with patient only after KILL_S."""
     until = time.monotonic() + KILL_S
-    while shutil.which("docker"):
-        left = subprocess.run(["docker", "ps", "--all", "--quiet", "--filter", f"label=kiln.run={mark}"], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split()
-        if not left or time.monotonic() > until:
-            return left  # none either if Docker does not answer: then no step can be started, and Seal() says why
-        subprocess.run(["docker", "rm", "--force", *left], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return []
+    while True:
+        code, said = _docker("ps", "--all", "--quiet", "--filter", which)
+        left = said.split() if code == 0 else None
+        if left == [] or time.monotonic() > until or (left is None and not patient):
+            return left
+        if left:
+            _docker("rm", "--force", *left)
+        else:
+            time.sleep(0.5)
+
+
+def _docker(*words):
+    """(exit code, output) of a docker command, (None, "") if it hangs: Docker's service may, and the engine must not hang with it."""
+    try:
+        r = subprocess.run(["docker", *words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=ASK_S)
+        return r.returncode, r.stdout
+    except subprocess.TimeoutExpired:
+        return None, ""
 
 
 def _entry(path, files):
@@ -91,11 +115,15 @@ class Seal:
             self.ends[f.rpartition("/")[2]].append(f)
         try:
             self.image, self.digest, self.versions = images().ready()
+            self.held = images().hold(self.image)  # no other job removes it while this program lives
+            self.parent = images().cgroup_parent()
         except images().ImageError as e:
             raise infra(str(e)) from None
 
     def run_step(self, step, view, out, limits):
         """graph.Step, View, an empty folder for outputs, Limits -> Ended. After it nothing the step started is alive."""
+        if limits.net:
+            raise PipeError(f"{step.name}: no step has a network in the build image. What comes from outside is a step of kind fetch")
         undeclared = self.files - set(step.src)
         whole = any(os.path.lexists(f"{view.src}/{p}") for p in undeclared)
         name = f"kiln-{re.sub('[^a-zA-Z0-9_.-]+', '-', step.name)[:60]}-{secrets.token_hex(6)}"
@@ -128,6 +156,8 @@ class Seal:
     # ------------------------------------------------------------ the container
 
     def _command(self, name, step, view, out, limits, end, trace):
+        """What a step can notice is fixed by the image and by this function. The image is in the key, this is not: raise formats.KEY_SCHEMA
+        when a path, a value or a limit changes here in a way that could change an output."""
         uid, gid = os.getuid(), os.getgid()
         with open(f"{end}/passwd", "w", encoding="ascii") as f:  # some tools refuse a user without a name
             f.write(f"root:x:0:0:root:/root:/bin/bash\n{'' if uid == 0 else f'kiln:x:{uid}:{gid}:kiln:/k/home:/bin/bash'}\n")
@@ -140,7 +170,8 @@ class Seal:
                   *((folder, f"/k/cache/{c}", False) for c, folder in limits.caches.items())]
         memory = f"{max(16, int(limits.ram_gb * 1024))}m"
         cmd = ["docker", "run", "--rm", "--interactive", "--pull", "never", "--name", name,
-               "--label", f"kiln.step={step.name}", "--label", f"kiln.run={run}", "--network", "bridge" if limits.net else "none", "--hostname", "kiln", "--log-driver", "none",
+               "--label", f"kiln.step={step.name}", "--label", f"kiln.run={run}", "--network", "none", "--hostname", "kiln",
+               "--log-driver", "none", "--ulimit", "nofile=65536:65536", *self.parent,  # Docker's own number of open files differs between machines
                "--cpus", str(min(limits.cores, os.cpu_count())), "--memory", memory, "--memory-swap", memory,
                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", f"{uid}:{gid}", "--workdir", "/k/src"]
         for source, to, readonly in mounts:
@@ -185,9 +216,10 @@ class Seal:
                 p.wait()
         ended = execute.Ended(why, None, wall_s=round(time.monotonic() - began, 3))
         if not why and not os.path.exists(f"{end}/end.json"):
-            _kill(name)  # only `docker run` itself is gone, perhaps
             ended.why = "machinery"
             ended.exit = p.returncode
+            if _end(f"name=^/{name}$", patient=True) != []:  # perhaps only `docker run` is gone, or Docker is just being started again
+                ended.note = f"Docker does not answer, and does not say whether the container {name} has ended"
         elif why:
             pass
         elif min(least, _free(out, limits.tmp)) < FULL:
@@ -207,14 +239,18 @@ class Seal:
                 ended.note = f"the container ended without an answer ({'killed from outside' if ended.exit == 137 else f'exit {ended.exit}'}): {last[0]}"
                 ended.exit = None
             return ended
+        if ended.why == "machinery" and not ended.note:
+            ended.note = "`docker run` ended before the container it had started"
         ended.cpu_s, ended.peak_mb, ended.left = said["cpu_s"], said["peak_bytes"] >> 20, said["left"]
         if ended.why not in ("", "disk"):
             return ended
         if said["oom_kills"]:
             ended.why = "memory"
+        elif ended.why == "disk":
+            pass  # after an exit 0 too: many a tool does not notice that half of its output is missing
         elif said["signal"]:
             ended.why, ended.signal = "signal", said["signal"]
-        elif said["exit"] == 0 or not ended.why:
+        else:
             ended.why, ended.exit = "exit", said["exit"]
         ended.note = said["message"]
         return ended
@@ -279,7 +315,7 @@ class Seal:
 
 
 def _kill(name):
-    subprocess.run(["docker", "kill", name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _docker("kill", name)
 
 
 def _free(*folders):

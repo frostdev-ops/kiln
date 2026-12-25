@@ -3,16 +3,18 @@
 """Kiln's build image: builds it, proves it, names it. README.md says when to use which.
 
   image.py digest             the digest every key holds (built.toml); says so if the recipe has changed since
-  image.py build [--pin]      downloads what lock.toml names, builds, compares the contents with built.toml.
-                              --pin: writes the new digest into built.toml instead of comparing
-  image.py verify [--list]    reads every file of the image that is here again and compares (about half a minute).
-                              --list: prints one line per file, to compare two images with diff
+  image.py build [--pin]      if the image is not here: downloads what lock.toml names, builds, compares the contents with
+                              built.toml, and removes our images but the last two. --pin: builds in any case and writes
+                              the new digest into built.toml instead of comparing
+  image.py verify [--list]    reads every file of the image that is here again and compares (10 seconds to half a minute).
+                              --list: prints one line per setting and file, to compare two images with diff
   image.py versions           the image's tools
   image.py known [--pin] [--keep=DIR]     builds the five known steps in it and compares their outputs with known.toml;
                               --keep: and leaves the outputs in DIR
 
 Python 3.12, standard library, Docker with buildx. The image is private (it holds Microsoft's SDK) and never pushed."""
 import concurrent.futures
+import fcntl
 import hashlib
 import json
 import os
@@ -29,10 +31,17 @@ HERE = pathlib.Path(__file__).resolve().parent
 RECIPE = ("Dockerfile", "lock.toml", "tools/contents", "tools/enter", "tools/rust-tool", "tools/versions")
 STORE = pathlib.Path(os.environ.get("PIPE_STORE") or pathlib.Path.home() / "kiln-store") / "image"
 AGAIN = "python3 pipeline/image/image.py build"
+NEEDS_GB = 25            # of free disk, for Docker to build it from nothing
+KEPT_DOWNLOADS = 14 * 86400
+RECORD = 2               # the format of what verify() notes about an image
 
 
 class ImageError(Exception):
     """The text says what is wrong, where, and what to do next."""
+
+
+class NotHere(ImageError):
+    """Nothing is wrong, the image is only not on this machine."""
 
 
 def read_toml(path, schema=1):
@@ -114,24 +123,81 @@ def tag(contents):
 
 
 def ready(here=HERE):
-    """The image of built.toml on this machine: (image ID, contents, {tool: version}). It has been read whole and compared
-    once since it came here; the record of that is kept by image ID, which Docker makes from the layers' own digests."""
+    """The image of built.toml on this machine: (image ID, contents, {tool: version}). The name says nothing: the image has been read
+    whole and compared once since it came here. The record of that is kept by image ID, which Docker makes from the digests of the
+    layers and settings, so another image under the same name is read again."""
     b = pinned(here)
     try:
         found = json.loads(docker("image", "inspect", tag(b["contents"])))[0]["Id"]
     except ImageError as e:
         if "No such image" not in str(e):
             raise
-        raise ImageError(f"the build image {tag(b['contents'])} is not on this machine: {AGAIN}, or docker load it from a "
-                         "machine that has it") from None
+        raise NotHere(f"the build image {tag(b['contents'])} is not on this machine: {AGAIN}, or docker load it from a "
+                      "machine that has it") from None
     try:
-        rec = json.loads((STORE / f"{found.removeprefix('sha256:')}.json").read_text())
+        rec = json.loads(note(found, "json").read_text())
     except (FileNotFoundError, ValueError):
-        rec = verify(found)
+        rec = {}
+    if rec.get("schema") != RECORD:
+        try:
+            rec = verify(found)
+        except ImageError as e:
+            rec = {"contents": f"it cannot be read: {e}"}
     if rec["contents"] != b["contents"]:
-        raise ImageError(f"the image {tag(b['contents'])} on this machine holds other files than built.toml says "
-                         f"({rec['contents'][:16]}): docker image rm {tag(b['contents'])}, then {AGAIN}")
+        raise ImageError(f"the image {tag(b['contents'])} on this machine is another one than built.toml says "
+                         f"({rec['contents']}): docker image rm {tag(b['contents'])}, then {AGAIN}")
     return found, b["contents"], rec["versions"]
+
+
+def note(image, kind):
+    return STORE / f"{image.removeprefix('sha256:')}.{kind}"
+
+
+def hold(image):
+    """Keeps the image on this machine as long as this program lives, and notes that it was used: tidy() goes by both."""
+    STORE.mkdir(parents=True, exist_ok=True)
+    fd = os.open(note(image, "lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_SH)
+    os.utime(fd)
+    docker("image", "inspect", image)  # it may just have been removed
+    return fd
+
+
+def tidy(current):
+    """Removes our older images from this machine. Ours are the ones with a recipe's label, nothing else is looked at. The current one
+    stays and the one used last before it, and every one in which an engine or a container is at work."""
+    def used(image):
+        return max((p.stat().st_mtime for p in (note(image, "lock"), note(image, "json")) if p.exists()), default=0)
+
+    ours = set(docker("image", "ls", "--no-trunc", "--quiet", "--filter", "label=kiln.image.recipe").split()) - {current}
+    for image in sorted(ours, key=used, reverse=True)[1:]:
+        with open(note(image, "lock"), "a", encoding="ascii") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                tags = [t for t in json.loads(docker("image", "inspect", image))[0]["RepoTags"] or [] if t.startswith("kiln-build:")]
+                docker("image", "rm", *(tags or [image]))
+            except (BlockingIOError, ImageError) as e:  # Docker removes none that a container uses
+                print(f"image: the older image {image[7:19]} stays: {'an engine uses it' if isinstance(e, BlockingIOError) else e}")
+                continue
+        for kind in ("json", "lock"):
+            note(image, kind).unlink(missing_ok=True)
+        print(f"image: removed the older image {image[7:19]}")
+
+
+def cgroup_parent(build=False):
+    """The option that keeps a container in the slice of the job that starts it, under the limits of that slice. Docker's service
+    starts the containers, so without it they are under no limit of the job. [] where Docker cannot: without systemd, or in a slice
+    of a user's own systemd. A container's option takes the slice's name; that of an image's build takes its whole path, and puts
+    the containers beside the slice when it gets the name."""
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
+            parts = next((x[3:].strip() for x in f if x.startswith("0::")), "").split("/")
+    except FileNotFoundError:
+        return []
+    slices = [i for i, p in enumerate(parts) if p.endswith(".slice")]
+    if not slices or any(p.startswith("user@") for p in parts) or docker("info", "--format", "{{.CgroupDriver}}").strip() != "systemd":
+        return []
+    return ["--cgroup-parent", "/".join(parts[:slices[-1] + 1]) if build else parts[slices[-1]]]
 
 
 def inside(image, *cmd, **kw):
@@ -139,13 +205,21 @@ def inside(image, *cmd, **kw):
     return docker("run", "--rm", "--network", "none", "--read-only", "--entrypoint", cmd[0], image, *cmd[1:], **kw)
 
 
+def settings(image):
+    """What a container gets from the image beside its files: one line for each environment value, the first program, the volumes."""
+    c = json.loads(docker("image", "inspect", image))[0]["Config"]
+    return [*(f"env {x}" for x in c.get("Env") or []), f"entrypoint {json.dumps(c.get('Entrypoint') or [])}",
+            *(f"volume {x}" for x in sorted(c.get("Volumes") or {}))]
+
+
 def verify(image):
-    """Reads the whole image and keeps what it found under the image's ID."""
-    contents = inside(image, "/usr/local/lib/kiln/contents").strip()
+    """Reads the whole image and keeps what it found under the image's ID. contents: the SHA-256 over the files' digest and the settings."""
+    files = inside(image, "/usr/local/lib/kiln/contents").strip()
+    contents = hashlib.sha256("\n".join([files, *settings(image)]).encode()).hexdigest()
     versions = dict(x.split(" ", 1) for x in inside(image, "/bin/cat", "/etc/kiln-image/versions.txt").splitlines())
-    rec = {"contents": contents, "versions": versions, "checked": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    rec = {"schema": RECORD, "contents": contents, "versions": versions, "checked": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     STORE.mkdir(parents=True, exist_ok=True)
-    path = STORE / f"{image.removeprefix('sha256:')}.json"
+    path = note(image, "json")
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(rec, indent=1) + "\n")
     tmp.rename(path)
@@ -202,12 +276,43 @@ def context(d, folder):
             (folder / f"{f['name']}.sha256").write_text(f"{f['sha256']}  {pathlib.PurePosixPath(f['name']).name}\n")
 
 
-def build(pin=False, jobs=None):
+def room():
+    """Raises if Docker's disk cannot hold a build."""
+    where = docker("info", "--format", "{{.DockerRootDir}}").strip()
+    free = shutil.disk_usage(where if os.path.exists(where) else "/").free / 1e9
+    if free < NEEDS_GB:
+        raise ImageError(f"the disk of {where} has {free:.0f} GB free, a build of the image needs {NEEDS_GB}: make room, then start it again")
+
+
+def build(pin=False):
+    """One at a time on a machine: a second job waits, and then finds the image there."""
     d, r = lock(), recipe()
     want = None if pin else pinned()["contents"]
-    jobs = jobs or int(os.environ.get("PIPE_CORES") or os.cpu_count() or 4)
     STORE.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=STORE) as tmp:  # beside the downloads: they are linked, not copied
+    with open(STORE / "build.lock", "a", encoding="ascii") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("image: another job builds an image on this machine: waiting for it", flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        if not pin:
+            try:
+                found, contents, _ = ready()
+                print(f"image: {tag(contents)} is here already ({found})")
+                return
+            except NotHere:
+                pass
+            except ImageError as e:
+                print(f"image: {e}", flush=True)
+        room()
+        _build(d, r, want)
+
+
+def _build(d, r, want):
+    jobs = int(os.environ.get("PIPE_CORES") or os.cpu_count() or 4)
+    for old in STORE.glob("context-*"):  # of a build that was killed
+        shutil.rmtree(old, ignore_errors=True)
+    with tempfile.TemporaryDirectory(dir=STORE, prefix="context-") as tmp:  # beside the downloads: they are linked, not copied
         t0 = time.monotonic()
         context(d, pathlib.Path(tmp))
         t1 = time.monotonic()
@@ -216,7 +321,7 @@ def build(pin=False, jobs=None):
         try:
             run("docker", "buildx", "build", "--load", "--platform", "linux/amd64", "--progress", "plain", "--provenance", "false",
                 "--build-arg", f"BASE={d['base']['image']}", "--build-arg", f"APT_SNAPSHOT={d['base']['apt_snapshot']}",
-                "--build-arg", f"JOBS={jobs}", "--build-context", f"dl={tmp}", "--build-context", f"tools={HERE / 'tools'}",
+                "--build-arg", f"JOBS={jobs}", *cgroup_parent(build=True), "--build-context", f"dl={tmp}", "--build-context", f"tools={HERE / 'tools'}",
                 "--label", f"kiln.image.recipe={r}", "--tag", name, "-f", HERE / "Dockerfile", HERE / "tools")
         except subprocess.CalledProcessError as e:
             raise ImageError(f"docker buildx build ended with {e.returncode}: the failed step is in the output above") from None
@@ -225,7 +330,7 @@ def build(pin=False, jobs=None):
     rec = verify(image["Id"])
     print("\n".join(f"image: {k} {v}" for k, v in rec["versions"].items()))
     print(f"image: contents {rec['contents']}")
-    if pin:
+    if want is None:
         (HERE / "built.toml").write_text(
             "# Written by image.py build --pin; not by hand. contents is the digest that every key of a sealed step holds.\n"
             f'schema = 1\nrecipe = "{r}"\ncontents = "{rec["contents"]}"\n')
@@ -235,6 +340,12 @@ def build(pin=False, jobs=None):
                          "image.py verify --list on both machines, then diff. If the change is wanted: build --pin")
     docker("tag", image["Id"], tag(rec["contents"]))
     print(f"image: ready as {tag(rec['contents'])} ({image['Id']})")
+    os.close(hold(image["Id"]))  # used now
+    tidy(image["Id"])
+    needed = {f["sha256"] for f in d["file"]}
+    for f in (STORE / "dl").iterdir():
+        if f.name not in needed and time.time() - f.stat().st_mtime > KEPT_DOWNLOADS:
+            f.unlink()
 
 
 def main(argv):
@@ -260,6 +371,7 @@ def main(argv):
             b = pinned()
             image = json.loads(docker("image", "inspect", tag(b["contents"])))[0]["Id"]
             if "--list" in flags:
+                print(*settings(image), sep="\n")
                 print(inside(image, "/usr/local/lib/kiln/contents", "--list"), end="")
                 return 0
             got = verify(image)["contents"]

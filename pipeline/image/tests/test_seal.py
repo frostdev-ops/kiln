@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 """The seal, with real containers of the build image. Skipped, and says so, on a machine without the image."""
 import collections
+import concurrent.futures
 import fcntl
 import json
 import os
+import pathlib
 import re
 import signal
 import subprocess
@@ -13,6 +15,7 @@ import textwrap
 import threading
 import time
 import unittest
+from unittest import mock
 
 PIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../tools/pipe")
 if PIPE not in sys.path:
@@ -45,6 +48,12 @@ def processes(marker):
 
 def containers(step, label="kiln.step"):
     return subprocess.run(["docker", "ps", "-aq", "--filter", f"label={label}={step}"], check=True, capture_output=True, text=True).stdout.split()
+
+
+def sweep(value, label="kiln.step"):
+    """Ends what a red test left, without the code under test: the machine belongs to others too."""
+    for box in containers(value, label):
+        subprocess.run(["docker", "rm", "--force", box], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def stubborn(run, marker):
@@ -111,7 +120,8 @@ class Sealed(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="seal-test-", ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         c = Case(f"{os.path.realpath(tmp.name)}/c", script, *args, **kw)
-        self.addCleanup(lambda: self.assertEqual([], containers(c.name), "a container is left"))
+        self.addCleanup(sweep, c.name)
+        self.addCleanup(lambda: self.assertEqual([], containers(c.name), "a container is left"))  # looks before sweep does
         return c
 
     def ended(self, c, why, exit=None, **more):
@@ -152,9 +162,36 @@ class View(Sealed):
         s = os.stat(f"{c.tmp}/out/me")
         self.assertEqual((os.getuid(), os.getgid()), (s.st_uid, s.st_gid))
 
-    def test_only_a_step_that_may_has_a_network(self):
-        c = self.case("ls /sys/class/net | grep -v lo", net=True)
-        self.ended(c, "exit", 0)
+    def test_no_step_gets_a_network(self):
+        with self.assertRaisesRegex(PipeError, "no step has a network in the build image"):
+            self.case("exit 0", net=True).run()
+
+    def test_the_settings_of_this_machines_docker_do_not_reach_it(self):
+        config = tempfile.TemporaryDirectory()
+        self.addCleanup(config.cleanup)
+        with open(f"{config.name}/config.json", "w", encoding="ascii") as f:
+            json.dump({"proxies": {"default": {"httpProxy": "http://proxy.invalid", "noProxy": "a.invalid"}}}, f)
+        with mock.patch.dict(os.environ, DOCKER_CONFIG=config.name):
+            c = self.case("env >$PIPE_OUT/env; ulimit -n >$PIPE_OUT/files")
+            self.ended(c, "exit", 0)
+        self.assertNotIn("proxy", c.read("out/env").lower())
+        self.assertEqual("65536\n", c.read("out/files"))
+
+    def test_its_container_is_in_the_slice_of_the_job(self):
+        want = SEAL.parent[-1:]
+        if not want:
+            self.skipTest("this machine's Docker cannot do that")
+        marker = f"98765{int.from_bytes(os.urandom(3))}"
+        c = self.case(f"sleep {marker} & wait")
+        t = threading.Thread(target=c.run)
+        t.start()
+        try:
+            pid = wait(lambda: [p for p in processes(marker)])[0]
+            with open(f"/proc/{pid}/cgroup", encoding="ascii") as f:
+                self.assertRegex(f.read(), rf"/{re.escape(want[0])}/docker-[0-9a-f]+\.scope")
+        finally:
+            c.limits.stop.set()
+            t.join()
 
     def test_the_report_keeps_what_the_step_said_and_gets_the_images_tools(self):
         c = self.case("""echo '{"message": "m", "facts": {"a": 1}}' >$PIPE_REPORT""")
@@ -212,6 +249,43 @@ class Undeclared(Sealed):
         self.assertIn("seal: it also read, and does not declare: docs/other.txt", c.log)
 
 
+class Image(Sealed):
+    """The name says nothing about an image: what is in it does."""
+
+    def made(self, change, *how):
+        """The image after a program ran in it, under a name of its own."""
+        name = f"kiln-seal-test-{os.urandom(4).hex()}"
+        docker = seals.images().docker
+        docker("run", "--name", name, "--network", "none", "--entrypoint", "sh", SEAL.image, "-c", change)
+        docker("commit", "--change", 'ENTRYPOINT ["/usr/local/lib/kiln/enter"]', *how, name, name)
+        docker("rm", name)
+        self.addCleanup(docker, "image", "rm", name)
+        return name
+
+    def test_another_image_under_the_right_name_is_refused(self):
+        image = seals.images()
+        store = tempfile.TemporaryDirectory()
+        self.addCleanup(store.cleanup)
+        with mock.patch.object(image, "STORE", pathlib.Path(store.name)):
+            names = [self.made("true"), self.made("touch /usr/lib/new"), self.made("mkdir /k; touch /k/new"), self.made("true", "--change", "ENV NO_STRIP=false")]
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                same, *other = pool.map(lambda n: image.verify(json.loads(image.docker("image", "inspect", n))[0]["Id"])["contents"], names)
+            self.assertEqual(SEAL.digest, same)
+            for what, got in zip(("a file more", "a file beside the mounted folders", "another setting"), other):
+                self.assertNotEqual(SEAL.digest, got, what)
+            with mock.patch.object(image, "tag", lambda _: names[1]):
+                with self.assertRaisesRegex(PipeError, "is another one than built.toml says .*docker image rm"):
+                    seals.Seal()
+            with mock.patch.object(image, "tag", lambda _: names[0]):
+                self.assertEqual(SEAL.digest, seals.Seal().digest)
+
+    def test_an_image_that_is_not_ours_at_all(self):
+        image = seals.images()
+        with mock.patch.object(image, "verify", side_effect=image.ImageError("no such program")), mock.patch.object(image, "STORE", pathlib.Path("/nowhere")):
+            with self.assertRaisesRegex(PipeError, "it cannot be read: no such program.*docker image rm"):
+                seals.Seal()
+
+
 class Ends(Sealed):
     """However a step ends, nothing of it is alive afterwards, and the engine knows why it ended."""
 
@@ -223,8 +297,15 @@ class Ends(Sealed):
         self.addCleanup(lambda: self.assertEqual([], processes(self.marker), "a process is left"))
 
     def test_what_it_leaves_behind_is_counted_and_ended(self):
-        self.ended(self.case(self.sleepers + "exit 0"), "exit", 0, left=2)
+        c = self.case(self.sleepers + "exit 0")
+        self.ended(c, "exit", 0, left=2)
+        self.assertRegex(c.log, "enter: still at work [0-9]+ seconds after the step's command had ended: sleep, sleep")
         self.assertEqual([], processes(self.marker))
+
+    def test_a_helper_that_ends_by_itself_is_waited_for(self):
+        c = self.case("(sleep 1; echo whole >$PIPE_OUT/late) & exit 0")
+        self.assertLess(self.ended(c, "exit", 0, left=0).wall_s, 8)
+        self.assertEqual("whole\n", c.read("out/late"))
 
     def test_what_it_leaves_behind_while_it_is_traced(self):
         c = self.case(self.sleepers + "exit 0", {"a.txt": ""}, src=["run.sh"])
@@ -265,11 +346,10 @@ class Ends(Sealed):
         self.ended(c, "exit", 126)
         self.assertIn("enter: cannot start /k/src/run.sh: Permission denied", c.log)
 
-    def test_a_full_disk_is_not_the_steps_fault(self):
-        full, seals.FULL = seals.FULL, 1 << 62
-        self.addCleanup(setattr, seals, "FULL", full)
-        self.ended(self.case("exit 1"), "disk")
-        self.ended(self.case("exit 0"), "exit", 0)
+    def test_a_full_disk_is_not_the_steps_fault_and_nothing_made_on_it_counts(self):
+        with mock.patch.object(seals, "FULL", 1 << 62):
+            self.ended(self.case("exit 1"), "disk")
+            self.ended(self.case("exit 0"), "disk")
 
     def test_docker_refuses_or_somebody_kills_the_container(self):
         other = object.__new__(seals.Seal)
@@ -288,6 +368,44 @@ class Ends(Sealed):
         e = self.ended(c, "machinery")
         t.join()
         self.assertIn("killed from outside", e.note)
+
+    def test_docker_run_is_killed_and_docker_does_not_answer_for_a_while(self):
+        """As when Docker's service is started again: nothing may go on before it is certain that the container has ended."""
+        c = self.case(self.sleepers + "sleep 50")
+        fake = tempfile.TemporaryDirectory()
+        self.addCleanup(fake.cleanup)
+        with open(f"{fake.name}/docker", "w", encoding="ascii") as f:
+            f.write(f'''#!/bin/sh
+                [ "$1" != ps ] || [ "$(ls {fake.name} | wc -l)" -gt 3 ] || {{ mktemp {fake.name}/XXXXXX; exit 1; }}
+                PATH=${{PATH#*:}} exec docker "$@"\n''')
+        os.chmod(f"{fake.name}/docker", 0o755)
+
+        def kill():
+            (box,) = wait(lambda: len(processes(self.marker)) > 1 and containers(c.name))
+            subprocess.run(["docker", "pause", box], check=True, stdout=subprocess.DEVNULL)  # it cannot end by itself
+            os.environ["PATH"] = f"{fake.name}:{path}"
+            os.kill(int(processes(f"kiln-{c.name}-")[0]), signal.SIGKILL)
+        path = os.environ["PATH"]
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        t = threading.Thread(target=kill)
+        t.start()
+        e = self.ended(c, "machinery")
+        t.join()
+        os.environ["PATH"] = path
+        self.assertEqual([], containers(c.name))
+        self.assertGreater(len(os.listdir(fake.name)), 3, "it did not wait for Docker")
+        self.assertTrue(e.note)
+
+    def test_docker_hangs(self):
+        with tempfile.TemporaryDirectory() as fake, mock.patch.multiple(seals, ASK_S=0.3, KILL_S=1):
+            with open(f"{fake}/docker", "w", encoding="ascii") as f:
+                f.write("#!/bin/sh\nexec sleep 30\n")
+            os.chmod(f"{fake}/docker", 0o755)
+            with mock.patch.dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}"):
+                began = time.monotonic()
+                self.assertEqual([], seals.end_left("x"))
+                self.assertIsNone(seals._end("name=x", patient=True))
+                self.assertLess(time.monotonic() - began, 5)
 
     def engine_dies(self, with_docker_run):
         c = self.case(self.sleepers + "sleep 50")
@@ -308,7 +426,6 @@ class Ends(Sealed):
         self.assertFalse(free(alive), "nothing says that the step lives")
         # Frozen, so that it cannot end by itself in the moment between two looks
         subprocess.run(["docker", "pause", *containers(c.name)], check=True, stdout=subprocess.DEVNULL)
-        self.addCleanup(seals.end_left, run)
         p.kill()  # SIGKILL: it can clean up nothing
         p.wait()
         if with_docker_run:
@@ -336,7 +453,8 @@ class Ends(Sealed):
 
     def test_what_a_killed_engine_left_is_ended_by_the_next_one_and_only_that(self):
         mine, other = os.urandom(6).hex(), os.urandom(6).hex()
-        self.addCleanup(seals.end_left, other)
+        self.addCleanup(sweep, mine, "kiln.run")
+        self.addCleanup(sweep, other, "kiln.run")
         stubborn(mine, self.marker)
         stubborn(other, self.marker + "1")
         self.assertEqual([], seals.end_left(mine))

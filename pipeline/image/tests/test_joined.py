@@ -127,7 +127,7 @@ class Joined(seal_tests.Sealed):
         (box,) = [x for x in seal_tests.containers("lib") if marker in subprocess.run(["docker", "top", x], capture_output=True, text=True).stdout]
         run = subprocess.run(["docker", "inspect", "--format", '{{index .Config.Labels "kiln.run"}}', box], check=True, capture_output=True, text=True).stdout.strip()
         self.assertTrue(run)
-        self.addCleanup(seal.end_left, run)
+        self.addCleanup(seal_tests.sweep, run, "kiln.run")
         seal_tests.stubborn(run, marker + "1")
         p.kill()
         p.wait()
@@ -138,10 +138,17 @@ class Joined(seal_tests.Sealed):
 
     def test_a_sealed_step_and_an_unsealed_one_share_no_object_cache(self):
         self.one("echo >>$PIPE_CACHE/obj/x; cp $PIPE_CACHE/obj/x $PIPE_OUT/o\n")
-        for how in ("auto", "none"):
+        for how in ("none", "auto"):
             self.pipe(0, PIPE_SEAL=how)
-            self.assertEqual(1, self.m.result("lib")["outputs"][0]["size"], f"PIPE_SEAL={how} got the other's cache")
+            r = self.m.result("lib")
+            self.assertEqual((1, None), (r["outputs"][0]["size"], r["reused_from"]), f"PIPE_SEAL={how} got the other's cache, or its result")
+        self.assertEqual("docker", r["seal"])
         self.assertEqual(2, len(os.listdir(f"{self.m.store}/cache/obj")))
+
+    def test_nothing_is_kept_of_a_step_that_ended_before_its_helpers(self):
+        self.one("echo half >$PIPE_OUT/o; (sleep 30; echo whole >$PIPE_OUT/o) & exit 0\n")
+        self.assertIn("so an output may be half written: let the script wait for them", self.pipe(4))
+        self.assertEqual("BROKEN", self.m.result("lib")["verdict"])
 
 
 if __name__ == "__main__":
