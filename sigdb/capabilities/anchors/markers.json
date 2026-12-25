@@ -47,15 +47,15 @@
     "native/services/markers/tests/map_delete_sigdb_test.py:1-20": "#!/usr/bin/env python3",
     "native/services/markers/world_read.h:31": "inline constexpr TransformSource kServerTransform",
     "native/services/net/create_guard.cpp:22-40": "bool CreateGuard::at_call",
-    "native/services/net/net.cpp:1435-1509": "// The create's template",
-    "native/services/net/net.cpp:2285-2316": "// The guard for a Kiln",
-    "native/services/net/net.cpp:2297": "g_create_resume = call",
-    "native/services/net/net.cpp:2298": "if (miss == call || (",
-    "native/services/net/net.cpp:2299": "s.create_guard = gf::",
-    "native/services/net/net.cpp:2310-2317": "if (s.create_guard) return",
+    "native/services/net/net.cpp:1441-1515": "// The create's template",
+    "native/services/net/net.cpp:2346-2377": "// The guard for a Kiln",
+    "native/services/net/net.cpp:2358": "g_create_resume = call",
+    "native/services/net/net.cpp:2359": "if (miss == call || (",
+    "native/services/net/net.cpp:2360": "s.create_guard = gf::",
+    "native/services/net/net.cpp:2371-2378": "if (s.create_guard) return",
     "sigdb/symbols/client.d/map-native.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/client.d/map-native.json:251": "\"markers.game_hidden",
     "sigdb/symbols/client.d/markers-map-delete.json:1-5": {"text": "\"format\": 1,", "offset": 1},
-    "sigdb/symbols/client.d/net.json:290": "\"net.create_game_drops"
+    "sigdb/symbols/client.d/net.json:355": "\"net.create_game_drops"
   }
 }
