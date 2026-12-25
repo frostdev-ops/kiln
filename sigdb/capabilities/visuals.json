@@ -23,13 +23,13 @@
             "visuals/ResolveEquipmentVisuals",
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals.cpp:780"
+          "at": "native/services/visuals/visuals.cpp:789"
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1539",
-        "native/core/abi/services/kiln_visuals.h:40",
-        "native/services/visuals/visuals.cpp:1516",
+        "native/services/visuals/visuals.cpp:1588",
+        "native/core/abi/services/kiln_visuals.h:43",
+        "native/services/visuals/visuals.cpp:1559",
         "managed/services/Kiln.Visuals/VisualsNative.cs:11"
       ],
       "confidence": "checked",
@@ -52,7 +52,7 @@
         {
           "symbol": "visuals/ResolveEquipmentVisuals",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:780"
+          "at": "native/services/visuals/visuals.cpp:789"
         }
       ],
       "writes": [
@@ -61,14 +61,14 @@
           "via": [
             "visuals/ResolveEquipmentVisuals"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1001"
+          "at": "native/services/visuals/visuals_core.cpp:1042"
         },
         {
           "what": "ResolvedVisualSlot entries (armor 15..19, shield 22, mainhand 23) and recomputed hideMask / blendShapeMask",
           "via": [
             "visuals/ResolveEquipmentVisuals"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1001"
+          "at": "native/services/visuals/visuals_core.cpp:1042"
         },
         {
           "what": "Server-side held visual entities (MainHand, Shield, rigid headgear) for non-player NPCs lacking Equipment + PlayerState via kiln_visuals_entities command buffer",
@@ -76,7 +76,7 @@
             "items/CommandCreateEntity",
             "items/CmdDestroyEntity"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1210"
+          "at": "native/services/visuals/visuals_core.cpp:1251"
         }
       ],
       "api": [
@@ -90,11 +90,11 @@
         "Visuals.ClearAllLocalPreview"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:643",
-        "native/services/visuals/visuals_core.cpp:1001",
-        "native/services/visuals/visuals.cpp:548",
-        "native/services/visuals/visuals_core.cpp:1001",
-        "native/services/visuals/visuals_core.cpp:1210",
+        "native/services/visuals/visuals.cpp:650",
+        "native/services/visuals/visuals_core.cpp:1042",
+        "native/services/visuals/visuals.cpp:555",
+        "native/services/visuals/visuals_core.cpp:1042",
+        "native/services/visuals/visuals_core.cpp:1251",
         "managed/services/Kiln.Visuals/Visuals.cs:64"
       ],
       "confidence": "checked",
@@ -117,7 +117,7 @@
         {
           "symbol": "visuals/ResolveSpawnEntityMid",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:811"
+          "at": "native/services/visuals/visuals.cpp:820"
         }
       ],
       "writes": [
@@ -126,7 +126,7 @@
           "via": [
             "visuals/ResolveSpawnEntityMid"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1084"
+          "at": "native/services/visuals/visuals_core.cpp:1125"
         }
       ],
       "api": [
@@ -134,9 +134,9 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:668",
-        "native/services/visuals/visuals_core.cpp:1084",
-        "native/services/visuals/visuals_core.cpp:1084",
+        "native/services/visuals/visuals.cpp:675",
+        "native/services/visuals/visuals_core.cpp:1125",
+        "native/services/visuals/visuals_core.cpp:1125",
         "managed/services/Kiln.Visuals/Visuals.cs:67"
       ],
       "confidence": "checked",
@@ -159,7 +159,7 @@
       "writes": [
         {
           "what": "Server-to-client kiln:visuals v1 snapshots, deltas, and ClearEntity messages written into client kiln.visuals under kiln.visuals.sync owner",
-          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1277"
+          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1283"
         }
       ],
       "api": [
@@ -193,7 +193,7 @@
         {
           "symbol": "preview/AppearancePrefix",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:768"
+          "at": "native/services/visuals/visuals.cpp:777"
         }
       ],
       "writes": [
@@ -221,7 +221,7 @@
           "layouts": [
             "keen::ItemInfo.itemColorCombinationSetup"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1016"
+          "at": "native/services/visuals/visuals_core.cpp:1057"
         },
         {
           "what": "char-1b-body: the skin, eyebrow and eye colours of the body records 0..body/slot.body_last that the original gave the character's colours (a model, the byte set), with the colours the same entity's visuals.body_colors entries draw in the world; each colour the entity sets and no other",
@@ -232,7 +232,7 @@
           "constants": [
             "body/slot.body_last"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:1061"
+          "at": "native/services/visuals/visuals_core.cpp:1102"
         }
       ],
       "api": [
@@ -240,11 +240,11 @@
         "Visuals.SetItemColors"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:242",
-        "native/services/visuals/visuals.cpp:655",
+        "native/services/visuals/visuals.cpp:249",
+        "native/services/visuals/visuals.cpp:662",
         "native/services/visuals/visuals_core.cpp:196",
-        "native/services/visuals/visuals_core.cpp:1016",
-        "native/services/visuals/visuals.cpp:1344"
+        "native/services/visuals/visuals_core.cpp:1057",
+        "native/services/visuals/visuals.cpp:1387"
       ],
       "confidence": "checked",
       "note": "AFTER subscription on preview.appearancePrefix (kiln.gate.functions), subscribed and removed together with the visuals.equipment subscriber: after the real function wrote the 24 appearance records, writes the winning override's colours into the records of the slots ResolveEquipmentVisuals' AFTER just coloured on this thread (same array, same item and dye pointers, record draws a model); nothing on unwind or cancel. The geometry is sigdb's (guards @preview/AppearancePrefix.colors and @preview/Update.colors, static proof on five client builds); off, the preview shows the dye as before. Since char-1b-body, with visuals.body_colors on and body/slot.body_last pinned, an entity's skin, eyebrow and eye colours also go to the body records (docs/re/character-editor-body.md 2.2; host tests only)."
@@ -281,16 +281,16 @@
             "keen::VisualEquippedItems.BodyPart_Hair",
             "keen::VisualEquippedItems.BodyPart_Beard"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:859"
+          "at": "native/services/visuals/visuals_core.cpp:897"
         }
       ],
       "api": [
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1196",
-        "native/services/visuals/visuals.cpp:1449",
-        "native/services/visuals/visuals_core.cpp:859"
+        "native/services/visuals/visuals.cpp:1239",
+        "native/services/visuals/visuals.cpp:1492",
+        "native/services/visuals/visuals_core.cpp:897"
       ],
       "confidence": "checked",
       "note": "VisualSlot.Hair and Beard items and hiding ride the visuals.equipment subscriber (no hook of their own); the indices come from kiln.types and are checked against the client's sigdb body/slot.hair and body/slot.beard where it has them."
@@ -348,7 +348,7 @@
             "keen::VisualEquippedItems.BodyPart_LowerLegs",
             "keen::VisualEquippedItems.BodyPart_Feet"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:880"
+          "at": "native/services/visuals/visuals_core.cpp:918"
         }
       ],
       "api": [
@@ -357,9 +357,9 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1240",
-        "native/services/visuals/visuals.cpp:1459",
-        "native/services/visuals/visuals_core.cpp:880",
+        "native/services/visuals/visuals.cpp:1283",
+        "native/services/visuals/visuals.cpp:1502",
+        "native/services/visuals/visuals_core.cpp:918",
         "managed/services/Kiln.Visuals/Visuals.cs:93"
       ],
       "confidence": "checked",
@@ -381,7 +381,7 @@
         {
           "symbol": "looks/BodyColorsTap",
           "mode": "observe",
-          "at": "native/services/visuals/visuals.cpp:720"
+          "at": "native/services/visuals/visuals.cpp:727"
         }
       ],
       "writes": [
@@ -397,7 +397,7 @@
             "looks/worker.eyebrow_local",
             "looks/worker.eye_local"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:929"
+          "at": "native/services/visuals/visuals_core.cpp:970"
         }
       ],
       "api": [
@@ -405,8 +405,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1469",
-        "native/services/visuals/visuals_core.cpp:929"
+        "native/services/visuals/visuals.cpp:1512",
+        "native/services/visuals/visuals_core.cpp:970"
       ],
       "confidence": "checked",
       "note": "Observe tap (kiln.gate.functions visuals.bodyEquipmentWorker.bodyColors, mutatesMemory) linked only while an entity has a VisualSlot.Skin, EyeBrows or Eyes colour; rows without a CharacterSetup are left alone. Static proof on six client builds (native/services/visuals/tests/character_looks_sigdb_test.py)."
@@ -427,7 +427,7 @@
         {
           "symbol": "looks/HairGradientTap",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:735"
+          "at": "native/services/visuals/visuals.cpp:742"
         }
       ],
       "writes": [
@@ -446,7 +446,7 @@
             "body/slot.hair",
             "body/slot.beard"
           ],
-          "at": "native/services/visuals/visuals_core.cpp:961"
+          "at": "native/services/visuals/visuals_core.cpp:1002"
         }
       ],
       "api": [
@@ -454,8 +454,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1476",
-        "native/services/visuals/visuals_core.cpp:961"
+        "native/services/visuals/visuals.cpp:1519",
+        "native/services/visuals/visuals_core.cpp:1002"
       ],
       "confidence": "checked",
       "note": "Modify tap (visuals.bodyEquipmentWorker.hairGradient) linked only while an entity has a hair or beard colour with a gradient id; reached only when the CharacterSetup's own hair (beard) colour id is not 0. Static proof on six client builds."
@@ -487,7 +487,7 @@
             "keen::ecs::RenderTransform.transform",
             "keen::WorldTransform.scale"
           ],
-          "at": "native/services/visuals/body_scale.cpp:144"
+          "at": "native/services/visuals/body_scale.cpp:146"
         }
       ],
       "api": [
@@ -500,13 +500,164 @@
         "KilnVisualsApi.body_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_scale.cpp:148",
-        "native/services/visuals/body_scale.cpp:253",
+        "native/services/visuals/body_scale.cpp:150",
+        "native/services/visuals/body_scale.cpp:255",
         "docs/re/character-editor-body.md:38",
-        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:492"
+        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:494"
       ],
       "confidence": "checked",
       "note": "char-1b-body / char-1b2-body (0.2.0-dev.33.18): AFTER wraps (systems.wraps.client) on the client world's render_transform, render_transform_with_teleport and render_transform_init programs, installed from the first shaped entity on; rows come from kiln:bodies (server to Kiln clients) or a host's own table. The game's CurrentTransform stays untouched. Host tests only (native/services/visuals/tests/body_scale_test.cpp); not seen in a real client."
+    },
+    "visuals.body_places": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.world",
+          "kiln.types",
+          "systems.wraps.client"
+        ],
+        "constants": [
+          "body/render.instances",
+          "visuals/scene.models"
+        ],
+        "enums": [
+          "keen::ecs::ClientPlayerFlags.IsInFirstPerson",
+          "keen::VisualEquippedItems.BodyPart_Feet"
+        ],
+        "layouts": [
+          "keen::ecs::RenderEquipment.modelHandles",
+          "keen::ecs::RenderEquipment.colors",
+          "keen::ecs::RenderEquipment.hideMask",
+          "keen::ecs::RenderEquipment.uiHideMask",
+          "keen::ecs::RenderEquipment.blendShapeMask",
+          "keen::ecs::RenderEquipment.renderPoseHandle",
+          "keen::ecs::RenderTransform.transform",
+          "keen::ecs::RenderTeleportCount.wasTeleported",
+          "keen::ecs::CharacterSetup.hairColorId",
+          "keen::ecs::CharacterSetup.beardColorId",
+          "keen::ecs::PlayerInput.fromClient",
+          "keen::ecs::ClientPlayerInputData.mask"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln's own render instances in the client's scene renderer, up to one per character and mod's place, made, bound to a pose, moved, coloured, hidden and removed with the calls the equipment worker makes for its own 24 slots. No game component is written; a dedicated server draws nothing.",
+          "via": [
+            "visuals/CreateInstance",
+            "visuals/RemoveInstances",
+            "body/InstanceBindPose",
+            "body/InstanceSetTransforms",
+            "body/InstanceTeleport",
+            "body/InstanceSetColor",
+            "body/InstanceSetGradient",
+            "body/InstanceSetVisibility"
+          ],
+          "constants": [
+            "body/render.instances"
+          ],
+          "at": "native/services/visuals/body_places.cpp:223"
+        },
+        {
+          "what": "The slots a part hides and the fits it raises, ORed into the hide and blend masks ResolveEquipmentVisuals returns for its character.",
+          "via": [
+            "visuals/ResolveEquipmentVisuals"
+          ],
+          "at": "native/services/visuals/visuals_core.cpp:962"
+        }
+      ],
+      "api": [
+        "KilnVisualsApi.placed_part_defs",
+        "KilnVisualsApi.placed_parts",
+        "KilnVisualsApi.placed_part_state"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/body-places.json:1",
+        "native/services/visuals/body_places.cpp:730",
+        "docs/re/character-editor-body.md:48"
+      ],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.33.34, experimental: an AFTER wrap (systems.wraps.client) on the client world's render_equipment_models_ag2 while some character has a list. Static checks on six client builds (body_places_sigdb_test.py) and host tests of the rules (body_places_test.cpp); not seen in a real client."
+    },
+    "visuals.body_regions": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "visuals.body_places",
+          "kiln.assets",
+          "kiln.types"
+        ],
+        "constants": [
+          "body/instance.blend_count",
+          "body/instance.blend_entries"
+        ],
+        "enums": [
+          "keen::RenderVertexFormat.PNTCT",
+          "keen::VertexPositionQuantization.x21y21z21_unorm"
+        ],
+        "layouts": [
+          "keen::ecs::RenderEquipment.lastModels",
+          "keen::ecs::RenderEquipment.modelHandles",
+          "keen::RenderModel.meshes",
+          "keen::RenderModel.lods",
+          "keen::RenderModel.blendShapes",
+          "keen::RenderModel.blendShapeMask",
+          "keen::RenderModel.renderData",
+          "keen::RenderModel.indexData",
+          "keen::RenderModel.meshletData",
+          "keen::RenderModel.vertexData",
+          "keen::RenderModel.skinningData",
+          "keen::RenderModel.blendShapeData",
+          "keen::RenderModelMesh.vertexCount",
+          "keen::RenderModelMesh.indexOffset",
+          "keen::RenderModelMesh.indexCount",
+          "keen::RenderModelMesh.vertexDataByteOffset",
+          "keen::RenderModelMesh.blendShapeByteOffset",
+          "keen::RenderModelMesh.skinVertexOffset",
+          "keen::RenderModelMesh.vertexFormat",
+          "keen::RenderModelMesh.vertexStride",
+          "keen::RenderModelMesh.clothMeshIndex",
+          "keen::RenderModelMesh.positionQuantization",
+          "keen::RenderModelLod.meshOffset",
+          "keen::RenderModelLod.meshCount"
+        ]
+      },
+      "writes": [
+        {
+          "what": "At resource readiness, a pinned copy of each game model a mod's region files name: the patches and one blend shape a region joined into its renderData (a new blob). The game's files stay as they are.",
+          "at": "native/services/visuals/body_regions.cpp:328"
+        },
+        {
+          "what": "The blend shape list of a slot's render instance on a character with hidden regions: the game's entries, then Kiln's shapes at weight 1, set with the call the equipment worker makes. No game component is written.",
+          "via": [
+            "body/InstanceLookup",
+            "body/InstanceSetBlendShapes"
+          ],
+          "constants": [
+            "body/instance.blend_count",
+            "body/instance.blend_entries"
+          ],
+          "at": "native/services/visuals/body_regions.cpp:534"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "sigdb/symbols/client.d/body-places.json:1",
+        "native/services/visuals/body_regions.cpp:418",
+        "docs/re/character-editor-body.md:48"
+      ],
+      "confidence": "checked",
+      "note": "since 0.2.0-dev.33.34, experimental: region files in the mods' assets/cooked, raised per character by the parts stage. Host tests of the join with files the cook wrote (body_regions_test.cpp) and static checks of the calls (body_places_sigdb_test.py); not seen in a real client."
     },
     "visuals.body_attach": {
       "kind": "sigdb-feature",
@@ -569,6 +720,137 @@
       "confidence": "checked",
       "note": "body-width-attach (0.2.0-dev.33.18): observe tap with memory writes (visuals.slotAttachment.slotWorld) on the success branch after the client slot attachment step's SlotToWorld, linked only while the client program kiln_visuals_body_attach_scan (every 20 client steps; 60 while linked) finds a holder drawn with unequal scale axes (World.SetTransformScale, BodyShape Width != Height, a rider on such a mount). Static proof on six client builds (body_attach_sigdb_test.py) and host tests of the rebuilt chain (body_attach_test.cpp); not seen in a real client."
     },
+    "visuals.own_bones": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.world",
+          "kiln.types",
+          "systems.wraps.client"
+        ],
+        "layouts": [
+          "keen::ecs::AnimationGraphComponent2.animationGraphHandle",
+          "keen::ecs::AnimationGraphComponent2.renderPoseHandle",
+          "keen::WorldTransform.position",
+          "keen::WorldTransform.orientation",
+          "keen::WorldTransform.scale",
+          "keen::ecs::RenderTransform.transform"
+        ]
+      },
+      "writes": [
+        {
+          "what": "poses of Kiln's own in the client render scene's pose table, one per character and bone set: created, filled every step with the character's 102 finished joints and the set's own, and released, all with the game's own calls, in a stage after update_animation_graph_pose_2. None of the game's poses or components is written; nothing is saved or sent",
+          "via": [
+            "ownpose/Create",
+            "ownpose/Submit",
+            "ownpose/Release"
+          ],
+          "at": "native/services/visuals/own_pose.cpp:159-164"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/own-pose.json:1",
+        "native/services/visuals/own_pose.cpp:312",
+        "native/services/visuals/own_pose.cpp:588"
+      ],
+      "confidence": "checked",
+      "note": "Bones of mods' own (0.2.0-dev.33.34). The stage is in the program only while a character wears a part on a mod's bone set. Static proof on six client builds (own_pose_sigdb_test.py) and host tests of the pose table (own_pose_test.cpp); not seen in a real client."
+    },
+    "visuals.body_masks": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.types"
+        ],
+        "constants": [
+          "body/slot.body_last",
+          "body/slot.hair",
+          "body/slot.beard",
+          "body_masks/item.slot",
+          "body_masks/item.hide_mask",
+          "body_masks/item.visual_models",
+          "body_masks/item.visual_models_count",
+          "body_masks/vm.stride",
+          "body_masks/vm.model_off",
+          "body_masks/result.ok_off"
+        ],
+        "enums": [
+          "keen::VisualEquippedItems.BodyPart_Hair",
+          "keen::VisualEquippedItems.BodyPart_Beard",
+          "keen::VisualEquippedItems.BodyPart_Feet",
+          "keen::VisualEquippedItems.BodyPart_EyeBrow",
+          "keen::BlendShapeFlags.Female",
+          "keen::BlendShapeFlags.Hat",
+          "keen::BlendShapeFlags.Hood",
+          "keen::BlendShapeFlags.Jaw01",
+          "keen::BlendShapeFlags.Jaw16"
+        ],
+        "layouts": [
+          "keen::ItemInfo.equipment"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "visuals/SelectEquipmentModel",
+          "mode": "steer",
+          "at": "native/services/visuals/body_masks.cpp:308"
+        },
+        {
+          "symbol": "visuals/GetSlotBlendShapeMask",
+          "mode": "steer",
+          "at": "native/services/visuals/body_masks.cpp:315"
+        }
+      ],
+      "writes": [
+        {
+          "what": "SelectEquipmentModel's output RenderModel GUID (when an expanded body slot 0..body_last excluding Beard has a Jaw01..Jaw16 bit raised and the item's own visualModels declares a Jaw variant) and GetSlotBlendShapeMask's output mask (ORing Jaw01..Jaw16 on expanded body slots)",
+          "via": [
+            "visuals/SelectEquipmentModel",
+            "visuals/GetSlotBlendShapeMask"
+          ],
+          "at": "native/services/visuals/body_masks.cpp:218",
+          "constants": [
+            "body/slot.body_last",
+            "body/slot.hair",
+            "body/slot.beard",
+            "body_masks/item.slot",
+            "body_masks/item.hide_mask",
+            "body_masks/item.visual_models",
+            "body_masks/item.visual_models_count",
+            "body_masks/vm.stride",
+            "body_masks/vm.model_off",
+            "body_masks/result.ok_off"
+          ],
+          "layouts": [
+            "keen::ItemInfo.equipment"
+          ]
+        }
+      ],
+      "api": [
+        "BodyPartBlock",
+        "HairBlock",
+        "WornLook.Variants"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/visuals-body-masks.json:1",
+        "native/services/visuals/body_masks.cpp:240",
+        "native/services/visuals/body_masks_core.h:66"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.34: client hooks on visuals/SelectEquipmentModel and visuals/GetSlotBlendShapeMask armed lazily while an entity has a custom hair or body-part item override in kiln.visuals (uninstalled without a user, revoked when none remain), allowing Jaw01..Jaw16 morph targets and look.variants on BodyPartSlot.EyeBrow and all other humanoid body slots (0..body_last, excluding Beard which already has them in vanilla) for both world rendering and in-game previews; vanilla items without Jaw variants stay untouched. Static proof on six client builds and host tests only; not yet run in a live client."
+    },
     "kiln.internal.body_physics": {
       "kind": "service",
       "sides": [
@@ -589,12 +871,41 @@
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
-        "native/core/src/api.cpp:438-448",
-        "native/services/visuals/visuals.cpp:1545",
+        "native/core/src/api.cpp:439-449",
+        "native/services/visuals/visuals.cpp:1594",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (char-1b2-body, kiln/services DLLs of the same build): server and client body shape physics/camera factor tables feeding visuals.body_colliders, visuals.body_step and visuals.body_camera"
+    },
+    "kiln.internal.own_bones": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals"
+        ]
+      },
+      "api": [
+        "KilnOwnBonesApi.set_sets",
+        "KilnOwnBonesApi.set_playing",
+        "KilnOwnBonesApi.set_turns",
+        "KilnOwnBonesApi.drawn"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_own_bones.h:92",
+        "native/services/visuals/own_pose.cpp:585",
+        "native/core/src/api.cpp:457",
+        "native/services/visuals/visuals.cpp:1598",
+        "managed/services/Kiln.Visuals/Bones/OwnBonesNative.cs:13"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table (kiln/services DLLs of the same build): a client's bone sets, clips, turns and where a bone is; its writes are visuals.own_bones'"
     },
     "kiln.internal.creature_model": {
       "kind": "service",
@@ -615,8 +926,8 @@
       "evidence": [
         "native/core/abi/services/kiln_creature_model.h:18",
         "native/services/visuals/creature_model.cpp:588",
-        "native/core/src/api.cpp:456",
-        "native/services/visuals/visuals.cpp:1547",
+        "native/core/src/api.cpp:457",
+        "native/services/visuals/visuals.cpp:1596",
         "managed/services/Kiln.Visuals/CreatureModelNative.cs:10"
       ],
       "confidence": "checked",
@@ -679,7 +990,7 @@
         "native/services/visuals/body_physics.cpp:299",
         "native/services/visuals/body_physics.cpp:624",
         "native/services/visuals/body_physics_core.h:383",
-        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:504"
+        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:506"
       ],
       "confidence": "checked",
       "note": "char-1b2-body (0.2.0-dev.33.18): lazy BEFORE subscription on visuals.bodyShapeBuilder (kiln.gate.functions) for server-world colliders only (hosted clients isolate KILN_WORLD_SERVER's ColliderWorld* via wraps on collider and move_colliders so collider_client is untouched). Reset-pending entries remain armed until Jolt rebuilds back to scale 1. The game's collider mirror passes the source record's scale, so its records are never multiplied a second time (anchored by @body/ColliderMirror.flags). Static proof on all 11 measured exes and host tests (ASan/UBSan + TSan); not seen in a real game."
@@ -840,7 +1151,7 @@
         "KilnVisualsApi.body_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_scale.cpp:158",
+        "native/services/visuals/body_scale.cpp:160",
         "native/services/visuals/body_scale_core.h:330",
         "docs/re/character-editor-body.md:37"
       ],
@@ -868,7 +1179,7 @@
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:128",
         "native/services/visuals/model_ref.cpp:415",
-        "native/services/visuals/visuals.cpp:1543"
+        "native/services/visuals/visuals.cpp:1592"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -927,7 +1238,7 @@
         "native/services/visuals/model_ref.cpp:497",
         "native/services/visuals/model_ref_core.h:70",
         "native/services/visuals/model_ref_core.h:141",
-        "native/services/visuals/visuals.cpp:1058"
+        "native/services/visuals/visuals.cpp:1096"
       ],
       "confidence": "checked",
       "note": "identity from kiln.gamedata (TEMPLATES ModelResource.model, ITEMS iconModel); the box and counts from the game's resident cooked keen::RenderModel via kiln.assets resource_data and kiln.types; a dedicated server has no RenderModel resources and answers identity only (reason NO_MODEL_DATA). Nothing is written, hooked or called"
@@ -969,7 +1280,7 @@
         "native/services/visuals/creature_attachments.cpp:251",
         "native/services/visuals/creature_attachments.cpp:511",
         "native/services/visuals/creature_attachments_core.h:43",
-        "native/services/visuals/visuals.cpp:998",
+        "native/services/visuals/visuals.cpp:1028",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
@@ -1039,7 +1350,7 @@
         {
           "symbol": "visuals/AttachmentHideCall",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:895"
+          "at": "native/services/visuals/visuals.cpp:904"
         }
       ],
       "writes": [
@@ -1061,7 +1372,7 @@
         "KilnVisualsApi.hide_attachments"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1071",
+        "native/services/visuals/visuals.cpp:1113",
         "native/services/visuals/creature_attachments.cpp:481",
         "native/services/visuals/attachment_visibility.h:97",
         "sigdb/symbols/client.d/visual-attachments.json:14"
@@ -1323,6 +1634,198 @@
       ],
       "confidence": "checked",
       "note": "one creature's own tint and glow (0.2.0-dev.33.28): a dedicated server keeps and sends them; on a client it reflects kiln.render's ui.model_colors."
+    },
+    "visuals.bone_layer": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.types",
+          "kiln.world",
+          "kiln.internal.bone_layer"
+        ],
+        "layouts": [
+          "keen::ecs::AnimationGraphComponent2.animationGraphHandle",
+          "keen::ecs::AnimationGraphComponent2.renderPoseHandle",
+          "keen::ecs::RenderTransform.transform",
+          "keen::WorldTransform.position",
+          "keen::WorldTransform.orientation",
+          "keen::WorldTransform.scale",
+          "keen::ecs::NetworkActor.currentState",
+          "keen::ecs::NetworkActor@size"
+        ],
+        "enums": [
+          "keen::actor::StateFlag.Sitting",
+          "keen::actor::StateFlag.Climbing"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/GraphPoseReady",
+          "mode": "steer",
+          "at": "native/services/visuals/bone_layer.cpp:617"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the local joints (turns, places, sizes) on the top frame of the graph evaluator's pose stack, in the last evaluation of a frame of a player character somebody has clips, turns or sizes on",
+          "via": [
+            "anim/GraphPoseReady",
+            "anim/PoseStackTop"
+          ],
+          "constants": [
+            "anim/stack.depth",
+            "anim/stack.joints",
+            "anim/stack.frame",
+            "anim/stack.buffer",
+            "anim/hierarchy.count",
+            "anim/hierarchy.parents",
+            "anim/instance.two_pass"
+          ],
+          "at": "native/services/visuals/bone_layer_core.h:253"
+        },
+        {
+          "what": "the graph instance's 'evaluate even when nothing changed' byte of such a character",
+          "via": [
+            "anim/GraphInstance"
+          ],
+          "constants": [
+            "anim/instance.force",
+            "anim/instance.two_pass"
+          ],
+          "at": "native/services/visuals/bone_layer.cpp:426"
+        }
+      ],
+      "api": [
+        "CharacterBones.Play",
+        "CharacterBones.Stop",
+        "CharacterBones.SetPlace",
+        "CharacterBones.Set",
+        "CharacterBones.Clear",
+        "CharacterBones.ClearAll",
+        "CharacterBones.Drawn",
+        "KilnBoneLayerApi.clips",
+        "KilnBoneLayerApi.playing",
+        "KilnBoneLayerApi.turns",
+        "KilnBoneLayerApi.drawn"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/bone-layer.json:1",
+        "sigdb/symbols/server.d/bone-layer.json:1",
+        "native/services/visuals/bone_layer_core.h:321",
+        "native/services/visuals/bone_layer.cpp:195"
+      ],
+      "confidence": "checked",
+      "note": "0.2.0-dev.33.34: a tap on the game function combat.graphEval.poseReady and a stage after client_update_animation_graph_2, both in only while somebody has a clip, a turn or a proportion on a character. The game's workers read one published table and nothing else. Client drawing only: character screen previews show the game's body. Statically checked on all measured executables and with host tests (ASan/UBSan, TSan); not seen in a real client."
+    },
+    "visuals.body_proportions": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.hooks",
+          "kiln.world",
+          "visuals.bone_layer",
+          "kiln.internal.bone_layer"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/PoseMatrices",
+          "mode": "steer",
+          "at": "native/services/visuals/bone_layer.cpp:642"
+        }
+      ],
+      "writes": [
+        {
+          "what": "lengths: the places of a sized character's joints in the finished pose, through the bone layer's tap",
+          "via": [
+            "anim/GraphPoseReady",
+            "anim/PoseStackTop"
+          ],
+          "constants": [
+            "anim/stack.depth",
+            "anim/stack.joints",
+            "anim/stack.frame",
+            "anim/stack.buffer",
+            "anim/hierarchy.count",
+            "anim/hierarchy.parents",
+            "anim/instance.two_pass"
+          ],
+          "at": "native/services/visuals/body_proportions_core.h:144"
+        },
+        {
+          "what": "thickness: the axis rows of the model matrices anim/PoseMatrices has just made from the local joints of a sized character's pose",
+          "via": [
+            "anim/PoseMatrices",
+            "anim/PoseSubmit"
+          ],
+          "constants": [
+            "anim/scene.shard_shift",
+            "anim/scene.slot_mask",
+            "anim/scene.shard_count",
+            "anim/scene.shards",
+            "anim/scene.shard_size_shift",
+            "anim/scene.shard_slots",
+            "anim/scene.shard_entries",
+            "anim/scene.entry_stride",
+            "anim/scene.entry_pose",
+            "anim/pose.start",
+            "anim/pose.count",
+            "anim/scene.locals",
+            "anim/scene.matrices",
+            "anim/render_scene.poses",
+            "anim/hierarchy.count"
+          ],
+          "at": "native/services/visuals/body_proportions_core.h:199"
+        }
+      ],
+      "api": [
+        "CharacterBody.ProportionsCapability",
+        "BodyShape.Width",
+        "KilnBoneLayerApi.proportions"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/bone-layer.json:1",
+        "native/services/visuals/body_proportions_core.h:111",
+        "native/services/visuals/body_proportions_core.h:193",
+        "native/services/visuals/bone_layer.cpp:443"
+      ],
+      "confidence": "checked",
+      "note": "0.2.0-dev.33.34: lengths in the bone layer's tap; thickness in a direct kiln.hooks link after anim/PoseMatrices, in only while somebody has a thickness. Thickness is not handed down to child bones' own size; their places scale across a bone with it. Hips follow the leg length unless the character sits or climbs. Host tests; not seen in a real client."
+    },
+    "kiln.internal.bone_layer": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals"
+        ]
+      },
+      "api": [
+        "KilnBoneLayerApi.status"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_bone_layer.h:30",
+        "native/services/visuals/bone_layer.cpp:959"
+      ],
+      "confidence": "checked",
+      "note": "Kiln-internal table of the bone layer. Its other members check their own row (visuals.bone_layer or visuals.body_proportions) and refuse while it is off; on a server they always do."
     }
   }
 }

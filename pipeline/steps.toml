@@ -90,8 +90,8 @@ why     = "kilnctl bundle verify on the runtime zip"
 
 [step.check-cli]
 run     = "pipeline/run/check-cli.sh"
-src     = ["release:runtime/kilnctl", "release:sdk/kiln"]
-deps    = ["stage:cli"]
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl", "release:sdk/kiln"]
+deps    = ["stage:cli", "stage:runtime"]
 kind    = "check"
 tier    = "release"
 class   = "release"

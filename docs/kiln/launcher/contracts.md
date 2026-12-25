@@ -1702,7 +1702,7 @@ release alternatives retain their existing dev-as-release rule; explicit numbere
 actual installed version (including a legacy bare `dev` stamp). A future floor still fails.
 
 - No `gameId` (`resolve_preview`, `resolve_preview_for`, `resolve_preview_in(..., None)`, and `kilnctl profile show`):
-  the explicitly unbound default remains `kiln_manage::VERSION`, the launcher's/CLI's build stamp, not any discovered
+  the explicitly unbound default remains `kiln_manage::version()`, the launcher's/CLI's build stamp, not any discovered
   game's version. A shipped numbered-dev stamp is therefore meaningful, but this is not an installed-runtime verdict.
 - Missing, unreadable, malformed, unsupported-format or unsafe-path receipts, and receipts with an unparseable runtime
   version: native resolution retains that same launcher-scoped default. When there are resolver-planned native

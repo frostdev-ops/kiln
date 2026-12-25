@@ -37,6 +37,7 @@
 #include "game_functions/settings.g.h"
 #include "game_functions/time.g.h"
 #include "world_state.h"
+#include "wind.h"  // kiln.wind, a table of its own
 #endif
 #include "services/kiln_time.h"
 #include "include/kiln_worldstate.h"  // kiln_worldstate_float_value (portable)
@@ -1860,6 +1861,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{"4", 1};
     clear_holds();
     start_world_state(api, owner);
+    kiln::wind::start(api, owner);  // kiln.wind (the cloud drift, the weather at a place): on its own feature
 
     const uintptr_t set_fn = gf::time::setTimeOfDay::address();
     if (!feat("time.read") || !set_fn || !gf::time::getGameTime::is_resolved() ||

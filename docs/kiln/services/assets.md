@@ -49,7 +49,9 @@ item data too. The server's game data has no `keen::RenderModel`, so meshes only
 
 ## Mod layout: `assets/assets.json`
 A mod folder may hold `assets/assets.json`, loaded natively at boot (before the game's UI builds) for every mod in the
-load order, and also loadable from code with `Assets.LoadManifest(dir)`. Paths are relative to the `assets/` folder;
+load order, and also loadable from code with `Assets.LoadManifest(dir)`. The load at boot is the only one Kiln makes: its
+entries stay served when the mod is unloaded and the file is not read again at a reload
+([mods of data only](../modding/manifest.md#mods-of-data-only)). Paths are relative to the `assets/` folder;
 subfolders are allowed; absolute paths and `..` are rejected.
 
 ```json
@@ -141,8 +143,8 @@ public override void OnLoad()
 - If Kiln cannot read the game's list for a type, `Assets.ListResources` throws `KilnUnavailableException`
   (native `resource_list` returns `KILN_ERR_UNAVAILABLE` with count zero). Earlier versions could silently
   list just the keys added by mods. A readable list with no keys still succeeds.
-- Everything a mod registers is owned by it and reverted when it unloads (`Assets.RemoveIcon/RemoveResource/RemoveBlob`
-  do it sooner). Calls may be made from any thread; game lookups are thread-safe reads.
+- Everything a mod's code registers is owned by it and reverted when it unloads (`Assets.RemoveIcon/RemoveResource/RemoveBlob`
+  do it sooner; what `assets/assets.json` registered at boot stays, above). Calls may be made from any thread; game lookups are thread-safe reads.
 - Since 0.2.0-dev.28 a native owner the core revokes (a plugin whose `kiln_plugin_main` failed, say) loses its resources,
   blobs and icons without anyone calling `revert_owner`: from the revocation on its registrations are refused
   (`KILN_ERR_REVOKED`), and what it had registered is taken off moments later, by kiln.assets' next call or its own

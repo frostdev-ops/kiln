@@ -556,6 +556,69 @@ public sealed class BuffApiTests
         Assert.False(w.IsWatching(P1));  // nobody listens and no immunity for all: players are not read
     }
 
+    // Ground such as tar gives its buff again at every step: the watch reads the same list each time, whether or not the
+    // removal ran. Measured on 33.32: Tarred stayed for 272 steps after one ask.
+    [Theory]
+    [InlineData(false)]  // the removal did not take the buff off
+    [InlineData(true)]   // it did, and the ground gave it again before the next read (a new buff entity, the same list)
+    public void A_buff_an_immune_entity_still_has_is_asked_off_again_every_RemoveRetrySteps(bool givenAgain)
+    {
+        var (g, w, im, _) = Setup();
+        g.Give(P1, Poisoned, BuffSlots.TerrainDebuff, g.Now + 9000 * Sec, buffEntity: 100);
+        g.Give(P1, Rested, BuffSlots.Rested, g.Now + 600 * Sec);
+        im.Grant(P1, Poisoned, null);
+        var steps = 3 * (int)BuffWatch.RemoveRetrySteps;
+        for (var i = 0; i < steps; i++)
+        {
+            w.Step();
+            if (givenAgain) g.Slots[P1][0] = g.Slots[P1][0] with { Entity = (uint)(101 + i) };
+        }
+        Assert.Equal([(P1, Poisoned), (P1, Poisoned), (P1, Poisoned)], g.Removed);
+    }
+
+    // Another buff that comes and goes makes every read a different list; the one that stays is asked off all the same.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_buff_that_stays_is_asked_off_again_while_the_rest_of_the_list_changes_at_every_step(bool forAll)
+    {
+        var (g, w, im, _) = Setup();
+        g.Give(P1, Poisoned, BuffSlots.TerrainDebuff, g.Now + 9000 * Sec);
+        var immunity = im.Grant(forAll ? EntityId.None : P1, Poisoned, null);
+        void Steps(int steps)
+        {
+            for (var i = 0; i < steps; i++)
+            {
+                if (i % 2 == 0) g.Give(P1, Rested, BuffSlots.Rested, g.Now + 600 * Sec);
+                else g.Take(P1, Rested);
+                w.Step();
+            }
+        }
+        Steps(3 * (int)BuffWatch.RemoveRetrySteps);
+        Assert.Equal([(P1, Poisoned), (P1, Poisoned), (P1, Poisoned)], g.Removed);
+        immunity.Dispose();
+        Steps(3 * (int)BuffWatch.RemoveRetrySteps);
+        Assert.Equal(3, g.Removed.Count);
+    }
+
+    [Fact]
+    public void An_immunity_for_all_asks_again_too_and_a_step_with_nothing_to_ask_allocates_nothing()
+    {
+        var (g, w, im, _) = Setup();
+        g.Give(P1, ShroudFatigue, BuffSlots.Debuff, g.Now + 900 * Sec);
+        g.Give(P2, Rested, BuffSlots.Rested, g.Now + 600 * Sec);
+        im.Grant(EntityId.None, ShroudFatigue, null);
+        im.Grant(P2, Hemotoxin, null);  // a target whose buffs are none it is immune to
+        for (var i = 0; i < (int)BuffWatch.RemoveRetrySteps + 1; i++) w.Step();
+        Assert.Equal([(P1, ShroudFatigue), (P1, ShroudFatigue)], g.Removed);
+
+        g.Take(P1, ShroudFatigue);
+        for (var i = 0; i < 300; i++) w.Step();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++) w.Step();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
     [Fact]
     public void An_immunity_granted_later_takes_off_a_buff_already_watched()
     {

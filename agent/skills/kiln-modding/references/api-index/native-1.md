@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.78): part 1 of 4
+# Native ABI rows (mod API 0.2.79): part 1 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -205,6 +205,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnBodyPhysicsApi — 24 bytes
 - kiln_body_physics.h `KilnBodyPhysicsApi.set_shapes` @8 `0.2.68` — Sets this owner's body physics rows for 'scope' (KILN_BODY_PHYSICS_SERVER or KILN_BODY_PHYSICS_CLIENT).
 - kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `0.2.68` — Removes every row owned by 'owner' in both scopes.
+
+## services/kiln_bone_layer.h — service `kiln.internal.bone_layer`
+### KilnBoneLayerApi — 56 bytes
+- kiln_bone_layer.h `KilnBoneLayerApi.clips` @8 `0.2.79` — The clips of all loaded mods.
+- kiln_bone_layer.h `KilnBoneLayerApi.playing` @16 `0.2.79` — The clips one character plays.
+- kiln_bone_layer.h `KilnBoneLayerApi.turns` @24 `0.2.79` — The bones turned by code on one character.
+- kiln_bone_layer.h `KilnBoneLayerApi.drawn` @32 `0.2.79` — One bone as it was drawn last.
+- kiln_bone_layer.h `KilnBoneLayerApi.proportions` @40 `0.2.79` — Every bone of one character that isn't the game's size.
+- kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
@@ -518,103 +527,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.game_item_text` @320 `0.2.63` — Stock text overrides.
 - kiln_content.h `KilnContentApi.export_game_texts` @328 `0.2.63` — Content sync.
 - kiln_content.h `KilnContentApi.replace_game_texts` @336 `0.2.63`
-
-## services/kiln_creature_control.h — service `kiln.creature_control`
-### KilnCreatureControlApi — 200 bytes
-- kiln_creature_control.h `KilnCreatureControlApi.bind_body` @8 `0.2.3` — One binding reference of 'owner' to the body (idempotent per owner; other owners may share the key).
-- kiln_creature_control.h `KilnCreatureControlApi.acquire_control` @16 `0.2.3` — Admission.
-- kiln_creature_control.h `KilnCreatureControlApi.query_control` @24 `0.2.3` — The complete state of a lease (any owner may read).
-- kiln_creature_control.h `KilnCreatureControlApi.can_drive` @32 `0.2.3` — *out = 1 only while 'lease' is the body's Active winner, belongs to 'owner', and key and...
-- kiln_creature_control.h `KilnCreatureControlApi.release_control` @40 `0.2.3` — Releases the owner's lease: drive permission ends at once, then the body is restored when no lease is...
-- kiln_creature_control.h `KilnCreatureControlApi.notices` @48 `0.2.3` — Takes up to 'capacity' notices of the owner's leases, oldest first (each exactly a KilnControlState...
-- kiln_creature_control.h `KilnCreatureControlApi.quarantine` @56 `0.2.3` — Latches the body's quarantine (cause KILN_CONTROL_CAUSE_*): every lease loses authority at once and its...
-- kiln_creature_control.h `KilnCreatureControlApi.body_retired` @64 `0.2.3` — The owner destroyed the body: the broker checks it is gone at a job barrier, keeps its root denied for the...
-- kiln_creature_control.h `KilnCreatureControlApi.root_policy` @72 `0.2.3` — 1: deny every outgoing effect of hits whose root is this entity (a quarantined or retired body of this...
-- kiln_creature_control.h `KilnCreatureControlApi.next_request` @80 `0.2.3` — A new request id for the owner (unique, increasing; allocate just before acquire_control).
-- kiln_creature_control.h `KilnCreatureControlApi.release_body` @88 `0.2.3` — Drops the owner's binding reference.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_ground` @96 `0.2.58` — Queues a command under the caller's exact winning input lease.
-- kiln_creature_control.h `KilnCreatureControlApi.spawn_mover` @104 `0.2.58` — Spawn and bind a transient ground mover as the owner's exclusive body, then request its Vehicle lease.
-- kiln_creature_control.h `KilnCreatureControlApi.retire_mover` @112 `0.2.58` — Revoke authority now, retire the exact owned body at the next safe Pre.
-- kiln_creature_control.h `KilnCreatureControlApi.start_flight` @120 `0.2.58` — Flight operations are tick-thread only.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `0.2.58`
-- kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `0.2.58`
-- kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
-- kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `0.2.74` — Since 0.2.0-dev.33.28.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `0.2.74` — One server step at a velocity.
-- kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `0.2.74` — The newest reading of the flight, prepared by the server each step: costs no query.
-- kiln_creature_control.h `KilnCreatureControlApi.check_landing` @176 `0.2.74` — Whether a landing would be accepted now: right below (landing NULL), or as the landing says.
-- kiln_creature_control.h `KilnCreatureControlApi.land` @184 `0.2.74` — Starts a landing, or says why not.
-- kiln_creature_control.h `KilnCreatureControlApi.cancel_landing` @192 `0.2.74` — Breaks a landing off; the body flies on.
-
-## services/kiln_creature_model.h — service `kiln.internal.creature_model`
-### KilnCreatureModelApi — 16 bytes
-- kiln_creature_model.h `KilnCreatureModelApi.why` @8 `0.2.77` — One line of plain English about this creature's change in this game: which of the two ways it is drawn...
-
-## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 536 bytes
-- kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
-- kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
-- kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
-- kiln_creatures.h `KilnCreaturesApi.template_get` @32
-- kiln_creatures.h `KilnCreaturesApi.template_find` @40 — name, display name, GUID text
-- kiln_creatures.h `KilnCreaturesApi.inspect` @48 — NOT_FOUND: no such entity.
-- kiln_creatures.h `KilnCreaturesApi.set` @56 — Sets a value as 'owner''s layer (owner 0 = a direct write without layer: not reverted by anyone).
-- kiln_creatures.h `KilnCreaturesApi.get` @64 — The current value.
-- kiln_creatures.h `KilnCreaturesApi.reset` @72 — Drops owner's layer(s): field 0 = all fields of that entity; entity 0 = all entities.
-- kiln_creatures.h `KilnCreaturesApi.ai_set` @80 — component: template component short name ("Enemy01BehaviorState"; one that exists per entity only, such as...
-- kiln_creatures.h `KilnCreaturesApi.ai_get` @88 — Text of the field as this entity reads it now (its copy, else the shared template). *is_private = 1 when...
-- kiln_creatures.h `KilnCreaturesApi.ai_reset` @96 — Drops owner's field overrides (component/path empty = all).
-- kiln_creatures.h `KilnCreaturesApi.ai_refresh` @104 — Rebuilds the private copies of one entity (0 = all) from the shared template's current bytes and...
-- kiln_creatures.h `KilnCreaturesApi.ai_fields` @112 — Field list of a template component as JSON ([{"path","type","offset","bytes"}...]); thread-safe once the...
-- kiln_creatures.h `KilnCreaturesApi.release_owner` @120 — Drops everything 'owner' set (values, copies, readiness): a mod unloading.
-- kiln_creatures.h `KilnCreaturesApi.set_listener` @128 — One listener (the managed Kiln.Creatures).
-- kiln_creatures.h `KilnCreaturesApi.command` @136 — Queues a command (tick).
-- kiln_creatures.h `KilnCreaturesApi.set_ready` @144 — Lab readiness switch (tick).
-- kiln_creatures.h `KilnCreaturesApi.arsenal_of` @152 — The arsenal GUID an entity's enemy AI reads now (its private EnemyArsenalReference copy or the...
-- kiln_creatures.h `KilnCreaturesApi.npc_command` @160 — Appended: sends the game's NpcCommandEvent in the next sim step (any thread).
-- kiln_creatures.h `KilnCreaturesApi.arsenal_define` @168 — What these are and how a mod uses them: docs/kiln/services/creatures.md "Rules and arsenals".
-- kiln_creatures.h `KilnCreaturesApi.arsenal_remove` @176 — Drops owner's additions (guid NULL: all of them).
-- kiln_creatures.h `KilnCreaturesApi.arsenal_info` @184 — The arsenal as the AI reads it now, as JSON: { "guid", "kiln", "attacks": [{ "index", "guid", "sequence"...
-- kiln_creatures.h `KilnCreaturesApi.arsenal_refresh` @192 — Rebuilds Kiln's arsenals from the game's current data (after a kiln.content change).
-- kiln_creatures.h `KilnCreaturesApi.arsenal_selftest` @200 — Reads every arsenal of the registry and writes it back through the writer in memory; counts those not...
-- kiln_creatures.h `KilnCreaturesApi.rules_drain` @208 — Work for the tick side: actions the job threads queued, conditions a creature asked for.
-- kiln_creatures.h `KilnCreaturesApi.rules_condition_set` @216 — Publishes a condition's value for one creature (slot 0..255).
-- kiln_creatures.h `KilnCreaturesApi.rules_condition_clear` @224 — Forgets a condition slot on every creature, and its counters.
-- kiln_creatures.h `KilnCreaturesApi.rules_condition_stats` @232 — Times a slot was evaluated on job threads, and came out true.
-- kiln_creatures.h `KilnCreaturesApi.rules_pump` @240 — flags bit 0: run the listener every Pre (conditions and picks due on a schedule); bit 1: time the...
-- kiln_creatures.h `KilnCreaturesApi.rules_phase_set` @248 — The creature's Kiln phase: FNV-1a of a phase GUID, 0 = none.
-- kiln_creatures.h `KilnCreaturesApi.rules_phase_get` @256
-- kiln_creatures.h `KilnCreaturesApi.rules_status` @264 — Counters and what resolved.
-- kiln_creatures.h `KilnCreaturesApi.rules_job_handler` @272 — Handler for KILN_RC_JOB / KILN_RA_JOB kinds, id 1..63, on the game's job threads inside the sim step: read...
-- kiln_creatures.h `KilnCreaturesApi.attack_override` @280 — Attack override of 'owner' for one creature; the newest owner's wins. override NULL drops owner's.
-- kiln_creatures.h `KilnCreaturesApi.attack_pick_arsenal` @288 — Marks an arsenal as "picked by code": until a creature using it has an override (even an empty one), its...
-- kiln_creatures.h `KilnCreaturesApi.ai_switch` @296 — The game's AI switch for one creature (DynamicEnemy01BehaviorState.enabled), a layer of 'owner': off while...
-- kiln_creatures.h `KilnCreaturesApi.ai_switch_get` @304 — 1 when the AI runs, 0 when it is off.
-- kiln_creatures.h `KilnCreaturesApi.target_prefer` @312 — Holds 'target' as the creature's combat target for 'seconds': the game keeps a target while its next...
-- kiln_creatures.h `KilnCreaturesApi.villager_brain` @320 `0.2.30` — A villager's enemy brain on (on 1) or off (0) as a layer of 'owner': on while any owner wants it on and no...
-- kiln_creatures.h `KilnCreaturesApi.villager_brains_status` @328 `0.2.30` — The gate's state and counters.
-- kiln_creatures.h `KilnCreaturesApi.gate_set` @336 `0.2.33` — since 0.2.0-dev.32 round 3 (the Gate; check header.size >= offsetof(KilnCreaturesApi, gate_below) +...
-- kiln_creatures.h `KilnCreaturesApi.gate_below` @344 `0.2.33` — The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the...
-- kiln_creatures.h `KilnCreaturesApi.npc_motion` @352 `0.2.47` — 0.2.47.
-- kiln_creatures.h `KilnCreaturesApi.npc_go_to` @360 `0.2.47` — Tick thread.
-- kiln_creatures.h `KilnCreaturesApi.npc_go_to_drop` @368 `0.2.47` — Tick thread.
-- kiln_creatures.h `KilnCreaturesApi.calm` @376 `0.2.47` — Synchronous, tick thread between steps: clear player-only/all fights through attributed synchronous Gate...
-- kiln_creatures.h `KilnCreaturesApi.calm_ready` @384 `0.2.47` — Tick thread: readiness of calm, with a process-lifetime reason.
-- kiln_creatures.h `KilnCreaturesApi.anim_state_set` @392 `0.2.54` — Tick thread.
-- kiln_creatures.h `KilnCreaturesApi.anim_state_get` @400 `0.2.54` — Tick thread.
-- kiln_creatures.h `KilnCreaturesApi.anim_state_status` @408 `0.2.54` — Any thread.
-- kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `0.2.58` — Tick thread (since 0.2.0-dev.33).
-- kiln_creatures.h `KilnCreaturesApi.target_forget` @424 `0.2.60` — Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget).
-- kiln_creatures.h `KilnCreaturesApi.control_target` @432 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.rules_job_handler_get` @440 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.rules_job_handlers` @448 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hold` @456 `0.2.74` — since 0.2.0-dev.33.28: numbers of a creature's animation graph, held by mods (appended; a reader checks...
-- kiln_creatures.h `KilnCreaturesApi.graph_input_set` @464 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_release` @472 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hold_state` @480 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_get` @488 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_state_get` @496 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_of` @504 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_show` @512 `0.2.74` — since 0.2.0-dev.33.28: this screen's own creature graphs (appended; a reader checks header.size >= 536)...
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hide` @520 `0.2.74`
-- kiln_creatures.h `KilnCreaturesApi.graph_screen_get` @528 `0.2.74`

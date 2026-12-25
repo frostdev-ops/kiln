@@ -100,7 +100,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1074"
+          "at": "native/services/world/programs.cpp:1092"
         },
         {
           "symbol": "types/ProgramRunner",
@@ -199,7 +199,7 @@
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)"
           ],
-          "at": "native/services/world/programs.cpp:984-993"
+          "at": "native/services/world/programs.cpp:1002-1011"
         }
       ],
       "api": [
@@ -406,7 +406,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:663",
+        "sigdb/symbols/server.d/world.json:675",
         "native/services/world/writes.cpp:588-593",
         "native/services/world/writes.cpp:473-485",
         "native/services/world/writes.cpp:886"
@@ -572,7 +572,7 @@
         "EntitySet"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:631",
+        "sigdb/symbols/server.d/world.json:643",
         "native/services/world/world.cpp:125",
         "native/services/world/world.cpp:192",
         "native/services/queries/queries.cpp:316"
@@ -677,7 +677,7 @@
         "KilnWorldApi.component_hash"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:563",
+        "sigdb/symbols/server.d/world.json:575",
         "native/services/world/world.cpp:85",
         "native/services/world/world.cpp:123-125"
       ],
@@ -693,9 +693,9 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:586",
+        "sigdb/symbols/server.d/world.json:598",
         "native/services/world/world.cpp:86",
-        "native/services/world/programs.cpp:1030-1041"
+        "native/services/world/programs.cpp:1048-1059"
       ],
       "confidence": "checked",
       "note": "Reads the event type map of a world to list its event types; read only."
@@ -709,7 +709,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:577",
+        "sigdb/symbols/server.d/world.json:589",
         "native/services/world/world.cpp:85",
         "native/services/world/world.cpp:153-161"
       ],
@@ -734,7 +734,7 @@
       ],
       "evidence": [
         "native/services/world/program_budget.cpp:1-6",
-        "native/services/world/program_budget.cpp:119-133",
+        "native/services/world/program_budget.cpp:120-134",
         "managed/services/Kiln.World/ProgramBudget.cs:44"
       ],
       "confidence": "checked",
@@ -764,7 +764,7 @@
         {
           "symbol": "world/RegisterAllPrograms",
           "mode": "steer",
-          "at": "native/services/world/programs.cpp:1074"
+          "at": "native/services/world/programs.cpp:1092"
         }
       ],
       "writes": [
@@ -782,9 +782,9 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:909 world+0 finalized byte (table closed)"
+            "native/services/world/programs.cpp:927 world+0 finalized byte (table closed)"
           ],
-          "at": "native/services/world/programs.cpp:984-993"
+          "at": "native/services/world/programs.cpp:1002-1011"
         }
       ],
       "api": [
@@ -794,8 +794,8 @@
       "evidence": [
         "native/services/world/world.cpp:189",
         "native/services/world/world.cpp:142-149",
-        "native/services/world/programs.cpp:902-991",
-        "native/services/world/programs.cpp:1074",
+        "native/services/world/programs.cpp:920-1009",
+        "native/services/world/programs.cpp:1092",
         "native/services/world/world_internal.h:46-63"
       ],
       "confidence": "checked",
@@ -830,17 +830,17 @@
           ],
           "literals": [
             "native/services/world/world_internal.h:60 EngineDesc 0x188 (program descriptor layout compiled in; only flags/interval/names offsets are checked against sigdb)",
-            "native/services/world/programs.cpp:909 world+0 finalized byte"
+            "native/services/world/programs.cpp:927 world+0 finalized byte"
           ],
-          "at": "native/services/world/programs.cpp:939-949"
+          "at": "native/services/world/programs.cpp:957-967"
         }
       ],
       "api": [
         "EcsPrograms.ClientWorldCapability"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1850-1854",
-        "native/services/world/programs.cpp:939-949",
+        "native/services/world/programs.cpp:1875-1879",
+        "native/services/world/programs.cpp:957-967",
         "managed/Kiln.Api/EcsPrograms.cs:63"
       ],
       "confidence": "checked"
@@ -873,11 +873,11 @@
             "world/record.remove_size"
           ],
           "literals": [
-            "native/services/world/programs.cpp:1474 command kind 3 = add component",
-            "native/services/world/programs.cpp:1487 command kind 4 = remove component",
-            "native/services/world/programs.cpp:1458 kind 0x11 fatal, record size 16..0x8000"
+            "native/services/world/programs.cpp:1497 command kind 3 = add component",
+            "native/services/world/programs.cpp:1510 command kind 4 = remove component",
+            "native/services/world/programs.cpp:1481 kind 0x11 fatal, record size 16..0x8000"
           ],
-          "at": "native/services/world/programs.cpp:1470-1492"
+          "at": "native/services/world/programs.cpp:1493-1515"
         }
       ],
       "api": [
@@ -886,10 +886,10 @@
         "KilnWorldApi.queue_remove"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1461",
+        "native/services/world/programs.cpp:1484",
         "native/services/world/world.cpp:117-122",
-        "native/services/world/programs.cpp:1456-1492",
-        "native/services/world/programs.cpp:1461"
+        "native/services/world/programs.cpp:1479-1515",
+        "native/services/world/programs.cpp:1484"
       ],
       "confidence": "checked",
       "note": "Record bytes Kiln fills at captured offsets; the command kind numbers are compiled in."
@@ -979,7 +979,7 @@
         "KilnWorldApi.read_other"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1519-1528",
+        "native/services/world/programs.cpp:1542-1551",
         "native/services/world/world.cpp:119",
         "native/services/world/writes.cpp:108-122"
       ],
@@ -1194,7 +1194,7 @@
       "evidence": [
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
-        "native/services/world/programs.cpp:1550-1554",
+        "native/services/world/programs.cpp:1573-1577",
         "native/services/world/world.cpp:91-95"
       ],
       "confidence": "checked",
@@ -1265,7 +1265,7 @@
           "via": [
             "world/MarkWritten"
           ],
-          "at": "native/services/world/programs.cpp:1511"
+          "at": "native/services/world/programs.cpp:1534"
         },
         {
           "what": "the same mark from a wrap stage's typed view",
@@ -1279,8 +1279,8 @@
         "KilnWorldApi.mark_written"
       ],
       "evidence": [
-        "native/services/world/programs.cpp:1501-1508",
-        "native/services/world/programs.cpp:1495-1510",
+        "native/services/world/programs.cpp:1524-1531",
+        "native/services/world/programs.cpp:1518-1533",
         "native/services/world/wraps.cpp:1640-1649"
       ],
       "confidence": "checked",
@@ -1673,7 +1673,7 @@
       "inputs": {
         "literals": [
           "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
-          "native/services/world/rider_mount_contact.cpp:75 metres above the step height that the movement shape takes at least: 0.25"
+          "native/services/world/rider_mount_contact.cpp:89 metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
           "keen::ecs::MovementColliderConfig.height",
@@ -1699,18 +1699,18 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:152-153"
+          "at": "native/services/world/rider_mount_contact.cpp:166-167"
         },
         {
           "symbol": "world/RiderContactId",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:162"
+          "at": "native/services/world/rider_mount_contact.cpp:176"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:408",
-        "native/services/world/rider_mount_contact.cpp:99-103",
-        "docs/re/rider-mount-contact.md:44"
+        "native/services/world/rider_mount_contact.cpp:113-117",
+        "docs/re/rider-mount-contact.md:67"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
@@ -1726,7 +1726,7 @@
       "inputs": {
         "literals": [
           "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
-          "native/services/world/rider_mount_contact.cpp:75 metres above the step height that the movement shape takes at least: 0.25"
+          "native/services/world/rider_mount_contact.cpp:89 metres above the step height that the movement shape takes at least: 0.25"
         ],
         "layouts": [
           "keen::ecs::MovementColliderConfig.height",
@@ -1755,18 +1755,18 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "observe",
-          "at": "native/services/world/rider_mount_contact.cpp:152-153"
+          "at": "native/services/world/rider_mount_contact.cpp:166-167"
         },
         {
           "symbol": "world/RiderContactSweep",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:168"
+          "at": "native/services/world/rider_mount_contact.cpp:182"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:421",
-        "native/services/world/rider_mount_contact.cpp:111-128",
-        "docs/re/rider-mount-contact.md:44"
+        "native/services/world/rider_mount_contact.cpp:125-142",
+        "docs/re/rider-mount-contact.md:67"
       ],
       "confidence": "checked",
       "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
@@ -1796,13 +1796,13 @@
         {
           "symbol": "world/RiderContactPush",
           "mode": "steer",
-          "at": "native/services/world/rider_mount_contact.cpp:186"
+          "at": "native/services/world/rider_mount_contact.cpp:200"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:434",
-        "native/services/world/rider_mount_contact.cpp:133-145",
-        "docs/re/rider-mount-contact.md:27-41"
+        "native/services/world/rider_mount_contact.cpp:147-159",
+        "docs/re/rider-mount-contact.md:50-64"
       ],
       "confidence": "checked",
       "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
@@ -1837,7 +1837,7 @@
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:443",
+        "sigdb/symbols/server.d/world.json:452",
         "native/services/world/rider_rock_check.cpp:21-26",
         "native/services/world/rider_recovery.h:159-163",
         "docs/re/rider-recovery.md:289"

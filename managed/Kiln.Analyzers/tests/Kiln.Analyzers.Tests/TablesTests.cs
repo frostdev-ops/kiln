@@ -168,6 +168,10 @@ public sealed class TablesTests
         // 0.2.0-dev.33.17's map add-ons (#329, #330): each reads its own state; the APIs carry no capability row
         ["P:Kiln.LocalJournal.Available"] = "kiln.knowledge's local-read table is present (KnowledgeNative.Local, 0.2.0-dev.33.17 or later); a watch's Status says whether this process can answer, no row lookup",
         ["P:Kiln.MapTerrain.Available"] = "a managed read of the game's map data (MapTerrainRuntime.Model: a client with the map textures in the expected form), no row lookup",
+        // 0.2.0-dev.33.34's night light: the client's two read kiln.nightlight's own status, the server's asks the channel or that status
+        ["P:Kiln.ClientNightLight.Available"] = "a native status read (kiln.nightlight's read: the night light found on this client build), no row lookup",
+        ["P:Kiln.ClientNightLight.FogGlowAvailable"] = "a native status read (kiln.nightlight's read: the fog glow found on this client build), no row lookup",
+        ["P:Kiln.NightLight.Available"] = "either the relay channel is open or this game draws it itself (ClientNightLight.Available), and not a joined client: no single row",
     };
 
     [Fact]

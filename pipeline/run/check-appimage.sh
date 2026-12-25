@@ -10,5 +10,5 @@ env -i PATH=/usr/bin:/bin PIPE_MARK="$PIPE_MARK" HOME="$TMPDIR/home" TMPDIR="$TM
   KILN_DATA_DIR="$TMPDIR/data" KILN_STEAM_ROOTS="$TMPDIR/steam" \
   dbus-run-session -- "$PIPE_IN/release/$1/kiln-launcher_${version}_amd64.AppImage" --selftest --out "$TMPDIR/selftest.json" || code=$?
 [[ -s $TMPDIR/selftest.json ]] || { echo "the AppImage ended $code and left no --selftest report"; exit 1; }
-python3 -I pipeline/run/selftest-report.py "$TMPDIR/selftest.json" "$2"
+python3 -I pipeline/run/selftest-report.py "$TMPDIR/selftest.json" "$2" "$version"
 ((code == 0)) || { echo "the AppImage's --selftest ended $code"; exit 1; }

@@ -156,8 +156,6 @@ def cook_one(guid):
     r["seconds"] = round(time.time() - t0, 1)
     r["checks_failed"] = [n for n, ok in report["checks"].items() if not ok]
     r["winding"] = {"ours": report["ccw_agree_game_space"], "game": report.get("vanilla", {}).get("ccw_agree_game_space")}
-    if r["winding"]["game"] is not None and abs(r["winding"]["ours"] - r["winding"]["game"]) < 1e-3 and "winding_like_vanilla" in r["checks_failed"]:
-        r["checks_failed"].remove("winding_like_vanilla")  # the check is for new models: this one is as mixed as the game's
     r["problems"] = report["problems"]
     r["same_map"] = c["skinningMap"] == d["skinningMap"]
     r["same_global_scale"] = c["globalScale"] == d["globalScale"]

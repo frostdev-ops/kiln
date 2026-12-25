@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 """Is a launcher's --selftest report good, and is it the launcher that this release asked for?
 
-    selftest-report.py REPORT.json direct|nexus
+    selftest-report.py REPORT.json direct|nexus VERSION
 
-Every check in it passed, it is a release build of that distribution, and its Nexus switch and public registration are the ones of
+Every check in it passed, it is a release build of that distribution and says VERSION (each program holds the version in its main, so
+one that was linked for another number shows here), and its Nexus switch and public registration are the ones of
 the environment (KILN_NEXUS_ENABLED, KILN_NEXUS_OAUTH_CLIENT_ID, KILN_NEXUS_OAUTH_REDIRECT_URI), as release.sh built it."""
 import json
 import os
@@ -12,7 +13,7 @@ import re
 import sys
 
 
-def main(report, distribution):
+def main(report, distribution, version):
     flag = os.environ.get("KILN_NEXUS_ENABLED")
     if flag not in (None, "1", "0"):
         sys.exit("KILN_NEXUS_ENABLED must be 0 or 1.")
@@ -27,6 +28,7 @@ def main(report, distribution):
             sys.exit("Enabled release requires valid expected Nexus OAuth public registration.")
     r = json.load(open(report, encoding="utf-8"))
     print("\n".join(("PASS " if c["ok"] else "FAIL ") + c["name"] + ": " + c["detail"] for c in r["checks"]))
+    print("Kiln:", r.get("kiln"), "(expected " + version + ")")
     print("distribution:", r.get("distribution"), "(expected " + distribution + ")")
     oauth = r.get("nexusOAuth")
     if not isinstance(oauth, dict):
@@ -40,10 +42,11 @@ def main(report, distribution):
     marker = "KILN-LAUNCHER-DISTRIBUTION:" + distribution + ":self-update=" + ("1" if distribution == "direct" else "0")
     return 0 if (r["ok"] is True and all(c["ok"] is True for c in r["checks"])
                  and distribution in ("direct", "nexus") and r.get("distribution") == distribution and r.get("buildMarker") == marker
+                 and version != "" and r.get("kiln") == version
                  and r.get("releaseBuild") is True and valid_oauth) else 1
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 4:
         sys.exit(__doc__)
     sys.exit(main(*sys.argv[1:]))

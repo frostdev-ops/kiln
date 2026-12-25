@@ -212,9 +212,9 @@ class CheckTests(unittest.TestCase):
                          [f"dinput8.dll: says 0.2.0-dev.32.36, the runtime is {v} (a stale file from another build)"])
 
     def test_the_core_marker_is_in_the_source(self):
-        common = (ROOT / "native/core/src/common.h").read_text()
-        self.assertIn('#define KILN_CORE_MARKER_PREFIX "KilnCore/1 "', common)
-        self.assertIn("kCoreMarker + sizeof(KILN_CORE_MARKER_PREFIX) - 1", common)
+        header = (ROOT / "native/core/src/core_version.h").read_text()
+        self.assertIn('#define KILN_CORE_MARKER_PREFIX "KilnCore/1 "', header)
+        self.assertIn("kCoreMarker + sizeof(KILN_CORE_MARKER_PREFIX) - 1", header)
 
 
 def services_step():

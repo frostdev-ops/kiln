@@ -87,6 +87,8 @@ public sealed class DataClientsTests
         { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat", "female": "hat_f.gltf" } }""", "mod" },
         { "cosmetics", """{ "name": "Hat", "look": { "model": "item:Armor_Hat" }, "icon": "hat.png" }""", "mod" },
         { "wornLooks", """{ "model": "item:Armor_Hat" }""", "kiln" },
+        { "bodyPlaces", """{ "name": "Back" }""", "kiln" },
+        { "bodyRegions", """{ "name": "Ears", "of": "head", "bone": "head" }""", "mod" },
         { "looks", """{ "model": "item:Ember_Sword" }""", "kiln" },
         { "weaponStats", """{ "level": 5 }""", "kiln" },
         { "armorStats", """{ "level": 5 }""", "kiln" },
@@ -125,6 +127,8 @@ public sealed class DataClientsTests
         { "bodyParts", """{ "name": "Elder Chest", "part": "Chest", "look": { "like": "VC_Body_Chest_Male_04_elder" } }""", "kiln" },
         { "bodyParts", """{ "name": "Custom Horns", "part": "EyeBrow", "look": { "model": "horns.glb", "attach": "Head" } }""", "mod" },
         { "bodyParts", """{ "name": "Elder Hands", "part": "Hands", "look": { "like": "VC_Body_Hands_Male_04_elder", "icon": "hands.png" } }""", "mod" },
+        { "boneSets", """{ "model": "frill.glb" }""", "mod" },
+        { "boneClips", """{ "gltf": "open.glb", "set": "frill", "while": "always" }""", "mod" },
         { "recipes", """{ "output": "Material_T1_Charcoal", "needs": { "Material_T1_Wood_Logs": 2 } }""", "kiln" },
         // nothing more than none, unless a field asks
         { "effects", """{ "damage": { "fire": 5 } }""", null },

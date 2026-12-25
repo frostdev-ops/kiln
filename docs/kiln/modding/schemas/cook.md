@@ -249,7 +249,7 @@ Type: string
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `op` | `"model"` \| `"visual"` \| `"worn"` | yes | modelcook steps are "model", "visual" or "worn" (a sound step needs "tool": "soundcook") |
+| `op` | `"model"` \| `"visual"` \| `"worn"` \| `"region"` \| `"boneSet"` \| `"boneClip"` | yes | modelcook steps are "model", "visual", "worn", "region", "boneSet" or "boneClip" (a sound step needs "tool": "soundcook") |
 | `tool` | [stepTool](#steptool) |  |  |
 
 ## path

@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.Villager.AnimationGraph.get -> Kiln.AnimationGraphInfo?

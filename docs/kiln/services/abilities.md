@@ -595,8 +595,12 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   (the target) and looks them up in a frozen table that a grant or an end replaces; it costs nothing while no immunity
   holds (the attachment is taken off when the last one ends).
 - *The rest.* A buff that comes by another path or that the target already had is taken off by the game's own removeBuff
-  as soon as the buff watch sees it (one or two steps; asked again only after 30 steps; `BuffGainedEvent` and
-  `BuffEndedEvent` see it come and go). The other paths are applyBuffCore's six other callers (docs/re/abilities.md
+  as soon as the buff watch sees it (one or two steps; `BuffGainedEvent` and `BuffEndedEvent` see it come and go), and
+  asked again every 30 steps for as long as the target still has it (since 0.2.0-dev.33.34: up to 33.33 a buff that
+  still read the same was not asked again, and stayed until it ran out). **A buff the ground gives at every step (tar) is
+  not held off while the target stands in it:** the game gives it again right after each removal, so the player still
+  sees it; out of the tar the next of those removals takes it (read in the code, not yet seen in a real game). The other
+  paths are applyBuffCore's six other callers (docs/re/abilities.md
   section 13): a food's, drink's, potion's or bandage's ApplyBuffEvent (`actor_apply_buff`), a buff type's own
   `onTimeout.followUp` when it ends, ground materials (`movement_collider`), wet/soaked, temperature, and hunger and
   thirst. So the HUD can show such a buff for a moment and an instant effect of it can land. *Why not earlier (review
@@ -604,7 +608,9 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   applyBuffCore itself (S `0x15e130`, C `0x3b3540`: every buff, with sigdb entries and a lab pass on both sides) or of
   actor_apply_buff's call (kiln.rules already answers that function's item removal, `rules/BuffConsumed`, for kept
   consumables; failing the removal there would also stop the food from being eaten, which is policy, not immunity). Not
-  done in this lane; noted for a native wave. Which path Shroud Fatigue takes (a cast's ApplyBuffEvent or a program's
+  done in this lane; noted for a native wave. The ground's path is narrower than that: one call of applyBuffCore in
+  movement_collider whose answer nothing reads (server 0x100970, client 0x342ee0 on 27410843 / 27410447), so skipping
+  that call would refuse tar without a hook on applyBuffCore itself. It needs a game function of its own; not done. Which path Shroud Fatigue takes (a cast's ApplyBuffEvent or a program's
   applyBuff) is not traced: if it is the cast's, it is taken off a step later rather than refused. `BuffImmunity.BlocksApplication` is false where the attachment is not
   available (`abilities.natives.attach` off): then every buff is taken off this way, and the HUD may show it for a moment.
 - *Ends.* `Dispose()`, the granting mod's unload, the target leaving the world (a player: at the step the roster loses

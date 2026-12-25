@@ -295,6 +295,7 @@ internal static class FurnitureJson
     public static readonly (string Section, Func<ModBlocks, string, JsonElement, BlockHandle> Make)[] Kinds =
     [
         ("containers", BlockJson.Make<ContainerBlock>), ("doors", BlockJson.Make<DoorBlock>), ("beds", BlockJson.Make<BedBlock>), ("seats", BlockJson.Make<SeatBlock>),
-        ("interactions", BlockJson.Make<InteractBlock>), ("blueprints", BlockJson.Make<BlueprintBlock>), ("scaledShapes", BlockJson.Make<ScaledShapeBlock>), ("hair", BlockJson.Make<HairBlock>), ("beards", BlockJson.Make<BeardBlock>), ("bodyParts", BlockJson.Make<BodyPartBlock>),
+        ("interactions", BlockJson.Make<InteractBlock>), ("blueprints", BlockJson.Make<BlueprintBlock>), ("scaledShapes", BlockJson.Make<ScaledShapeBlock>), ("bodyPlaces", BlockJson.Make<BodyPlaceBlock>), ("bodyRegions", BlockJson.Make<BodyRegionBlock>), ("hair", BlockJson.Make<HairBlock>), ("beards", BlockJson.Make<BeardBlock>), ("bodyParts", BlockJson.Make<BodyPartBlock>),
+        ("boneSets", BlockJson.Make<BoneSetBlock>), ("boneClips", BlockJson.Make<BoneClipBlock>),
     ];
 }

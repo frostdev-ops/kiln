@@ -61,7 +61,7 @@ internal sealed unsafe class FakeWorld : IDisposable
     internal int ListCalls;
     internal string? ReservationOverride;
     internal int Binds;
-    private readonly byte* _budget = (byte*)NativeMemory.AllocZeroed(24);
+    private readonly byte* _budget = (byte*)NativeMemory.AllocZeroed(32);
     // kiln.world's boot reservations (programs v2, what Systems.Define binds): (mod id, key) reserved at boot, the names of
     // each slot kind (KILN_SLOT_*) the reserved program has, the bound callback, unbinds
     internal readonly HashSet<(string Mod, string Key)> Reserved = new();
@@ -325,6 +325,26 @@ internal sealed unsafe class FakeWorld : IDisposable
     }
 
     internal void SetReservationSize(uint size) => *(uint*)_budget = size;
+
+    /// <summary>A kiln.world with program_refusal (32 bytes) that refused (mod, key) for <see cref="Refused"/>.</summary>
+    internal (string Mod, string Key, string Why) Refused;
+    internal void Refuse(string mod, string key, string why)
+    {
+        Refused = (mod, key, why);
+        *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, uint, byte*, uint, uint*, int>*)(_budget + 24) = &Refusal;
+        SetReservationSize(32);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Refusal(NativeStr mod, NativeStr key, uint world, byte* text, uint capacity, uint* size)
+    {
+        *size = 0;
+        if (world != (uint)WorldKind.Server || mod.ToString() != F.Refused.Mod || key.ToString() != F.Refused.Key) return SystemsNative.NotFound;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(F.Refused.Why);
+        *size = (uint)bytes.Length;
+        if (text != null && capacity >= bytes.Length) bytes.CopyTo(new Span<byte>(text, bytes.Length));
+        return text != null && capacity < bytes.Length ? SystemsNative.BufferTooSmall : SystemsNative.Ok;
+    }
 
     internal static string Snapshot(bool barrels = false)
     {

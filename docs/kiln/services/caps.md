@@ -74,7 +74,7 @@ A service says which sides it serves in Kiln's own code, and the core reports it
   takes its row back. A malformed manifest, one that lists this side, or a DLL that failed for another reason
   (an error, a fault, a stamp mismatch) keeps today's rows. Kiln's own client-only DLLs export one: kiln-ui (with
   kiln.ui.tick, .input, .widgets, .chrome, .blocks, .theme, kiln.render, kiln.preview), kiln-vfx, kiln-audio,
-  kiln-screen, kiln-npcspeech and kiln-steamguard; `test-caps.sh` checks each manifest against the tables the DLL
+  kiln-screen, kiln-nightlight, kiln-npcspeech and kiln-steamguard; `test-caps.sh` checks each manifest against the tables the DLL
   can register, comparing the actual string names (including literals and expanded service-name macros), not just
   the macro identifiers. Unrecognized registration syntax fails that check. The export is Kiln-internal, not part of
   the native plugin ABI. Its full signature is `extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void)`.
@@ -320,6 +320,7 @@ merges the mods' blocks at boot, so a table published after it would have missed
 | `audio.relay` | managed, session | Kiln.Audio, at its start (the first service tick) and every 25 steps | server side: a sound, track or voice line reaches someone (`Sound.Available`, `Voiceover.Available` there): a Kiln client with the `kiln:audio` channel is connected, or this host's own client plays. Pending while nobody listens; unavailable without the channel (`needs kiln.net`); `wrong-side` in a client that only joined |
 | `vfx.relay` | managed, session | Kiln.Vfx, likewise | the same for `Vfx.Available` and the `kiln:vfx` channel |
 | `screen.relay` | managed, session | Kiln.Vfx, likewise | server side: the `kiln:screen` channel is open (`ScreenEffects.Available` there) |
+| `nightlight.relay` | managed, session | Kiln.Vfx, likewise | server side: the `kiln:nightlight` channel is open (`NightLight.Available` there) |
 | `gameplay.entity_events` | native, static API alias | kiln.gameplay (managed fallback on older tables) | lifecycle demand can be accepted, including pending (`Gameplay.EntityEventsAvailable`); see `gameplay.entities_hooks` for delivery state |
 | `gameplay.spawn_replace` | native, static API alias | kiln.gameplay (managed fallback on older tables) | natural-spawn replacement registration is supported; see `gameplay.spawn_hooks` for activation/refusal |
 | `gameplay.*` (ten), `build.*` (five), `skills.functions`, `skills.login_guard`, `skills.shadow`, `skills.tree_load` | sigdb features | core; Kiln.Gameplay, Kiln.Build and Kiln.Skills lower theirs when their service is not loaded | what kiln.gameplay, kiln.build and kiln.skills serve |
@@ -532,7 +533,7 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `villagers.home` | managed, at the first `SetHome` or `CanSetHome` | Kiln.Creatures | - | `Villager.SetHome(pos)` (since 0.2.0-dev.31.33): kiln.creatures (0.2.0-dev.31.33 or later) declared its tracked writes of `ActiveNpcStateSaved` at start and `world.tracked_writes` is on; off (`service-missing`, with the write state or `world.tracked_writes`' reason), `SetHome` throws and nothing is written. `Villager.Home` (a read) needs no capability |
 | `mods.boot` | sigdb feature (both exes), static | core (sigdb: `assets/ResourceInit`, `content/ItemRegistryUpdate`, `RegisterSingleton`); kiln.boot lowers it (`service-missing`) when a collector did not register in a boot process | — | Mod.OnBoot's phase can run in this process (on a game client it also needs `mods.boot.client`) ([../modding/onboot.md](../modding/onboot.md)); off: boot mods are refused (`RestartRequiredBoot`) |
 | `mods.boot.phase` | service row (session) | kiln.boot | - | Informational: `available` while a boot mod's OnBoot frame is open (the text names it), `pending` while the generation collects, `unavailable` (`policy`) once the phase is over or when this process has none (the text says why: safe idle, .NET off, no boot mod, or a configured client hold; this release holds none) |
-| `mods.boot.game_data` | service row | kiln.boot, at its start | - | `BootContext.GameData.Read` has a game-data snapshot of exactly this game build ([../modding/boot-gamedata.md](../modding/boot-gamedata.md)); `service-missing` with the command that makes one otherwise, `policy` in safe idle |
+| `mods.boot.game_data` | service row | kiln.boot, at its start | - | `BootContext.GameData.Read` has a game-data snapshot of exactly this game build, or (since 0.2.0-dev.33.34) reads the game's own files without one ([../modding/boot-gamedata.md](../modding/boot-gamedata.md)); `service-missing` with the command that makes one otherwise, `policy` in safe idle |
 | `mods.boot.client` | service row | kiln.boot, at its start | — | Boot mods on a game client (the hosted world and the client); `wrong-side` on a dedicated server, whose boot mods are `mods.boot` |
 | `mods.boot.vfx` | service row | kiln.boot, at its start | — | The client builds VFX and materials at startup. Staging them into a boot generation is `unavailable` (`reserved` since 0.2.0-dev.33.22, previously `service-missing` since 0.2.0-dev.32.9). A dedicated server reports `wrong-side`. |
 | `mods.boot.resource_patches` | native, static | kiln.content, at its start (and again with a note when a write of this start was not applied) | — | Fields of a game resource stated as resource patches (a boot mod's `OnBoot` or its blocks files) are written before the game reads its resources. Off without a boot phase in this process, and where kiln.assets' resources are off |
@@ -1128,3 +1129,10 @@ release unless the row says so.
 |---|---|---|---|---|
 | `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
 | `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |
+
+## Rows added in 0.2.0-dev.33.34
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `time.wind` | sigdb feature | core; Kiln.Time lowers it when `kiln.wind` is not there | static on 5 server and 6 client builds, not seen in a game | how windy it is: `Time.CloudDrift`, `Time.WeatherAt`, `Time.KilnWindAt` (guard `Time.WindAvailable`; [time.md](time.md#how-windy-is-it-since-020-dev3334)) |
+| `kiln.wind` | service | core (kiln-time.dll) | - | the wind's own table is here (`native/core/abi/services/kiln_wind.h`); not published while `time.wind` is off |

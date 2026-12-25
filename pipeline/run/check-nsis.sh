@@ -21,5 +21,5 @@ wine "$exe" --selftest --out "$(winepath -w "$TMPDIR/selftest.json")" || code=$?
 wineserver -w
 [[ $2 != nexus ]] || cp "$exe" "$PIPE_OUT/kiln-launcher.exe"
 [[ -s $TMPDIR/selftest.json ]] || { echo "the installed launcher ended $code and left no --selftest report"; exit 1; }
-python3 -I pipeline/run/selftest-report.py "$TMPDIR/selftest.json" "$2"
+python3 -I pipeline/run/selftest-report.py "$TMPDIR/selftest.json" "$2" "$version"
 ((code == 0)) || { echo "the installed launcher's --selftest ended $code"; exit 1; }

@@ -29,6 +29,7 @@
 #include "kiln_mod_files.hpp"
 #include "compat.h"
 #include "config.h"
+#include "core_version.h"
 #include "debug_descriptor.h"
 #include "image.h"
 #include "log.h"

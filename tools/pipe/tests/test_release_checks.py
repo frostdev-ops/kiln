@@ -151,7 +151,17 @@ class TheFiveChecks(MadeUp):
     def test_a_program_that_says_something_else(self):
         self.put("sdk/kiln", b"#!/bin/sh\necho 'error while loading shared libraries'\n", 0o755)
         self.sums()
-        self.red(["check-cli"], "expected 'kilnctl …' and 'kiln …'")
+        self.red(["check-cli"], f"expected 'kilnctl {V}' and 'kiln {V}'")
+
+    def test_a_kilnctl_of_another_version(self):
+        self.put("runtime/kilnctl", KILNCTL.replace(f"kilnctl {V}", "kilnctl 1.2.3-dev.3").encode(), 0o755)
+        self.sums()
+        self.red(["check-cli"], f"expected 'kilnctl {V}' and 'kiln {V}'")
+
+    def test_a_kiln_that_says_its_crates_version(self):
+        self.put("sdk/kiln", b"#!/bin/sh\necho 'kiln 0.2.0-dev'\n", 0o755)  # as up to 33.34, and only there
+        self.sums()
+        self.red(["check-cli"], f"expected 'kilnctl {V}' and 'kiln {V}'")
 
     def test_a_program_for_a_newer_glibc(self):
         self.put("sdk/library-check/Kiln.LibraryCheck", self.newer, 0o755)

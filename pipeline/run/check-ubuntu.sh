@@ -4,8 +4,9 @@
 # usage: check-ubuntu.sh direct | nexus
 # Its outputs are the logs and the picture, also when it is red.
 set -euo pipefail
+source pipeline/run/release-version.sh
 code=0
-tools/release/linux-build/start-test.sh "$PIPE_IN/release" --distro ubuntu22 --distribution "$1" --out "$PIPE_OUT" --wait 5 --kept || code=$?
+tools/release/linux-build/start-test.sh "$PIPE_IN/release" --distro ubuntu22 --distribution "$1" --kiln-version "$version" --out "$PIPE_OUT" --wait 5 --kept || code=$?
 if ((code == 3)); then
   echo '{"verdict": "INFRA", "message": "the kept Ubuntu 22.04 images are not on this machine: tools/release/linux-build/start-image.sh builds them"}' >"$PIPE_REPORT"
 elif ((code)) && [[ -s $PIPE_OUT/launcher.log ]]; then

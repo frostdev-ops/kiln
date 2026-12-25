@@ -6,6 +6,8 @@ import { expect, test } from "bun:test";
 // @ts-ignore: browser module
 import * as P from "../src/editor/kiln/look-parts.js";
 // @ts-ignore: browser module
+import * as F from "../src/editor/kiln/char3d/format.js";
+// @ts-ignore: browser module
 import { lookCatalog, withPreset } from "../src/editor/kiln/looks.js";
 import { BODY, HOOD_PRESET, JAWS, MOD, beardName, gradientFile, hairName, headName, itemId, jawOf, syntheticIndex, syntheticModLooks, tintOf } from "./char-index-fixture";
 
@@ -571,4 +573,144 @@ test("FORMAT.md's index: maps by id, the creator's numbers, preset colours by FO
 test("the fixture's hairstyles and beards are the editor's look lists (every pick resolves)", () => {
   expect(index.items.get((catalog.listOf("hair") as { id: number }[])[1].id)?.name).toBe(hairName(2));
   expect(index.items.get(beards[0].id)?.name).toBe(beardName(2));
+});
+
+test("mod body parts on EyeBrow, Hair and other body slots take Jaw01..16 morphs and variants, and carry materials", () => {
+  const skinGuid = "00000000-0000-0000-0000-00000000fac3";
+  const raw = syntheticModLooks();
+  raw.items.push(
+    { id: "7f00be10", key: "character-looks:horns", mod: "character-looks", kind: "part", slot: "EyeBrow", name: "Kiln_Horns",
+      model: { gltf: "modded/looks/character-looks/models/horns.glb", morphs: ["Female", "Jaw03"], materials: { "*": skinGuid } },
+      visualModels: [
+        { mask: ["Jaw05"], model: { gltf: "modded/looks/character-looks/models/horns-j5.glb", morphs: ["Female"], materials: { "*": skinGuid } } },
+        { mask: ["Female", "Jaw05"], model: { gltf: "modded/looks/character-looks/models/horns-j5f.glb", morphs: [], materials: { "*": skinGuid } } },
+      ],
+      hides: [], fits: [] } as any,
+    { id: "7f00be11", key: "character-looks:jaw-hair", mod: "character-looks", kind: "hair", name: "Kiln_JawHair",
+      model: { gltf: "modded/looks/character-looks/models/jhair.glb", morphs: ["Female", "Jaw03"] },
+      visualModels: [{ mask: ["Hood"], model: { gltf: "modded/looks/character-looks/models/jhair-hood.glb", morphs: ["Jaw03"] } }],
+      hides: [], fits: [] } as any,
+  );
+  const ml = P.readModLooks(raw);
+  // Preset 03 raises Jaw03 (and wears a hood): EyeBrow mod part gets Jaw03 morph and carries its materials mapping
+  const p3 = lookOf(3);
+  const m3 = P.resolveModel({ look: p3, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m3, "eyeBrow")).toMatchObject({
+    source: "mod",
+    tint: "body",
+    model: { kind: "gltf", url: "modded/looks/character-looks/models/horns.glb", attach: null, materials: { "*": skinGuid } },
+    morphs: ["Jaw03"],
+  });
+  const m3f = P.resolveModel({ look: { ...p3, body: 0 }, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m3f, "eyeBrow").morphs).toEqual(["Female", "Jaw03"]);
+  // Preset 05 raises Jaw05: selects the Jaw05 / Female|Jaw05 variant on EyeBrow
+  const p5 = lookOf(5);
+  const m5 = P.resolveModel({ look: p5, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m5, "eyeBrow").model).toMatchObject({ url: "modded/looks/character-looks/models/horns-j5.glb", materials: { "*": skinGuid } });
+  const m5f = P.resolveModel({ look: { ...p5, body: 0 }, parts: { EyeBrow: 0x7f00be10 } }, index, ml);
+  expect(part(m5f, "eyeBrow").model.url).toBe("modded/looks/character-looks/models/horns-j5f.glb");
+  // Mod hair with Jaw morphs and non-Jaw Hood variant: under Preset 03's hood, still picks the Hood variant AND applies Jaw03 morph
+  const mHair = P.resolveModel({ look: { ...p3, hair: 0x7f00be11 }, base: p3, mods: { hair: 0x7f00be11 } }, index, ml);
+  expect(part(mHair, "hair").model.url).toBe("modded/looks/character-looks/models/jhair-hood.glb");
+  expect(part(mHair, "hair").morphs).toEqual(["Jaw03"]);
+});
+
+// ---- parts in mods' places (0.2.0-dev.33.34): the form kiln-manage's modded_looks writes (`placed`, `places`, `regions`)
+const PLACED = { extra: 0x7f00f001, likeHair: 0x7f00f002, male: 0x7f00f003, broken: 0x7f00f004, own: 0x7f00f005 } as const;
+const file = (name: string, morphs: string[] = [], more: Record<string, unknown> = {}) => ({ gltf: `modded/looks/places/models/${name}.glb`, morphs, ...more });
+const placedLooks = () => {
+  const raw = syntheticModLooks() as any;
+  const one = (id: number, key: string, place: string, more: Record<string, unknown>) =>
+    ({ id: P.hex8(id), key, mod: "places", place, name: key, enabled: true, ...more });
+  raw.placed = [
+    one(PLACED.extra, "places:extra", "places:Back", {
+      model: file("extra", ["Female", "Hood", "Jaw03"], { attach: "Spine" }),
+      visualModels: [{ mask: ["Jaw03"], model: file("extra-j3") }, { mask: ["Female", "Jaw03"], model: file("extra-fj3") },
+        { mask: ["Female"], model: file("extra-f", ["Female"]) }, { mask: ["Hat", "Jaw03"], model: file("extra-hat") }],
+      hides: ["BodyPart_Neck"], fits: ["Tight"], gradient: "hair", regions: ["places:top"] }),
+    one(PLACED.likeHair, "places:wig", "places:back", { model: null, like: hairName(5) }),
+    one(PLACED.male, "places:whiskers", "places:back", { model: file("whiskers"), hiddenFor: ["Female"], hiddenWith: ["Head"] }),
+    one(PLACED.broken, "places:gone", "places:back", { model: file("plain"), visualModels: [{ mask: ["Female"], model: null }] }),
+    one(PLACED.own, "places:swinger", "places:back", { model: file("swinger", [], { bones: true, rig: "modded/looks/places/models/rig.glb", attach: "tip" }) }),
+  ];
+  raw.places = [{ key: "places:Back", mod: "places", name: "Back", description: null, unlock: null, enabled: true }];
+  raw.regions = [{ key: "places:Top", mod: "places", name: "Top", of: "Head", enabled: true }];
+  return raw;
+};
+const inPlace = (part: number, colors: (number | null)[] | null = null, look = lookOf(1)) =>
+  P.resolveModel({ look, base: look, places: { "places:back": { part, colors } } }, index, P.readModLooks(placedLooks()));
+const inSlot = (m: any) => part(m, "place:places:back");
+
+test("mods' places are read by full name in any case, their parts by id", () => {
+  const m = P.readModLooks(placedLooks());
+  expect([...m.places.keys()]).toEqual(["places:back"]);
+  expect([...m.regions.keys()]).toEqual(["places:top"]);
+  expect(m.placed.get(PLACED.extra)).toMatchObject({ place: "places:Back", gradient: "hair", regions: ["places:top"], hides: ["BodyPart_Neck"] });
+  expect(m.keys.get("placed:places:extra")?.id).toBe(PLACED.extra);
+  expect(m.placed.get(PLACED.own)?.model).toMatchObject({ bones: true, rig: "modded/looks/places/models/rig.glb" });
+  // art written before places (or by an older launcher) has none
+  const old = P.readModLooks(syntheticModLooks());
+  expect([old.placed.size, old.places.size, old.regions.size]).toEqual([0, 0, 0]);
+});
+
+test("a part in a mod's place: beside the slot parts, its hides and fits joining, every fit heard", () => {
+  const look = lookOf(3); // male, under a hood, raises Jaw03
+  expect(look.body).toBe(1);
+  const m = inPlace(PLACED.extra, null, look);
+  expect(inSlot(m)).toEqual({ slot: "place:places:back", item: PLACED.extra, name: "places:extra", source: "mod", mod: "places", gradient: "hair",
+    tint: "body", model: { kind: "gltf", url: "modded/looks/places/models/extra-j3.glb", attach: "Spine" }, morphs: [] });
+  // its fit raised for the whole character, and the region of the body it names hidden
+  expect(m.mask).toContain("Tight");
+  expect(m.hidden).toContain("neck");
+  expect(part(m, "neck")).toBeUndefined();
+  // the model with the most raised fits; of two with as many, the one with Female
+  const female = inPlace(PLACED.extra, null, { ...look, body: 0 });
+  expect(inSlot(female).model.url).toBe("modded/looks/places/models/extra-fj3.glb");
+  // no variant for the raised fits: the plain file, with the morphs it has for them
+  const plain = inPlace(PLACED.extra);
+  expect(inSlot(plain).model.url).toBe("modded/looks/places/models/extra.glb");
+  const f4 = inSlot(inPlace(PLACED.extra, null, lookOf(4)));
+  expect([f4.model.url, f4.morphs]).toEqual(["modded/looks/places/models/extra-f.glb", ["Female"]]);
+  // nothing in the place: nothing drawn, nothing raised
+  const none = inPlace(0);
+  expect(inSlot(none)).toBeUndefined();
+  expect(none.mask).not.toContain("Tight");
+});
+
+test("a placed part's colours: its own three, the character's where it has none", () => {
+  const skin = inPlace(PLACED.extra).colors;
+  const own = inSlot(inPlace(PLACED.extra, [0xff8040, null, 0x000102]));
+  expect(own.tint).toBe("item");
+  expect(own.tints).toEqual([[255, 128, 64], skin.eyeBrows.bytes.slice(0, 3), [0, 1, 2]]);
+  expect(inSlot(inPlace(PLACED.extra, [null, null, null])).tint).toBe("body");
+});
+
+test("a placed part like a game item, hidden for a body, on its own bones, or one this launcher can't draw", () => {
+  const like = inSlot(inPlace(PLACED.likeHair));
+  expect(like).toMatchObject({ source: "like", model: { kind: "game", key: "m:hair:5" } });
+  // hiddenFor the female body; the game's gear rules (hiddenWith) are the save's equipment, so the picked part shows
+  expect(inSlot(inPlace(PLACED.male))).toBeDefined();
+  const female = inPlace(PLACED.male, null, lookOf(4));
+  expect(inSlot(female)).toBeUndefined();
+  expect(female.hidden).toContain("place:places:back");
+  // own bones: the loader is told, with the set's model for a part that hangs on one of them
+  expect(inSlot(inPlace(PLACED.own)).model).toEqual({ kind: "gltf", url: "modded/looks/places/models/swinger.glb", attach: "tip", bones: true,
+    rig: "modded/looks/places/models/rig.glb" });
+  // a mod's part in a game slot can be on own bones too
+  const slotted = syntheticModLooks() as any;
+  Object.assign(slotted.items[3].model, { bones: true, rig: "modded/looks/places/models/rig.glb" });
+  expect(part(P.resolveModel({ look: lookOf(1), parts: { Hands: MOD.handsGltf } }, index, P.readModLooks(slotted)), "hands").model)
+    .toMatchObject({ kind: "gltf", bones: true, rig: "modded/looks/places/models/rig.glb" });
+  // a variant whose file could not be copied draws nothing: the game would not draw the plain file there
+  expect(inSlot(inPlace(PLACED.broken))).toBeDefined();
+  const lost = inPlace(PLACED.broken, null, lookOf(4));
+  expect(inSlot(lost)).toBeUndefined();
+  expect(lost.fallbacks).toEqual([{ what: "place:places:back", why: "mod-undrawable", detail: "places:gone" }]);
+  // a part no installed mod has, and one that is not for this place
+  expect(inPlace(0x7f00f0ff).fallbacks).toEqual([{ what: "place:places:back", why: "mod-missing", detail: "7f00f0ff" }]);
+  const elsewhere = P.resolveModel({ look: lookOf(1), places: { "places:front": { part: PLACED.extra, colors: null } } }, index, P.readModLooks(placedLooks()));
+  expect(elsewhere.fallbacks).toEqual([{ what: "place:places:front", why: "unknown", detail: "7f00f001" }]);
+  // the draw the 3D view reads keeps the bones and the rig
+  const draw = F.normaliseDraw(inPlace(PLACED.own));
+  expect(draw.gltf.find((p: any) => p.slot === "place:places:back")).toMatchObject({ bones: true, rig: "modded/looks/places/models/rig.glb", attach: "tip" });
 });

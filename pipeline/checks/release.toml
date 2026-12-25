@@ -71,7 +71,8 @@ why     = "NSIS setup installs silently under Wine and passes --selftest (distri
 
 [check.check-wine-cli]
 run     = "pipeline/run/check-wine-cli.sh"
-src     = ["pipeline/run/private-display.sh", "release:runtime/kilnctl.exe", "release:sdk/kiln.exe"]
+src     = ["pipeline/run/release-version.sh", "pipeline/run/private-display.sh", "release:SHA256SUMS", "release:runtime/kilnctl.exe",
+           "release:sdk/kiln.exe"]
 needs   = ["wine", "wineserver", "Xvfb"]
 tier    = "release"
 class   = "release"
@@ -246,8 +247,8 @@ why     = "server pack: only the server components, the runtime's files, no .exe
 # In containers of kept images. Their memory is Docker's, not the step's.
 [check.check-ubuntu-direct]
 run     = "pipeline/run/check-ubuntu.sh direct"
-src     = ["tools/release/linux-build/*", "tools/release/checks.sh", "release:runtime/kilnctl", "release:sdk/kiln",
-           "release:linux/*.AppImage"]
+src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "tools/release/checks.sh", "release:SHA256SUMS",
+           "release:runtime/kilnctl", "release:sdk/kiln", "release:linux/*.AppImage"]
 out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
 needs   = ["docker"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
@@ -261,8 +262,8 @@ why     = "kilnctl, kiln and the AppImage start on a clean Ubuntu 22.04 (--selft
 
 [check.check-ubuntu-nexus]
 run     = "pipeline/run/check-ubuntu.sh nexus"
-src     = ["tools/release/linux-build/*", "tools/release/checks.sh", "release:runtime/kilnctl", "release:sdk/kiln",
-           "release:nexus/linux/*.AppImage"]
+src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "tools/release/checks.sh", "release:SHA256SUMS",
+           "release:runtime/kilnctl", "release:sdk/kiln", "release:nexus/linux/*.AppImage"]
 out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
 needs   = ["docker"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]

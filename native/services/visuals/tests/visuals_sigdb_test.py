@@ -323,6 +323,12 @@ def run_mutations(exe: Path, defs_path: Path, fptool: Path, exp: dict) -> None:
     # Mutation 1: break visuals/ResolveEquipmentVisuals -> visuals.equipment OFF, visuals.glider ON
     m1 = copy.deepcopy(d)
     m1["symbols"]["visuals/ResolveEquipmentVisuals"]["find"] = [{"pattern": "FF FF FF FF FF FF FF FF FF FF"}]
+    # The character preview's patterns capture the same function from its call (client, since 12-15): a second way to find it, so
+    # the feature is off only without both.
+    for symbol in m1["symbols"].values():
+        for find in symbol["find"]:
+            if "pattern" in find:
+                find["pattern"] = find["pattern"].replace("{visuals/ResolveEquipmentVisuals:rel32}", "?? ?? ?? ??")
     r1 = check_mut(m1)
     assert not r1["features"]["visuals.equipment"], f"{exp['name']}: breaking ResolveEquipmentVisuals did not disable visuals.equipment"
     assert r1["features"]["visuals.glider"], f"{exp['name']}: breaking ResolveEquipmentVisuals affected visuals.glider"

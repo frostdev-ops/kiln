@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:368",
+          "at": "native/services/world/attachments.cpp:369",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,9 +70,9 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:434-440",
-        "native/services/world/attachments.cpp:714-720",
-        "native/services/world/attachments.cpp:861-866"
+        "native/services/world/attachments.cpp:435-441",
+        "native/services/world/attachments.cpp:718-724",
+        "native/services/world/attachments.cpp:865-870"
       ],
       "confidence": "checked",
       "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
@@ -95,7 +95,7 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:682-703",
+        "native/services/world/attachments.cpp:686-707",
         "native/services/world/attachment_lab_rider.h:23-65",
         "native/services/world/attachment_rider.h:107-135"
       ],
@@ -113,7 +113,7 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:366"
+          "at": "native/services/world/attachments.cpp:367"
         }
       ]
     },
@@ -141,7 +141,7 @@
       "writes": [
         {
           "what": "Chooses whether a player child is carried: kiln.attachments' root and slot writes, the rider fall hold and bounded recovery run for an admitted rider only",
-          "at": "native/services/world/attachments.cpp:142-145"
+          "at": "native/services/world/attachments.cpp:143-146"
         },
         {
           "what": "In the step in which the game has teleported a seated player away, gives their seat's component a parent that no entity has, so the seat programs leave them at the target; the game's own return home is known by its countdown",
@@ -237,12 +237,12 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:315"
+          "at": "native/services/world/attachments.cpp:316"
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:270-298",
-        "native/services/world/attachments.cpp:825-838",
+        "native/services/world/attachments.cpp:271-299",
+        "native/services/world/attachments.cpp:829-842",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
@@ -264,7 +264,7 @@
       "api": [],
       "evidence": [
         "native/services/world/creature_visual.h:20-27",
-        "native/core/src/api.cpp:431-438"
+        "native/core/src/api.cpp:432-439"
       ],
       "confidence": "checked",
       "note": "Private table for the managed host. Requests use the attachments.visuals gate. Ordinary plugins cannot resolve it.",
@@ -288,7 +288,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:315"
+          "at": "native/services/world/attachments.cpp:316"
         }
       ]
     }

@@ -1,5 +1,66 @@
 # Vfx (Kiln.Vfx)
 
+## ClientNightLight `0.2.79` — Client mods: how dark the night is on this player's screen.
+- `static Available { get; } -> bool` — This game can draw it: a game client whose build Kiln has read the night light on.
+- `static Drawn { get; } -> NightLightDrawn` — What this screen draws now.
+- `static Eye { get; } -> NightLightEye` — The game's automatic exposure, for finding an `NightLightOptions.EyeLimit`.
+- `static FogGlowAvailable { get; } -> bool` — `NightLightOptions.FogGlow` can be drawn too.
+- `static Hold(NightLightOptions options) -> void` — Holds this night on this screen, in place of the calling mod's earlier hold.
+- `static Hold(float strength) -> void` — Holds the night at `strength` on this screen: 1 the game's, 0 near black.
+- `static Reason { get; } -> string` — Why something here is off; empty when nothing is.
+- `static Release() -> void` — Ends the calling mod's hold.
+- `static State { get; } -> NightLightState` — What is in force on this screen: what was asked for.
+
+## NightLight `0.2.79` — Server mods: how dark the night is, for everyone or for one player.
+- `static Available { get; } -> bool` — A hold here can reach somebody: the channel to Kiln clients is open, or this game draws it itself.
+- `static Hold(NightLightOptions options) -> void` — Holds this night for everyone, in place of the calling mod's earlier hold.
+- `static Hold(float strength) -> void` — Holds the night at `strength` for everyone (`NightLightOptions.Of`): 1 the game's, 0 near black.
+- `static HoldFor(EntityId player, NightLightOptions options) -> void` — Holds this night for one player.
+- `static Release() -> void` — Ends the calling mod's hold for everyone.
+- `static ReleaseFor(EntityId player) -> void` — Ends the calling mod's hold for this player.
+- `static State { get; } -> NightLightState` — What is in force for a player without a hold of their own.
+- `static StateFor(EntityId player) -> NightLightState` — What the server's mods hold for this player.
+
+## NightLightDrawn `0.2.79` — The night light as this screen draws it now: the strengths after the fade has got this far, 1 where the game's own light is drawn (nothing held, the night light off...
+- `Ambient { get; init; } -> float` — The bounced sky light.
+- `Drawing { get; init; } -> bool` — A picture of the world went through the night light in the last second.
+- `FogGlow { get; init; } -> float` — The fog's own light; 1 where `ClientNightLight.FogGlowAvailable` is false.
+- `Moon { get; init; } -> float` — The moon's light on the ground and the clouds.
+- `Night { get; init; } -> float` — How much of the game's night there was in the last picture: 0 day, 1 night; -1 when none was seen.
+- `Sky { get; init; } -> float` — The moon's light in the sky.
+
+## NightLightEye `0.2.79` — The game's automatic exposure in the last picture of the world this client drew, for finding `NightLightOptions.EyeLimit`.
+- `Black { get; init; } -> float` — The part of the picture that was black, 0..1.
+- `Brightness { get; init; } -> float` — The average picture brightness the game measured, log2.
+- `Drawing { get; init; } -> bool` — A picture of the world went through the night light in the last second.
+- `Exposure { get; init; } -> float` — The exposure the game chose for it, before Kiln's limit.
+- `Known { get; init; } -> bool` — The numbers below were read.
+- `Limit { get; init; } -> float` — The limit in force, where `NightLightEye.LimitShare` is above 0.
+- `LimitShare { get; init; } -> float` — 0: no limit; 1: a limit applies; between them while a hold eases in or out.
+- `Night { get; init; } -> float` — The game's night in that picture: 0 day, 1 night; -1 when none was seen.
+- `Used { get; init; } -> float` — The exposure the picture was drawn with.
+
+## NightLightOptions `0.2.79` — A night as a mod asks for it.
+- `Ambient { get; init; } -> float` — The sky light bounced into shade.
+- `EyeLimit { get; init; } -> float?` — The most the game's automatic exposure may brighten the picture at night, as an exposure factor...
+- `Fade { get; init; } -> TimeSpan` — How long the night takes to get there, and back again when this hold ends.
+- `FogGlow { get; init; } -> float` — The light the fog gives off by itself (a rainy or foggy night).
+- `Moon { get; init; } -> float` — The moon's light on the ground and the clouds.
+- `static Of(float strength) -> NightLightOptions` — One number for a night: 1 the game's, 0 near black.
+- `Sky { get; init; } -> float` — The moon's light in the visible sky and the sky cube.
+
+## NightLightState `0.2.79` — What is in force, and whose it is.
+- `Ambient { get; init; } -> float` — The bounced sky light.
+- `DisplayName { get; init; } -> string` — That mod's name, or "The game's night".
+- `EyeLimit { get; init; } -> float?` — The exposure limit the hold names; null: Kiln's default.
+- `FogGlow { get; init; } -> float` — The fog's own light.
+- `FromServer { get; init; } -> bool` — The hold in force is a server mod's (`NightLight`), not a client mod's.
+- `Held { get; init; } -> bool` — A hold is in force.
+- `HeldBy { get; init; } -> string` — The id of the mod whose hold is in force; empty when none is.
+- `Moon { get; init; } -> float` — The moon's light on the ground and the clouds.
+- `OwnHold { get; init; } -> NightLightOptions?` — The calling mod's own hold on the same target, in force or not; null when it has none.
+- `Sky { get; init; } -> float` — The moon's light in the sky.
+
 ## Offset — Where an attached effect sits relative to its slot (keen::ecs::Offset).
 - `Offset()`
 - `Offset(Vector3 Local = default(Vector3), Vector3 World = default(Vector3), Quaternion? Rotation = null)`
