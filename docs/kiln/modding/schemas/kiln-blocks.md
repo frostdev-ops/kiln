@@ -1304,11 +1304,15 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `angleLimit` | number |  | Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game. min 0 max 180 |
 | `bendStiffness` | number |  | Known to work in [0, 1000000]; values outside warn. Default `5`. |
 | `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28. |
 | `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `gravityScale` | number |  | How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game. Default `1`. min 0 max 2.55 |
+| `inertia` | number |  | How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game. Default `0.2`. min 0 max 2 |
 | `particleMassKg` | number |  | One moving joint's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
+| `reach` | number or array of number |  | Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game. |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
 | `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
@@ -2866,7 +2870,8 @@ What something looks like on the body: a model of your own or a game item's, wha
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>. Its origin is the joint. |
+| `attach` | string |  | A rigid model: a mesh with no skin, on this slot or j<index>, and with bones also on a bone of the set. Its origin is the joint. |
+| `bones` | string |  | The bone set this model is weighted to, by its block name (boneSets). Without it: the player's bones only. Since 0.2.0-dev.33.34. |
 | `female` | [wornModel](#wornmodel) |  | A second file for a female body, instead of a morph target. |
 | `fits` | [fits](#fits) |  |  |
 | `hides` | array of [bodyPart](#bodypart) |  | What is not drawn while this is worn. Nothing else is hidden. |
