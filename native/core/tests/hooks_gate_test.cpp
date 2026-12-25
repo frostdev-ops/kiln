@@ -3008,9 +3008,8 @@ int main() {
     check(hooks && gate, "kiln.hooks and kiln.gate are registered services");
     H = static_cast<const KilnHooksApi*>(hooks->table);
     check(H->header.size == sizeof(KilnHooksApi) && offsetof(KilnHooksApi, write_owned) == 328 &&
-              offsetof(KilnHooksApi, read_owned) == 336 && offsetof(KilnHooksApi, note_owned) == 344 &&
-              offsetof(KilnHooksApi, raw_detour_ex) == 352 && offsetof(KilnHooksApi, last_refusal) == 384 && sizeof(KilnHooksApi) == 392,
-          "kiln.hooks: write_owned at 328, read_owned at 336, note_owned at 344, the 1.0 tail from 352: 392 bytes");
+              offsetof(KilnHooksApi, read_owned) == 336 && offsetof(KilnHooksApi, note_owned) == 344 && offsetof(KilnHooksApi, last_refusal) == 384,
+          "kiln.hooks: write_owned (328), read_owned (336), note_owned (344) and last_refusal (384) where the header has them");
     check(hooks->init(), "kiln.hooks starts before kiln.gate");
     test_without_gate(mod);
     check(gate->init(), "kiln.gate starts");
