@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: MIT
+// The whole kiln.nightlight service (../nightlight.cpp) over a fake Kiln API: off on a build Kiln has not read, nothing hooked
+// before a hold, the placement, a picture through all its links, and a fault. One scenario per process (the service keeps its
+// state for the life of one): test_service <scenario>. No game.
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "kiln_api.h"
+#include "services/kiln_hooks.h"
+#include "services/kiln_nightlight.h"
+#include "windows.h"
+
+extern "C" KilnResult kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info);
+extern "C" const char* kiln_service_manifest(void);
+
+static std::atomic<uint64_t> g_ms{1000000};
+uint64_t GetTickCount64() { return g_ms.load(); }
+
+namespace {
+
+int g_failed = 0;
+#define CHECK(x)                                                    \
+    do {                                                            \
+        if (!(x)) {                                                 \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); \
+            ++g_failed;                                             \
+        }                                                           \
+    } while (0)
+
+bool near(float a, float b) { return std::fabs(a - b) <= 1e-5f * std::max(1.0f, std::fabs(b)); }
+
+// ---- the fake Kiln ----
+std::set<std::string> g_features;
+std::map<std::string, int64_t> g_constants;
+std::map<std::string, uintptr_t> g_symbols;
+std::map<uintptr_t, KilnMidFn> g_links;  // placed, by site
+std::vector<std::string> g_labels;
+std::vector<std::pair<int, std::string>> g_log;
+const KilnNightLightApi* g_table = nullptr;
+int g_unchecked_at = -1;  // the placement (0-based, counted over calls) that finds a thread it cannot check
+int g_refused_at = -1;    // the placement that fails for good
+int g_places = 0;
+uint32_t g_side = KILN_SIDE_CLIENT;
+KilnHooksApi g_hooks{};
+
+std::string text(KilnStr s) { return std::string(s.ptr, s.len); }
+
+void KILN_CALL fake_log(KilnOwner, int32_t level, KilnStr line) { g_log.emplace_back(level, text(line)); }
+bool KILN_CALL fake_feature(KilnStr name) { return g_features.count(text(name)) != 0; }
+KilnResult KILN_CALL fake_constant(KilnStr name, int64_t* out) {
+    const auto it = g_constants.find(text(name));
+    if (it == g_constants.end()) return KILN_ERR_NOT_FOUND;
+    *out = it->second;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_symbol(KilnStr name, uintptr_t* out) {
+    const auto it = g_symbols.find(text(name));
+    if (it == g_symbols.end()) return KILN_ERR_NOT_FOUND;
+    *out = it->second;
+    return KILN_OK;
+}
+KilnResult KILN_CALL fake_mid2_checked(KilnOwner, uintptr_t target, const KilnHookOrder* order, KilnMidFn fn, void*, KilnHandle* out,
+                                       uint32_t* unchecked) {
+    const int n = g_places++;
+    if (n == g_unchecked_at) {
+        *unchecked = 1;
+        return static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
+    }
+    if (n == g_refused_at) return KILN_ERR_UNAVAILABLE;
+    CHECK(!g_links.count(target));  // never twice
+    g_links[target] = fn;
+    g_labels.push_back(text(order->label));
+    *out = 1;
+    return KILN_OK;
+}
+const void* KILN_CALL fake_service(KilnStr name, uint32_t) { return text(name) == KILN_HOOKS_SERVICE ? &g_hooks : nullptr; }
+KilnResult KILN_CALL fake_register(KilnOwner, KilnStr name, const void* table) {
+    CHECK(text(name) == KILN_NIGHTLIGHT_SERVICE);
+    g_table = static_cast<const KilnNightLightApi*>(table);
+    return KILN_OK;
+}
+uint32_t KILN_CALL fake_side() { return g_side; }
+
+const char* const kSiteNames[5] = {"night/client.LightDone", "night/client.SkyLightDone", "night/client.EyeHistogram",
+                                   "night/client.EyeDone", "night/client.FogGlowStored"};
+enum { kLight, kSky, kHistogram, kEyeDone, kFog };
+
+void full_build() {
+    g_features = {"render.night_light", "qualified/render.night_light", "render.night_fog_glow", "qualified/render.night_fog_glow"};
+    g_constants = {{"night/light.active", 0x0c}, {"night/light.clouds", 0x58}, {"night/light.moon", 0x40},
+                   {"night/light.sun_fade", 0x70}, {"night/light.moon_fade", 0x80}, {"night/factors.sky", 0x24},
+                   {"night/eye.bins", 0x60}, {"night/eye.average", 0x24}, {"night/eye.main", 0x3c}, {"night/eye.second", 0x40},
+                   {"night/eye.inverse", 0x44}, {"night/eye.automatic", 0x461}, {"night/fog.glow", 0xe4}};
+    for (size_t i = 0; i < 5; ++i) g_symbols[kSiteNames[i]] = 0x140001000 + 0x100 * i;
+}
+
+KilnResult load() {
+    static KilnApi api{};
+    api.size = sizeof api;
+    api.abi_version = KILN_ABI_VERSION;
+    api.log = &fake_log;
+    api.feature = &fake_feature;
+    api.symbol = &fake_symbol;
+    api.constant = &fake_constant;
+    api.service = &fake_service;
+    api.register_service = &fake_register;
+    api.side = &fake_side;
+    g_hooks.header = {sizeof g_hooks, 2};
+    g_hooks.mid2_checked = &fake_mid2_checked;
+    KilnPluginInfo info{};
+    info.size = sizeof info;
+    return kiln_plugin_main(&api, 7, &info);
+}
+
+KilnNightLightStatus status() {
+    KilnNightLightStatus s{};
+    s.size = sizeof s;
+    CHECK(g_table->status(&s) == KILN_OK);
+    return s;
+}
+
+KilnResult set(float moon, float sky, float ambient, float fog, float limit = 0, float fade = 0) {
+    const KilnNightLight v{sizeof(KilnNightLight), moon, sky, ambient, fog, limit};
+    return g_table->set(&v, fade);
+}
+
+bool logged(int level, const char* part) {
+    return std::any_of(g_log.begin(), g_log.end(),
+                       [&](const auto& l) { return l.first == level && l.second.find(part) != std::string::npos; });
+}
+
+// ---- the fake game: the four blocks of one picture ----
+struct Picture {
+    uint8_t light[0x90];
+    uint8_t factors[0x44];
+    uint8_t eye[0x600];
+    uint8_t fog[0x200];
+};
+
+void put(uint8_t* at, float v) { std::memcpy(at, &v, 4); }
+float get(const uint8_t* at) {
+    float v;
+    std::memcpy(&v, at, 4);
+    return v;
+}
+
+Picture midnight() {
+    Picture p{};
+    for (int i = 0; i < 3; ++i) {
+        put(p.light + 0x0c + 4 * i, 0.1f * (i + 1));
+        put(p.light + 0x40 + 4 * i, 0.2f * (i + 1));
+        put(p.light + 0x58 + 4 * i, 0.3f * (i + 1));
+        put(p.factors + 0x24 + 4 * i, 0.4f * (i + 1));
+        put(p.fog + 0xe4 + 4 * i, 0.5f * (i + 1));
+    }
+    put(p.light + 0x70, 0);  // the sun's fade
+    put(p.light + 0x80, 1);  // the moon's
+    const uint32_t bins[2] = {900, 100};
+    std::memcpy(p.eye + 0x60, bins, sizeof bins);
+    put(p.eye + 0x24, -8.0f);
+    put(p.eye + 0x3c, 6.71f);
+    put(p.eye + 0x40, 3.62f);
+    put(p.eye + 0x44, 1 / 6.71f);
+    p.eye[0x461] = 1;
+    return p;
+}
+
+void call(int site, uintptr_t address) {
+    const auto it = g_links.find(g_symbols[kSiteNames[site]]);
+    if (it == g_links.end()) return;
+    KilnRegisters r{};
+    if (site == kSky) r.rdx = address;
+    else if (site == kFog) r.r14 = address;
+    else r.rdi = address;
+    it->second(&r, nullptr);
+}
+
+void draw(Picture& p) {
+    call(kLight, reinterpret_cast<uintptr_t>(p.light));
+    call(kSky, reinterpret_cast<uintptr_t>(p.factors));
+    call(kHistogram, reinterpret_cast<uintptr_t>(p.eye));
+    call(kEyeDone, reinterpret_cast<uintptr_t>(p.eye));
+    call(kFog, reinterpret_cast<uintptr_t>(p.fog));
+}
+
+bool same(const Picture& a, const Picture& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+// ---- scenarios ----
+void off() {
+    CHECK(std::string(kiln_service_manifest()).find("\"sides\":[\"client\"]") != std::string::npos);
+    full_build();
+    g_features = {"render.night_light", "render.night_fog_glow"};  // found, but not read on this build
+    CHECK(load() == KILN_OK && g_table);
+    const KilnNightLightStatus s = status();
+    CHECK(!s.available && !s.fog_available && !s.hooked && std::strstr(s.reason, "has not read"));
+    CHECK(logged(KILN_LOG_WARN, "off on this game build"));
+    CHECK(set(0, 0, 0, 0) == KILN_ERR_UNAVAILABLE);
+    CHECK(g_table->set(nullptr, 0) == KILN_ERR_UNAVAILABLE);
+    CHECK(g_places == 0);
+}
+
+void not_found() {
+    full_build();
+    g_features.clear();
+    CHECK(load() == KILN_OK);
+    CHECK(!status().available && std::strstr(status().reason, "not found"));
+    CHECK(set(0, 0, 0, 0) == KILN_ERR_UNAVAILABLE && g_places == 0);
+}
+
+void odd_offset() {
+    full_build();
+    g_constants["night/light.moon"] = 0x41;
+    CHECK(load() == KILN_OK);
+    CHECK(!status().available && set(0, 0, 0, 0) == KILN_ERR_UNAVAILABLE && g_places == 0);
+}
+
+void server() {
+    full_build();
+    g_side = KILN_SIDE_SERVER;
+    CHECK(load() == KILN_ERR_UNAVAILABLE && !g_table);
+}
+
+void no_fog() {
+    full_build();
+    g_features.erase("qualified/render.night_fog_glow");
+    CHECK(load() == KILN_OK);
+    CHECK(status().available && !status().fog_available && std::strstr(status().reason, "fog glow"));
+    CHECK(set(0, 0, 1, 0) == KILN_OK);
+    CHECK(g_places == 4 && status().hooked);
+}
+
+void placement() {
+    full_build();
+    CHECK(load() == KILN_OK);
+    CHECK(status().available && status().fog_available && !status().hooked && !status().reason[0]);
+    CHECK(status().moon == 1 && status().night == -1 && !status().eye_known);
+    CHECK(g_table->set(nullptr, 0) == KILN_OK);
+    CHECK(g_places == 0);  // nobody darkened, nothing hooked
+    CHECK(set(-1, 1, 1, 1) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set(1, NAN, 1, 1) == KILN_ERR_INVALID_ARGUMENT);
+    const KilnNightLight short_values{4, 0, 0, 0, 0, 0};
+    CHECK(g_table->set(&short_values, 0) == KILN_ERR_INVALID_ARGUMENT);
+    KilnNightLightStatus small{};
+    small.size = 8;
+    CHECK(g_table->status(&small) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(g_places == 0);
+
+    g_unchecked_at = 2;  // the third link finds a thread it cannot check
+    CHECK(set(0.5f, 0.5f, 1, 0.5f) == KILN_OK);
+    CHECK(g_links.size() == 2 && !status().hooked && status().available);
+    Picture p = midnight();
+    const Picture untouched = p;
+    draw(p);
+    CHECK(same(p, untouched));  // the levers act only once all of theirs are in
+    CHECK(set(0.5f, 0.5f, 1, 0.5f) == KILN_OK);
+    CHECK(g_links.size() == 5 && status().hooked && g_places == 6);
+    CHECK(set(0.25f, 0.5f, 1, 0.5f) == KILN_OK && g_places == 6);  // never placed twice
+    CHECK(g_labels.front() == "nightlight/LightDone" && g_labels.back() == "nightlight/FogGlowStored");
+}
+
+void refused() {
+    full_build();
+    CHECK(load() == KILN_OK);
+    g_refused_at = 1;
+    CHECK(set(0, 0, 1, 0) == KILN_ERR_UNAVAILABLE);
+    CHECK(!status().available && std::strstr(status().reason, "night/client.SkyLightDone"));
+    CHECK(logged(KILN_LOG_ERROR, "night/client.SkyLightDone"));
+    Picture p = midnight();
+    const Picture untouched = p;
+    draw(p);
+    CHECK(same(p, untouched));
+    CHECK(set(0, 0, 1, 0) == KILN_ERR_UNAVAILABLE && g_places == 2);
+}
+
+void pictures() {
+    full_build();
+    CHECK(load() == KILN_OK);
+    const Picture untouched = midnight();
+
+    CHECK(set(1, 1, 1, 1) == KILN_OK);  // a hold at the game's own values: hooked, reads, writes nothing
+    Picture p = midnight();
+    draw(p);
+    CHECK(same(p, untouched));
+    KilnNightLightStatus s = status();
+    CHECK(s.hooked && s.drawing && s.night == 1 && s.eye_known && s.eye_brightness == -8 && s.eye_exposure == 6.71f &&
+          s.eye_used == 6.71f && s.eye_share == 0);
+
+    CHECK(set(0.25f, 0.25f, 1, 0.25f) == KILN_OK);
+    p = midnight();
+    draw(p);
+    CHECK(near(get(p.light + 0x0c), 0.025f) && near(get(p.light + 0x40), 0.05f) && near(get(p.light + 0x58), 0.075f));
+    CHECK(std::memcmp(p.factors, untouched.factors, sizeof p.factors) == 0);  // ambient 1
+    CHECK(get(p.eye + 0x3c) == 2.5f && get(p.eye + 0x40) == 2.5f && near(get(p.eye + 0x44), 0.4f));
+    CHECK(near(get(p.fog + 0xe4), 0.125f));
+    uint32_t bins[2];
+    std::memcpy(bins, p.eye + 0x60, sizeof bins);
+    CHECK(bins[0] == 0 && bins[1] == 1000);
+    s = status();
+    CHECK(s.moon == 0.25f && s.sky == 0.25f && s.ambient == 1 && s.fog_glow == 0.25f && s.eye_share == 1 && s.eye_limit == 2.5f);
+    CHECK(s.eye_exposure == 6.71f && s.eye_used == 2.5f);
+
+    CHECK(set(1, 1, 0.5f, 1, 1.25f) == KILN_OK);  // ambient alone, with a limit of its own
+    p = midnight();
+    draw(p);
+    CHECK(near(get(p.factors + 0x24), 0.2f) && get(p.eye + 0x3c) == 1.25f);
+    CHECK(std::memcmp(p.light, untouched.light, sizeof p.light) == 0 && std::memcmp(p.fog, untouched.fog, sizeof p.fog) == 0);
+
+    CHECK(g_table->set(nullptr, 0) == KILN_OK);  // released: the game's night, byte for byte
+    p = midnight();
+    draw(p);
+    CHECK(same(p, untouched));
+
+    CHECK(set(0, 0, 1, 0, 0, 3600) == KILN_OK);  // a fade: nothing jumps
+    s = status();
+    CHECK(s.moon > 0.99f && s.moon <= 1);
+
+    // a menu: no picture of the world for a while, so the fog keeps its glow and nothing says it is drawing
+    CHECK(set(0, 0, 1, 0) == KILN_OK);
+    p = midnight();
+    draw(p);
+    g_ms += 501;
+    Picture menu = midnight();
+    call(kFog, reinterpret_cast<uintptr_t>(menu.fog));
+    CHECK(same(menu, untouched) && status().drawing);
+    g_ms += 1000;
+    CHECK(!status().drawing);
+
+    // by day nothing changes
+    Picture day = midnight();
+    put(day.light + 0x70, 1);
+    put(day.light + 0x80, 0);
+    const Picture day_before = day;
+    draw(day);
+    CHECK(same(day, day_before) && status().night == 0);
+}
+
+void dead_after(const char* where) {
+    const KilnNightLightStatus s = status();
+    CHECK(!s.available && !s.fog_available && std::strstr(s.reason, where));
+    CHECK(logged(KILN_LOG_ERROR, where));
+    CHECK(set(0, 0, 1, 0) == KILN_ERR_UNAVAILABLE);
+    Picture p = midnight();
+    const Picture untouched = p;
+    draw(p);
+    CHECK(same(p, untouched));
+}
+
+void fault() {
+    full_build();
+    CHECK(load() == KILN_OK && set(0, 0, 1, 0) == KILN_OK);
+    call(kLight, 0x100);  // not memory
+    dead_after("the moon light");
+    CHECK(std::strstr(status().reason, "a read or a write"));
+    CHECK(std::count_if(g_log.begin(), g_log.end(), [](const auto& l) { return l.first == KILN_LOG_ERROR; }) == 1);
+}
+
+void fault_later() {
+    full_build();
+    CHECK(load() == KILN_OK && set(0, 0, 0.5f, 0) == KILN_OK);
+    Picture p = midnight();
+    call(kLight, reinterpret_cast<uintptr_t>(p.light));
+    call(kSky, 0x100);
+    dead_after("the sky light");
+}
+
+void strange() {
+    full_build();
+    CHECK(load() == KILN_OK && set(0, 0, 1, 0) == KILN_OK);
+    Picture p = midnight();
+    put(p.eye + 0x24, NAN);
+    const float main = get(p.eye + 0x3c);
+    call(kLight, reinterpret_cast<uintptr_t>(p.light));
+    call(kEyeDone, reinterpret_cast<uintptr_t>(p.eye));
+    CHECK(get(p.eye + 0x3c) == main);
+    CHECK(std::strstr(status().reason, "can't be"));
+    dead_after("the automatic exposure");
+}
+
+void fog_fault() {
+    full_build();
+    CHECK(load() == KILN_OK && set(0.25f, 0.25f, 1, 0.25f) == KILN_OK);
+    Picture p = midnight();
+    draw(p);
+    call(kFog, 0x100);
+    const KilnNightLightStatus s = status();
+    CHECK(s.available && !s.fog_available && std::strstr(s.reason, "the fog's glow"));
+    Picture next = midnight();
+    const Picture untouched = next;
+    draw(next);
+    CHECK(near(get(next.light + 0x0c), 0.025f));  // the other levers go on
+    CHECK(std::memcmp(next.fog, untouched.fog, sizeof next.fog) == 0);
+}
+
+// set and status from a mod's thread while pictures are drawn (run.sh builds this under TSan too)
+void threads() {
+    full_build();
+    CHECK(load() == KILN_OK && set(0.5f, 0.5f, 1, 0.5f) == KILN_OK);
+    std::atomic<bool> stop{false};
+    std::thread mod([&] {
+        for (int i = 0; !stop.load(); ++i) {
+            const float s = static_cast<float>(i % 3) / 2;
+            CHECK(set(s, s, 1, s, 0, 0.001f) == KILN_OK);
+            KilnNightLightStatus out{};
+            out.size = sizeof out;
+            CHECK(g_table->status(&out) == KILN_OK);
+        }
+    });
+    for (int i = 0; i < 2000; ++i) {
+        Picture p = midnight();
+        draw(p);
+    }
+    stop = true;
+    mod.join();
+    CHECK(status().available);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::map<std::string, void (*)()> scenarios = {
+        {"off", off},         {"not_found", not_found}, {"odd_offset", odd_offset}, {"server", server},
+        {"no_fog", no_fog},   {"placement", placement}, {"refused", refused},       {"pictures", pictures},
+        {"fault", fault},     {"fault_later", fault_later}, {"strange", strange},   {"fog_fault", fog_fault},
+        {"threads", threads},
+    };
+    const auto it = argc == 2 ? scenarios.find(argv[1]) : scenarios.end();
+    if (it == scenarios.end()) {
+        for (const auto& [name, fn] : scenarios) std::printf("%s\n", name.c_str());
+        return argc == 2 ? 2 : 0;
+    }
+    it->second();
+    if (g_failed) {
+        std::printf("test_service %s: %d check(s) FAILED\n", argv[1], g_failed);
+        return 1;
+    }
+    std::printf("test_service %s: all checks passed\n", argv[1]);
+    return 0;
+}

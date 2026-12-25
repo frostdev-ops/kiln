@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2590,
-    "constants": 2840,
-    "features": 560
+    "symbols": 2604,
+    "constants": 2855,
+    "features": 562
   },
   "features": {
     "abilities.attributes": true,
@@ -414,6 +414,8 @@
     "render.fog_height": true,
     "render.fog_live": true,
     "render.gpu_frames": true,
+    "render.night_fog_glow": true,
+    "render.night_light": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -1262,6 +1264,14 @@
     "net/SessionRead": "0xa76240",
     "net/SyncReturn": "0xe825c8",
     "net/SyncSockets": "0xe81e40",
+    "night/client.EyeDone": "0xa624cf",
+    "night/client.EyeExposure": "0xa61e80",
+    "night/client.EyeHistogram": "0xa61ee8",
+    "night/client.FogGlowStored": "0x1d0cee",
+    "night/client.LightDone": "0x12273e",
+    "night/client.LightFactors": "0x1265d0",
+    "night/client.SkyLightDone": "0x1266bc",
+    "night/client.SunMoonLight": "0x121e10",
     "npcai/FactionFriend": "0xec4480",
     "npcai/FactionFriendOpt": "0xec44c0",
     "npcai/FactionFriendValue": "0xec4520",
@@ -3381,6 +3391,21 @@
     "net/rec.state": "0xa",
     "net/rec.stride": "0x148",
     "net/sockets.machines": "0x28",
+    "night/eye.automatic": "0x461",
+    "night/eye.average": "0x24",
+    "night/eye.bins": "0x60",
+    "night/eye.bins_first": "0x64",
+    "night/eye.inverse": "0x44",
+    "night/eye.main": "0x3c",
+    "night/eye.second": "0x40",
+    "night/factors.sky": "0x24",
+    "night/fog.glow": "0xe4",
+    "night/fog.glow_z": "0xec",
+    "night/light.active": "0xc",
+    "night/light.clouds": "0x58",
+    "night/light.moon": "0x40",
+    "night/light.moon_fade": "0x80",
+    "night/light.sun_fade": "0x70",
     "npcai/sight.context": "0x108",
     "npcdialog/entry.end_action": "0x292",
     "npcdialog/entry.hint": "0x290",
@@ -9107,6 +9132,48 @@
         "net.kick": "static",
         "net.players": "static",
         "net.withhold": "static"
+      }
+    },
+    "night-light": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@night/client.EyeAutomatic": "static",
+        "@night/client.EyeAverage": "static",
+        "@night/client.EyeBins": "static",
+        "@night/client.LightActive": "static",
+        "@night/client.LightClouds": "static",
+        "@night/client.LightMoon": "static",
+        "night/client.EyeDone": "static",
+        "night/client.EyeExposure": "static",
+        "night/client.EyeHistogram": "static",
+        "night/client.FogGlowStored": "static",
+        "night/client.LightDone": "static",
+        "night/client.LightFactors": "static",
+        "night/client.SkyLightDone": "static",
+        "night/client.SunMoonLight": "static"
+      },
+      "constants": {
+        "night/eye.automatic": "static",
+        "night/eye.average": "static",
+        "night/eye.bins": "static",
+        "night/eye.bins_first": "static",
+        "night/eye.inverse": "static",
+        "night/eye.main": "static",
+        "night/eye.second": "static",
+        "night/factors.sky": "static",
+        "night/fog.glow": "static",
+        "night/fog.glow_z": "static",
+        "night/light.active": "static",
+        "night/light.clouds": "static",
+        "night/light.moon": "static",
+        "night/light.moon_fade": "static",
+        "night/light.sun_fade": "static"
+      },
+      "features": {
+        "render.night_fog_glow": "static",
+        "render.night_light": "static"
       }
     },
     "npcai": {

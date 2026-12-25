@@ -1,0 +1,425 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.nightlight (native/services/nightlight, docs/re/night-light.md): how bright the night is drawn. Four places in the frame the client draws and one in its fog update: after the sun and moon light function's last light store (the world path only), after the light factors' sky colour, before the automatic exposure reads a new histogram, after it has stored the picture's exposure, and after the fog update stores the fog's own light. Every offset comes from the instruction that uses it. Client 27410447 static analysis; the same captures on the five other archived client builds. Nothing of it run: native/services/nightlight/tests/nightlight_sigdb_test.py proves the sites and the offsets on every supplied client build.",
+  "symbols": {
+    "night/client.SunMoonLight": {
+      "comment": "The sun and moon light of one view (out, renderer, LightSetup, overcast).",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 20 55 57 41 56 48 8D A8 D8 FE FF FF 48 81 EC 10 02 00 00 F2 0F 10 0D"
+        }
+      ]
+    },
+    "night/client.LightDone": {
+      "comment": "Kiln's mid link: after the world path's last store of the sun's and the moon's fade (other light modes jump past). rdi is the output block. Also captures the two fades' places.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.SunMoonLight",
+            "size": 2560
+          },
+          "pattern": "F3 44 0F 11 5F {night/light.sun_fade:d8} 44 0F 28 9C 24 ?? ?? ?? ?? F3 44 0F 11 A7 {night/light.moon_fade:d32} 44 0F 28 A4 24 ?? ?? ?? ?? F2 0F 11 6F ?? 89 47 ??",
+          "offset": 33
+        }
+      ],
+      "site": {
+        "comment": "rdi: the output block, from the first argument.",
+        "reads": {
+          "rdi": [
+            "mov rdi, rcx"
+          ]
+        }
+      }
+    },
+    "@night/client.LightActive": {
+      "comment": "The active light's colour (the moon's once the sun's fade is gone).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.SunMoonLight",
+            "size": 2560
+          },
+          "pattern": "41 0F 59 D4 F3 41 0F 59 C4 F3 41 0F 59 CC F3 0F 11 4F {night/light.active:d8} F3 0F 10 4D ?? F3 0F 11 47 ??"
+        }
+      ]
+    },
+    "@night/client.LightClouds": {
+      "comment": "The clouds' light colour.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.SunMoonLight",
+            "size": 2560
+          },
+          "pattern": "F3 41 0F 59 DF F3 41 0F 59 C7 F3 0F 11 4F {night/light.clouds:d8} F3 44 0F 58 D3"
+        }
+      ]
+    },
+    "@night/client.LightMoon": {
+      "comment": "The moon's colour without its fade (the sky's).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.SunMoonLight",
+            "size": 2560
+          },
+          "pattern": "89 77 ?? F3 0F 11 47 {night/light.moon:d8} F3 0F 11 4F ?? F3 0F 11 67 ??"
+        }
+      ]
+    },
+    "night/client.LightFactors": {
+      "comment": "The light factors of one view (out, overcast, extinction).",
+      "find": [
+        {
+          "pattern": "48 83 EC 18 F3 0F 10 25 ?? ?? ?? ?? 0F 57 DB F3 0F 5C CB C7 01 0A D7 23 3C 48 8B D1 C7 41 04 00 00 80 3F"
+        }
+      ]
+    },
+    "night/client.SkyLightDone": {
+      "comment": "Kiln's mid link: after the three stores of the factors' sky colour. rdx is the factors block.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.LightFactors",
+            "size": 512
+          },
+          "pattern": "F3 0F 11 42 {night/factors.sky:d8} F3 0F 11 5A ?? F3 0F 11 4A ?? C7 42 ?? 00 00 80 3F",
+          "offset": 15
+        }
+      ],
+      "site": {
+        "comment": "rdx: the factors block, from the first argument.",
+        "reads": {
+          "rdx": [
+            "mov rdx, rcx"
+          ]
+        }
+      }
+    },
+    "night/client.EyeExposure": {
+      "comment": "The automatic exposure (object, ..., frame time, fixed exposure, ...).",
+      "find": [
+        {
+          "pattern": "48 8B C4 57 48 81 EC D0 00 00 00 80 B9 ?? ?? ?? ?? 00 48 8B F9 44 0F 29 58 88 0F 57 E4"
+        }
+      ]
+    },
+    "night/client.EyeHistogram": {
+      "comment": "Kiln's mid link: on the new-histogram path only, before the bins are read. rdi is the exposure object.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.EyeExposure",
+            "size": 1696
+          },
+          "pattern": "45 33 C0 48 8D 47 {night/eye.bins_first:d8} 41 8B C8 41 8B D0 45 8B C8 45 8B D0 41 BB 40 00 00 00",
+          "offset": 3
+        }
+      ],
+      "site": {
+        "comment": "rdi: the exposure object, from the first argument.",
+        "reads": {
+          "rdi": [
+            "mov rdi, rcx"
+          ]
+        }
+      }
+    },
+    "@night/client.EyeBins": {
+      "comment": "The histogram's first bin, as the averaging loop takes it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.EyeExposure",
+            "size": 1696
+          },
+          "pattern": "4C 8D 57 {night/eye.bins:d8} F3 0F 10 15 ?? ?? ?? ?? 0F 57 C0"
+        }
+      ]
+    },
+    "@night/client.EyeAverage": {
+      "comment": "Where the average brightness of the histogram is stored.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.EyeExposure",
+            "size": 1696
+          },
+          "pattern": "44 0F 28 84 24 ?? ?? ?? ?? F3 0F 11 77 {night/eye.average:d8} 72 ?? F3 0F 10 35"
+        }
+      ]
+    },
+    "@night/client.EyeAutomatic": {
+      "comment": "The flag that says the exposure is the automatic one (0 when the caller's fixed exposure was used).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.EyeExposure",
+            "size": 1696
+          },
+          "pattern": "C6 87 {night/eye.automatic:d32} 00 EB ?? C6 87 {night/eye.automatic:d32} 01"
+        }
+      ]
+    },
+    "night/client.EyeDone": {
+      "comment": "Kiln's mid link: after the exposure's three stores (main, second, inverse of main), both the automatic and the fixed path. rdi is the exposure object.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "night/client.EyeExposure",
+            "size": 1696
+          },
+          "pattern": "F3 0F 11 4F {night/eye.main:d8} F3 0F 11 47 {night/eye.second:d8} F3 0F 10 05 ?? ?? ?? ?? 0F 2F 47 ?? 48 8B AC 24 ?? ?? ?? ?? 44 0F 28 7C 24 ?? 44 0F 28 54 24 ?? 77 05 F3 44 0F 5E D9 F3 44 0F 11 5F {night/eye.inverse:d8} 44 0F 28 5C 24 ?? 48 81 C4 ?? ?? ?? ?? 5F C3",
+          "offset": 55
+        }
+      ],
+      "site": {
+        "comment": "rdi: the exposure object, from the first argument.",
+        "reads": {
+          "rdi": [
+            "mov rdi, rcx"
+          ]
+        }
+      }
+    },
+    "night/client.FogGlowStored": {
+      "comment": "Kiln's mid link: after the fog update's cached tail stores the fog's own light (three floats), which it does on every update. r14 is the fog object (the same function as live fog's link, further up).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 1792
+          },
+          "pattern": "F2 41 0F 10 86 ?? ?? ?? ?? F2 41 0F 11 86 {night/fog.glow:d32} 41 8B 86 ?? ?? ?? ?? 41 89 86 {night/fog.glow_z:d32} F3 41 0F 10 86 ?? ?? ?? ??",
+          "offset": 32
+        }
+      ],
+      "site": {
+        "comment": "r14: the fog object, set once in the update's prologue.",
+        "reads": {
+          "r14": [
+            "mov r14, rcx"
+          ]
+        }
+      }
+    }
+  },
+  "features": {
+    "render.night_light": {
+      "symbols": [
+        "night/client.SunMoonLight",
+        "night/client.LightDone",
+        "@night/client.LightActive",
+        "@night/client.LightClouds",
+        "@night/client.LightMoon",
+        "night/client.LightFactors",
+        "night/client.SkyLightDone",
+        "night/client.EyeExposure",
+        "night/client.EyeHistogram",
+        "@night/client.EyeBins",
+        "@night/client.EyeAverage",
+        "@night/client.EyeAutomatic",
+        "night/client.EyeDone"
+      ],
+      "constants": [
+        "night/light.active",
+        "night/light.clouds",
+        "night/light.moon",
+        "night/light.sun_fade",
+        "night/light.moon_fade",
+        "night/factors.sky",
+        "night/eye.bins",
+        "night/eye.bins_first",
+        "night/eye.average",
+        "night/eye.main",
+        "night/eye.second",
+        "night/eye.inverse",
+        "night/eye.automatic"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "night/light.active": 12,
+              "night/light.clouds": 88,
+              "night/light.moon": 64,
+              "night/light.sun_fade": 112,
+              "night/light.moon_fade": 128,
+              "night/factors.sky": 36,
+              "night/eye.bins": 96,
+              "night/eye.bins_first": 100,
+              "night/eye.average": 36,
+              "night/eye.main": 60,
+              "night/eye.second": 64,
+              "night/eye.inverse": 68,
+              "night/eye.automatic": 1121
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "night/light.active": 12,
+              "night/light.clouds": 88,
+              "night/light.moon": 64,
+              "night/light.sun_fade": 112,
+              "night/light.moon_fade": 128,
+              "night/factors.sky": 36,
+              "night/eye.bins": 96,
+              "night/eye.bins_first": 100,
+              "night/eye.average": 36,
+              "night/eye.main": 60,
+              "night/eye.second": 64,
+              "night/eye.inverse": 68,
+              "night/eye.automatic": 1121
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "night/light.active": 12,
+              "night/light.clouds": 88,
+              "night/light.moon": 64,
+              "night/light.sun_fade": 112,
+              "night/light.moon_fade": 128,
+              "night/factors.sky": 36,
+              "night/eye.bins": 96,
+              "night/eye.bins_first": 100,
+              "night/eye.average": 36,
+              "night/eye.main": 60,
+              "night/eye.second": 64,
+              "night/eye.inverse": 68,
+              "night/eye.automatic": 1121
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "night/light.active": 12,
+              "night/light.clouds": 88,
+              "night/light.moon": 64,
+              "night/light.sun_fade": 112,
+              "night/light.moon_fade": 128,
+              "night/factors.sky": 36,
+              "night/eye.bins": 96,
+              "night/eye.bins_first": 100,
+              "night/eye.average": 36,
+              "night/eye.main": 60,
+              "night/eye.second": 64,
+              "night/eye.inverse": 68,
+              "night/eye.automatic": 1121
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "night/light.active": 12,
+              "night/light.clouds": 88,
+              "night/light.moon": 64,
+              "night/light.sun_fade": 112,
+              "night/light.moon_fade": 128,
+              "night/factors.sky": 36,
+              "night/eye.bins": 96,
+              "night/eye.bins_first": 100,
+              "night/eye.average": 36,
+              "night/eye.main": 60,
+              "night/eye.second": 64,
+              "night/eye.inverse": 68,
+              "night/eye.automatic": 1121
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "night/light.active": 12,
+              "night/light.clouds": 88,
+              "night/light.moon": 64,
+              "night/light.sun_fade": 112,
+              "night/light.moon_fade": 128,
+              "night/factors.sky": 36,
+              "night/eye.bins": 96,
+              "night/eye.bins_first": 100,
+              "night/eye.average": 36,
+              "night/eye.main": 60,
+              "night/eye.second": 64,
+              "night/eye.inverse": 68,
+              "night/eye.automatic": 1121
+            }
+          }
+        ]
+      }
+    },
+    "render.night_fog_glow": {
+      "symbols": [
+        "night/client.FogGlowStored"
+      ],
+      "constants": [
+        "night/fog.glow",
+        "night/fog.glow_z"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "night/fog.glow": 228,
+              "night/fog.glow_z": 236
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "night/fog.glow": 228,
+              "night/fog.glow_z": 236
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "night/fog.glow": 228,
+              "night/fog.glow_z": 236
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "night/fog.glow": 228,
+              "night/fog.glow_z": 236
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "night/fog.glow": 228,
+              "night/fog.glow_z": 236
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "night/fog.glow": 228,
+              "night/fog.glow_z": 236
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -75,6 +75,7 @@ pub mod kiln_model_ref;
 pub mod kiln_native_image;
 pub mod kiln_net;
 pub mod kiln_net_holds;
+pub mod kiln_nightlight;
 pub mod kiln_npcai;
 pub mod kiln_npcspeech;
 pub mod kiln_pacing;

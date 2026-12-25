@@ -8769,6 +8769,58 @@
       },
       "sha256": "39d601d0a5e8eea24c7bee0dcbea695eaf903cf3f3a80117178aa5d1920a59ec"
     },
+    "native/core/abi/services/kiln_nightlight.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnNightLight": {
+          "align": 4,
+          "fields": {
+            "ambient": 12,
+            "eye_limit": 20,
+            "fog_glow": 16,
+            "moon": 4,
+            "size": 0,
+            "sky": 8
+          },
+          "size": 24
+        },
+        "KilnNightLightApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "set": 8,
+            "status": 16
+          },
+          "size": 24
+        },
+        "KilnNightLightStatus": {
+          "align": 4,
+          "fields": {
+            "ambient": 16,
+            "available": 4,
+            "drawing": 7,
+            "eye_brightness": 36,
+            "eye_exposure": 40,
+            "eye_known": 48,
+            "eye_limit": 24,
+            "eye_share": 28,
+            "eye_used": 44,
+            "fog_available": 5,
+            "fog_glow": 20,
+            "hooked": 6,
+            "moon": 8,
+            "night": 32,
+            "reason": 52,
+            "reserved": 49,
+            "size": 0,
+            "sky": 12
+          },
+          "size": 212
+        }
+      },
+      "sha256": "eca8bf648b580c3d891927e0666c3d9dc04d30ad4e829488ee9a8b165ed3e126"
+    },
     "native/core/abi/services/kiln_npcai.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -17242,7 +17294,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "4f0bf478d2e371ed764dc5f135e09743c6803bece897905aae64cb9dd7065924",
+    "src/layout.rs": "804aa77a98b6ee19f7abd415bb1546ed410598e3ba49db552a454de2e37dd4d6",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17318,6 +17370,7 @@
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",
+    "src/services/kiln_nightlight.rs": "31f391a5904de6c3b422632d5c3e8a4ea983f33f5968d320a32e0e88b42b7510",
     "src/services/kiln_npcai.rs": "eb967055d2786da5ce015622875740e9efbe9f1c5f3b6d58d00240094907a7f9",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
@@ -17389,7 +17442,7 @@
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "f4ece5ac53a344651a368a9b7a6bb2218ec0714737e8ac9eff51af88e727a52f"
+    "src/services/mod.rs": "9cbed3d78770d906b1e9e7e968450da48d1488d178f7c1339a923d7fdf809663"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
