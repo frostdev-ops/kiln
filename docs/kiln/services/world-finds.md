@@ -8,7 +8,7 @@ Since 1.0. One lookup over the game data on disk for placed objects, water, and 
 | Shipped water (`WaterAt`, `InWater`, `WaterColumnsAt`, `ReadWaterMask`) | Server and client | 0.5 m grid, up to 6 vertical water layers per column; does not reflect player-placed water dispensers. |
 | Shipped caves / terrain roofs (`RoofAt`, `UnderTerrainRoof`, `ReadCaveMask`) | Server and client | Baked solid terrain voxels (0.5 m to 32 m LOD chosen automatically); does not reflect player terraforming or building blocks. |
 
-Evidence: [docs/re/world-status.md §13](../../re/world-status.md#13-shipped-world-finds-pearl-clams-fishing-spots-lore-notes-secret-doors-water-and-caves-server-27410843--client-27410447-kfc-1326332).
+Evidence: [docs/re/world-status.md §13](../../re/world-status.md#13-shipped-world-finds-pearl-clams-fishing-spots-lore-notes-secret-doors-water-and-caves-server-27410843--client-27410447-kfc-1326332-refl-data-dis).
 
 ## Placed things
 
