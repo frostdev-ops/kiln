@@ -97,6 +97,25 @@ PlayerStates.ReleaseAutoCollect(player);                  // the player's own me
   lie, switch the option off instead.
 - Only the server needs this Kiln: every game client already sends the option. Not yet confirmed in a real game.
 
+## Send a player their area again (since 1.0)
+A player's game that froze for a while can lose what the server sent it, and the server does not send it again: a chest
+that is only its glow, a door or an enemy that is there but not drawn. Walking away and back cures it.
+`Players.ResendWorld(player)` does the same in place: for 300 ms the server sends that player only what is always sent,
+so their game drops the rest, and then it sends everything near them again.
+
+```csharp
+if (Players.SendRangeOf(player) is { Cut: true } range)
+    Log.Info($"{player} is only sent what is within {range.NearMetres:0} m: their game is not keeping up");
+Players.ResendWorld(player);   // server, tick thread; false when there is no such player in game
+```
+
+- One runs per player at a time; a call while one runs adds nothing. The old range comes back after it, also when the
+  mod unloads meanwhile, unless something else set another in between.
+- `Players.SendRangeOf(player)` reads how far the game sends them things now: `Factor` (1 is the full range),
+  `NearMetres`, `FarMetres`, `Cut` and `Resending`. The game cuts the range of a player whose game is not keeping up.
+- It is the server's work: a player without Kiln gets it too. `world.resend` says whether this build can.
+- Town Portals (GreeneyeDS / Greeneye0, MIT) showed the way.
+
 ## Revive a downed player (since 0.2.0-dev.33.23)
 
 A player whose health reaches 0 goes **down**: the game marks them Dead and they wait, for a friend to hold Interact on

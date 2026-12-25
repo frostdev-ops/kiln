@@ -93,6 +93,19 @@
     "world/scene_cell.size": { "value": 256, "comment": "metres a scene cell (Town Portals 2.0.4, portal_travel.cpp CellRect: index % columns * 256, index / columns * 256)" }
   },
   "features": {
+    "world.resend": {
+      "symbols": [
+        "world/ObserverList"
+      ],
+      "constants": [
+        "world/storage.send_states",
+        "world/send_states.count",
+        "world/send_states.data",
+        "world/send_state.player",
+        "world/send_state.stride",
+        "world/send_state.factor"
+      ]
+    },
     "world.keep_area.relevance": {
       "symbols": [
         "world/ObserverList"

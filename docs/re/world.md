@@ -1703,3 +1703,17 @@ streaming point is set:
 `kiln.queries` says whether the destination is loaded (two steps in a row before it is let through). Only the server's
 world is held. A player's teleport by a travel rule is told apart from Kiln's own by whether `kiln.world` pushed it.
 Nothing is hooked until a travel asks to wait.
+
+## Sending a player everything near again (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Town Portals (GreeneyeDS / Greeneye0, MIT)
+found it: a player's game keeps the server's messages in a short store, and a long stall loses some of them after the
+server counted them as delivered, so what they created never arrives.
+
+The server keeps a send factor per player (`world/storage.send_states`, one state each: in use at +0, the player at
+`world/send_state.player`, the factor at `world/send_state.factor`), from 0.1 to 1, which scales the distances things
+are sent within. The game lowers it for a player whose game reports it is not keeping up, and raises it again later.
+The observer list (`world/ObserverList`) reads it once a step.
+
+Kiln writes 0 there before the observer list runs, every step for 300 ms (the game raises a 0 back to 0.1 each step),
+then puts the factor it found back, unless something above 0.15 is there by then. With nothing sent from further than
+0 m, everything that is not always sent is taken away from that player and sent anew afterwards.

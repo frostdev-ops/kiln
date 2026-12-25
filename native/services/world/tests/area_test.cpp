@@ -338,6 +338,44 @@ void captured_layout() {
 
 }  // namespace
 
+// A player's send factor held at 0 for 300 ms and given back (Resends, send_factor_at).
+void resends() {
+    const kw_area::Layout L = fake_layout();
+    CHECK(kw_area::send_layout_ok(L));
+    uint8_t states[2 * 32] = {};
+    states[0] = 1, states[4] = 3;
+    CHECK(kw_area::send_factor_at(states, 2, 3, L) == states + 24);
+    CHECK(kw_area::send_factor_at(states, 2, 4, L) == nullptr);
+    CHECK(kw_area::send_factor_at(states, 65, 3, L) == nullptr);
+    CHECK(kw_area::send_factor_at(nullptr, 2, 3, L) == nullptr);
+
+    kw_area::Resends r;
+    CHECK(!r.any());
+    CHECK(std::isnan(r.step(3, 0.8f, 1000)));  // none runs: nothing is written
+    CHECK(!r.start(3, 7, 0.0f, 1000) && !r.start(3, 7, NAN, 1000) && !r.start(64, 7, 1.0f, 1000) && !r.any());
+    CHECK(r.start(3, 7, 0.8f, 1000) && r.any());
+    CHECK(r.start(3, 8, 0.0f, 1001));  // one runs already: a second adds nothing
+    CHECK(r.saved(3) == 0.8f && std::isnan(r.saved(4)));
+    CHECK(r.step(3, 0.8f, 1000) == 0.0f);
+    CHECK(r.step(3, 0.1f, 1299) == 0.0f);
+    CHECK(r.step(3, 0.1f, 1300) == 0.8f);  // what the game made of the 0: the old factor goes back
+    CHECK(!r.any() && std::isnan(r.step(3, 0.8f, 1301)));
+    // another factor was set meanwhile: it stays
+    CHECK(r.start(3, 7, 0.8f, 2000));
+    CHECK(std::isnan(r.step(3, 0.5f, 2300)) && !r.any());
+    // the owner retires: back at the next step, before the time is up; another owner's goes on
+    CHECK(r.start(3, 7, 1.0f, 3000) && r.start(4, 9, 1.0f, 3000));
+    CHECK(r.step(3, 1.0f, 3000) == 0.0f);
+    r.retire(7);
+    CHECK(r.step(3, 0.1f, 3016) == 1.0f);
+    CHECK(r.step(4, 1.0f, 3016) == 0.0f && r.any());
+    // the player leaves: nothing is written
+    CHECK(std::isnan(r.step(4, NAN, 3032)) && !r.any());
+    CHECK(r.start(5, 7, 1.0f, 4000));
+    r.clear();
+    CHECK(!r.any() && std::isnan(r.step(5, 1.0f, 4000)));
+}
+
 int main() {
     requests();
     budgets();
@@ -347,6 +385,7 @@ int main() {
     relevance();
     creatures();
     captured_layout();
+    resends();
     if (g_fail) {
         std::fprintf(stderr, "area_test: %d failed\n", g_fail);
         return 1;

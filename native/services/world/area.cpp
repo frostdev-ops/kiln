@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (kiln.world.area: owner-scoped leases that keep a far area loaded; three hooks add a lease's point to the game's own per-step lists, nothing else is written)
+// gate: binder worldState (kiln.world.area: owner-scoped leases that keep a far area loaded; three hooks add a lease's point to the game's own per-step lists; since 1.0 a resend also writes one player's send factor, 0 for 300 ms and then the old one)
 // gate: raw-function resolves return-address anchor world/DespawnGatherReturn for caller classification
 // kiln.world.area (native/core/abi/services/kiln_world_area.h, since 0.2.0-dev.32.14): World.KeepAreaLoaded's native
 // side. The lease table and what the hooks do with a point are area_core.h (host-tested); here they meet the game:
@@ -7,7 +7,10 @@
 // keen::WorldTransform. The sites, and what to do at each, are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT;
 // src/portal_travel.cpp ObserversHook, GatherHook, UnloadHook); docs/re/world.md "Keeping a far area".
 //
-// Nothing is hooked until a lease asks for a part (keep, on the tick thread). The hooks run on the game's threads (the
+// Since 1.0 also Players.ResendWorld: one player's send factor held at 0 for a moment before the observer list reads it
+// (area_core.h Resends).
+//
+// Nothing is hooked until a lease asks for a part (keep, on the tick thread) or a resend is asked for. The hooks run on the game's threads (the
 // despawn check on several workers at once): they read the published points (area_core.h Published, no lock, no wait)
 // and pass straight through while there are none. A fault in a hook's body turns that part off for the process; the
 // game's own function still runs.
@@ -59,6 +62,10 @@ void forget_slots() {
     g_slots_present.store(0, std::memory_order_release);
 }
 std::atomic<uint64_t> c_hot{0}, c_hot_skipped{0}, c_creatures{0}, c_creatures_skipped{0}, c_cells{0}, c_faults{0};
+kw_area::Resends g_resends;  // since 1.0: Players.ResendWorld
+std::atomic<bool> g_resend_off{false};
+bool g_resend_here = false;  // world.resend resolved and its layout usable (set once at resolve)
+bool g_observing = false;    // tick thread: the observer list's hook is in
 
 int part_index(uint32_t part) { return part == kCells ? 0 : part == kCreatures ? 1 : 2; }
 const char* part_name(uint32_t part) { return part == kCells ? "cells" : part == kCreatures ? "creatures" : "relevance"; }
@@ -156,8 +163,41 @@ void relevance_body(void* c) {
             ++x.set;
     }
 }
+// The send states of a storage: {data, count}, false when there is no block.
+bool send_states(uint8_t* storage, uint8_t** data, uint64_t* count) {
+    uint8_t* block = *reinterpret_cast<uint8_t**>(storage + g_lay.send_states);
+    if (!block) return false;
+    *data = *reinterpret_cast<uint8_t**>(block + g_lay.states_data);
+    *count = *reinterpret_cast<uint64_t*>(block + g_lay.states_count);
+    return *data && *count <= kw_area::kMaxSendStates;
+}
+
+// Since 1.0: each running resend's factor, written before the game reads the factors this step.
+void resend_body(void* c) {
+    auto* storage = static_cast<uint8_t*>(c);
+    uint8_t* states = nullptr;
+    uint64_t count = 0;
+    if (!send_states(storage, &states, &count)) return;
+    const uint64_t now = now_ms();
+    for (uint32_t slot = 0; slot < kw_area::kResendSlots && g_resends.any(); ++slot) {
+        uint8_t* at = kw_area::send_factor_at(states, count, slot, g_lay);
+        float current = NAN;
+        if (at) std::memcpy(&current, at, sizeof current);
+        const float write = g_resends.step(slot, current, now);
+        if (at && !std::isnan(write)) std::memcpy(at, &write, sizeof write);
+    }
+}
+
 void on_observers(gf::world::observerList::BeforeEvent& ev) {
     auto* storage = static_cast<uint8_t*>(ev.storage);
+    // before the leases' points: they read the factor this writes
+    if (storage && g_resends.any() && !g_resend_off.load(std::memory_order_relaxed) && is_server_storage(storage)) {
+        unsigned long code = 0;
+        if (!seh_call(&resend_body, storage, &code)) {
+            if (!g_resend_off.exchange(true)) KW_E("world.resend: writing a send factor faulted (exception 0x%08lx); off until the server restarts", code);
+            g_resends.clear();
+        }
+    }
     if (storage && !g_pub.empty() && !(g_off.load(std::memory_order_relaxed) & kRelevant) && is_server_storage(storage)) {
         Point pts[kw_area::kMaxLeases];
         uint32_t n = 0;
@@ -249,6 +289,19 @@ void on_unload(gf::world::sceneCellUnload::BeforeEvent& ev) {
     }
 }
 
+// The observer list's hook, once (tick thread): for the leases' players and for a resend.
+bool hook_observers() {
+    if (g_observing) return true;
+    gf::Subscription sub = gf::world::observerList::before(g_owner, &on_observers, 0, 0, "world/ObserverList");
+    if (!sub) {
+        KW_E("world/ObserverList: subscribe failed (%d)", static_cast<int>(sub.status()));
+        return false;
+    }
+    sub.detach();
+    g_observing = true;
+    return true;
+}
+
 // The parts `want` asks for that are here and not hooked yet go in now (tick thread). A hook that does not go in turns
 // its part off.
 void hook_parts(uint32_t want) {
@@ -269,9 +322,14 @@ void hook_parts(uint32_t want) {
     if (want & kCreatures)
         install(kCreatures, "world/DespawnGather",
                 gf::world::despawnGather::after(g_owner, &on_gather, 0, 0, "world/DespawnGather"));
-    if (want & kRelevant)
-        install(kRelevant, "world/ObserverList",
-                gf::world::observerList::before(g_owner, &on_observers, 0, 0, "world/ObserverList"));
+    if (want & kRelevant) {  // the hook a resend shares
+        if (hook_observers()) {
+            g_hooked.fetch_or(kRelevant);
+            KW_I("world.keep_area.relevance: world/ObserverList hooked (the first lease asked for it)");
+        } else {
+            part_off(kRelevant, "its hook did not go in (see kiln.log)", 0);
+        }
+    }
     g_row_dirty.store(true, std::memory_order_release);
 }
 
@@ -386,11 +444,68 @@ KilnResult KILN_CALL a_status(KilnWorldAreaStatus* out) {
     return KILN_OK;
 }
 
+// ---- since 1.0: what a player is sent ----------------------------------------------------------------------------------
+
+bool can_send() { return g_resend_here && !g_resend_off.load(); }
+
+struct SendRead {
+    uint8_t* storage;
+    uint32_t slot;
+    float factor;
+};
+void send_read_body(void* c) {
+    auto& x = *static_cast<SendRead*>(c);
+    uint8_t* states = nullptr;
+    uint64_t count = 0;
+    if (send_states(x.storage, &states, &count)) x.factor = kw_area::send_factor(states, count, x.slot, g_lay);
+}
+
+// The player's send factor in the live server world. KILN_ERR_NOT_FOUND: no player there.
+KilnResult read_factor(uint32_t slot, float* out) {
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t w = g_world.load(std::memory_order_acquire);
+    if (!can_send() || !world_live() || !w || L.world_storage < 0) return KILN_ERR_UNAVAILABLE;
+    SendRead x{reinterpret_cast<uint8_t*>(storage_of(w)), slot, NAN};
+    unsigned long code = 0;
+    if (!x.storage || !seh_call(&send_read_body, &x, &code)) return KILN_ERR_UNAVAILABLE;
+    if (std::isnan(x.factor)) return KILN_ERR_NOT_FOUND;
+    if (!kw_area::factor_readable(x.factor) && std::isnan(g_resends.saved(slot))) return KILN_ERR_UNAVAILABLE;
+    *out = x.factor;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL a_resend(KilnOwner owner, uint32_t slot) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    float factor = 0;
+    if (const KilnResult rc = read_factor(slot, &factor); rc != KILN_OK) return rc;
+    if (!hook_observers()) return KILN_ERR_UNAVAILABLE;
+    if (!g_resends.start(slot, owner, factor, now_ms())) return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL a_send_range(uint32_t slot, KilnWorldSendRange* out) {
+    if (!out || out->size < sizeof(KilnWorldSendRange)) return KILN_ERR_INVALID_ARGUMENT;
+    float factor = 0;
+    if (const KilnResult rc = read_factor(slot, &factor); rc != KILN_OK) return rc;
+    const float saved = g_resends.saved(slot);
+    out->flags = 0;
+    if (!std::isnan(saved)) {
+        factor = saved;
+        out->flags |= KILN_WORLD_SEND_RESENDING;
+    }
+    if (factor < 0.999f) out->flags |= KILN_WORLD_SEND_CUT;  // kiln-game-value: not a game value: "under 1", with rounding
+    out->factor = factor;
+    out->reserved = 0;
+    return KILN_OK;
+}
+
 const KilnWorldAreaApi kAreaTable = {
     {sizeof(KilnWorldAreaApi), KILN_WORLD_AREA_VERSION}, &a_parts, &a_keep, &a_renew, &a_release, &a_info, &a_status,
+    &a_resend, &a_send_range,
 };
 
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
+    g_resends.retire(owner);  // the factor goes back at the next step
     if (const uint32_t n = g_table.end_owner(owner)) {
         KW_I("world.keep_area: owner %llu retired (its mod unloaded); its %u lease(s) ended", static_cast<unsigned long long>(owner), n);
         publish();
@@ -413,6 +528,7 @@ void area_resolve() {
     g_lay.state_player = cst("world/send_state.player");
     g_lay.state_stride = cst("world/send_state.stride");
     g_lay.state_factor = cst("world/send_state.factor");
+    g_resend_here = feature("world.resend") && gf::world::observerList::is_resolved() && kw_area::send_layout_ok(g_lay);
     if (!rel || !gf::world::observerList::is_resolved()) g_why[2] = "world.keep_area.relevance did not resolve on this game build";
     else if (!kw_area::relevance_layout_ok(g_lay)) g_why[2] = "the hot point or send state layout this build captured is not one Kiln can use";
     else g_have |= kRelevant;
@@ -474,7 +590,10 @@ void area_ready() {
             else g_why[1] = "the despawn list this build captured is not one Kiln can use (a {data, count, capacity} list whose entries hold a keen::WorldTransform)";
         }
     }
-    if (L.world_storage < 0) g_have = 0;
+    if (L.world_storage < 0) {
+        g_have = 0;
+        g_resend_here = false;
+    }
     report_row();
     KW_I("world.keep_area: cells %s, creatures %s, relevance %s (nothing hooked until a lease asks)",
          g_have & kCells ? "on" : g_why[0].c_str(), g_have & kCreatures ? "on" : g_why[1].c_str(),
@@ -503,6 +622,7 @@ void area_world_event(const KilnWorldEvent* event) {
     if (const uint32_t n = g_table.end_all(KILN_WORLD_AREA_END_WORLD_STOPPED))
         KW_I("world.keep_area: the server world stops; its %u lease(s) ended", n);
     g_lease_world.store(0);
+    g_resends.clear();
     publish();
     forget_slots();
 }

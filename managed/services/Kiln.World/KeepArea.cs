@@ -338,7 +338,23 @@ internal static unsafe class AreaNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> Release;
         public delegate* unmanaged[Cdecl]<ulong, Info*, int> GetInfo;
         public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
+        // since 1.0: check Header.Size (CanSend)
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> Resend;
+        public delegate* unmanaged[Cdecl]<uint, SendRangeRecord*, int> GetSendRange;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SendRangeRecord  // 16 bytes
+    {
+        public uint Size, Flags;
+        public float Factor;
+        public uint Reserved;
+    }
+
+    public const uint SendCut = 1u << 0, SendResending = 1u << 1;
+
+    /// <summary>The table has resend and send_range (a kiln.world of 1.0 or later).</summary>
+    public static bool HasSend(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->Resend != null && t->GetSendRange != null;
 
     private static Table* _table;
 
@@ -349,7 +365,8 @@ internal static unsafe class AreaNative
         {
             if (_table != null) return _table;
             var t = Services.Get<Table>(Service, Version);
-            return t != null && t->Header.Size >= (uint)sizeof(Table) ? _table = t : null;
+            // an older kiln.world's table ends before resend
+            return t != null && t->Header.Size >= (uint)Marshal.OffsetOf<Table>(nameof(Table.Resend)) ? _table = t : null;
         }
     }
 

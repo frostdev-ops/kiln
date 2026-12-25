@@ -1351,7 +1351,8 @@
         "features": [
           "world.keep_area.cells",
           "world.keep_area.creatures",
-          "world.keep_area.relevance"
+          "world.keep_area.relevance",
+          "world.resend"
         ]
       },
       "writes": [
@@ -1376,7 +1377,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:254-279"
+          "at": "native/services/world/area.cpp:307-332"
         }
       ],
       "api": [
@@ -1386,12 +1387,14 @@
         "KilnWorldAreaApi.info",
         "KilnWorldAreaApi.status",
         "KilnWorldAreaApi.parts",
+        "KilnWorldAreaApi.resend",
+        "KilnWorldAreaApi.send_range",
         "World.KeepAreaLoaded"
       ],
       "evidence": [
-        "native/services/world/area.cpp:314-349",
-        "native/services/world/area.cpp:389-391",
-        "native/services/world/area.cpp:510-512",
+        "native/services/world/area.cpp:372-407",
+        "native/services/world/area.cpp:502-504",
+        "native/services/world/area.cpp:630-632",
         "native/core/abi/services/kiln_world_area.h:1-30"
       ],
       "confidence": "checked",
@@ -1435,7 +1438,7 @@
             "keen::WorldTransform.scale",
             "keen::Quaternion.w"
           ],
-          "at": "native/services/world/area.cpp:280-306"
+          "at": "native/services/world/area.cpp:338-364"
         }
       ],
       "api": [
@@ -1444,7 +1447,7 @@
         "AreaLease"
       ],
       "evidence": [
-        "native/services/world/area.cpp:280-306",
+        "native/services/world/area.cpp:338-364",
         "managed/services/Kiln.World/KeepArea.cs:186-231",
         "managed/services/Kiln.World/WorldRows.cs:39-42"
       ],
@@ -1474,7 +1477,7 @@
         {
           "symbol": "world/SceneCellUnload",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:233-250"
+          "at": "native/services/world/area.cpp:273-290"
         }
       ],
       "writes": [
@@ -1489,7 +1492,7 @@
             "world/cell.index",
             "world/scene_cell.size"
           ],
-          "at": "native/services/world/area.cpp:246"
+          "at": "native/services/world/area.cpp:286"
         }
       ],
       "api": [
@@ -1497,9 +1500,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:54-65",
-        "sigdb/symbols/server.d/world-area.json:128-138",
-        "native/services/world/area.cpp:221-249",
-        "native/services/world/area_core.h:304-323"
+        "sigdb/symbols/server.d/world-area.json:141-151",
+        "native/services/world/area.cpp:261-289",
+        "native/services/world/area_core.h:308-327"
       ],
       "confidence": "checked",
       "note": "Hooked only when the first lease asks for it. Server world only (the storage is compared with kiln.world's server world). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1528,7 +1531,7 @@
         {
           "symbol": "world/DespawnGather",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:198-212"
+          "at": "native/services/world/area.cpp:238-252"
         }
       ],
       "writes": [
@@ -1553,9 +1556,9 @@
             "keen::Quaternion.w"
           ],
           "literals": [
-            "native/services/world/area.cpp:187 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
+            "native/services/world/area.cpp:227 the list's data pointer at +0, before its captured count and capacity (area_core.h:285-296 creatures_layout_ok: off unless count and capacity are the second and third fields)"
           ],
-          "at": "native/services/world/area_core.h:364-377"
+          "at": "native/services/world/area_core.h:458-471"
         }
       ],
       "api": [
@@ -1563,9 +1566,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:24-53",
-        "sigdb/symbols/server.d/world-area.json:114-127",
-        "native/services/world/area.cpp:177-214",
-        "native/services/world/area.cpp:454-482"
+        "sigdb/symbols/server.d/world-area.json:127-140",
+        "native/services/world/area.cpp:217-254",
+        "native/services/world/area.cpp:570-598"
       ],
       "confidence": "checked",
       "note": "The transform's fields come from kiln.types by name at on_ready; without them the part is off. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -1595,7 +1598,7 @@
         {
           "symbol": "world/ObserverList",
           "mode": "steer",
-          "at": "native/services/world/area.cpp:159-175"
+          "at": "native/services/world/area.cpp:191-207"
         }
       ],
       "writes": [
@@ -1618,10 +1621,10 @@
             "world/send_state.factor"
           ],
           "literals": [
-            "native/services/world/area_core.h:357 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
-            "native/services/world/area_core.h:334 a send state's in-use byte at +0"
+            "native/services/world/area_core.h:451 the set byte's value 1 (as the game and Town Portals 2.0.4 write it)",
+            "native/services/world/area_core.h:338 a send state's in-use byte at +0"
           ],
-          "at": "native/services/world/area_core.h:351-359"
+          "at": "native/services/world/area_core.h:445-453"
         }
       ],
       "api": [
@@ -1629,9 +1632,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world-area.json:6-23",
-        "sigdb/symbols/server.d/world-area.json:96-113",
-        "native/services/world/area.cpp:128-175",
-        "native/services/world/area_core.h:329-347"
+        "sigdb/symbols/server.d/world-area.json:109-126",
+        "native/services/world/area.cpp:135-182",
+        "native/services/world/area_core.h:333-351"
       ],
       "confidence": "checked",
       "note": "Reads each lease's player send state in place (a state is over a megabyte); a slot seen with a player and then without ends the lease (PlayerLeft). Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed each site; docs/re/world.md 'Keeping a far area'."
@@ -2227,6 +2230,63 @@
       ],
       "confidence": "checked",
       "note": "Hooked only when the first grant asks for it."
+    },
+    "world.resend": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ],
+        "constants": [
+          "world/storage.send_states",
+          "world/send_states.count",
+          "world/send_states.data",
+          "world/send_state.player",
+          "world/send_state.stride",
+          "world/send_state.factor"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "world/ObserverList",
+          "mode": "steer",
+          "at": "native/services/world/area.cpp:188-201"
+        }
+      ],
+      "writes": [
+        {
+          "what": "before the game lists its observers, the send factor of a player a resend runs for: 0 for 300 ms, then the one it had before, unless something else set another meanwhile",
+          "via": [
+            "world/ObserverList"
+          ],
+          "constants": [
+            "world/storage.send_states",
+            "world/send_states.count",
+            "world/send_states.data",
+            "world/send_state.player",
+            "world/send_state.stride",
+            "world/send_state.factor"
+          ],
+          "at": "native/services/world/area.cpp:173-186"
+        }
+      ],
+      "api": [
+        "Players.ResendWorld",
+        "Players.SendRangeOf"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world-area.json:96-108",
+        "native/services/world/area_core.h:379-441",
+        "native/services/world/area.cpp:461-497"
+      ],
+      "confidence": "checked",
+      "note": "Hooked only at the first resend (or lease with a player); the read hooks nothing. Server world only. Town Portals 2.0.4 (GreeneyeDS / Greeneye0, MIT) showed that a player's factor held at 0 makes the game send everything near again; docs/re/world.md 'Sending a player everything near again'."
     },
     "world.teleport_wait": {
       "kind": "sigdb-feature",
