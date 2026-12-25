@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Vfx in the capability registry (Kiln.Capabilities; docs/kiln/services/caps.md). In the game client the sigdb
 // features and the kiln.vfx row answer for playback. On the server side nothing is played here: calls are relayed to
-// Kiln clients, and vfx.relay and screen.relay are what Vfx.Available says there. Reported at the service's start (the first service
+// Kiln clients, and vfx.relay, screen.relay and nightlight.relay say whether that is so. Reported at the service's start (the first service
 // tick) and refreshed on the service tick, which runs on the server world's thread.
 // vfx.budget and blocks.vfx_registration (since 0.2.0-dev.29) are kiln.vfx's own rows, reported with its table; where that table is
 // missing (a dedicated server) or older, nobody would report them, so they are reported here, off, with the reason.
@@ -24,6 +24,10 @@ internal static class VfxCaps
     /// <c>Blocks.GetVfxRegistration</c> (native, since 0.2.0-dev.29).</summary>
     public const string RegistrationRow = "blocks.vfx_registration";
 
+    /// <summary>Kiln.Vfx's row for the night light on the server side: the relay channel is open
+    /// (<see cref="NightLight.Available"/> there).</summary>
+    public const string NightLightRelayRow = "nightlight.relay";
+
     private const string Net = "kiln.net";
 
     internal static readonly ServiceCapRows Rows = new("kiln.vfx", Report, everySteps: 25);
@@ -33,6 +37,7 @@ internal static class VfxCaps
         Relay(RelayRow, VfxRelay.ChannelName, VfxRelay.Open, VfxRelay.HasListeners, "vfx.play");
         // screen effects: an open channel is all ScreenEffects.Available asks on the server side
         Relay(ScreenRelayRow, ScreenRelay.ChannelName, ScreenRelay.Open, ScreenRelay.Open, "kiln.screen");
+        Relay(NightLightRelayRow, NightLightRelay.ChannelName, NightLightRelay.Open, NightLightRelay.Open, NightLightNative.Name);
         ReportBudgetRows();
     }
 
