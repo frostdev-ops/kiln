@@ -190,16 +190,34 @@ class AsItGoes(Beside):
         with open(f"{self.home}/count", encoding="ascii") as f:
             self.assertEqual(12, len(f.read().split()))
 
-    def test_a_red_step_is_red_at_once_and_the_rest_goes_on(self):
+    def tried(self, step):
+        return [e["ev"] for e in events(self) if e.get("step") == step and e["ev"] in ("start", "again", "end")]
+
+    def test_a_red_step_is_told_at_once_and_tried_again_when_the_build_is_over(self):
         self.write("run/look.sh", '#!/bin/sh -e\n[ "$1" != zip ]\n')
         p = self.begin()
         self.stage("zip")
-        self.until("source", "zip", "each/a-1.0.zip")
-        self.assertEqual("FAIL", self.result("zip")["verdict"])
+        self.until("source", "each/a-1.0.zip")
+        self.assertEqual(["start", "again"], self.tried("zip"), "its second try has the build beside it too")
         self.stage("setup")
         self.stage("folder")
         self.assertIn("FAIL  the zip of 1.0 (see pipe log zip)", self.ends(p, 1))
+        self.assertEqual(["start", "again", "start", "end"], self.tried("zip"))
         self.assertEqual(6, len(self.ended()))
+
+    def test_a_step_that_is_only_red_beside_the_build(self):
+        """Too slow for its limit there, for example: no answer (UNSURE), so whoever started this looks once more at the finished folder."""
+        self.write("run/look.sh", f'#!/bin/sh -e\n[ "$1" != zip ] || [ -e {self.home}/over ] || sleep 9\n')
+        self.steps(STEPS.replace('deps = ["stage:zip"]', 'deps = ["stage:zip"]\nlimit_s = 1'))
+        p = self.begin()
+        self.stage("zip")
+        self.until("source", "each/a-1.0.zip")
+        open(f"{self.home}/over", "w").close()
+        self.stage("setup")
+        self.stage("folder")
+        self.assertIn("red, then green with the same inputs. First: ran longer than", self.ends(p, 2))
+        self.pipe(*self.ARGS, "--input", f"release={self.out}", want=0)
+        self.assertIn("red before with the same inputs", self.pipe("status", want=0).stdout)
 
     def test_it_waits_for_no_stage_without_the_option(self):
         self.files("zip")
@@ -236,6 +254,17 @@ class Wrong(Beside):
         self.files("zip", {"a-1.0.zip": "another"})
         self.stage("setup")
         self.assertIn("a-1.0.zip changed after its stage had listed it", self.ends(p, 3))
+
+    def test_a_red_step_is_no_answer_when_the_build_goes_wrong(self):
+        """What it looked at is not what the build makes in the end."""
+        self.write("run/look.sh", '#!/bin/sh -e\n[ "$1" != zip ]\n')
+        self.stage("zip")
+        p = self.begin()
+        self.until("source", "each/a-1.0.zip")
+        self.files("zip", {"a-1.0.zip": "another"})
+        self.stage("setup")
+        self.assertIn("a-1.0.zip changed after its stage had listed it", self.ends(p, 3))
+        self.assertEqual("FAIL", self.result("zip")["verdict"], "it is written down all the same")
 
     def test_a_file_that_changes_after_the_last_stage(self):
         self.write("run/look.sh", f'#!/bin/sh -e\n[ "$1" != sums ] || while [ ! -e {self.home}/changed ]; do sleep 0.05; done\n')

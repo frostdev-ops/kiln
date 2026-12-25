@@ -588,7 +588,8 @@ class Engine:
                 elif t.held and time.monotonic() - t.held > PATIENCE_S:
                     full = True  # nothing smaller goes past it any more, only to other machines
             if not changed:
-                if alone and not running and not self.halt:
+                # alone: also without the build beside the engine, which may be why the step was red or its machine had no room
+                if alone and not running and not self.halt and not (self.grows and self.grows.open):
                     self._start(alone[0], running, alone=True)
                 return
 
@@ -1067,6 +1068,8 @@ class Engine:
         if afterwards and not self.stop.is_set() and afterwards():
             verdicts.append("FAIL")
         verdict = formats.worst(verdicts)
+        if self.grows and self.halt and verdict == "FAIL":
+            verdict = self.halt[0]   # the files were not what the build said, or not all of them came: no answer about what it makes in the end
         open_ = [t.step.name for t in self.tasks.values() if t.state != "done" and not t.unasked]
         if verdict == "PASS" and open_:  # must not happen; if it does, it is not green
             verdict = "INFRA"
