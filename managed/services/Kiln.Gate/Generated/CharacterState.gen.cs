@@ -77,9 +77,9 @@ public static class CharacterState
     /// <summary>The <c>attributes</c> fields.</summary>
     public static class Attributes
     {
-        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step (new in 1.0, not yet seen in a running game): the game's actions never read less than a min hold allows. (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
+        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game). (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
         public static readonly global::Kiln.GateField<double> Stamina = new("playerState", "attributes.stamina");
-        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step (new in 1.0, not yet seen in a running game): the game's actions never read less than a min hold allows. (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
+        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). A hold with cadence INLINE applies inside the game's own step, between the game's reads of the value (new in 1.0, not yet seen in a running game). (holds pin, min, max, range (step); GateCadence.Inline holds it inside the game's step)</summary>
         public static readonly global::Kiln.GateField<double> Mana = new("playerState", "attributes.mana");
         /// <summary>The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> BodyHeat = new("playerState", "attributes.bodyHeat");
