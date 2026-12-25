@@ -361,34 +361,19 @@ fn winpath(_t: &Path) -> R {
 
 // ---------------------------------------------------------------- runner
 
-/// The self-update's fixed parts: the sources are https and in order, and this binary knows what it was bundled as
-/// (Tauri patches the bundle type into each package's binary; the AppImage and NSIS builds update in place).
-#[cfg(feature = "self-update")]
+/// The self-update's fixed parts (its crate looks at them: the sources are https and in order), and this binary knows
+/// what it was bundled as (Tauri patches the bundle type into each package's binary; the AppImage and NSIS builds update
+/// in place). The Nexus Mods build: no self-update linked (crate::distribution); the update commands report it disabled.
 fn self_update(_: &Path) -> R {
-    use crate::selfupdate::feed::{self, Channel};
-    let s = feed::release_sources();
-    let names: Vec<&str> = s.iter().map(|s| s.name.as_str()).collect();
-    if names != ["frostdev.io", "GitHub"] {
-        return Err(format!("sources {names:?}"));
-    }
-    for src in &s {
-        for ch in [Channel::Stable, Channel::Dev] {
-            if !src.url(ch).starts_with("https://") {
-                return Err(format!("{}: not https", src.url(ch)));
-            }
-        }
-    }
+    use crate::distribution::{NEXUS_PAGE, build_marker, current};
+    // the marker is the program's word, the distribution comes from what it links: they must say the same
+    let expected = format!(":{}:self-update={}", current().as_str(), u8::from(current().self_updates()));
+    ensure(build_marker().ends_with(&expected), format!("distribution {}, but the program's marker is {:?}", current().as_str(), build_marker()))?;
     let bundle = tauri::utils::platform::bundle_type().map(|b| format!("{b:?}")).unwrap_or_else(|| "none (not a bundle)".into());
-    Ok(format!("distribution direct; sources frostdev.io, GitHub (https); bundled as {bundle}"))
-}
-
-/// The Nexus Mods build: no self-update compiled in (crate::distribution); the update commands report it disabled.
-#[cfg(not(feature = "self-update"))]
-fn self_update(_: &Path) -> R {
-    use crate::distribution::{Distribution, CURRENT, NEXUS_PAGE};
-    ensure(CURRENT == Distribution::Nexus, format!("distribution {}", CURRENT.as_str()))?;
-    let bundle = tauri::utils::platform::bundle_type().map(|b| format!("{b:?}")).unwrap_or_else(|| "none (not a bundle)".into());
-    Ok(format!("distribution nexus: no self-update in this build, new versions on {NEXUS_PAGE}; bundled as {bundle}"))
+    match crate::program::get().self_update {
+        Some(update) => update.selftest().map(|sources| format!("distribution direct; {sources}; bundled as {bundle}")),
+        None => Ok(format!("distribution nexus: no self-update in this build, new versions on {NEXUS_PAGE}; bundled as {bundle}")),
+    }
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -437,7 +422,7 @@ pub fn run(args: &[String]) -> i32 {
         ok: failed == 0,
         launcher: env!("CARGO_PKG_VERSION"),
         kiln: kiln_manage::version(),
-        distribution: crate::distribution::CURRENT.as_str(),
+        distribution: crate::distribution::current().as_str(),
         build_marker: crate::distribution::build_marker(),
         release_build: option_env!("KILN_RELEASE_BUILD").is_some(),
         nexus_oauth: kiln_manage::nexus::oauth::Config::registered().ok().flatten()
@@ -456,7 +441,7 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     }
-    println!("distribution: {}", crate::distribution::CURRENT.as_str());
+    println!("distribution: {}", crate::distribution::current().as_str());
     println!("{}", if failed == 0 { "selftest: ok" } else { "selftest: FAILED" });
     if !keep {
         let _ = fs::remove_dir_all(&t);

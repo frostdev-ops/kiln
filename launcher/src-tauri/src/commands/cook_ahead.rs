@@ -157,17 +157,16 @@ pub fn shutdown() {
 }
 
 /// [`shutdown`] for an end without the exit event: the AppImage's restart (exec: crate::render) and the update's Windows
-/// installer, which ends this process and replaces the Python a tool may be running on (crate::selfupdate::restart).
+/// installer, which ends this process and replaces the Python a tool may be running on (kiln-launcher-update's restart).
 /// Dropped when the launcher stayed after all: cooks may run again.
 #[must_use]
-#[cfg_attr(not(any(target_os = "linux", feature = "self-update")), allow(dead_code))]
-pub(crate) fn leaving() -> Leaving {
+pub fn leaving() -> Leaving {
     shutdown();
     Leaving(())
 }
 
 /// [`leaving`]'s guard.
-pub(crate) struct Leaving(#[allow(dead_code)] ());
+pub struct Leaving(#[allow(dead_code)] ());
 
 impl Drop for Leaving {
     fn drop(&mut self) {

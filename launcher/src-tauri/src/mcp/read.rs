@@ -210,7 +210,7 @@ async fn status(ctx: Arc<Ctx>, a: Value) -> Result<Value, Error> {
     Ok(json!({
         "launcher": {
             "version": ctx.host.version(), "kiln": kiln_manage::version(), "platform": std::env::consts::OS, "arch": std::env::consts::ARCH,
-            "distribution": crate::distribution::CURRENT, "dataFolder": data,
+            "distribution": crate::distribution::current(), "dataFolder": data,
         },
         "games": games,
         "servers": servers,
