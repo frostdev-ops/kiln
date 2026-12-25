@@ -7,6 +7,8 @@
 //   /look races              the mods' presets by group, with the sample's own data (blocks/races.json)
 //   /look part [slot] [name|none|default]
 //                            list parts, equip a mod or game body part, hide a slot ("none"), or revert ("default")
+//   /look place [place] [part|none]
+//                            list the mods' places and their parts, put a part in one, or empty it (blocks/places.json)
 //   /look skin <#rrggbb>     a skin tint of any colour, over the game's skin colour; /look skin off ends it
 //   /look hair <#rrggbb>     a hair and beard colour of any colour; /look hair off ends it
 //   /look lock               the barber's changes to your look are undone until /look lock again
@@ -26,6 +28,8 @@
 // BodyPartBlock declares custom humanoid body parts on the existing player rig (here reusing game models, no new art) and
 // puts them in CharacterCatalog; Appearance.Set carries them in the same look overlay while the game's 38 bytes stay
 // vanilla-valid for players without Kiln.
+// A place (blocks/places.json) is a spot beside the game's 15 slots that holds one part: BodyPlaces lists, sets and clears
+// them, and CharacterLook.Places carries them through the tab's draft. Kiln clients draw them in the world.
 // A body shape (CharacterBody, BodyShape) is part of the look too, kept in Kiln's look layer: Kiln clients draw it with
 // worn gear, held items, labels and the local 3C camera following; the server scales colliders and step height without
 // writing the game's transform scale, so players without Kiln still draw the game's size.
@@ -57,6 +61,7 @@ public sealed class CharacterLooksMod : Mod
     private int _selectedTint = -1;
     private int _selectedHair = -1;
     private int _selectedPreset = -1;
+    private int _selectedLayer = -1;
     private float _tintStrength = 100f;
     private bool _newProportions = true;
     private EditorImage? _tabIcon;
@@ -103,6 +108,7 @@ public sealed class CharacterLooksMod : Mod
         _selectedTint = -1;
         _selectedHair = -1;
         _selectedPreset = -1;
+        _selectedLayer = -1;
         _tintStrength = 100f;
         _newProportions = e.Look.NewProportions;
         if (CharacterEditor.NativeTabsAvailable) PublishEditorTab();
@@ -164,6 +170,14 @@ public sealed class CharacterLooksMod : Mod
                     Columns: 4,
                     TileAspect: 1.0f,
                     OnSelect: OnSelectPreset),
+                new EditorTilesRow(
+                    Id: "second-layer",
+                    Label: "Second Layer (seen in the world)",
+                    Tiles: [new EditorTile("None", Color.Gray), .. LayerParts().Select(p => new EditorTile(p.DisplayName, Color.Gray))],
+                    SelectedIndex: _selectedLayer,
+                    Columns: 4,
+                    TileAspect: 1.0f,
+                    OnSelect: OnSelectLayer),
                 new EditorToggleRow(
                     Id: "new-proportions",
                     Label: "New Proportions",
@@ -239,6 +253,21 @@ public sealed class CharacterLooksMod : Mod
         PublishEditorTab();
     }
 
+    private const string LayerPlace = "character-looks:layer";
+
+    private static IReadOnlyList<PlacedPartInfo> LayerParts() => BodyPlaces.PartsFor(LayerPlace);
+
+    // The first tile empties the place. The editor's preview doesn't draw parts in places: they show in the world.
+    private void OnSelectLayer(int index)
+    {
+        var parts = LayerParts();
+        if (index < 0 || index > parts.Count) return;
+        _selectedLayer = index;
+        if (CharacterEditor.CurrentLook is { } cur)
+            CharacterEditor.SetDraft(index == 0 ? cur.WithoutPlace(LayerPlace) : cur.WithPlace(LayerPlace, new PlacedPart(parts[index - 1].Id)));
+        PublishEditorTab();
+    }
+
     private void OnToggleProportions(bool enabled)
     {
         _newProportions = enabled;
@@ -256,7 +285,7 @@ public sealed class CharacterLooksMod : Mod
 
     // ---- Server chat commands & barber look events ----
 
-    [Command("look", Description = "your look: no argument shows it; preset <name>, races, part [slot] [name|none|default], " +
+    [Command("look", Description = "your look: no argument shows it; preset <name>, races, part [slot] [name|none|default], place [place] [part|none], " +
                                    "skin <#rrggbb|off>, hair <#rrggbb|off>, height|width|labels|colliders|step|camera <factor|off>, " +
                                    "size off, or lock")]
     private void Look(CommandContext c, string? what = null, [Greedy] string? value = null)
@@ -293,6 +322,9 @@ public sealed class CharacterLooksMod : Mod
             case "part":
                 Part(c, me, look, value);
                 break;
+            case "place":
+                Place(c, me, value);
+                break;
             case "skin":
                 Tint(c, me, value, VisualSlot.Skin);
                 break;
@@ -328,7 +360,7 @@ public sealed class CharacterLooksMod : Mod
                 c.Reply(locked ? "your look is locked: the barber's changes are undone" : "your look is unlocked");
                 break;
             default:
-                throw new CommandException("/look, /look preset <name>, /look races, /look part [slot] [name|none|default], " +
+                throw new CommandException("/look, /look preset <name>, /look races, /look part [slot] [name|none|default], /look place [place] [part|none], " +
                                            "/look skin <#rrggbb|off>, /look hair <#rrggbb|off>, " +
                                            "/look height|width|labels|colliders|step|camera <factor|off>, /look size off or /look lock");
         }
@@ -375,6 +407,37 @@ public sealed class CharacterLooksMod : Mod
         c.Reply(Appearance.Set(me, look.WithPart(slot, found.Id))
             ? $"{slot} set to {found.DisplayName}"
             : "the change was refused");
+    }
+
+    // Parts in mods' places: each place holds one part beside the game's 15 slots. Set and Clear are changes of the look,
+    // saved and sent like any other.
+    private static void Place(CommandContext c, EntityId me, string? args)
+    {
+        var pieces = (args ?? "").Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        if (pieces.Length == 0)
+        {
+            var places = BodyPlaces.All;
+            if (places.Count == 0) c.Reply("no mod makes a place");
+            var worn = BodyPlaces.Of(me);
+            foreach (var p in places)
+                c.Reply($"{p.DisplayName} ({p.Place}): {(worn.TryGetValue(p.Place, out var w) ? w.DisplayName : "empty")}");
+            return;
+        }
+        var place = BodyPlaces.Find(pieces[0]) ?? throw new CommandException(
+            $"no place named '{pieces[0]}': one of {string.Join(", ", BodyPlaces.All.Select(p => p.Place))}");
+        if (pieces.Length == 1)
+        {
+            c.Reply($"{place.DisplayName}: {string.Join(", ", place.Parts.Select(p => $"{p.DisplayName} ({p.BlockKey})"))}");
+            return;
+        }
+        var target = pieces[1].Trim();
+        if (target.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            c.Reply(BodyPlaces.Clear(me, place.Place) ? $"{place.DisplayName} is empty" : "the change was refused");
+            return;
+        }
+        var part = BodyPlaces.FindPart(target) ?? throw new CommandException($"no part named '{target}': try /look place {pieces[0]}");
+        c.Reply(BodyPlaces.Set(me, place.Place, part.Id) ? $"{place.DisplayName}: {part.DisplayName}" : "the change was refused");
     }
 
     private static void Tint(CommandContext c, EntityId me, string? value, params VisualSlot[] slots)
