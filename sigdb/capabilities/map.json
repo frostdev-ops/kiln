@@ -174,7 +174,7 @@
         {
           "symbol": "ui/MapFogLayer",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:918"
+          "at": "native/core/src/services/ui_map_canvas.cpp:1010"
         },
         {
           "symbol": "ui/MapCanvasGridGate",
