@@ -464,8 +464,8 @@ internal static class CharacterStore
 
     internal static void SetSent(CharacterKey c, long revision) => SetMeta(c, "sent", revision);
 
-    /// <summary>The revision of a leave save's copy sent to a player who had left already (0: none). It does not count in
-    /// <see cref="RevisionOf"/> until the player's copy shows it.</summary>
+    /// <summary>The revision of the last update sent to a player's game, when it carried storage (0: none, or that update did
+    /// not): the next join looks for it in their copy, and it goes on counting only if it is there.</summary>
     internal static long LeftOf(CharacterKey c) => Meta(c, "left");
 
     internal static void SetLeft(CharacterKey c, long revision)

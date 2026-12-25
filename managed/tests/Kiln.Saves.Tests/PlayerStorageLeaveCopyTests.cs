@@ -18,6 +18,8 @@ public sealed partial class PlayerStorageStoreTests
         /// <summary>The lines about a join whose offered revision this server has something to say about.</summary>
         internal List<string> Offers => Log.With("this server last sent").Select(l => l.Text).ToList();
 
+        internal int Missed => Offers.Count(l => l.Contains("its copy does not show that one"));
+
         public void Dispose() => Backend.Current = _backend;
     }
 
@@ -33,8 +35,8 @@ public sealed partial class PlayerStorageStoreTests
         StacksOf(System.Text.Json.Nodes.JsonNode.Parse(p.File!)!["current"]!["storages"]!.AsObject());
 
     /// <summary>A server A visit: a save that arrives, then <paramref name="last"/> moved into storage just before leaving,
-    /// which only the leave save's copy carries.</summary>
-    private static void VisitA(Traveller p, bool arrives, params Stack[] last)
+    /// which only the leave save's copy carries. Returns that save's number.</summary>
+    private static uint VisitA(Traveller p, bool arrives, bool closed, params Stack[] last)
     {
         p.Enter("A", server: true);
         Learn(p, "1");
@@ -43,7 +45,52 @@ public sealed partial class PlayerStorageStoreTests
         p.Save();
         p.Backpack = "a2";
         p.Put("mod:bag", [1, .. last]);
-        p.LeaveServer(arrives);
+        return p.LeaveServer(arrives, closed);
+    }
+
+    // The leave save is written before or after Kiln sees the player gone (it looks every 25 steps), its copy arrives or not, the
+    // server stops hard right after sending it or not; then they come straight back or play elsewhere for one save first, the
+    // least that counts. No update is ever acknowledged here.
+    public static TheoryData<bool, bool, bool, string> Leaves
+    {
+        get
+        {
+            var rows = new TheoryData<bool, bool, bool, string>();
+            foreach (var closed in new[] { true, false })
+                foreach (var arrives in new[] { true, false })
+                    foreach (var crash in new[] { false, true })
+                        foreach (var next in new[] { "", "home", "B" })
+                            rows.Add(closed, arrives, crash, next);
+            return rows;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Leaves))]
+    public void However_a_player_leaves_every_item_is_back_once_and_what_they_did_elsewhere_counts(bool closed, bool arrives, bool crash, string next)
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        var save = VisitA(p, arrives, closed, last: 3);
+        Assert.Equal<Stack>(arrives ? [1, 3] : [1], InFile(p));
+        if (crash) p.Restored("A", save);  // what it noted of the sending is in no save
+
+        if (next.Length != 0)
+        {
+            p.Enter(next, server: next != "home");
+            Learn(p, "2");
+            p.Backpack = "b1";
+            p.Put("mod:bag", [.. StacksOf(p.Live), 9]);  // whatever came along, and one more
+            p.Save();
+            if (next == "home") p.Leave();
+            else p.LeaveServer(arrives: false, closed);
+        }
+
+        p.Enter("A", server: true);
+        Assert.Equal(next.Length == 0 ? "1" : "2", Learned(p));
+        Assert.Equal<Stack>(next.Length == 0 ? [1, 3] : [1, 3, 9], All(p));
+        Assert.Equal<Stack>(!arrives && next.Length != 0 ? [3] : [], p.Held);  // what only this server had, with the join's notice
+        Assert.Equal(!arrives && !crash && next.Length != 0 ? 1 : 0, heard.Missed);
     }
 
     [Fact]
@@ -51,7 +98,7 @@ public sealed partial class PlayerStorageStoreTests
     {
         using var heard = new Heard();
         using var p = new Traveller();
-        VisitA(p, arrives: false, last: 3);
+        VisitA(p, arrives: false, closed: true, last: 3);
         Assert.Equal<Stack>([1], InFile(p));  // what went home is the save before
         p.Enter("home");
         p.Backpack = "h1";
@@ -62,46 +109,25 @@ public sealed partial class PlayerStorageStoreTests
         p.Leave();
         p.Enter("home");  // the hosted world's own player again
         p.Leave();
-        Assert.DoesNotContain(heard.Offers, l => l.Contains("does not show that one"));  // nothing of a hosted world's goes astray
+        Assert.Equal(0, heard.Missed);  // nothing of a hosted world's goes astray
 
         p.Enter("A", server: true);
-        Assert.Single(heard.Offers, l => l.Contains("its copy does not show that one"));
+        Assert.Equal(1, heard.Missed);
         Assert.Equal<Stack>([1, 3, 4], All(p));
         Assert.Equal<Stack>([3], p.Held);  // what only this server had is held, as the join's notice says
     }
 
     [Theory]
-    [InlineData(false)]
     [InlineData(true)]
-    public void One_update_on_another_server_counts_as_newer_whether_or_not_the_leave_copy_arrived(bool arrives)
+    [InlineData(false)]
+    public void Two_lost_leave_copies_in_a_row_still_let_one_update_elsewhere_count(bool closed)
     {
-        using var heard = new Heard();
         using var p = new Traveller();
-        VisitA(p, arrives, last: 3);
-
-        p.Enter("B", server: true);
-        Learn(p, "2");
-        p.Backpack = "b1";
-        p.Put("mod:bag", [.. StacksOf(p.Live), 9]);  // whatever came along, and one more
-        p.Save();
-        p.LeaveServer(arrives: false);  // B's leave copy is lost too: one update of B's is all their file has
-
-        p.Enter("A", server: true);
-        Assert.Equal("2", Learned(p));  // not dropped on a tie with a copy they never got
-        Assert.Equal(arrives ? 0 : 1, heard.Offers.Count(l => l.Contains("does not show that one")));
-        Assert.Equal<Stack>([1, 3, 9], All(p));
-    }
-
-    [Fact]
-    public void Two_lost_leave_copies_in_a_row_still_let_one_update_elsewhere_count()
-    {
-        using var heard = new Heard();
-        using var p = new Traveller();
-        VisitA(p, arrives: false, last: 3);
+        VisitA(p, arrives: false, closed, last: 3);
         p.Enter("A", server: true);  // back at once, and gone again before any world save
         p.Put("mod:bag", 1, 3, 5);
         p.Backpack = "a3";
-        p.LeaveServer(arrives: false);
+        p.LeaveServer(arrives: false, closed);
 
         p.Enter("B", server: true);
         Learn(p, "2");
@@ -120,7 +146,7 @@ public sealed partial class PlayerStorageStoreTests
     {
         using var heard = new Heard();
         using var p = new Traveller();
-        VisitA(p, arrives: false, last: 3);
+        VisitA(p, arrives: false, closed: true, last: 3);
         p.Enter("A", server: true);
         Assert.Contains("it did not get that one", Assert.Single(heard.Offers));
         Assert.Equal<Stack>([1, 3], All(p));
@@ -135,7 +161,7 @@ public sealed partial class PlayerStorageStoreTests
     {
         using var heard = new Heard();
         using var p = new Traveller();
-        VisitA(p, arrives: true, last: 3);
+        VisitA(p, arrives: true, closed: true, last: 3);
         Assert.Equal<Stack>([1, 3], InFile(p));
         var sent = CharacterStore.SentOf(p.Key);
         p.Enter("A", server: true);
@@ -150,7 +176,7 @@ public sealed partial class PlayerStorageStoreTests
     {
         using var heard = new Heard();
         using var p = new Traveller();
-        VisitA(p, arrives: false);  // nothing moved after the last save: the two hold the same
+        VisitA(p, arrives: false, closed: true);  // nothing moved after the last save: the two hold the same
         p.Enter("B", server: true);
         Learn(p, "2");
         p.Backpack = "b1";
@@ -161,5 +187,36 @@ public sealed partial class PlayerStorageStoreTests
         Assert.Empty(heard.Offers);
         Assert.Equal("2", Learned(p));
         Assert.Equal<Stack>([1], All(p));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40)]  // no pair of the server's is left in their copy, only its note of what the server put into it last
+    public void A_leave_copy_that_arrived_is_never_called_missing_however_long_they_play_elsewhere(int saves)
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        VisitA(p, arrives: true, closed: true, last: 3);
+        p.Enter("home");
+        p.Play(saves);
+        p.Leave();
+        p.Enter("A", server: true);
+        Assert.Contains("its copy is newer", Assert.Single(heard.Offers));
+        Assert.Equal<Stack>([999 + saves], All(p));
+    }
+
+    [Fact]
+    public void A_damaged_storage_in_their_copy_does_not_stop_the_rest_of_it()
+    {
+        using var p = new Traveller();
+        VisitA(p, arrives: true, closed: true, last: 3);
+        p.Enter("B", server: true);
+        Learn(p, "2");
+        p.Backpack = "b1";
+        p.Save();
+        p.LeaveServer(arrives: false);
+        p.File = p.File!.Replace("\"worldRev\":", "\"worldRev\":\"x\",\"was\":");
+        p.Enter("A", server: true);
+        Assert.Equal("2", Learned(p));
     }
 }

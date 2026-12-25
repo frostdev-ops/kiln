@@ -161,14 +161,25 @@ public sealed partial class PlayerStorageStoreTests
             SaveWriter.Shared.Drain("test");
         }
 
-        /// <summary>The player leaves a server: the visit closes first, then the leave save captures the storage and it goes
-        /// alone (<paramref name="arrives"/> false: it never gets there). The server saves once more without them.</summary>
-        internal void LeaveServer(bool arrives = true)
+        /// <summary>The player leaves a server, whose leave save captures the storage (<paramref name="arrives"/> false: it
+        /// never gets there). The server saves once more without them.</summary>
+        /// <param name="closed">Kiln saw them gone before that save was written: the visit closes first and the storage goes
+        /// alone. Else it is the last update of a visit that is still open.</param>
+        /// <returns>The number of the leave save.</returns>
+        internal uint LeaveServer(bool arrives = true, bool closed = true)
         {
-            Leave();
+            if (closed) Leave();
             Save(arrives);
+            if (!closed)
+            {
+                _lost = !arrives;
+                Leave();
+                _lost = false;
+            }
+            var save = _worlds[_at].Saves;
             Native.Frozen = null;
             Commit();
+            return save;
         }
 
         internal void Leave()
