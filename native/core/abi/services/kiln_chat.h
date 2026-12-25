@@ -81,6 +81,64 @@ typedef struct KilnChatLineInfo {
                              * send_tagged_by), 0 when this build's sigdb has no chat/node.tag2 */
 } KilnChatLineInfo;
 
+/* ---- hidden lines, since 1.0.0 (docs/kiln/services/chat.md "Hidden lines") ----
+ * A message between the halves of a mod, carried by the game's chat as a line of a type the game never draws. It crosses
+ * any server, with or without Kiln and with text chat off, unless a Kiln server refuses it. A message has a channel (1 to
+ * 32 bytes of printable ASCII without spaces; name it after your mod) and up to KILN_CHAT_HIDDEN_MAX_BYTES bytes. Kiln
+ * splits what one line cannot hold, paces what it sends and checks what arrives.
+ *
+ * Hidden is not secret. The server passes each line to every player, whose other programs can read it: never send
+ * passwords, keys or anything else private. Every line comes from a stranger's machine: check its bytes. */
+#define KILN_CHAT_HIDDEN_MAX_CHANNEL 32u
+#define KILN_CHAT_HIDDEN_MAX_BYTES 4096u
+
+enum { /* KilnChatHidden.from */
+    KILN_CHAT_HIDDEN_FROM_PLAYER = 0, /* another player (always so on a server) */
+    KILN_CHAT_HIDDEN_FROM_ECHO = 1,   /* this game's own message, come back through the server */
+    KILN_CHAT_HIDDEN_FROM_SERVER = 2, /* in this player's own name but not sent by this game: the server's answer */
+};
+
+enum { /* hidden_subscribe flags */
+    KILN_CHAT_HIDDEN_KEEP = 1u << 0, /* server side: players' lines on this channel are not passed on to other players */
+};
+
+enum { /* KilnChatHiddenStatus.client and .server */
+    KILN_CHAT_HIDDEN_WORKS = 0,
+    KILN_CHAT_HIDDEN_NOT_IN_GAME = 1, /* client: in no world. server: this game hosts no world */
+    KILN_CHAT_HIDDEN_REFUSED = 2,     /* the server refuses hidden lines */
+    KILN_CHAT_HIDDEN_UNSUPPORTED = 3, /* not on this game build, or not on this side (a dedicated server's client) */
+};
+
+/* One message that arrived. Valid only during the callback. */
+typedef struct KilnChatHidden {
+    uint32_t size;       /* sizeof(KilnChatHidden) */
+    uint32_t side;       /* KILN_SIDE_SERVER: a player's line reached this server; KILN_SIDE_CLIENT: this game got one */
+    uint32_t from;       /* KILN_CHAT_HIDDEN_FROM_* */
+    uint32_t connection; /* the sender's connection handle, as the server stamped the line */
+    KilnEntity entity;   /* the sender's player entity; 0 when not known */
+    uint32_t reserved;
+    uint64_t account;    /* the sender's account id hash */
+    KilnStr channel;
+    KilnStr data;        /* the message's bytes (not NUL-terminated, may hold any byte) */
+} KilnChatHidden;
+
+/* Server subscribers run on the tick thread in Pre; client subscribers on the game client's world thread, after its step. */
+typedef void(KILN_CALL* KilnChatHiddenFn)(const KilnChatHidden* line, void* user);
+
+typedef struct KilnChatHiddenStatus {
+    uint32_t size;              /* set by the caller: sizeof(KilnChatHiddenStatus) */
+    uint8_t client;             /* KILN_CHAT_HIDDEN_*: sending and receiving in this game client */
+    uint8_t server;             /* ... on the server of this process */
+    uint16_t reserved;
+    uint32_t waiting;           /* lines waiting to go out */
+    uint32_t reserved2;
+    uint64_t sent;              /* lines sent */
+    uint64_t received;          /* messages handed to subscribers */
+    uint64_t dropped;           /* lines and half messages dropped: refused, floods, broken parts */
+    char client_reason[128];    /* why the client does not work, "" when it does */
+    char server_reason[128];    /* ... the server */
+} KilnChatHiddenStatus;
+
 typedef struct KilnChatApi {
     KilnServiceHeader header; /* { sizeof(KilnChatApi), KILN_CHAT_VERSION } */
     /* Players' typed lines. Any thread; delivery on the tick thread. Since 0.2.0-dev.32.24 (bugs-1206), when the core
@@ -118,6 +176,27 @@ typedef struct KilnChatApi {
      * components on kiln:chatlines. For Kiln.Chat's own use; a plugin sends with send / send_by. Recorded as send_by.
      * Same threads and results as send. Check header.size before calling it. */
     KilnResult(KILN_CALL* send_tagged_by)(KilnOwner owner, KilnEntity to, KilnStr text, uint32_t tag2, uint32_t* delivered);
+    /* ---- hidden lines, since 1.0.0. Check header.size before calling them. ----
+     * Errors: KILN_ERR_INVALID_ARGUMENT (a bad channel, over KILN_CHAT_HIDDEN_MAX_BYTES), KILN_ERR_UNAVAILABLE (off on
+     * this build or side, in no world, or the server refuses: hidden_status says which), KILN_ERR_BUFFER_TOO_SMALL (this
+     * owner already has too many lines waiting), KILN_ERR_REVOKED (the owner is gone). */
+    /* A game client's message to everyone: the server passes it to every player, this one included. Any thread; it leaves
+     * from the client's main thread, a few lines a second. */
+    KilnResult(KILN_CALL* hidden_send)(KilnOwner owner, KilnStr channel, KilnStr data);
+    /* A server's message to one player (`to` = entity) or to every connected player (`to` = 0), in each reader's own
+     * name, so it reads as FROM_SERVER (Greeneye's mods take it as their server's answer). Any thread; it leaves from the
+     * tick thread. KILN_ERR_NOT_FOUND: `to` is not a connected player. */
+    KilnResult(KILN_CALL* hidden_send_to)(KilnOwner owner, KilnEntity to, KilnStr channel, KilnStr data);
+    /* The messages of one channel that reach one side (`side` = KILN_SIDE_CLIENT or KILN_SIDE_SERVER). `flags` =
+     * KILN_CHAT_HIDDEN_KEEP or 0. Any thread. A faulting subscriber is removed, as the line subscribers are, and a
+     * revoked owner's subscriptions and waiting lines go. */
+    KilnResult(KILN_CALL* hidden_subscribe)(KilnOwner owner, uint32_t side, uint32_t flags, KilnStr channel,
+                                            KilnChatHiddenFn fn, void* user, KilnHandle* out);
+    KilnResult(KILN_CALL* hidden_unsubscribe)(KilnHandle handle);
+    KilnResult(KILN_CALL* hidden_status)(KilnChatHiddenStatus* out);
+    /* For Kiln.Chat's own use: the server's setting (side = KILN_SIDE_SERVER: players' hidden lines are dropped, none are
+     * sent), or what the server this game joined says (side = KILN_SIDE_CLIENT: nothing is sent). */
+    KilnResult(KILN_CALL* hidden_refuse)(uint32_t side, uint32_t refused);
 } KilnChatApi;
 
 #ifdef __cplusplus
