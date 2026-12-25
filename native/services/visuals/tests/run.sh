@@ -99,6 +99,15 @@ done
     -I"$abi" -I"$here/.." "$here/bone_clip_test.cpp" -o "$out/bone-clip-asan"
 "$out/bone-clip-asan"
 
+# Bones of a mod's own (own_pose_core.h): sets, the extra pose's lifetime against a fake game, motion on top, where a
+# bone is; the lookups of other threads against the pose stage under TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/own_pose_test.cpp" -o "$out/own-pose-asan"
+"$out/own-pose-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/own_pose_test.cpp" -o "$out/own-pose-tsan"
+"$out/own-pose-tsan" --threads-only
+
 # The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"
 
