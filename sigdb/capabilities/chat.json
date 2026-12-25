@@ -14,6 +14,55 @@
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; managed parser support for one leading slash in registered names and aliases, no native/game dependency; unregistered doubled-prefix chat keeps its prior pass-through behaviour; console command files keep every // line a comment (not run there)"
     },
+    "chat.hidden": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "kiln.chat",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.chat"],
+        "literals": [
+          "native/services/chat/hidden.cpp:62 BasicPlayerInfos holds 16 records (checked against players/roster.bytes)"
+        ]
+      },
+      "hooks": [
+        { "symbol": "clientitems/UiCommandLoop", "mode": "observe", "at": "native/services/chat/hidden.cpp:438" },
+        { "symbol": "chat/ChatLogAdd", "mode": "steer", "at": "native/services/chat/chat.cpp:367" }
+      ],
+      "writes": [
+        {
+          "what": "a game client's hidden line sent: the client's text-chat-allowed byte set to 1, a chat UI command of line type 255 handed to the UI dispatcher, the byte put back",
+          "via": ["clientitems/UiCommandLoop", "clientitems/UiDispatch"],
+          "constants": [
+            "chat/cmd.send_chat",
+            "chat/cmd.tail",
+            "chat/client.allowed",
+            "chat/client.local_handle",
+            "clientitems/app.client_host",
+            "clientitems/host.client"
+          ],
+          "literals": [
+            "native/services/chat/hidden.cpp:60 the UI command is 0x410 bytes, its text at +2",
+            "native/services/chat/hidden.cpp:374 line type 255"
+          ],
+          "at": "native/services/chat/hidden.cpp:371-387"
+        },
+        {
+          "what": "a hidden line the client was sent is kept out of its chat: the ChatLogAdd detour forges success and the original is not called",
+          "via": ["chat/ChatLogAdd", "chatui/ClientReceiveAddLine"],
+          "literals": ["native/services/chat/chat.cpp:75 ChatResult{u8 code @0, u32 value @4} size 8"],
+          "at": "native/services/chat/hidden.cpp:239-251"
+        }
+      ],
+      "api": ["HiddenLines.Send", "HiddenLines.On", "HiddenLines.Status"],
+      "evidence": [
+        "native/services/chat/hidden.cpp:371-416",
+        "native/services/chat/hidden.cpp:239-251",
+        "native/services/chat/hidden.cpp:458-483"
+      ],
+      "confidence": "guess",
+      "note": "since 1.0. The path is GreeneyeDS's (Radiance, Deshrouded); not yet seen in a game through Kiln. A dedicated server has no game client: the server side of hidden lines rests on chat.receive and chat.send."
+    },
     "chat.players": {
       "kind": "sigdb-feature",
       "sides": [
@@ -95,11 +144,23 @@
             "native/services/chat/chat.cpp:75 StrView{ptr,len} 16 B and OptTime{u64 time,u8 has} 16 B passed to ChatLogAdd"
           ],
           "at": "native/services/chat/chat.cpp:397-405"
+        },
+        {
+          "what": "a player's hidden line (type 255) held back from every player: the server refuses hidden lines, or a mod keeps the channel to itself",
+          "via": [
+            "chat/ChatLogAdd"
+          ],
+          "literals": [
+            "native/services/chat/chat.cpp:75 ChatResult{u8 code @0, u32 value @4} size 8",
+            "native/services/chat/hidden.cpp:374 line type 255"
+          ],
+          "at": "native/services/chat/hidden.cpp:212-237"
         }
       ],
       "api": [
         "Chat.Received",
-        "Commands.Execute"
+        "Commands.Execute",
+        "HiddenLines.OnServer"
       ],
       "evidence": [
         "native/services/chat/chat.cpp:811-823",
@@ -169,7 +230,9 @@
       "api": [
         "Chat.Broadcast",
         "Chat.Tell",
-        "Chat.TellIfOnline"
+        "Chat.TellIfOnline",
+        "HiddenLines.SendTo",
+        "HiddenLines.Broadcast"
       ],
       "evidence": [
         "native/services/chat/chat.cpp:798-805",
