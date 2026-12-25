@@ -17,6 +17,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../services/Kiln.Quests/Kiln.Quests.csproj" />
+    <!-- the fake world and its entities (WorldFindsLiveTests) -->
+    <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- the shared fake of what Kiln's one reader asks kiln.content (FlameLimitsTests) -->
