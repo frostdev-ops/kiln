@@ -166,7 +166,7 @@ public static class GateRulesUnificationScenario
         public void SetGateFloat(uint entity, uint floatBit, Action<RulesNative.Player> _unused, Func<RulesNative.Player, RulesNative.Player> edit)
         {
             var e = External.GetValueOrDefault(entity);
-            if (e.Values.Size == 0) e.Values = new RulesNative.Player { Size = 124, BuildCost = 1f, BuildRefund = 1f, DigDamage = 1f, GlideSink = 1f, FallSpeed = 1f, DigRadius = 1f, RakeRadius = 1f, OvergrowthRadius = 1f, DecayRadius = 1f, FlightVerticalSpeed = 8f, FlightVerticalSprint = 2.5f };
+            if (e.Values.Size == 0) e.Values = new RulesNative.Player { Size = 128, BuildCost = 1f, BuildRefund = 1f, DigDamage = 1f, GlideSink = 1f, FallSpeed = 1f, DigRadius = 1f, RakeRadius = 1f, OvergrowthRadius = 1f, DecayRadius = 1f, FlightVerticalSpeed = 8f, FlightVerticalSprint = 2.5f };
             e.FloatMask |= floatBit;
             e.Values = edit(e.Values);
             External[entity] = e;

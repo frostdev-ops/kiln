@@ -6,7 +6,7 @@
 // -90..90 degrees), builds a target (input mode 0: pitch + pitchAngleSpeed x z x dt, z the stick's forward axis: W +1,
 // S -1), clamps it to 5..80 degrees nose down and moves at most the max step (pitchAngleSpeed x dt) toward it. Kiln's
 // mid hook replaces that step for a player with GLIDE_STEER (steer_step):
-//  - S raises the nose at up to the game's own max step, scaled by the stick, and never past the limit (degrees above
+//  - S raises the nose at up to the game's own max step (x the rule's pull-up factor), scaled by the stick, and never past the limit (degrees above
 //    level, at most kMaxSteerLimit: never across vertical, where the game's pitch measure folds);
 //  - a centred stick (|z| <= kSteerCentre) holds a climb: the game's levelling step toward 5 degrees is dropped while
 //    the nose is above it; the rest of the game's step stands;
@@ -52,7 +52,8 @@ constexpr bool steers_mode(uint8_t mode) { return mode == 0; }
 // The pitch step to use (rad, + = nose down) for actor_rotation's step `game_step`. pitch: the pitch measured this step;
 // max_step: the game's bound (pitchAngleSpeed x deg2rad x dt); z: ActorInput.desiredLocalMoveInput.z; mode:
 // PlayerInput.fromClient.movementStickInputMode; limit_deg: how far above level the nose may rise.
-inline float steer_step(float game_step, float pitch, float max_step, float z, uint8_t mode, float limit_deg) {
+// pull_up: x the max step while S raises the nose (0, negative or not finite: 1, the game's rate).
+inline float steer_step(float game_step, float pitch, float max_step, float z, uint8_t mode, float limit_deg, float pull_up = 1.0f) {
     if (!steers_mode(mode) || !std::isfinite(game_step) || !std::isfinite(pitch) || !std::isfinite(max_step) || !std::isfinite(z) ||
         !std::isfinite(limit_deg) || !(max_step > 0.0f))
         return game_step;
@@ -60,7 +61,8 @@ inline float steer_step(float game_step, float pitch, float max_step, float z, u
     float step = game_step;
     if (z < -kSteerCentre) {
         // S: up at the stick's share of the max step, to the limit at most
-        step = -std::min(max_step * std::min(-z, 1.0f), std::max(0.0f, pitch - top));
+        const float rate = std::isfinite(pull_up) && pull_up > 0.0f ? max_step * pull_up : max_step;
+        step = -std::min(rate * std::min(-z, 1.0f), std::max(0.0f, pitch - top));
     } else if (z <= kSteerCentre) {
         // centred: no levelling while the nose is above the game's top
         if (pitch < kGameTopPitch && game_step > 0.0f) step = 0.0f;

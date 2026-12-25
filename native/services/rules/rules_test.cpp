@@ -22,7 +22,7 @@ int main() {
     check(offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
               offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
               offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120 &&
-              sizeof(KilnRulesPlayer) == 124,
+              offsetof(KilnRulesPlayer, glide_pull_up) == 124 && sizeof(KilnRulesPlayer) == 128,
           "ABI appends the jumps in the air, their speed, the updrafts and the glide's shape after the 100-byte layout (1.0)");
     check(offsetof(KilnRulesPlayer, dig_radius) == 76 &&
               offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
@@ -299,9 +299,12 @@ int main() {
         check(kept, "an ABI input without the whole fields has no glide shape");
         older.size = 116;
         check(read_in(&older, &out) && out.glide_min_speed == 12 && out.glide_dive_thrust == 0, "116 bytes carry the lowest speed alone");
+        older.glide_pull_up = 3, older.size = 124;
+        check(read_in(&older, &out) && out.glide_pull_up == 0, "124 bytes carry no pull-up");
         older.size = sizeof older;
+        check(read_in(&older, &out) && out.glide_pull_up == 3, "128 bytes carry the pull-up");
         check(read_in(&older, &out) && out.glide_min_speed == 12 && out.glide_dive_thrust == 10 && out.glide_dive_max == 90,
-              "124 bytes carry the whole shape");
+              "the current struct carries the whole shape");
 
         KilnRulesPlayer v = kDefault;
         v.flags = KILN_RULES_GLIDE_BOOST;
@@ -334,6 +337,17 @@ int main() {
               "a player whose game can't predict the shape gets the boost without it");
         snap = st.set_managed(1, &managed, 0u, all_hooks);
         check(!(snap.flags & KILN_RULES_GLIDE_BOOST) && snap.glide_min_speed == 0, "a player without Kiln gets none of it");
+        KilnRulesPlayer steered = kDefault, quick = kDefault;
+        steered.flags = KILN_RULES_GLIDE_STEER, steered.glide_pull_up = 2;
+        quick.flags = KILN_RULES_GLIDE_STEER, quick.glide_pull_up = 3;
+        kiln_rules_store::Store st3;
+        snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(snap.glide_pull_up == 2, "layers: the managed layer's pull-up");
+        st3.set_native(10, 1, &quick, all_hooks, &before, &after);
+        check(after.glide_pull_up == 3, "layers: the largest pull-up wins");
+        snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_SHAPE, all_hooks);
+        check((snap.flags & KILN_RULES_GLIDE_STEER) && snap.glide_pull_up == 0,
+              "a player whose game can't predict it steers at the game's rate");
         KilnRulesPlayer bare = kDefault;
         bare.glide_min_speed = 9, bare.glide_dive_thrust = 9;
         kiln_rules_store::Store st2;

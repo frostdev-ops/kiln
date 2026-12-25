@@ -578,7 +578,11 @@ internal static unsafe class RulesRuntime
                 var angle = steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
                 if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0)
                     angle = Math.Max(angle, ext.Values.GlideSteerLimit);
-                steer = new GlideSteerRule { MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit) };
+                steer = new GlideSteerRule
+                {
+                    MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
+                    PullUpFactor = Math.Max(steer?.PullUpFactor ?? 1, ext.Values.GlidePullUp),
+                };
             }
             else
             {

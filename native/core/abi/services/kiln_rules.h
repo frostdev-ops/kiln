@@ -238,6 +238,9 @@ typedef struct KilnRulesPlayer {
     float glide_min_speed;
     float glide_dive_thrust;
     float glide_dive_max;
+    /* since 1.0 (size 128): with KILN_RULES_GLIDE_STEER, x the game's pitch rate while the stick raises the nose (0,
+     * negative, non-finite or an older struct = 1). Read by the same steering step on both sides */
+    float glide_pull_up;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 

@@ -39,7 +39,7 @@ namespace DocSnippets.docs_services_rules_5
     {
         public async Task Run()
         {
-#line 1059 "docs/kiln/services/rules.md"
+#line 1063 "docs/kiln/services/rules.md"
 // three jumps in the air for everyone, and a jump out of a fall leaves the character going up at 8 m/s or more
 RuleSet jumps = Rules.Apply(RuleScope.Everyone, new PlayerRules { AirJumps = 3, AirJumpSpeed = 8 });
 
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_rules_6
     {
         public async Task Run()
         {
-#line 1098 "docs/kiln/services/rules.md"
+#line 1102 "docs/kiln/services/rules.md"
 // three updrafts in every flight for everyone, each at least a second after the last
 RuleSet lifts = Rules.Apply(RuleScope.Everyone, new PlayerRules { UpdraftsPerFlight = 3 });
 
@@ -93,7 +93,7 @@ namespace DocSnippets.docs_services_rules_7
     {
         public async Task Run()
         {
-#line 1134 "docs/kiln/services/rules.md"
+#line 1138 "docs/kiln/services/rules.md"
 // this player lands on their feet after a glide, without the game's roll
 RuleSet stand = Rules.Apply(player.Entity.Id, new PlayerRules { NoLandingRoll = true });
 

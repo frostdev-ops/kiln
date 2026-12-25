@@ -121,6 +121,7 @@ internal static unsafe class RulesNative
         public float GlideMinSpeed;  // since 1.0 (size 124); the boost's shape, read with GlideBoost; 0 = none
         public float GlideDiveThrust;
         public float GlideDiveMax;
+        public float GlidePullUp;  // since 1.0 (size 128); x the steered glider's pull-up rate, 0 = the game's
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -273,6 +274,7 @@ internal static unsafe class RulesNative
         FlightVerticalSpeed = p.FlightVerticalSpeed, FlightVerticalSprint = p.FlightVerticalSprint,
         AirJumps = (uint)Math.Max(p.AirJumps, 0), AirJumpSpeed = p.AirJumpSpeed, Updrafts = (uint)Math.Max(p.Updrafts, 0),
         GlideMinSpeed = p.GlideMinSpeed, GlideDiveThrust = p.GlideDiveThrust, GlideDiveMax = p.GlideDiveMax,
+        GlidePullUp = p.GlidePullUp,
     };
 
     public static string Text(byte* p, int max)
@@ -441,7 +443,8 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float DigRadius = 1f, float RakeRadius = 1f, float OvergrowthRadius = 1f, float DecayRadius = 1f, uint Landing = 0,
     float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
     float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
-    int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f)
+    int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f,
+    float GlidePullUp = 0f)
 {
     // since 0.2.0-dev.33.23: the flight's vertical speed (m/s) and sprint factor before the rule (flight_math.h kClimb, kFast)
     public const float DefaultFlightVerticalSpeed = 8f, DefaultFlightVerticalSprint = 2.5f;
@@ -460,18 +463,20 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     {
         Flags = Flags & ~GlideFlags, GlideSink = 1f, GlideThrust = 0f, GlideMaxSpeed = 0f, GlideLift = 0f, GlideCoast = 0f,
         GlideClimb = 0f, GlideSteerLimit = 0f, GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f,
+        GlidePullUp = 0f,
     };
 
-    /// <summary>The boost's shape: a lowest speed or extra speed in a dive (which the player's game predicts). Since 1.0.</summary>
-    public bool HasGlideShape => GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f;
+    /// <summary>The glide's 1.0 values: the boost's lowest speed and dive speed, the steered glider's pull-up factor (which
+    /// the player's game predicts).</summary>
+    public bool HasGlideShape => GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f || GlidePullUp > 0f;
 
-    /// <summary>The boost without its shape: for a game that does not read it (its prediction would fly without it while
-    /// the server's character does not). Since 1.0.</summary>
-    public RulesNativePart WithoutGlideShape => this with { GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f };
+    /// <summary>Without them: for a game that does not read them (its prediction would fly without them while the server's
+    /// character does not). Since 1.0.</summary>
+    public RulesNativePart WithoutGlideShape => this with { GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f, GlidePullUp = 0f };
 
     /// <summary>Without glider steering: for a game that has not confirmed it predicts the steering hook, the glide
     /// (GlideBoost's plane path included) runs as before steering existed.</summary>
-    public RulesNativePart WithoutSteer => this with { Flags = Flags & ~RulesNative.GlideSteer, GlideSteerLimit = 0f };
+    public RulesNativePart WithoutSteer => this with { Flags = Flags & ~RulesNative.GlideSteer, GlideSteerLimit = 0f, GlidePullUp = 0f };
 
     private const uint FlightFlags = RulesNative.CharacterFlight | RulesNative.FlightBaseOnly | RulesNative.FlightKey | RulesNative.FlightOn |
                                      RulesNative.FlightPoseMask;
@@ -545,7 +550,9 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         ((Flags & RulesNative.AirJumps) != 0 ? $", jumps in the air {AirJumps}" : "") +
         (AirJumpSpeed > 0f ? $", a jump from a fall at {AirJumpSpeed} m/s" : "") +
         (HasUpdrafts ? $", updrafts per flight {Updrafts}" : "") +
-        (HasGlideShape ? $", glide at least {GlideMinSpeed} m/s, dive {GlideDiveThrust} m/s² up to {GlideDiveMax} m/s" : "") +
+        (GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f
+            ? $", glide at least {GlideMinSpeed} m/s, dive {GlideDiveThrust} m/s² up to {GlideDiveMax} m/s" : "") +
+        (GlidePullUp > 0f ? $", pull-up x{GlidePullUp}" : "") +
         (HasNoLandingRoll ? ", no landing roll" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");
 }

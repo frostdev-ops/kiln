@@ -33,7 +33,7 @@ public class GlideShapeTests
             Assert.False(part.HasGlideShape);
             Assert.Equal((0f, 0f, 0f), Shape(RulesNative.Of(part)));
         }
-        Assert.Equal(124, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(128, Marshal.SizeOf<RulesNative.Player>());
         Assert.Equal(112, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideMinSpeed)));
         Assert.Equal(116, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideDiveThrust)));
         Assert.Equal(120, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideDiveMax)));
@@ -94,9 +94,9 @@ public class GlideShapeTests
         var without = Body(Combine(Shaped()).Native);
         var with = Body(Combine(Shaped(12, 8, 40)).Native);
         // altar flags, protected teleport id, the flight speeds, the two jump fields and the updrafts keep their places
-        Assert.Equal(without.Length + 40, with.Length);
+        Assert.Equal(without.Length + 44, with.Length);
         var lifts = Body(Combine(Shaped(), new PlayerRules { UpdraftsPerFlight = 3 }).Native);
-        Assert.Equal(lifts.Length + 12, with.Length);
+        Assert.Equal(lifts.Length + 16, with.Length);
         for (var padding = 0; padding < 4; padding++)
         {
             var reader = new NetReader(with.Concat(new byte[padding]).ToArray());
@@ -167,6 +167,47 @@ public class GlideShapeTests
         {
             RulesNet.ClientHooksOf(peer, 0);
         }
+    }
+
+    private static PlayerRules Steer(double pullUp, double angle = 85) =>
+        new() { GlideSteer = new() { MaxClimbAngle = angle, PullUpFactor = pullUp } };
+
+    [Fact]
+    public void ThePullUpFactorIsOneUnlessARuleSetsItAndTheLargestWins()
+    {
+        Assert.Equal(1, new GlideSteerRule().PullUpFactor);
+        var plain = Combine(PlayerRules.Creative);
+        Assert.Equal(1, plain.GlideSteer!.PullUpFactor);
+        Assert.Equal(0f, RulesNative.Of(plain.Native).GlidePullUp);
+        Assert.False(plain.Native.HasGlideShape);
+        Assert.DoesNotContain("pulls up", plain.ToString());
+        var two = Combine(Steer(2, 30), Steer(3, 20), new PlayerRules { GlideSteer = new() });
+        Assert.Equal((85d, 3d), (two.GlideSteer!.MaxClimbAngle, two.GlideSteer.PullUpFactor));
+        Assert.Equal(3f, RulesNative.Of(two.Native).GlidePullUp);
+        Assert.Contains("pulls up x3", two.ToString());
+        Assert.Equal(0.5, Combine(Steer(0.5)).GlideSteer!.PullUpFactor);  // slower than the game's is a rule too
+        foreach (var bad in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+            Assert.Contains(Steer(bad).Problems(), p => p.StartsWith("glideSteer.pullUpFactor: "));
+        Assert.Empty(Steer(1000).Problems());
+    }
+
+    [Fact]
+    public void ThePullUpFactorTravelsAndGoesWithTheSteering()
+    {
+        var server = Combine(Steer(2.5)).Native;
+        var bytes = Body(server);
+        for (var padding = 0; padding < 4; padding++)
+        {
+            var reader = new NetReader(bytes.Concat(new byte[padding]).ToArray());
+            var client = RulesNet.PartOf(RulesNet.ReadRules(ref reader));
+            Assert.Equal(2.5f, client.GlidePullUp);
+            Assert.Equal(RulesNative.Of(server).GlidePullUp, RulesNative.Of(client).GlidePullUp);
+        }
+        Assert.Equal(0f, server.WithoutSteer.GlidePullUp);
+        Assert.Equal(0f, server.WithoutGlideShape.GlidePullUp);
+        Assert.NotEqual(0u, server.WithoutGlideShape.Flags & RulesNative.GlideSteer);  // an older Kiln steers at the game's rate
+        Assert.Equal(0f, server.WithoutPredicted.GlidePullUp);
+        Assert.Null(Combine(RulesLimits.Default with { AllowGlideSteer = false }, Steer(2.5)).GlideSteer);
     }
 
     private static byte[] Body(RulesNativePart part)

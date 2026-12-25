@@ -423,7 +423,8 @@ internal static unsafe class RulesNet
         float FallSpeed = 1f, ActiveAltarPlacementRules ActiveAltarPlacement = ActiveAltarPlacementRules.None, uint Landing = 0,
         float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
         float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
-        int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f);
+        int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f,
+        float GlidePullUp = 0f);
 
     internal static void WriteRules(RulesMsg m, NetWriter w)
     {
@@ -434,8 +435,8 @@ internal static unsafe class RulesNet
             .Single(m.FallSpeed);
         // since 0.2.0-dev.33.23 the flight's vertical speeds come last: the fields before them are written to keep their places
         // since 1.0 the jumps in the air follow them, the same way
-        // since 1.0 the boost's shape is last of all, after the updrafts
-        var shape = m.GlideMinSpeed > 0f || m.GlideDiveThrust > 0f || m.GlideDiveMax > 0f;
+        // since 1.0 the glide's lowest speed, dive speed and pull-up factor are last of all, after the updrafts
+        var shape = m.GlideMinSpeed > 0f || m.GlideDiveThrust > 0f || m.GlideDiveMax > 0f || m.GlidePullUp > 0f;
         var updrafts = shape || (m.Flags & RulesNative.Updrafts) != 0;
         var jumps = updrafts || (m.Flags & RulesNative.AirJumps) != 0 || m.AirJumpSpeed > 0f;
         var speeds = jumps || m.FlightVerticalSpeed != RulesNativePart.DefaultFlightVerticalSpeed ||
@@ -445,7 +446,7 @@ internal static unsafe class RulesNet
         if (speeds) w.Single(m.FlightVerticalSpeed).Single(m.FlightVerticalSprint);
         if (jumps) w.UInt32((uint)Math.Max(m.AirJumps, 0)).Single(m.AirJumpSpeed);
         if (updrafts) w.UInt32((uint)Math.Max(m.Updrafts, 0));
-        if (shape) w.Single(m.GlideMinSpeed).Single(m.GlideDiveThrust).Single(m.GlideDiveMax);
+        if (shape) w.Single(m.GlideMinSpeed).Single(m.GlideDiveThrust).Single(m.GlideDiveMax).Single(m.GlidePullUp);
     }
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
@@ -458,7 +459,8 @@ internal static unsafe class RulesNet
         r.Remaining >= 4 ? r.Single() : RulesNativePart.DefaultFlightVerticalSprint,
         r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0, r.Remaining >= 4 ? r.Single() : 0f,
         r.Remaining >= 4 ? (int)Math.Min(r.UInt32(), int.MaxValue) : 0,
-        r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f);
+        r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f, r.Remaining >= 4 ? r.Single() : 0f,
+        r.Remaining >= 4 ? r.Single() : 0f);
 
     private static float? ReadDistance(ref NetReader r) => r.Remaining >= 4 ? PlayerRules.CleanViewDistance(r.Single()) : null;
 
@@ -466,7 +468,7 @@ internal static unsafe class RulesNet
         p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
         p.SkillDiscount, p.PlayerCompassDistance, p.PlayerNameplateDistance, p.PlayerNearDistance, p.FallSpeed, p.ActiveAltarPlacement,
         p.Landing, p.FlightVerticalSpeed, p.FlightVerticalSprint, p.AirJumps, p.AirJumpSpeed, p.Updrafts, p.GlideMinSpeed,
-        p.GlideDiveThrust, p.GlideDiveMax);
+        p.GlideDiveThrust, p.GlideDiveMax, p.GlidePullUp);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
@@ -478,7 +480,8 @@ internal static unsafe class RulesNet
         FlightVerticalSpeed: Clean(m.FlightVerticalSpeed, RulesNativePart.DefaultFlightVerticalSpeed),
         FlightVerticalSprint: Clean(m.FlightVerticalSprint, RulesNativePart.DefaultFlightVerticalSprint),
         AirJumps: Math.Max(m.AirJumps, 0), AirJumpSpeed: Clean(m.AirJumpSpeed, 0f), Updrafts: Math.Max(m.Updrafts, 0),
-        GlideMinSpeed: Clean(m.GlideMinSpeed, 0f), GlideDiveThrust: Clean(m.GlideDiveThrust, 0f), GlideDiveMax: Clean(m.GlideDiveMax, 0f));
+        GlideMinSpeed: Clean(m.GlideMinSpeed, 0f), GlideDiveThrust: Clean(m.GlideDiveThrust, 0f), GlideDiveMax: Clean(m.GlideDiveMax, 0f),
+        GlidePullUp: Clean(m.GlidePullUp, 0f));
 
     public static bool Open => _channel is not null;
 
@@ -587,6 +590,7 @@ internal static unsafe class RulesNet
                       (part.HasGlideShape ? $", at least {part.GlideMinSpeed} m/s, dive {part.GlideDiveThrust} m/s² up to {part.GlideDiveMax} m/s" : "")
                     : "") +
                 ((part.Flags & RulesNative.GlideSteer) != 0 ? $", glider steering up to {part.GlideSteerLimit}°" : "") +
+                (part.GlidePullUp > 0f ? $", pull-up x{part.GlidePullUp}" : "") +
                 ((part.Flags & RulesNative.NoClip) != 0 ? ", NoClip" : "") +
                 ((part.Flags & RulesNative.NoGlider) != 0 ? ", no glider" : "") +
                 (part.FallSpeed != 1f ? $", fall speed x{part.FallSpeed}" : "") +

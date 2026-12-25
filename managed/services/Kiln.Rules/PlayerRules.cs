@@ -579,6 +579,8 @@ public sealed record PlayerRules
         }
         if (GlideSteer is { } st && (!double.IsFinite(st.MaxClimbAngle) || st.MaxClimbAngle < 0 || st.MaxClimbAngle > GlideSteerRule.AngleLimit))
             p.Add($"glideSteer.maxClimbAngle: {st.MaxClimbAngle} is not 0..{GlideSteerRule.AngleLimit} degrees");
+        if (GlideSteer is { } sp && !(double.IsFinite(sp.PullUpFactor) && sp.PullUpFactor > 0))
+            p.Add($"glideSteer.pullUpFactor: {sp.PullUpFactor} is not a factor (more than 0)");
         if (Water is { } w && (double.IsNaN(w.ChargesPerSecond) || w.ChargesPerSecond <= 0))
             p.Add($"water.chargesPerSecond: {w.ChargesPerSecond} must be more than 0 (Infinity keeps the containers full)");
         return p;
@@ -743,11 +745,17 @@ public sealed record GlideSteerRule
     /// own glider never goes above 5 degrees nose down.</summary>
     public double MaxClimbAngle { get; init; } = AngleLimit;
 
-    /// <summary>The default steering: <see cref="MaxClimbAngle"/> at its default.</summary>
+    /// <summary>x the game's pitch rate while S raises the nose (default 1: the game's, 85 to 70 degrees a second for T1
+    /// to T4; 2 pulls up twice as fast). Only the pull-up: turning, diving and letting go are the game's. More than 0, no
+    /// upper limit. Among rule sets the largest wins. Since 1.0.</summary>
+    public double PullUpFactor { get; init; } = 1;
+
+    /// <summary>The default steering: every value at its default.</summary>
     public static GlideSteerRule Default { get; } = new();
 
     /// <summary>The steering as text, for logs.</summary>
-    public override string ToString() => $"S raises the nose up to {MaxClimbAngle:0.#}°, centred holds, W dives";
+    public override string ToString() => $"S raises the nose up to {MaxClimbAngle:0.#}°, centred holds, W dives" +
+        (PullUpFactor != 1 ? $", pulls up x{PullUpFactor:0.##}" : "");
 }
 
 /// <summary>A player's rules after every rule set that applies was combined, and the server's limits held.</summary>
@@ -956,7 +964,8 @@ public sealed record EffectiveRules
         AirJumpSpeed: AirJumpSpeed is { } speed && speed > 0 ? Single(speed) : 0f,
         Updrafts: UpdraftsPerFlight is { } lifts ? Math.Max(lifts, 0) : 0,
         GlideMinSpeed: Single(GlideBoost?.MinSpeed ?? 0), GlideDiveThrust: Single(GlideBoost?.DiveThrust ?? 0),
-        GlideDiveMax: Single(GlideBoost?.DiveMaxSpeed ?? 0));
+        GlideDiveMax: Single(GlideBoost?.DiveMaxSpeed ?? 0),
+        GlidePullUp: GlideSteer is { } turn && turn.PullUpFactor != 1 ? Single(turn.PullUpFactor) : 0f);
 
     // A speed or factor as kiln.rules takes it: one past the float range is the largest float (no upper limit), never Infinity,
     // which kiln.rules reads as no value (a factor of 1, a boost of 0).
@@ -1312,7 +1321,10 @@ internal static class RulesMath
         {
             if (r is null) continue;
             var a = double.IsNaN(r.MaxClimbAngle) ? 0 : Math.Clamp(r.MaxClimbAngle, 0, GlideSteerRule.AngleLimit);
-            if (best is null || a > best.MaxClimbAngle) best = new GlideSteerRule { MaxClimbAngle = a };
+            var up = double.IsFinite(r.PullUpFactor) && r.PullUpFactor > 0 ? r.PullUpFactor : 1;
+            best = best is null
+                ? new GlideSteerRule { MaxClimbAngle = a, PullUpFactor = up }
+                : new GlideSteerRule { MaxClimbAngle = Math.Max(best.MaxClimbAngle, a), PullUpFactor = Math.Max(best.PullUpFactor, up) };
         }
         return best;
     }

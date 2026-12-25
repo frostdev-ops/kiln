@@ -29,3 +29,5 @@ Kiln.GlideBoostRule.DiveThrust.get -> double
 Kiln.GlideBoostRule.DiveThrust.init -> void
 Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
 Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
+Kiln.GlideSteerRule.PullUpFactor.get -> double
+Kiln.GlideSteerRule.PullUpFactor.init -> void
