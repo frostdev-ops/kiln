@@ -202,6 +202,22 @@ public sealed unsafe class TeleportCastTests
     });
 
     [Fact]
+    public void A_mod_that_unloaded_starts_no_cast() => With(() =>
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("m", "Cast mod", "1.0.0", AppContext.BaseDirectory), 777, AppContext.BaseDirectory);
+        mod.Retire();
+        var before = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var no = Teleport.Cast(P, There);
+            Assert.Equal((TeleportCastState.Canceled, TeleportCastEnd.Refused, "the calling mod has unloaded"), (no.State, no.End, no.Reason));
+            Assert.Equal((0, 0), (_casts, _watches));
+        }
+        finally { ModContext.CurrentMod = before; }
+    });
+
+    [Fact]
     public void Nothing_is_asked_where_casts_do_not_work()
     {
         With(() =>

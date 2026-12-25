@@ -35,9 +35,12 @@ namespace DocSnippets.docs_services_players_3
         public async Task Run()
         {
 #line 107 "docs/kiln/services/players.md"
-if (Players.SendRangeOf(player) is { Cut: true } range)
-    Log.Info($"{player} is only sent what is within {range.NearMetres:0} m: their game is not keeping up");
-Players.ResendWorld(player);   // server, tick thread; false when there is no such player in game
+if (Capabilities.Is("kiln.players") && Capabilities.Is("world.resend"))
+{
+    if (Players.SendRangeOf(player) is { Cut: true } range)
+        Log.Info($"{player} is only sent what is within {range.NearMetres:0} m: their game is not keeping up");
+    Players.ResendWorld(player);   // server, tick thread; false when there is no such player in game
+}
 #line default
         }
     }
@@ -50,7 +53,7 @@ namespace DocSnippets.docs_services_players_11
     {
         public async Task Run()
         {
-#line 510 "docs/kiln/services/players.md"
+#line 513 "docs/kiln/services/players.md"
 if (Client.TryGetCharacter(out var me))
     _file = $"progress-{me.Id:N}.json";   // one file per character, whatever server it plays on
 #line default
@@ -64,7 +67,7 @@ namespace DocSnippets.docs_services_players_12
     {
         public async Task Run()
         {
-#line 521 "docs/kiln/services/players.md"
+#line 524 "docs/kiln/services/players.md"
 if (Client.TryGetOtherPlayers(out var others))
     foreach (var friend in others)
         Log.Info(friend.Position is { } at ? $"{friend.DisplayName} at {at.X:0}, {at.Z:0}" : $"{friend.DisplayName} is far away");

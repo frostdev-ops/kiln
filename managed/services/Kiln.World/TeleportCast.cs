@@ -266,9 +266,9 @@ public static partial class Teleport
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static TeleportCast Cast(EntityId player, WorldPosition target, TeleportCastOptions? options = null)
     {
-        var late = ModContext.LateNow ? ModContext.LateFromMod("Teleport.Cast", Assembly.GetCallingAssembly()) : null;
-        if (late == true) return TeleportCast.NotStarted(player, target, TeleportCastEnd.Refused, TeleportCasts.Unloaded);
-        return TeleportCasts.Start(player, target, options ?? TeleportCastOptions.Default, late is not null);
+        if (!ModContext.TryCallerOrRetired("Teleport.Cast", Assembly.GetCallingAssembly(), out var mod))
+            return TeleportCast.NotStarted(player, target, TeleportCastEnd.Refused, TeleportCasts.Unloaded);
+        return TeleportCasts.Start(player, target, options ?? TeleportCastOptions.Default, mod);
     }
 
     /// <summary>The travel action <paramref name="player"/> runs now, or null. The game's own travels are known only
@@ -340,7 +340,7 @@ internal static unsafe class TeleportCasts
         }
     }
 
-    internal static TeleportCast Start(EntityId player, WorldPosition target, TeleportCastOptions o, bool retired)
+    internal static TeleportCast Start(EntityId player, WorldPosition target, TeleportCastOptions o, ModContext? mod)
     {
         TeleportCast No(string reason, TeleportCastEnd end = TeleportCastEnd.Refused) =>
             TeleportCast.NotStarted(player, target, end, reason);
@@ -350,7 +350,7 @@ internal static unsafe class TeleportCasts
         Services.RequireTickThread("Teleport.Cast");
         if (player.IsNone) return No("no player");
         var waitMs = o.WaitForGround ? Teleport.GroundWaitMs(o.GroundWait, "options") : 0;
-        if (retired) return No(Unloaded);
+        if (ModContext.LateCall("Teleport.Cast", mod)) return No(Unloaded);
         if (o.WaitForGround && !Teleport.CanWaitForGround) return No(Teleport.NoGroundWait);
         Watch();
         TravelNative.CastRequest req = new()
@@ -366,13 +366,13 @@ internal static unsafe class TeleportCasts
             WaitMs = waitMs,
         };
         ulong id = 0;
-        var rc = t->Cast(Services.CallerOwner, &req, &id);
+        // the mod's, so it goes at its unload, also from its own await
+        var rc = t->Cast(mod?.Owner is { } own && own != 0 ? own : Services.CallerOwner, &req, &id);
         if (rc != TravelNative.Ok)
             return id != 0
                 ? No("the player already travels (TeleportCastOptions.Replace takes it over)", TeleportCastEnd.Busy)
                 : No(WorldNative.Describe(rc));
         var cast = new TeleportCast(id, player, fromGame: false, TeleportCastState.Waiting, target);
-        var mod = ModContext.CurrentMod;
         lock (Gate)
         {
             FollowBackend();

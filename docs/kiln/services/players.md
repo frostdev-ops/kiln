@@ -104,9 +104,12 @@ that is only its glow, a door or an enemy that is there but not drawn. Walking a
 so their game drops the rest, and then it sends everything near them again.
 
 ```csharp
-if (Players.SendRangeOf(player) is { Cut: true } range)
-    Log.Info($"{player} is only sent what is within {range.NearMetres:0} m: their game is not keeping up");
-Players.ResendWorld(player);   // server, tick thread; false when there is no such player in game
+if (Capabilities.Is("kiln.players") && Capabilities.Is("world.resend"))
+{
+    if (Players.SendRangeOf(player) is { Cut: true } range)
+        Log.Info($"{player} is only sent what is within {range.NearMetres:0} m: their game is not keeping up");
+    Players.ResendWorld(player);   // server, tick thread; false when there is no such player in game
+}
 ```
 
 - One runs per player at a time; a call while one runs adds nothing. The old range comes back after it, also when the
