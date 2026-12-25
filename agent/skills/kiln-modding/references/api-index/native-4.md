@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.77): part 4 of 4
+# Native ABI rows (mod API 0.2.78): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -547,7 +547,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnWorldBoundedFindApi — 680 bytes
 - kiln_world.h `KilnWorldBoundedFindApi.find_bounded` @672 `0.2.58`
 ### KilnWorldTemplateReadApi — 688 bytes
-- kiln_world.h `KilnWorldTemplateReadApi.template_read` @680 `upcoming` — template_component as a guarded copy: the value's first 'capacity' bytes into 'out' (NULL with capacity 0...
+- kiln_world.h `KilnWorldTemplateReadApi.template_read` @680 `0.2.78` — template_component as a guarded copy: the value's first 'capacity' bytes into 'out' (NULL with capacity 0...
 
 ## services/kiln_world_area.h — service `kiln.world.area`
 ### KilnWorldAreaApi — 56 bytes

@@ -324,7 +324,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 ## OfferOptions — Optional settings of an offer.
 - `BuildMode { get; init; } -> bool` — Usable in build mode too (allowedAsBuildingSpark).
 - `LowPriority { get; init; } -> bool` — Other offers nearby win the prompt (the game's reduceInteractionWeight).
-- `RangeMeters { get; init; } -> byte` — How close the player must be, in metres (1..255); 0 = 32.
+- `RangeMeters { get; init; } -> byte` — How close the player must be to the entity's position, in metres (1..255); 0 = 32.
 - `Sequence { get; init; } -> uint` — The interaction sequence (`OfferSequences`); 0 = Touch.
 
 ## Offers — Interaction offers on any entity: the prompt a player accepts with E, and your handler when they do.

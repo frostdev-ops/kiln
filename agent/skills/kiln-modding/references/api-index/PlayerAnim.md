@@ -32,7 +32,7 @@
 - `Value { get; init; } -> float?` — What the graph is given here for the number asked about.
 - `Waiting { get; init; } -> bool` — This screen has the creature, but Kiln has watched its graph only since this call, or the graph has not run since...
 
-## AnimationGraphInfo `upcoming` — An animation graph as this side serves it: which one, whose, its hash, and what it can be asked to play.
+## AnimationGraphInfo `0.2.78` — An animation graph as this side serves it: which one, whose, its hash, and what it can be asked to play.
 - `AnimationGraphInfo(Guid Graph, AnimationGraphSource Source, string Mod, string Hash)`
 - `DisplayName { get; } -> string` — The graph in words, for a log line or a message; never empty.
 - `Enters(uint stateId) -> bool` — Whether the graph, as served now, enters a state on `stateId` (`PlayerAnimStates.IdOf` of the state GUID a...
@@ -41,7 +41,7 @@
 - `Mod { get; init; } -> string` — For `AnimationGraphSource.Mod`, the mod whose graph it is; for `AnimationGraphSource.Kiln`, the mod whose graph Kiln...
 - `Source { get; init; } -> AnimationGraphSource` — Whose it is.
 
-## AnimationGraphSource `upcoming` — Whose animation graph a graph resource is, as this side serves it (`AnimationGraphInfo.Source`).
+## AnimationGraphSource `0.2.78` — Whose animation graph a graph resource is, as this side serves it (`AnimationGraphInfo.Source`).
 enum: Game, Kiln, Mod
 
 ## AnimationLease `0.2.58` — A world- and spawn-qualified request owned by the mod that made it.
@@ -102,7 +102,7 @@ enum: Off, Waiting, Untouched, Merged
 - `Name { get; init; } -> string` — The pose's name, 1 to 64 characters without `/`, unique among the mod's player states.
 - `Sync { get; init; } -> bool` `0.2.77` — Takes over the place in the stride: the pose begins as far through its clip as the pose before it was through its own.
 - `Timed { get; init; } -> bool` — The server's clock says where in its clip the pose is, so every screen shows the same place.
-- `Villagers { get; init; } -> bool` `upcoming` — The pose is for the villagers too (`PlayerAnimState.Villagers`): Kiln adds it to the villagers' graph beside...
+- `Villagers { get; init; } -> bool` `0.2.78` — The pose is for the villagers too (`PlayerAnimState.Villagers`): Kiln adds it to the villagers' graph beside...
 
 ## PlayerAnimState `0.2.1` — A state a mod adds to the player's animation graph: the C# form of one entry of `assets/player-states.json`.
 - `PlayerAnimState(string Name, string Clip, string Like)`
@@ -112,7 +112,7 @@ enum: Off, Waiting, Untouched, Merged
 - `Loop { get; init; } -> bool?` — Whether the clip loops; null: the clip's own flag.
 - `Name { get; init; } -> string` — The state's name: 1 to 64 characters, no `/`, case-sensitive, unique in the mod.
 - `Speed { get; init; } -> float?` — Play speed, above 0; null: 1.
-- `Villagers { get; init; } -> bool` `upcoming` — The state is for the villagers too: Kiln adds it to the villagers' animation graph (the game's villagers on the...
+- `Villagers { get; init; } -> bool` `0.2.78` — The state is for the villagers too: Kiln adds it to the villagers' animation graph (the game's villagers on the...
 
 ## PlayerAnimStateInfo `0.2.1` — A state a mod defines, in its `assets/player-states.json` or from code.
 - `PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uint Id, PlayerAnimStateKind Kind, PlayerAnimStateStatus Status, string Like, string Machine, string Reason)`
@@ -126,16 +126,16 @@ enum: Off, Waiting, Untouched, Merged
 - `Reason { get; init; } -> string` — Why it is not live; empty when it is.
 - `Status { get; init; } -> PlayerAnimStateStatus` — Live, Refused or Unavailable.
 - `Sync { get; init; } -> bool` `0.2.77` — A pose that begins as far through its clip as the pose before it (`PlayerAnimPose.Sync`, or `"sync"` in the file).
-- `VillagerReason { get; init; } -> string` `upcoming` — Why it is not in the villagers' graph; empty when it is, or when it was not asked for.
-- `Villagers { get; init; } -> bool` `upcoming` — The mod asked for the state in the villagers' graph too (`PlayerAnimState.Villagers`, `PlayerAnimPose.Villagers`, or...
-- `VillagerStatus { get; init; } -> PlayerAnimStateStatus?` `upcoming` — What became of it in the villagers' graph, beside `PlayerAnimStateInfo.Status` for the player's; null when the mod...
+- `VillagerReason { get; init; } -> string` `0.2.78` — Why it is not in the villagers' graph; empty when it is, or when it was not asked for.
+- `Villagers { get; init; } -> bool` `0.2.78` — The mod asked for the state in the villagers' graph too (`PlayerAnimState.Villagers`, `PlayerAnimPose.Villagers`, or...
+- `VillagerStatus { get; init; } -> PlayerAnimStateStatus?` `0.2.78` — What became of it in the villagers' graph, beside `PlayerAnimStateInfo.Status` for the player's; null when the mod...
 
 ## PlayerAnimStateKind `0.2.1` — How a sequence enters a state.
 enum: State, Overlay, Pose `0.2.58`
 
 ## PlayerAnimStates `0.2.1` — Mods' states in the player's animation graph (`kiln.playeranim`).
 - `static All { get; } -> IReadOnlyList<PlayerAnimStateInfo>` — Every state mods define, by mod id, then name.
-- `static AnimationGraph(Guid graph) -> AnimationGraphInfo?` `upcoming` — The animation graph resource `graph` as this side serves it: whose it is, its hash, and whether it enters a state.
+- `static AnimationGraph(Guid graph) -> AnimationGraphInfo?` `0.2.78` — The animation graph resource `graph` as this side serves it: whose it is, its hash, and whether it enters a state.
 - `static Available { get; } -> bool` — True when the native service `kiln.playeranim` is here.
 - `static Define(PlayerAnimState state) -> PlayerAnimDefineResult` — Defines a player state in the calling mod's own `OnBoot`, for this start's boot merge.
 - `static DefinePlayerPose(BootContext boot, PlayerAnimPose pose) -> PlayerAnimDefineResult` `0.2.74` — Declares a pose of a player in the calling mod's OnBoot, as `PlayerAnimStates.DefinePose` does, with everything a...
@@ -150,9 +150,9 @@ enum: State, Overlay, Pose `0.2.58`
 - `static RequestPose(EntityId player, string name, int priority = 0) -> AnimationRequest` `0.2.58` — Requests a pose from this mod's live player graph.
 - `static RequestPoseFrom(EntityId player, string name, AnimationStart start, int priority = 0) -> AnimationRequest` `0.2.74` — Requests a pose as `PlayerAnimStates.RequestPose` does, beginning at a moment of the server's clock: some seconds in...
 - `static SetPoseInput(AnimationLease lease, string input, float value) -> bool` `0.2.74` — Sets an input of a requested pose's blend (`PlayerAnimBlend.Input`), drawn on every client from the next server step on.
-- `static VillagerEnters(uint stateId) -> bool` `upcoming` — Whether Kiln's merged villager graph enters a state on `stateId` (`PlayerAnimStates.IdOf` of the state GUID a...
-- `static VillagerGraph { get; } -> PlayerAnimGraphState` `upcoming` — What Kiln did to the villagers' graph (the one the game's villagers on the player's skeleton use) on this side...
-- `static VillagerGraphHash { get; } -> string` `upcoming` — Which villager graph Kiln serves on this side (as `PlayerAnimStates.GraphHash`): all zero when it is not Kiln's merge.
+- `static VillagerEnters(uint stateId) -> bool` `0.2.78` — Whether Kiln's merged villager graph enters a state on `stateId` (`PlayerAnimStates.IdOf` of the state GUID a...
+- `static VillagerGraph { get; } -> PlayerAnimGraphState` `0.2.78` — What Kiln did to the villagers' graph (the one the game's villagers on the player's skeleton use) on this side...
+- `static VillagerGraphHash { get; } -> string` `0.2.78` — Which villager graph Kiln serves on this side (as `PlayerAnimStates.GraphHash`): all zero when it is not Kiln's merge.
 
 ## PlayerAnimStateStatus `0.2.1` — Where a mod's state stands.
 enum: Live, Refused, Pending, Unavailable

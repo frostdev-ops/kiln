@@ -1626,8 +1626,8 @@
       "evidence": [
         "sigdb/symbols/server.d/entity-lifetime.json:1",
         "native/services/world/lifetime.cpp:120-139",
-        "native/services/world/lifetime.cpp:195-236",
-        "native/services/world/lifetime.cpp:243-250",
+        "native/services/world/lifetime.cpp:195-240",
+        "native/services/world/lifetime.cpp:247-254",
         "native/services/world/lifetime_ledger.h:1",
         "native/services/world/tests/entity_lifetime_sigdb_test.py:1",
         "docs/re/entity-lifetime.md:1"
@@ -1657,7 +1657,7 @@
       "evidence": [
         "native/services/world/kiln_world_lifetime_internal.h:1",
         "native/services/world/lifetime.cpp:149-176",
-        "native/services/world/lifetime.cpp:238-241"
+        "native/services/world/lifetime.cpp:242-245"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
