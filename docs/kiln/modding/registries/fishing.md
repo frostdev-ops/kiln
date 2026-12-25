@@ -91,23 +91,36 @@ Fishing rod and bait item tuning lives on the [items](items.md) registry (`fishi
 ## Edit it from C#
 
 ```csharp
-registry.Alter(stage =>
-{
-    foreach (var catchEntry in stage.Fishing.Select(has: ["fish"]))
-    {
-        catchEntry.CatchCountFactor = 3.0;          // 3 fish per catch, not for boots and treasure
-        catchEntry.Wait.Min = catchEntry.Wait.Min * 0.5;
-        catchEntry.Wait.Max = catchEntry.Wait.Max * 0.5;
-        catchEntry.BiteAttempts.Max = 2;
-    }
+using Kiln.Registry;
 
-    foreach (var spot in stage.Fishing.Select(has: ["spot"]))
-        spot.SpotRadius = 8.0;
-});
+[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+public sealed class EasierFishing : Mod
+{
+    public override void OnRegistry(RegistryContext context)
+    {
+        if (!Kiln.Registry.Registries.Available) return;      // kiln.registry: the host's registry transport
+        var registry = Kiln.Registry.Registries.For(context);
+        registry.Alter(stage =>
+        {
+            foreach (var entry in stage.Fishing.Select())
+            {
+                if (entry.IsFish)                             // the 16 fish; boots and treasure stay as they are
+                {
+                    entry.CatchCountFactor = 3;               // three fish per catch
+                    entry.Wait.Min = entry.Wait.Min / 2;      // a bite comes sooner
+                    entry.Wait.Max = entry.Wait.Max / 2;
+                    entry.BiteAttempts.Max = 2;
+                }
+                if (entry.Kind == FishingEntryKind.Spot)
+                    entry.SpotRadius = 8;
+            }
+        });
+    }
+}
 ```
 
-For per-player rules or a cancelable catch callback, use [`Fishing`](../../services/fishing.md) (`Fishing.SetCatchFactor`
-and `FishCaughtEvent`).
+For rules per player, or to change one catch as it happens, use [`Fishing`](../../services/fishing.md)
+(`Fishing.SetCatchRule` and `FishCaughtEvent`).
 
 ## Views
 
