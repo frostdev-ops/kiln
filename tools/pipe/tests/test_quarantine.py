@@ -51,7 +51,7 @@ class Rows(SmallBuild):
         graph = types.SimpleNamespace(tables=tables, steps={"odd/a": 1, "made": 1, "done": 1}, absent={"away": "release"})
 
         def of(step):
-            tree = types.SimpleNamespace(files={quarantine.FILE: 1}, read=lambda p: text({"step": step}).encode())
+            tree = types.SimpleNamespace(files={quarantine.FILE: 1}, read=lambda p: text({"step": step}).encode(), git=lambda *_: "", commit="HEAD")
             return quarantine.of(tree, graph)
         self.assertEqual("odd/a", of("odd/a")[0].step)
         self.assertEqual("away/x", of("away/x")[0].step)   # its input folder was not given: nobody can tell
@@ -95,6 +95,25 @@ class Rows(SmallBuild):
         self.assertEqual([], quarantine.notes(rows, {"odd/b"}, DAY))
 
 
+    def test_a_new_date_brings_no_new_days(self):
+        def row(since, until, **more):
+            return quarantine.Row(**{**ROW, "since": DAY + datetime.timedelta(since), "until": DAY + datetime.timedelta(until), **more})
+
+        def last(old, new):
+            (r,) = quarantine.whole_time([new], old)
+            return (r.until - DAY).days, (r.first - DAY).days if r.first else None
+        self.assertEqual((14, None), last([], row(0, 14)))
+        self.assertEqual((14, None), last([row(0, 14), row(0, 5)], row(0, 14)))
+        for old, new in (([row(0, 5)], row(4, 14)), ([row(0, 14)], row(14, 28)), ([row(0, 14)], row(20, 30)), ([row(0, 14), row(14, 28)], row(28, 42)),
+                         ([row(28, 40), row(0, 14), row(14, 28)], row(41, 50)), ([row(0, 14)], row(15, 29, test="T.one")), ([row(0, 14, test="T.one")], row(15, 29)),
+                         ([row(0, 14, step="odd/a", owner="somebody", reason="for quite another reason")], row(10, 24))):
+            with self.subTest(new.what, since=new.since):
+                self.assertEqual((14, 0), last(old, new))
+        self.assertEqual((10, 0), last([row(0, 14)], row(3, 10)), "a row may end sooner")
+        for old, new in ((row(0, 14), row(29, 43)), (row(0, 14, step="odd/b"), row(14, 28)), (row(0, 14, test="T.one"), row(14, 28, test="T.two"))):
+            self.assertEqual(((new.until - DAY).days, None), last([old], new), new)
+
+
 class InARun(SmallBuild):
     def setUp(self):
         super().setUp()
@@ -136,6 +155,20 @@ class InARun(SmallBuild):
         self.assertIn("its quarantine ended on", found[0])
         self.rows({})
         self.assertEqual([], [t for p, t in complete.findings(self.repo)[0] if p == quarantine.FILE])
+
+    def test_the_same_row_with_new_dates(self):
+        def commit(days):
+            self.rows({"until": self.today + datetime.timedelta(days + 14)}, since=days)
+            self.commit(f"in quarantine from {days}")
+        commit(-20)
+        self.write(quarantine.FILE, text())
+        self.commit("out of it")
+        commit(-8)
+        r = self.pipe("check", "odd/a", want=1)
+        self.assertIn(f"not in quarantine any more since {self.today - datetime.timedelta(6)} (it was in quarantine from {self.today - datetime.timedelta(20)} on, "
+                      "and 14 days is all there is", r.stdout)
+        self.rows({}, since=0)     # not committed yet
+        self.pipe("check", "odd/a", want=1)
 
     def test_a_row_that_is_wrong_switches_nothing_off(self):
         for row, why in (({"step": "odd/c"}, "'odd/c' is no step"), ({"reason": "flaky"}, "needs a reason")):
