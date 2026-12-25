@@ -528,6 +528,24 @@ pub fn own_diff(profile: &crate::profile::Profile, ix: &pack::PackIndex) -> Vec<
     out
 }
 
+/// A mod and its settings part differing in the same way are one line, the mod's, as they are one row of the Mods list
+/// (the Library's companion links, [crate::companions::link]). A part that differs alone, or differs otherwise, keeps its
+/// line: what it says is not in the other one.
+fn one_line_a_pair(dirs: &DataDirs, mut differs: Vec<OwnModDiff>) -> Vec<OwnModDiff> {
+    if differs.len() < 2 {
+        return differs;
+    }
+    let Ok(library) = crate::library::list(dirs, None) else { return differs };
+    let shape = |d: &OwnModDiff| (d.profile.is_some(), d.pack.is_some());
+    for e in &library {
+        // the gameplay side of a pair: the link of a version that declares no target of its own
+        let Some(part) = e.versions.iter().filter(|v| v.settings_for.is_none()).find_map(|v| v.companion.as_ref()) else { continue };
+        let Some(game) = differs.iter().find(|d| d.kind == e.kind && d.id == e.id).map(shape) else { continue };
+        differs.retain(|d| !(d.kind == part.kind && d.id == part.id && shape(d) == game));
+    }
+    differs
+}
+
 /// The Studio source a version of a pack was made from on this PC, with its profile (None: the player did not make it
 /// here, or its profile is gone). A Crucible pack (`crucible_pack`: the pack Crucible answered with) is matched by the
 /// Crucible pack the source published to, never by the index id alone (another creator may use the same one). A pack
@@ -545,7 +563,7 @@ pub fn own_of(dirs: &DataDirs, crucible_pack: Option<&str>, ix: &pack::PackIndex
             continue;
         }
         let Ok(p) = crate::profile::get(dirs, &s.profile) else { continue };
-        return Ok(Some(OwnPack { studio: s.id, differs: own_diff(&p, ix), profile: p.id, profile_name: p.name }));
+        return Ok(Some(OwnPack { studio: s.id, differs: one_line_a_pair(dirs, own_diff(&p, ix)), profile: p.id, profile_name: p.name }));
     }
     Ok(None)
 }

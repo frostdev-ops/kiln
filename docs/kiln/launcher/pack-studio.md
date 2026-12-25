@@ -48,7 +48,8 @@ own choices and **Remove settings only**; a row without it says **Kiln settings 
 from my Library lists the pair once and one tick adds both (not a package the profile opted out of). The pack's mod
 counts and a share's count a pair as one mod. The Credits tab has one row for a pair and writes it to both, unless the
 two are credited differently. A half (the other missing, or the settings package on with its mod off) keeps its own
-row, with the Mods list's warning.
+row, with the Mods list's warning. The "You made this pack" dialog's list of differences has one line for a pair whose
+two parts differ the same way.
 
 **The game-data catalog.** The pickers, the fields and the lint read the client catalog
 (docs/kiln/modding/catalogs.md); players never run `kiln catalog` for it. Opening Pack Studio asks for it

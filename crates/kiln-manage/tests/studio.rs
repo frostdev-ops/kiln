@@ -702,6 +702,18 @@ fn a_mod_and_its_settings_part_stay_a_pair_in_a_pack_made_and_installed_again() 
     packed.sort_unstable();
     assert_eq!(packed, ["alpha", "alpha-controls"]);
 
+    // "You made this pack": the two parts differing alike are one line, the mod's; one part alone keeps its line
+    let own = |mods: Vec<ProfileMod>| {
+        let mut now = profile::get(&dirs, &p.id).unwrap();
+        now.mods.kiln = mods;
+        profile::save(&dirs, &now).unwrap();
+        let differs = studio::own_of(&dirs, None, &built.index).unwrap().expect("the creator's own pack").differs;
+        differs.into_iter().map(|d| (d.id, d.profile.is_some(), d.pack.is_some())).collect::<Vec<_>>()
+    };
+    assert_eq!(own(vec![]), [("alpha".to_string(), false, true)]);
+    assert_eq!(own(vec![pm(&refs, "alpha", true)]), [("alpha-controls".to_string(), false, true)]);
+    assert!(own(vec![pm(&refs, "alpha", true), pm(&refs, "alpha-controls", true)]).is_empty());
+
     let friend = DataDirs::at(t.0.join("friend"));
     let req = pack::InstallRequest { source: ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
         consent: true, allow_http: false, name: None, optional: Default::default(), activate: None };
