@@ -93,7 +93,8 @@ public static unsafe partial class CreatureControl
     public static FlightState StartFlight(ControlLeaseSnapshot authority, FlightProfile profile)
         => StartFlightCore(authority, profile, null);
 
-    /// <summary>Starts scripted hover with the body's spawned run speed and the declared acceleration multiplier.</summary>
+    /// <summary>Starts scripted hover with the creature's own run speed (its template's, whatever a top speed or speed factor
+    /// made of the body's) and the declared acceleration multiplier.</summary>
     /// <remarks>Limits are sampled at each start from the ground. The multiplier scales the template acceleration. The horizontal speed and acceleration are capped
     /// at 60. Vertical speed is capped at 4 m/s and the clearance ceiling is 24 m. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>

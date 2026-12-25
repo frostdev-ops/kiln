@@ -610,8 +610,10 @@ seen it in a running game yet.
 ### Movement profiles
 
 `StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the
-[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's spawned
-run speed and native flight acceleration. They sample the registry when a new flight transition starts.
+[declared registry](../modding/registries/declared.md) `kiln:movementProfiles`. Both use a compatible creature's own run
+speed and native flight acceleration. They sample the registry when a new flight transition starts. Since 1.0 the run
+speed is the creature's template's: a slowed or hurried body, by a `TopSpeed`, a `SpeedFactor` or a mod's own write,
+takes off with the same limits as any other of its kind.
 
 ```json
 {

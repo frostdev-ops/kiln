@@ -166,6 +166,7 @@ struct FakeEntity {
     FlightVector collider_normal{};
     float max_acceleration = 12.0f;
     float run_speed = 9.0f;
+    float template_run = -1;  // the template's Movement run speed; below 0: its template has no Movement
     uint64_t actor_flags = kReadyBit | kFlyingBit;
     bool action_active = false;
     bool touchdown_sequence = false;  // Flying.stopFlyingSequence is set
@@ -428,7 +429,8 @@ struct Harness {
     uint32_t broker_program_id = 10;
 
     KilnApi api{};
-    KilnWorldApi world_api{};
+    KilnWorldTemplateReadApi world_table{};
+    KilnWorldApi& world_api = world_table.base.base;
     KilnQueriesApi queries_api{};
     KilnRegistryDeclaredApi profiles_api{};
     KilnCapsApi caps_api{};
@@ -563,12 +565,27 @@ struct Harness {
         };
         switch (h) {
             case 3: return ent.has_flying ? ret(ent.flying_bytes.data(), static_cast<uint32_t>(ent.flying_bytes.size())) : nullptr;
+            case 5: {
+                if (!(ent.template_run >= 0)) return nullptr;
+                static std::array<uint8_t, 80> own;
+                own.fill(0);
+                std::memcpy(own.data() + 8 + 4 * sizeof(float), &ent.template_run, sizeof ent.template_run);
+                return ret(own.data(), static_cast<uint32_t>(own.size()));
+            }
             case 6:
                 return ent.has_collider_config
                            ? ret(ent.collider_config_bytes.data(), static_cast<uint32_t>(ent.collider_config_bytes.size()))
                            : nullptr;
             default: return nullptr;
         }
+    }
+    static KilnResult KILN_CALL world_template_read(KilnEntity e, uint32_t h, void* out, uint32_t capacity, uint32_t* size) {
+        uint32_t whole = 0;
+        const void* value = world_template_component(e, h, &whole);
+        if (size) *size = value ? whole : 0;
+        if (!value) return KILN_ERR_NOT_FOUND;
+        if (capacity) std::memcpy(out, value, std::min(capacity, whole));
+        return KILN_OK;
     }
     static KilnResult KILN_CALL world_position(KilnEntity e, KilnVec3* out) {
         auto it = g_h->entities.find(e);
@@ -875,10 +892,11 @@ struct Harness {
         api.constant = &api_constant;
         api.world = &api_world;
 
-        world_api.header = {sizeof world_api, KILN_WORLD_VERSION};
+        world_api.header = {sizeof world_table, KILN_WORLD_VERSION};
         world_api.component_hash = &world_hash;
         world_api.component = &world_component;
         world_api.template_component = &world_template_component;
+        world_table.template_read = &world_template_read;
         world_api.position = &world_position;
         world_api.exists = [](KilnEntity e) {
             const auto it = g_h->entities.find(e);
@@ -1553,6 +1571,32 @@ void test_hover_momentum_and_profiles() {
 }
 
 // Without a ceiling the modes don't ask for the ground: nothing is known below, high over it or in a step without a ray.
+void test_take_off_takes_the_creatures_own_speed() {
+    // A take-off without a profile flies as fast as the creature runs by its template: not as a top speed, a speed factor
+    // or a mod's own write left the living body. Without a template value, or a core that can't read one, the body's.
+    struct Case {
+        float body, own;
+        bool old_world;
+        float expected;
+    };
+    for (const Case c : {Case{3, 9, false, 9}, Case{40, 9, false, 9}, Case{3, -1, false, 3}, Case{3, 0, false, 3},
+                         Case{3, 9, true, 3}}) {
+        Harness h;
+        if (c.old_world) h.world_api.header.size = offsetof(KilnWorldTemplateReadApi, template_read);
+        CHECK(h.register_flight());
+        auto& body = h.add_entity(3700);
+        body.position = {0, 20, 0};
+        body.run_speed = c.body;
+        body.template_run = c.own;
+        const auto a = h.authority_of(h.grant_lease(3700));
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, nullptr, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.read(a).profile.horizontal_mps == c.expected);
+    }
+}
+
 void test_open_ceiling_needs_no_ground() {
     for (const bool momentum : {false, true}) {
         for (const float ceiling : {14.0f, INFINITY}) {
@@ -6622,6 +6666,7 @@ int main() {
     test_registration_and_gamefunctions_current_entity_id();
     test_grounded_takeoff_collider_gate_and_retry();
     test_hover_momentum_and_profiles();
+    test_take_off_takes_the_creatures_own_speed();
     test_open_ceiling_needs_no_ground();
     test_controlled_landing_and_post_landing_handoff();
     test_authority_driver_loss_and_ridden_gate();

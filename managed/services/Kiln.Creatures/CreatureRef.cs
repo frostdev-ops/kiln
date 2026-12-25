@@ -478,8 +478,8 @@ public readonly unsafe partial struct CreatureRef
     /// <para>It is the calling mod's: null takes it back, and it ends when the mod unloads, when the creature dies or goes, and
     /// on <see cref="Reset"/>. With two mods the newest counts, then the one before. The read is the one that counts, whoever
     /// set it. Since 1.0.</para>
-    /// <para>A speed beyond 30 m/s is used, with one warning. A flight ordered without a speed of its own takes the creature's
-    /// run speed, so a top speed below that slows it too. Not yet seen in the game: how a jump looks at speed.</para></summary>
+    /// <para>A speed beyond 30 m/s is used, with one warning. The server's flight is left as it is: a take-off without limits
+    /// of its own flies at the creature's own run speed. Not yet seen in the game: how a jump looks at speed.</para></summary>
     /// <exception cref="ArgumentOutOfRangeException">Below 0, or no number.</exception>
     /// <exception cref="NotSupportedException">The entity has no speeds of its own (a prop, a part). A
     /// <see cref="KilnUnavailableException"/>: the native kiln.creatures is older than 1.0. Nothing is changed then.</exception>

@@ -402,6 +402,19 @@ bool body_defaults(KilnOwner owner, KilnEntity entity, const void* flying, float
     constexpr uint32_t move_run = 8 + 4 * sizeof(float);
     float run = 0, acceleration = 0;
     std::memcpy(&run, movement + move_run, sizeof run);
+    // The creature's own speed is its template's. The living body's holds what speed factors, top speeds and mods' own
+    // writes made of it, and a slowed or hurried creature flies no differently.
+    if (world->header.size >= sizeof(KilnWorldTemplateReadApi)) {
+        const auto* templates = reinterpret_cast<const KilnWorldTemplateReadApi*>(world);
+        uint8_t own[80]{};
+        uint32_t own_size = 0;
+        float own_run = 0;
+        if (templates->template_read && templates->template_read(entity, movement_hash, own, sizeof own, &own_size) == KILN_OK &&
+            own_size == sizeof own) {
+            std::memcpy(&own_run, own + move_run, sizeof own_run);
+            if (std::isfinite(own_run) && own_run >= 0.5f) run = own_run;
+        }
+    }
     std::memcpy(&acceleration, flying, sizeof acceleration);
     if (!std::isfinite(run) || run < 0.5f || !std::isfinite(acceleration) || acceleration < 0.5f) return false;
     const float raw_accel = acceleration * multiplier;

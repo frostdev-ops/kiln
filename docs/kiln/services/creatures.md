@@ -183,8 +183,8 @@ rest stay its own where they are below. It can be above the creature's own sprin
 - **With `SpeedFactor`:** the factor multiplies the result, yours or another mod's, so a slow still slows.
 - **With `CreatureAttackSpeed`:** nothing. That changes how fast attacks play, not these speeds.
 - **With `RideSeats` and ground orders:** a walk, run or sprint there is the creature's own, so it follows.
-- **With the server's flight:** a velocity order has its own speed. A flight ordered without one takes the creature's run
-  speed as it starts, so a top speed below the run speed slows that too.
+- **With the server's flight:** nothing. A velocity order has its own speed, and a take-off without limits of its own
+  flies at the creature's own run speed (its template's), not at your top speed.
 - A game effect that rewrites these speeds itself was not looked into: it would write over yours until you set it again.
 - Above 30 m/s is used, with one warning. Server only; players need nothing new.
 
