@@ -1,0 +1,149 @@
+# pipe: the engine of Kiln's build and checks
+
+`pipe` runs a graph of steps on the machine it is started on. A step has declared inputs, a command, outputs and needs.
+Python 3.12, standard library only, Linux, git. No service, no database. This page is the contract that every script,
+catalogue file and later part of the pipeline builds on. Tests hold it: `python3 -m unittest discover -s tools/pipe/tests`.
+
+```
+pipe plan   TARGET              what would run and why, forecast, everything missing; builds and changes nothing
+pipe run    TARGET [--here] [--fresh] [--keep-going] [--only STEP]     the same command again resumes
+pipe status [RUN] [--json]      the answer in the first line; red steps, what runs, what waits
+pipe why    STEP [RUN]          key, inputs, and which input changed since the last result
+pipe log    STEP [RUN]
+pipe accept STEP --reason "…"   a person decides an UNSURE step of the last run
+```
+A TARGET is a `[target.x]`, a step, or an entry with `discover` (all its steps). For `plan` and `run`: `--input NAME=DIR` gives a folder outside
+the repository, `--cores N` and `--ram-gb N` limit the engine, `--has TAG` says what this machine offers. `check`, `lab`,
+`get`, `go`, `undo` and `prove` answer "not built yet" (exit 4).
+
+Folders: store `~/kiln-store` (`PIPE_STORE`), runs `~/kiln-runs` (`PIPE_RUNS`). Machine name and class in results:
+`PIPE_MACHINE` (else the host name), `PIPE_CLASS` (else cores and memory, `16c64g`).
+
+## Formats
+
+Every file carries its format number: `schema = 1` in TOML, `"schema": 1` in JSON, one line `1` in the store's `format`.
+A file with another number is refused, never guessed. The numbers are in `formats.py`.
+
+### A step: `pipeline/steps.toml` (`[step.NAME]`) and `pipeline/checks/*.toml` (`[check.NAME]`)
+
+Both tables take the same fields. An unknown field, table or option ends the command (exit 4).
+
+| Field | Meaning | If left out |
+|---|---|---|
+| `run` | script in the repository (executable file) and its arguments; `{name} {path} {dir} {shard}` with `discover` | must be there |
+| `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line | must be there |
+| `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
+| `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME | `[]` |
+| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
+| `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
+| `discover` | patterns; one step `ENTRY/NAME` per file found. The file counts as read | |
+| `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
+| `reads` | more patterns, or the name of a file beside the hit that holds `schema = 1` and `reads = […]` | |
+| `split` | `project` `class` `file` `spec` `none`. Kept and shown; `{shard}` is `all` until splitting is built | `none` |
+| `needs` | what the machine must offer: a program on PATH or a tag given with `--has`. `pc` only for `effect` | `[]` |
+| `env` | names of environment values it may see; they are in the key | `[]` |
+| `stamp` | `true`: it sees version, commit and date. Only steps that `[settings] stamped` names | `false` |
+| `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
+| `verify` | reads the outside world back; every `effect` has one | |
+| `cache` | names of object caches, mounted writable; not in the key | `[]` |
+| `cores` | the most it can use: a hint | 1 |
+| `ram_gb` | hard limit | 2 |
+| `limit_s` | hard limit | 600; build, pack, fetch 3600 |
+| `est_s` | until results are known | 10 |
+| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
+
+Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
+`plan` fail) and `stamped = [patterns of step names]`; `[unused]` with `"pattern" = "why no step needs it"`;
+`[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]`.
+
+### What a step sees
+
+It starts in `$PIPE_SRC` with a clean environment: `PATH`, `LANG=C.UTF-8`, `TZ=UTC`, an empty `HOME` and `TMPDIR`, the names in
+`env`, and:
+
+| | |
+|---|---|
+| `PIPE_SRC` | exactly its declared files (sealed: `/k/src`), read only |
+| `PIPE_DEP` | `$PIPE_DEP/<step>/…`, the outputs of each dependency (`/k/dep`), read only |
+| `PIPE_IN` | `$PIPE_IN/<NAME>/…`, its declared files of an input folder (`/k/in`), read only |
+| `PIPE_OUT` | empty, for its outputs (`/k/out`) |
+| `PIPE_CACHE` | `$PIPE_CACHE/<name>/` (`/k/cache`) |
+| `PIPE_REPORT` | a file it may write, see below |
+| `PIPE_CORES` `PIPE_RAM_GB` | its share. `CMAKE_BUILD_PARALLEL_LEVEL` and `CARGO_BUILD_JOBS` are set from it |
+| `PIPE_STEP` | its name; with `stamp`: `PIPE_VERSION`, `PIPE_COMMIT`, `PIPE_DATE` (seconds since 1970) |
+
+Exit 0 is PASS, everything else FAIL. A step that knows better writes `$PIPE_REPORT`, a JSON object with any of `verdict`,
+`message`, `tests`, `findings`, `facts`, `controls`, `parts`, `health`, `evidence`. A report can make an exit 0 worse and can turn a
+nonzero exit into `UNSURE`, `INFRA` or `BROKEN`, never into `PASS`. Nothing is ever read out of a log.
+When a step ends, everything it started is ended too.
+
+### The key
+
+SHA-256 of this canonical JSON (sorted keys, no spaces, UTF-8), which is itself kept in the store under that hash:
+```json
+{"schema":1,"step":"…","run":["…"],"script":["pipeline/run/x.sh","100755","<git blob id>"],"out":["…"],
+ "src":[["path","mode","<git blob id>"]],"inputs":{"release":[["path","mode","<sha256>"]]},"deps":{"native":"<output digest>"},
+ "image":"<digest>","env":{"NAME":"value or null"},"sha256":null,"stamp":null}
+```
+A dependency counts with the digest of its **output**. `cores`, `ram_gb`, `limit_s`, `cache`, `why` and the like are not in it.
+A step that runs outside the image has `image = "unsealed"`; a build or pack step also names its machine there, so its
+result is never taken on another one. A dirty tree counts with its new files; `.gitignore` holds.
+
+### A result: `rec/<step>/<key>.json` in the store
+```json
+{"schema":1,"step":"…","key":"…","verdict":"FAIL","exit":1,"commit":"…","tree":"…","dirty":false,"machine":"…","class":"…",
+ "image":"…","seal":"docker","began":"2026-12-25T01:35:49Z","wall_s":41.2,"cpu_s":55.0,"peak_mb":1820,
+ "outputs":[{"path":"…","mode":"644","sha256":"…","size":88211}],"digest":"…",
+ "tests":{"run":412,"skipped":3,"why":{"no client exe":3}},"findings":[{"test":"…","file":"…","line":88,"message":"…"}],
+ "log":"sha256:…","again":"pipe run …","reused_from":null,"tries":[]}
+```
+`exit` is null when the step never started or did not end by itself. `seal` is `docker` or `none`. `tests` may be null. A finding always has `message`.
+`tries` holds the earlier tries of the same run: `{verdict, exit, began, wall_s, peak_mb, ram_gb, view, message, log}`.
+`digest` is the SHA-256 of the outputs' `[path, mode, sha256]` lines as canonical JSON. Labs add `facts controls parts health evidence`.
+
+| Verdict | Exit | Meaning | |
+|---|---|---|---|
+| `PASS` | 0 | it ran and held | |
+| `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone |
+| `UNSURE` | 2 | no answer: not set up, or red and then green | `pipe accept` |
+| `INFRA` | 3 | machine, disk, memory limit, network | again by itself, at most twice; after a memory limit with 1.5 times the memory |
+| `BROKEN` | 4 | the step itself is wrong: bad file, unknown option, an undeclared input, an output that is not declared | no second try |
+| `STOPPED` | 5 | somebody stopped it | not a result |
+
+The command ends with the exit of the worst step, in this order: STOPPED, FAIL, BROKEN, INFRA, UNSURE, PASS.
+The second run of a red step sees the whole repository. Green there and red again with its declared files means that an
+input is missing in `src`: `BROKEN`. Green both times: `UNSURE`. Red again: `FAIL`.
+A red step whose name begins with `gate-` stops the run, unless `--keep-going`.
+
+### The store and a run
+```
+store/  format  blob/<aa>/<sha256>  rec/<step>/<key>.json  part/<name>/<digest>/  cache/<name>/<image>/  tmp/  lock/  cap
+run/    plan.json  journal.jsonl  lock  accept.jsonl  steps/<step, "/" as "~">/{log.txt,result.json}
+```
+Everything is written under a temporary name, synced and renamed. A blob's hash is checked on every read; a damaged one is a
+miss. `build`, `pack` and `fetch` results are taken from the store; `check`, `lab` and `effect` always run, an old result is only
+shown. The same command again while a run is unfinished goes on with that run, and what ended in it stays ended.
+
+Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. The last line may be torn; a reader skips it.
+
+| `ev` | More fields |
+|---|---|
+| `begin` | `run target commit tree dirty machine class pid cores ram_gb` (again on every resume) |
+| `start` | `step key try cores ram_gb view` (`declared` or `whole`) |
+| `end` | `step key verdict wall_s message` (only the final verdict of a step) |
+| `again` | `step verdict message` (a try that did not count) |
+| `take` | `step key from` (a stored result) |
+| `skip` | `step because` (steps that did not pass) |
+| `accept` | `step key reason by` |
+| `done` | `verdict exit wall_s` |
+
+## The functions others call
+```python
+graph.load(tree, inputs) -> Graph            # Graph.steps[name] is a Step; graph.parse/expand take plain texts and paths
+keys.Tree.of(repo) ; tree.read(path)         # commit, tree id, dirty, files {path: (mode, blob)}
+store.Store(root).put_file(path) .put_bytes(data) .get(sha) .read(sha) .put_result(r) .result(step, key) .last(step) .lay_out(result, folder)
+formats.new_result(step=…, key=…, verdict=…, …) ; formats.check_result(r) ; formats.Journal(path).write(ev, **fields)
+execute.run_step(step, view, out, limits) -> Ended      # the one place where a step is started; the sealed form replaces it
+```
+`view` has `src`, `dep`, `inputs` (folders); `limits` has `cores ram_gb limit_s env caches log tmp home report stop`; `Ended` says how it ended
+and what it used. See `execute.py`.
