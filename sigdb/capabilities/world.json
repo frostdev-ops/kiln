@@ -447,7 +447,7 @@
       ],
       "evidence": [
         "native/services/world/world.cpp:88",
-        "native/services/world/world.cpp:191",
+        "native/services/world/world.cpp:194",
         "native/services/world/teleport.cpp:295-302"
       ],
       "confidence": "checked",
@@ -711,7 +711,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json:577",
         "native/services/world/world.cpp:85",
-        "native/services/world/world.cpp:150-158"
+        "native/services/world/world.cpp:153-161"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -1075,7 +1075,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:134-137",
+        "native/services/world/world.cpp:137-140",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1171,13 +1171,28 @@
       ],
       "evidence": [
         "native/services/world/world.cpp:87",
-        "native/services/world/world.cpp:128-132",
+        "native/services/world/world.cpp:131-135",
         "native/services/world/teleport.cpp:323-341",
         "native/services/world/teleport.cpp:710-726",
         "native/services/world/transform_layout.h:20-100"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.15 the transform fields are read by name through kiln.types, including their scalar kinds, widths and enclosing component bounds. Missing transform fields refuse only teleport/transform operations that read them; position reads and scale writes remain independent. The existing bounded byte codecs refuse fields outside their capacity. Trailing Teleport fields remain sigdb constants."
+    },
+    "world.template_values": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:679",
+        "sigdb/symbols/client.d/gamedata.json:679"
+      ],
+      "confidence": "checked",
+      "note": "where a TemplateInfo lists the values it gives (entry: u16 component number, pointer at +8): the condition kiln.world's template_component and template_read ask before they trust GetTemplateComponent's slot (docs/re/world.md, Template values)"
     },
     "world.tracked_writes": {
       "kind": "managed-row",

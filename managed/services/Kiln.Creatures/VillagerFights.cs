@@ -60,9 +60,9 @@ internal interface IVillagerCombatGame
     bool ReleaseDowning(EntityId villager);
     /// <summary>The driver forgets him.</summary>
     void ForgetDowning(EntityId villager);
-    /// <summary>Why <paramref name="style"/>'s moves cannot play on a villager here (VillagerMoves.WhyNot: the villager graph's
-    /// merge, moves that land); null when they can, with <paramref name="arsenal"/> their arsenal (written on the first ask).</summary>
-    string? Moves(VillagerFightStyle style, out Guid arsenal);
+    /// <summary>Why <paramref name="style"/>'s moves cannot play on this villager (VillagerMoves.WhyNot: the graph he uses,
+    /// moves that land); null when they can, with <paramref name="arsenal"/> their arsenal (written on the first ask).</summary>
+    string? Moves(EntityId villager, VillagerFightStyle style, out Guid arsenal);
     /// <summary>His level, health and damage factors and his style's arsenal (layers of Kiln's owner on his enemy brain).</summary>
     void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal);
     /// <summary>His brain's class and distance band (VillagerRangedGame.cs); null: his brain's own. After <see cref="Values"/>.</summary>
@@ -323,7 +323,7 @@ internal sealed partial class VillagerFights
             return No(VillagerCombatRefusal.Downed, $"villager {v.Entity}: he is down and gets up on his own");
         // his style's moves (lane vc-anim's VillagerMoves): never a fight with his body's own arsenal, which does not work on a
         // villager's body
-        if (_game.Moves(options.Style, out var arsenal) is { } noMoves)
+        if (_game.Moves(v.Entity, options.Style, out var arsenal) is { } noMoves)
             return No(VillagerCombatRefusal.NotCombatReady, $"villager {v.Entity}: {options.Style}: {noMoves}");
         // (his villager state is his worker's: while it is skipped the state is the one he had)
         if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)

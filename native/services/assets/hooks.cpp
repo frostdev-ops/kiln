@@ -151,8 +151,9 @@ void on_by_key_before(gf::assets::resourceByKey::BeforeEvent& ev) {
 void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
     if (tl_bypass_data) return;
     // Fast-path vanilla handles (< kSynthBase): when 0 vanilla overrides are served, return with 1 atomic load
-    // and zero ReadGuard or hash-table probes. Synthetic handles (>= kSynthBase) always enter ReadGuard so a
-    // stale synthetic handle whose resource was removed still answers "not available" instead of hitting the game.
+    // and zero ReadGuard or hash-table probes. Higher handles always enter ReadGuard: a stale synthetic handle whose
+    // resource was removed still answers "not available" instead of hitting the game, and another loader's handle that
+    // Kiln serves nothing for goes on to that loader.
     if (ev.handle < kSynthBase) {
         if (g_res_vanilla_overrides.load(std::memory_order_acquire) == 0) return;
     }
@@ -166,7 +167,7 @@ void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
             ev.cancel(ev.out);
             return;
         }
-        if (ev.handle >= kSynthBase) {  // a synthetic handle whose resource was taken off: "not available", like the game
+        if (own_synth(ev.handle)) {  // a synthetic handle whose resource was taken off: "not available", like the game
             out->data = nullptr, out->size = 0, out->flags = 0;
             ev.cancel(ev.out);
             return;
@@ -175,7 +176,7 @@ void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
 }
 
 void on_key_of_before(gf::assets::resourceKeyOf::BeforeEvent& ev) {
-    if (tl_bypass_key_of || ev.handle < kSynthBase || (g_res_hook_mask.load(std::memory_order_acquire) & kResHookEverNew) == 0) return;
+    if (tl_bypass_key_of || !own_synth(ev.handle) || (g_res_hook_mask.load(std::memory_order_acquire) & kResHookEverNew) == 0) return;
     ReadGuard g;
     if (const ResView* v = g_res.load(kEbrLoad)) {
         auto* out = static_cast<KeyOfResult*>(ev.out);

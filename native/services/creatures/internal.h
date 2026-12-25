@@ -88,7 +88,8 @@ extern Features F;
 bool seh_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out, uint32_t* size);
 bool seh_template_component(uintptr_t w, uint32_t hash, uint32_t entity, void** out);
 bool seh_transform(uintptr_t w, uint32_t entity, int64_t** out);
-// The address of the entity's per-entity template slot of template component `hash` (0 if it has none).
+// The address of the entity's per-entity template slot of template component `hash` (0 if it has none, and for a
+// component that exists per entity only: the game gives it no slot).
 bool seh_template_slot(uintptr_t w, uint32_t hash, uint32_t entity, void*** out);
 // The entity record's TemplateInfo* (identity check for despawn detection).
 bool seh_record_template(uintptr_t w, uint32_t entity, uintptr_t* out);

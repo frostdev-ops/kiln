@@ -18,6 +18,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 
 OUT = os.path.abspath(os.environ.get("KILN_OUT", os.path.join(os.path.dirname(__file__), "../../../build")))
 BIN = os.path.join(OUT, "cmake", "bin")
@@ -78,7 +80,7 @@ class Game:
 
     def bundled(self, real=False):
         self.copy(REAL if real else os.path.join(TESTS, "enshwick.dll"), "kiln/plugins/enshwick/enshwick.dll")
-        self.put("kiln/plugins/enshwick/enshwick.tag", "v1.0.0-alpha.14\n8fa382949551f0256a6505ed161cb28e5a0ea8f5\n")
+        self.put("kiln/plugins/enshwick/enshwick.tag", "v1.0.0\n196831b65ac046db0590011dccdc8a0c1eca3fc8\n")
 
     def game_loader(self):
         self.copy(os.path.join(TESTS, "enshwick.dll"), "mods/enshwick/enshwick.dll")
@@ -141,6 +143,14 @@ def read(path):
 
 # ---- scenarios ----
 
+# A powrprof.dll beside the exe loads only when Wine is told to prefer it (Wine 9 takes its builtin otherwise), as a
+# player with Enshwick's own stub sets it.
+STUB_ENV = {"WINEDLLOVERRIDES": "mscoree=;mshtml=;winedbg.exe=d;powrprof=n,b"}
+
+# The line about an own Enshwick older than Kiln's.
+OLDER = "It is older than the 1.0.0 Kiln brings"
+
+
 def bundled_server():
     """Legacy layout: Kiln's bundled loader starts on the server, holds the entry until release, runs hand-installed mods."""
     g = Game("bundled_server")
@@ -152,13 +162,13 @@ def bundled_server():
     g.run()
     g.status("started")
     g.has("loader ")
-    g.has("(bundled, v1.0.0-alpha.14)")
+    g.has("(bundled, v1.0.0)")
     g.has("mods/you.material-stacks (pack, folder): run")
     g.has("mods/you.welcome (luau, folder): run")
     g.has("mods/you.dllmod (dll, folder): run")
     g.lacks("mods/flame-mod")
     g.has("server held")
-    g.ens_has("stub_abi=2 missing=0")
+    g.ens_has("contract=3 missing=0")
     g.ens_has("release=1 the server's own code starts after the hooks")
     g.has("[enshwick:log]")  # the loader's key lines mirrored into kiln.log
     g.expect(g.state().get("release") == 1, "state release == 1")
@@ -176,6 +186,41 @@ def game_loader_preferred():
     g.has("(game)")
     g.ens_has("mods\\enshwick\\enshwick.dll")
     g.ens_has("ready: 1 of 1 mods running")  # the loader's own folder is not a mod
+    g.expect(g.state().get("loaderVersion") == "1.0.0", f"the own loader's version: {g.state().get('loaderVersion')!r}")
+    g.lacks(OLDER)  # the same version as Kiln's
+    return g
+
+
+def alpha_game_loader():
+    """A game's own loader of an Enshwick alpha (start export enshwick_start): still started, with the old call."""
+    g = Game("alpha_game_loader")
+    g.bundled()
+    g.copy(os.path.join(TESTS, "enshwick_alpha.dll"), "mods/enshwick/enshwick.dll")
+    g.pack("mods/you.a", "you.a")
+    g.run()
+    g.status("started")
+    g.has("(game)")
+    g.ens_has("stub_abi=2 missing=0")
+    g.ens_has("release=1 the server's own code starts after the hooks")
+    g.expect(g.state().get("loaderVersion") == "1.0.0-alpha.14", f"the own loader's version: {g.state().get('loaderVersion')!r}")
+    g.expect(g.log.count(OLDER) == 1, "kiln.log says once that the own Enshwick is older than Kiln's")
+    g.has("[W] [enshwick] kiln-enshwick: this game has its own Enshwick, 1.0.0-alpha.14 (mods\\enshwick\\enshwick.dll)")
+    g.lacks("powrprof.dll")  # not there, so nothing to delete
+    # The player's own choice of the game's copy is not questioned.
+    g.put("kiln/config/kiln-enshwick.json", '{"loader": "game"}')
+    g.run()
+    g.status("started")
+    g.lacks(OLDER)
+    return g
+
+
+def renamed_alpha_loader_loaded():
+    """The alpha contract's export under another module name makes Kiln step aside too."""
+    g = Game("renamed_alpha_loader_loaded")
+    g.copy(os.path.join(TESTS, "enshwick_alpha.dll"), "renamed-loader.dll")
+    g.run(1500, "--load", "renamed-loader.dll")
+    g.status("stepped-aside")
+    g.expect(g.ens == "", "the loader wrote no log")
     return g
 
 
@@ -191,7 +236,7 @@ def no_enshwick_mods():
     g.put("kiln/config/kiln-enshwick.json", '{"always": true}')
     g.run()
     g.status("started")
-    g.ens_has("stub_abi=2")  # started; the stand-in counts every folder, the real loader only Enshwick's
+    g.ens_has("contract=3")  # started; the stand-in counts every folder, the real loader only Enshwick's
     return g
 
 
@@ -301,10 +346,37 @@ def step_aside_stub_loaded():
     g = Game("step_aside_stub_loaded")
     g.bundled()
     g.copy(os.path.join(TESTS, "powrprof_stub.dll"), "powrprof.dll")
-    g.run(1500, "--load", "powrprof.dll")
+    g.run(1500, "--load", "powrprof.dll", envx=STUB_ENV)
     g.status("stepped-aside")
     g.has("kiln-enshwick steps aside: Enshwick's own powrprof.dll is loaded")
     g.expect(g.ens == "", "the loader wrote no log")
+    return g
+
+
+def step_aside_older_loader():
+    """Enshwick's own stub starts an alpha from mods/enshwick/: Kiln reads its version from its log and says it is older."""
+    g = Game("step_aside_older_loader")
+    g.bundled()
+    g.copy(os.path.join(TESTS, "enshwick_alpha.dll"), "mods/enshwick/enshwick.dll")
+    g.copy(os.path.join(TESTS, "powrprof_stub.dll"), "powrprof.dll")
+    line = "00:14:43.077Z info  [enshwick] Enshwick {} starting on Wine 9.0, 16 logical processors\n"
+    g.put("logs/enshwick_earlier.log", line.format("1.0.0-alpha.12"))  # an earlier run's log is not read
+    os.utime(g.p("logs/enshwick_earlier.log"), (time.time() - 3600,) * 2)
+
+    def loader():  # the stand-in stub starts nothing: write the log Enshwick's loader would
+        for _ in range(600):
+            if "steps aside" in read(g.p("kiln", "logs", "kiln.log")):
+                return g.put("logs/enshwick_now.log", line.format("1.0.0-alpha.14"))
+            time.sleep(0.1)
+    t = threading.Thread(target=loader)
+    t.start()
+    g.run(4000, "--load", "powrprof.dll", envx=STUB_ENV)
+    t.join()
+    g.status("stepped-aside")
+    g.expect(not g.state().get("loader"), "Kiln started no loader")
+    g.expect(g.state().get("loaderVersion") == "1.0.0-alpha.14", f"the own loader's version: {g.state().get('loaderVersion')!r}")
+    g.expect(g.log.count(OLDER) == 1, "kiln.log says once that the own Enshwick is older than Kiln's")
+    g.has("delete mods\\enshwick\\enshwick.dll and Enshwick's powrprof.dll")
     return g
 
 
@@ -325,7 +397,7 @@ def step_aside_profile():
                {"id": "you.new", "path": "library/enshwick/you.new"},
                {"id": "you.lost", "path": "library/enshwick/you.lost"}])
     g.copy(os.path.join(TESTS, "powrprof_stub.dll"), "powrprof.dll")
-    g.run(1500, "--load", "powrprof.dll")
+    g.run(1500, "--load", "powrprof.dll", envx=STUB_ENV)
     g.status("stepped-aside")
     g.expect(not g.state().get("loader"), "Kiln started no loader")
     mods = {m["folder"]: m for m in g.state().get("mods", [])}
@@ -441,20 +513,21 @@ def real_loader():
     g.pack("mods/you.a", "you.a")
     g.run(8000)
     g.status("started")
-    g.ens_has("Enshwick 1.0.0-alpha.14 starting on")
+    g.ens_has("Enshwick 1.0.0 (ABI 1.0) starting on")
     g.has("Enshwick's start returned")
     g.has("[enshwick:log]")
     return g
 
 
-SCENARIOS = [bundled_server, game_loader_preferred, no_enshwick_mods, bundled_by_config, profile_sync, no_mods, step_aside_stub_loaded,
+SCENARIOS = [bundled_server, game_loader_preferred, alpha_game_loader, renamed_alpha_loader_loaded, no_enshwick_mods, bundled_by_config, profile_sync, no_mods, step_aside_stub_loaded,
+             step_aside_older_loader,
              step_aside_profile,
              stub_present_not_loaded, other_powrprof, forwarding_powrprof, stub_claimed, client_no_hold, hold_expires, no_loader,
              broken_loader, renamed_loader_loaded, unsafe_source_preserves_copy]
 
 
 def main():
-    for f in (HOST, PLUGIN, os.path.join(TESTS, "enshwick.dll")):
+    for f in (HOST, PLUGIN, os.path.join(TESTS, "enshwick.dll"), os.path.join(TESTS, "enshwick_alpha.dll")):
         if not os.path.isfile(f):
             print(f"missing {f}: build with KILN_OUT={OUT} native/build.sh kiln-enshwick compathost")
             return 2

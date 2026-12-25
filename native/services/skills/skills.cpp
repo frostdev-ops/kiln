@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "game_functions/skills.g.h"
+#include "../assets/kiln_assets_internal.h"
 #include "kiln_api.h"
 #include "kiln_boot_collector.hpp"
 #include "kiln_game_enum.hpp"
@@ -812,6 +813,32 @@ void guard_icons() {
     }
 }
 
+// kiln.assets' calls for Kiln's own services (composed_by, serves); null: none here.
+const KilnAssetsInternalApi* assets_internal() {
+    static const KilnAssetsInternalApi* const table = [] {
+        const auto* x = static_cast<const KilnAssetsInternalApi*>(g_api->service(kstr(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
+        return x && x->header.size >= offsetof(KilnAssetsInternalApi, serves) + sizeof(void*) && x->composed_by && x->serves ? x : nullptr;
+    }();
+    return table;
+}
+
+// The mods whose nodes, links and edits are in the tree just built, for kiln.assets' lines about it. g_mu held.
+void name_tree_mods(const KilnAssetKey& key) {
+    const KilnAssetsInternalApi* X = assets_internal();
+    if (!X) return;
+    std::set<std::string> mods;
+    for (const auto& d : g_defs)
+        if (d->state == kInTree) mods.insert(d->owner_id);
+    for (const auto& l : g_links)
+        if (l->state == kInTree) mods.insert(l->owner_id);
+    for (const auto& e : g_edits)
+        if (e->state == kInTree) mods.insert(e->owner_id);
+    std::string all;
+    for (const std::string& m : mods)
+        if (!m.empty()) all += (all.empty() ? "" : ", ") + m;
+    X->composed_by(&key, kstr(all), KILN_ASSETS_AGAIN_NEXT_WORLD);
+}
+
 // Builds and serves (caller holds g_mu). Only while no world holds a tree, or for the first build.
 void rebuild_locked(const char* why) {
     std::vector<Def*> ds;
@@ -859,6 +886,7 @@ void rebuild_locked(const char* why) {
         g_served = false;
         g_built.clear();
     } else {
+        name_tree_mods(key);
         const KilnResult r = A ? A->resource_put(g_owner, &key, b.bytes.data(), b.bytes.size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_GAME_LAYOUT)
                                : KILN_ERR_UNAVAILABLE;
         if (r != KILN_OK) {
@@ -961,6 +989,33 @@ void run_prepare_once() {
     }
 }
 
+bool read_vanilla_locked();
+
+// Kiln's nodes are in a copy of the tree that may be served no more: the mod whose whole tree it was made from was removed or
+// reloaded (kiln.assets dropped Kiln's copy with it), or a mod put its whole tree after it. Then they go into the tree that is
+// served now, when the next world loads. Not while a world holds a tree: Kiln's answers are about that one. g_mu held.
+void follow_tree_locked() {
+    if (!g_served || !g_live.empty() || !A) return;
+    const KilnAssetsInternalApi* X = assets_internal();
+    KilnAssetKey key{};
+    std::memcpy(key.guid, g_key_guid, 16);
+    key.type = 0xe4b6994fu;
+    if (!X || X->serves(g_owner, &key)) return;
+    A->resource_remove(g_owner, &key);
+    g_served = false;
+    g_dirty = true;
+    g_built.clear();
+    std::vector<uint8_t> was;
+    was.swap(g_vanilla);
+    if (!read_vanilla_locked()) g_vanilla = std::move(was);  // before_load reads it again and says when it cannot
+    for (auto& d : g_defs)
+        if (d->state == kInTree) d->state = kPending;
+    for (auto& e : g_edits)
+        if (e->state == kInTree) e->state = kPending;
+    SI("a mod's whole skill tree was put, reloaded or removed after Kiln added its mods' nodes: they go into the tree served now when "
+       "the next world loads");
+}
+
 // Runs before the game's loader when the tree's data is 0. Never throws.
 void before_load(void* T) {
     try {
@@ -975,7 +1030,15 @@ void before_load(void* T) {
                 SW("a skill tree reads resource %s, not %s: left alone", guid_str(guid).c_str(), guid_str(g_key_guid).c_str());
                 return;
             }
-            if (!g_vanilla.empty() && g_builds == 0 && std::memcmp(g_vanilla_guid, guid, 16) != 0) g_vanilla.clear();  // read early by another GUID
+            // the live trees of worlds that are gone (a missed stop) do not hold the build back
+            g_live.erase(std::remove_if(g_live.begin(), g_live.end(), [](const LiveTree& t) {
+                             return t.kind != 99 && g_api->world(t.kind) == 0;
+                         }), g_live.end());
+            follow_tree_locked();
+            // Read again here before a build while nothing of Kiln's is served: kiln.assets puts a build above the mod's whole
+            // copy it was made from only when the putting thread read that copy (an early read is another thread's, or another
+            // GUID's).
+            if (!g_served && (g_builds == 0 || g_dirty)) g_vanilla.clear();
             if (g_vanilla.empty()) {
                 KilnAssetKey key{};
                 std::memcpy(key.guid, guid, 16);
@@ -1477,6 +1540,7 @@ KilnResult KILN_CALL t_status(KilnSkillsStatus* o) {
     o->texts = g_set_texts != nullptr;
     {
         std::lock_guard lock(g_mu);
+        follow_tree_locked();  // `pending` then says that the next world's tree is another one (the join check reads it again)
         o->vanilla_nodes = g_last.vanilla_nodes;
         o->vanilla_links = g_last.vanilla_links;
         o->vanilla_level_max = g_last.level_max;
@@ -1923,6 +1987,7 @@ KilnResult KILN_CALL t_resource(uint32_t which, void* buffer, size_t cap, size_t
     json rep;
     {
         std::unique_lock lock(g_mu);
+        if (which == 3) follow_tree_locked();
         if (g_vanilla.empty() && !read_vanilla_locked()) return KILN_ERR_NOT_FOUND;
         if ((which == 0 || which == 3) && !g_prepared.load(std::memory_order_acquire)) {
             lock.unlock();

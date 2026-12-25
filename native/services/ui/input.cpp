@@ -1759,9 +1759,8 @@ kiln::ui::PadOwners g_pad_owners;       // which source feeds each slot (protect
 // One poll of a slot at a time, from "who has it" until its state is written. Taken before every other pad lock, never
 // under one. Recursive: a press handler may poll the same slot. Mods' handlers run under it, and a handler may itself wait
 // for the thread that polls here (for a lock of the mod's, for another controller's slot): so nobody waits for it longer
-// than kSlotWait (with_slot), and what could not be done then is done by the thread that had it (slot_settle).
+// than kui::pad::kSlotWait (with_slot), and what could not be done then is done by the thread that had it (slot_settle).
 std::recursive_timed_mutex g_slot_mu[4];
-constexpr std::chrono::milliseconds kSlotWait{5};
 std::atomic<bool> g_xinput_gone[4] = {};      // a failed XInput poll found the slot busy
 std::atomic<uint32_t> g_reader_gone[4] = {};  // a DirectInput reader lost its pad while the slot was busy: its turn
 kui::pad::View g_pad_views[4];          // kiln.ui.input pad_state: the game's last poll of each (protected by g_pad_mu)
@@ -1982,8 +1981,9 @@ uint32_t pad_presses(DWORD user, const PadState& pad, bool captured, bool* b_kep
         }
         return kept_btn;
     };
-    const uint32_t kept = connected ? g_pad_buttons.step(user, kui::pad::held(pad.buttons, pad.lt, pad.rt), deliver)
-                                    : g_pad_buttons.disconnect(user, deliver);
+    // (the caller has the slot: the step always runs)
+    const uint32_t kept = (connected ? g_pad_buttons.step(user, kui::pad::held(pad.buttons, pad.lt, pad.rt), deliver)
+                                     : g_pad_buttons.disconnect(user, deliver)).value_or(0);
     *b_kept = (kept & 0x2000u) != 0;
     return kept;
 }
@@ -2143,7 +2143,7 @@ void slot_settle(uint32_t slot) {
 template <class Work>
 bool with_slot(uint32_t slot, Work&& work) {
     {
-        std::unique_lock mine(g_slot_mu[slot], kSlotWait);
+        std::unique_lock mine(g_slot_mu[slot], kui::pad::kSlotWait);
         if (!mine) return false;
         work();
     }
@@ -2165,6 +2165,7 @@ PadShown pad_polled(uint32_t slot, uint32_t turn, const PadState& polled, uint32
     device_pad(slot, &polled);        // the controller in use (input_device.h)
     PadShown shown;
     shown.idle = capturing();
+    const bool nested = g_pad_buttons.stepping(slot);  // a press handler polls its own controller
     bool b_kept = false;
     const uint32_t kept = pad_presses(slot, polled, shown.idle, &b_kept);
     const uint32_t held = kui::pad::held(polled.buttons, polled.lt, polled.rt);
@@ -2177,7 +2178,9 @@ PadShown pad_polled(uint32_t slot, uint32_t turn, const PadState& polled, uint32
             // a button held since Kiln had the input (B that closed Kiln's menu) is still not the game's
             shown.hidden |= g_pad_tail[slot].step(false, held);
             g_pad_head[slot].step(true, held);  // (all of it, should Kiln take the input at the next poll)
-            g_pad_views[slot].poll(polled, packet, shown.hidden, now_ms());
+            // from inside a press handler the press it is busy with is not decided yet: other threads still wait for it
+            const uint32_t waiting = nested ? g_pad_views[slot].undecided(held) : 0u;
+            g_pad_views[slot].poll(polled, packet, shown.hidden | waiting, now_ms());
         }
         say_pad_hide(slot, kept);
         return shown;
@@ -2198,16 +2201,21 @@ PadShown pad_polled(uint32_t slot, uint32_t turn, const PadState& polled, uint32
     return shown;
 }
 
-// A good poll by `who` that found the slot busy: nothing of it is kept, the next one brings it again. The game sees what
-// was decided at the last poll; a button that went down since then waits, as a mod may keep it.
+// A good poll by `who` that found the slot busy for all of kSlotWait: nothing of it is kept, the next one brings it again.
+// The game sees what was decided at the last poll; a button that went down since then waits, as a mod may keep it, and
+// one held while Kiln had the input stays hidden until a poll sees it let go.
 PadShown pad_waits(uint32_t slot, int who, const PadState& polled) {
     const uint32_t held = kui::pad::held(polled.buttons, polled.lt, polled.rt);
     PadShown shown;
     shown.idle = capturing();
     std::lock_guard<std::mutex> lk(g_pad_mu);
     const bool known = g_pad_owners.of(slot).who == who;
-    shown.hidden = known ? g_pad_views[slot].undecided(held) : held;
-    if (known && shown.idle) g_pad_tail[slot].step(true, held);
+    shown.hidden = held;
+    if (known) {
+        uint32_t& tail = g_pad_tail[slot].mask;
+        if (shown.idle) tail |= held;
+        shown.hidden = g_pad_views[slot].undecided(held) | (tail & held);
+    }
     return shown;
 }
 

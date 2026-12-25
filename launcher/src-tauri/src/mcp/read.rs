@@ -104,7 +104,9 @@ pub fn tools() -> Vec<ToolDef> {
             "A game's current save files (characters, worlds, the game's settings) with their times and sizes, grouped by where they are: \
              each Steam account's userdata remote folder (steam-<id>, what Steam Cloud syncs), the game's local Saved Games folder (local; \
              under Proton inside the prefix) and Kiln's character records (kiln-characters). The game's own rotating copies \
-             (<file>.backup-N in a backup folder) are only counted: include_backups lists them too. Save backups the launcher made: saves_backups.",
+             (<file>.backup-N in a backup folder) are only counted: include_backups lists them too. The old-format files the game moved \
+             into a migrated folder are no save slots and the game doesn't load them; a location that has some says oldCopies \
+             (folder, count of worlds and characters). Save backups the launcher made: saves_backups.",
             obj(json!({"game_id": st("The game's id (status)."),
                        "include_backups": boolean("Also list the game's own rotating copies (<file>.backup-0 ... -9) in each location.")}), &["game_id"]),
             "saves_list", |c, a| Box::pin(saves_list(c, a))),
@@ -441,6 +443,10 @@ async fn saves_list(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
             });
             if with_backups {
                 v["rotatingBackupFiles"] = copies.iter().map(slot).collect::<Vec<_>>().into();
+            }
+            let old = kiln_manage::saves::archive::old_copies_in(std::slice::from_ref(&d))?;
+            if !old.is_empty() {
+                v["oldCopies"] = json!(old);
             }
             out.push(v);
         }

@@ -636,6 +636,13 @@ KilnOwner reskin_owner_locked(const std::string& mod) {
     return o;
 }
 
+// kiln.assets' put that names the mod a resource is for (its layer takes that mod's place among the others'); null: no such table.
+const KilnAssetsVfxApi* assets_for_mod() {
+    const auto* vfx = g_api->service ? static_cast<const KilnAssetsVfxApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1)) : nullptr;
+    return vfx && vfx->header.size >= offsetof(KilnAssetsVfxApi, set_room_request) && vfx->resource_put ? vfx : nullptr;
+}
+
 // The first replacement of `guid` in load order that is neither released nor refused is served; the others are not. Under g_mu.
 void reskin_reconcile_locked(const kvb::Guid& guid) {
     Reskin* want = nullptr;
@@ -651,8 +658,12 @@ void reskin_reconcile_locked(const kvb::Guid& guid) {
         KV_I("vfx: %s: material %s no longer replaces %s%s", r.mod.c_str(), r.name.c_str(), kvb::guid_text(guid).c_str(),
              r.released ? " (the mod unloaded): the game draws its own material again from the next start" : "");
     }
+    // for its mod: put as Kiln's own it stayed beneath every whole copy of a mod built for the current SDK
+    const KilnAssetsVfxApi* vfx = want && !want->served ? assets_for_mod() : nullptr;
     while (want && !want->served) {
-        const KilnResult rc = g_assets->resource_put(want->owner, &k, want->data.data(), want->data.size(), KILN_ASSET_PUT_OVERRIDE);
+        const KilnResult rc = vfx ? vfx->resource_put(want->owner, KilnStr{want->mod.data(), want->mod.size()}, &k, want->data.data(),
+                                                      want->data.size(), KILN_ASSET_PUT_OVERRIDE)
+                                  : g_assets->resource_put(want->owner, &k, want->data.data(), want->data.size(), KILN_ASSET_PUT_OVERRIDE);
         if (rc == KILN_OK) {
             want->served = true;
             KV_I("vfx: %s: material %s draws in place of the game material %s", want->mod.c_str(), want->name.c_str(), kvb::guid_text(guid).c_str());
@@ -757,9 +768,7 @@ void declare_vfx_ref(KilnOwner owner, const std::string& mod, const std::string&
 
 // Serves the result. false: something can't be served, and then no VFX is registered, since a VFX with a missing blob is fatal.
 bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, std::vector<BuildFailure>* failures = nullptr) {
-    const auto* vfx = g_api->service ? static_cast<const KilnAssetsVfxApi*>(
-        g_api->service(KilnStr{KILN_ASSETS_VFX_SERVICE, sizeof(KILN_ASSETS_VFX_SERVICE) - 1}, 1)) : nullptr;
-    if (vfx && vfx->header.size < offsetof(KilnAssetsVfxApi, set_room_request)) vfx = nullptr;
+    const KilnAssetsVfxApi* vfx = assets_for_mod();
     for (const kvb::ServedBlob& b : r.blobs) {
         KilnContentHash h{b.hash.size, b.hash.h0, b.hash.h1, b.hash.h2};
         const KilnResult rc = g_assets->blob_override(g_self, &h, b.data.data(), b.data.size());
@@ -813,7 +822,7 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
         KilnAssetKey k{};
         std::memcpy(k.guid, s.guid.b, 16);
         k.type = s.type;
-        const KilnResult rc = vfx && vfx->resource_put
+        const KilnResult rc = vfx
             ? vfx->resource_put(g_self, KilnStr{s.mod.data(), s.mod.size()}, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW)
             : g_assets->resource_put(g_self, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW);
         if (rc != KILN_OK) {

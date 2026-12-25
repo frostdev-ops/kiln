@@ -37,6 +37,22 @@ bool guid_parse(const std::string& s,uint8_t out[16]){
 std::string guid_text(const uint8_t g[16]){for(const auto& s:fixture::sequences){uint8_t b[16];if(guid_parse(s,b)&&!std::memcmp(b,g,16))return s;}return "unknown";}
 const Entry* Registry::lookup(const std::string&)const{return nullptr;}
 Registry& reg(uint32_t){static Registry r;return r;}
+// newcontent.cpp's clone builder and refresh reach the store, near memory and the loot tables; no case here calls them.
+DropLayout DL;
+void StoreMutex::lock(){m_.lock();}
+void StoreMutex::unlock(){m_.unlock();}
+StoreMutex& store_mutex(){static StoreMutex m;return m;}
+PhaseTimer::PhaseTimer(Phase){}
+PhaseTimer::~PhaseTimer(){}
+void* near_alloc(uintptr_t,size_t){return nullptr;}
+uint64_t next_code_seq(){return 0;}
+bool store_put(KilnOwner,uint64_t,uint32_t,uint32_t,int32_t,int32_t,uintptr_t,uint8_t,const uint8_t*,const std::string&){return false;}
+bool store_drop(KilnOwner,uintptr_t){return false;}
+bool store_original(uintptr_t,uint8_t,uint8_t*){return false;}
+bool store_game_original(uintptr_t,uint8_t,uint8_t*){return false;}
+size_t store_follow_stand_ins(uintptr_t,uintptr_t,uint8_t,const uint32_t*){return 0;}
+size_t store_flush(std::string*){return 0;}
+void drops_apply_rules(const Entry&){}
 namespace gd {
 const TType* TType::inner()const{return reinterpret_cast<const TType*>(inner_rec);}
 const TType* TType::resolved()const{auto* t=this;for(int i=0;i<16&&t&&t->kind==K_TYPEDEF;++i)t=t->inner();return t;}

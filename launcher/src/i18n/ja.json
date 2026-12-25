@@ -7866,7 +7866,11 @@
     "steamCloudBadge": "Steam クラウド",
     "needsKilnBadge": "Kiln 33.10+ が必要",
     "needsKilnTip": "このワールドでは建築用メモリが不足する可能性があります。Kiln {version} 以降は建築用メモリを自動で拡張します。既定では、Kiln を導入していないプレイヤーは参加できません。",
-    "backupsCount": "バックアップ ({count})"
+    "backupsCount": "バックアップ ({count})",
+    "oldCopies": {
+      "other": "ゲームのセーブ形式が変わる前の古いコピーが {count} 件あります。ゲームはこれらを読み込みません。"
+    },
+    "oldCopiesOpen": "フォルダーを開く"
   },
   "ticks": {
     "now": "現在",
@@ -10261,7 +10265,10 @@
       "originalSlot": "元のスロット",
       "archived": "作成日時",
       "size": "サイズ"
-    }
+    },
+    "oldCopySlot": "古いコピー: {slot}",
+    "oldCopyRestoreNote": "これはフォルダー {folder} にあった古いコピーです。セーブスロットではなく元のフォルダーに戻ります。ゲームはこれを読み込みません。",
+    "oldCopyExists": "フォルダー {folder} には内容の異なる {file} がすでにあります。Kiln はそれを置き換えないため、この古いコピーはアーカイブに残ります。"
   },
   "profileSaves": {
     "title": "プロファイルセーブ",

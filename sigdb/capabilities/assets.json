@@ -21,7 +21,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:56-61",
-        "native/services/assets/hooks.cpp:272-284"
+        "native/services/assets/hooks.cpp:273-285"
       ],
       "confidence": "checked",
       "note": "a read: the catalog lists Kiln's blob registrations and the game's content map as the content hook saw it (view_map); it writes nothing."
@@ -43,22 +43,22 @@
         {
           "symbol": "assets/KfcContentMap",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:400-433"
+          "at": "native/services/assets/hooks.cpp:401-434"
         },
         {
           "symbol": "assets/AsyncIoCreate",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:457-525"
+          "at": "native/services/assets/hooks.cpp:458-526"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW / CreateIoCompletionPort / ReadFile (patch_iat)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1350-1352"
+          "at": "native/services/assets/hooks.cpp:1351-1353"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll GetProcAddress (I/O ring gate)",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:1387"
+          "at": "native/services/assets/hooks.cpp:1388"
         }
       ],
       "writes": [
@@ -68,10 +68,10 @@
             "assets/ContentSubmit"
           ],
           "literals": [
-            "native/services/assets/hooks.cpp:272 MapView: 24-byte header of 3 {i32 rel offset, i32 count} pairs, 16-byte keys, 8-byte buckets {first, count} (build_merged writes this format)",
+            "native/services/assets/hooks.cpp:273 MapView: 24-byte header of 3 {i32 rel offset, i32 count} pairs, 16-byte keys, 8-byte buckets {first, count} (build_merged writes this format)",
             "native/services/assets/hooks.cpp:54 0x60 / 0x30 (KfcContentMap header/map displacement defaults; re-read from the accessor's bytes at hooks.cpp:1170-1173)"
           ],
-          "at": "native/services/assets/hooks.cpp:299"
+          "at": "native/services/assets/hooks.cpp:300"
         },
         {
           "what": "the async IO queue's config gets Kiln's container appended to its path list (IoCfg {paths, count} edited in place, then restored)",
@@ -79,9 +79,9 @@
             "assets/AsyncIoCreate"
           ],
           "literals": [
-            "native/services/assets/hooks.cpp:453 IoCfg {IoPath* paths, u64 count}, IoPath {ptr, len}"
+            "native/services/assets/hooks.cpp:454 IoCfg {IoPath* paths, u64 count}, IoPath {ptr, len}"
           ],
-          "at": "native/services/assets/hooks.cpp:519-539"
+          "at": "native/services/assets/hooks.cpp:520-540"
         }
       ],
       "api": [
@@ -90,9 +90,9 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:116",
-        "native/services/assets/hooks.cpp:1289-1376",
-        "native/services/assets/hooks.cpp:268-300",
-        "native/services/assets/hooks.cpp:457-525"
+        "native/services/assets/hooks.cpp:1290-1377",
+        "native/services/assets/hooks.cpp:269-301",
+        "native/services/assets/hooks.cpp:458-526"
       ],
       "confidence": "checked",
       "note": "the install checks KfcContentMap's first 9 bytes (mov rax,[rcx+hdr]; add rax,map; ret) and refuses otherwise (hooks.cpp:1181-1187), and verify_game_map samples the map before Kiln reads it. assets/ContentSubmit is looked up but not hooked; assets/svc.submit is not read."
@@ -113,12 +113,12 @@
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW (patch_iat): the game's open of Kiln's content file also shares writing",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:686-706"
+          "at": "native/services/assets/hooks.cpp:687-707"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll CloseHandle (patch_iat), withdraw the disk queue when its read handle closes",
           "mode": "observe",
-          "at": "native/services/assets/hooks.cpp:739-764"
+          "at": "native/services/assets/hooks.cpp:740-765"
         }
       ],
       "writes": [
@@ -249,12 +249,12 @@
         {
           "symbol": "assets/ResourceKeyOf",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:190"
+          "at": "native/services/assets/hooks.cpp:191"
         },
         {
           "symbol": "assets/ResourcesByType",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:190"
+          "at": "native/services/assets/hooks.cpp:191"
         },
         {
           "symbol": "assets/ResourceInit",
@@ -273,7 +273,7 @@
           ],
           "literals": [
             "native/services/assets/assets.h:102 DataSpan {data, size, flags} 24 B (ResourceData's result)",
-            "native/services/assets/hooks.cpp:163 0x100000000 (DataSpan.flags the game returns)",
+            "native/services/assets/hooks.cpp:164 0x100000000 (DataSpan.flags the game returns)",
             "native/services/assets/assets.h:107 TypeList {u8 error, pad, u32, keys, count}",
             "native/services/assets/assets.h:114 KeyOfResult {u8 error, pad, u32, key[32]}",
             "native/services/assets/assets.h:396 0x70000000 (kSynthBase, synthetic handles)",
@@ -366,7 +366,7 @@
         {
           "symbol": "assets/UiTexturePopulate",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:938-973"
+          "at": "native/services/assets/hooks.cpp:939-974"
         }
       ],
       "writes": [
@@ -379,7 +379,7 @@
             "assets/uitex.populated",
             "assets/uitex.free_count"
           ],
-          "at": "native/services/assets/hooks.cpp:948-954"
+          "at": "native/services/assets/hooks.cpp:949-955"
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",

@@ -41,9 +41,11 @@ from .graphgen import ENGINE_FLOATS, derive, progress_id, start_id
 
 FORMAT = 1
 SYNC_FADE = 0.1  # seconds: a longer blendIn on a pose with "sync" is said (the legs stand still that long); without the key it has no fade
+STANDS_STILL = ("sync: blendIn {:g}: while the two are faded neither moves on, so the legs stand still that long; use no fade or a very short one "
+                "(under about 0.1 s)")
 FILE_NAME = "player-states.json"
 TOP_KEYS = ("format", "states")
-STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync")
+STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed", "sync", "villagers")
 BLEND_KEYS = ("input", "clips", "smoothing", "circular")
 NAME_MAX = 64  # characters (Unicode code points)
 BLEND_MAX = 5.0  # seconds known to work; longer blends warn, never refuse
@@ -138,7 +140,7 @@ class State:
         self.guid = state_guid(mod, name)
         self.id = fnv_guid(self.guid)
         self.kind = self.machine = None
-        self.pose = self.timed = self.sync = False
+        self.pose = self.timed = self.sync = self.villagers = False
         self.blend = None
         self.status = self.reason = None
         self.warnings = []
@@ -178,6 +180,8 @@ class State:
             out["start"] = f"0x{start_id(self.id):08x}"
         if self.sync:
             out["sync"] = True
+        if self.villagers:
+            out["villagers"] = True
         if self.warnings:
             out["warnings"] = list(self.warnings)
         return out
@@ -338,8 +342,7 @@ def _check_state(st, value):
             if st.sync and "blendIn" not in d:
                 st.blend_in = 0.0
             elif st.sync and st.blend_in is not None and st.blend_in > game_float(SYNC_FADE):
-                st.warn(f"sync: blendIn {st.blend_in:g}: while the two are faded neither moves on, so the legs stand still that long; use no fade "
-                        "or a very short one (under about 0.1 s)")
+                st.warn(STANDS_STILL.format(st.blend_in))
     if st.timed and "speed" in d:
         problems.append("speed: a pose placed by the server's clock plays its clip as fast as it is cooked")
     if "speed" in d:
@@ -354,6 +357,11 @@ def _check_state(st, value):
             problems.append("speed: a number above 0 (a float32)")
         else:
             st.speed = f32(v)
+    if "villagers" in d:
+        if not isinstance(d["villagers"], bool):
+            problems.append("villagers: true or false")
+        else:
+            st.villagers = d["villagers"]
     return problems
 
 

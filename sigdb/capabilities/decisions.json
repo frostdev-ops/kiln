@@ -276,6 +276,9 @@
           "world/CurrentEntityId",
           "GetTemplateComponent"
         ],
+        "features": [
+          "world.template_values"
+        ],
         "constants": [
           "world.storage",
           "storage.kind",
@@ -303,7 +306,7 @@
         {
           "symbol": "events/PickupInRange",
           "mode": "steer",
-          "at": "native/services/decisions/pickup.cpp:199"
+          "at": "native/services/decisions/pickup.cpp:197"
         }
       ],
       "writes": [
@@ -333,7 +336,7 @@
         "Decisions.ReevaluatePickup"
       ],
       "evidence": [
-        "native/services/decisions/pickup.cpp:156-196",
+        "native/services/decisions/pickup.cpp:154-194",
         "native/services/decisions/pickup.cpp:95-118",
         "native/services/decisions/pickup_core.h:116-160"
       ],

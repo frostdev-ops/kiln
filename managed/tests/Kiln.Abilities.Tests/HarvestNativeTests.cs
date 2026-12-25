@@ -31,6 +31,7 @@ public sealed unsafe class HarvestNativeTests : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int FieldFn(nint type, uint index, nint output);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EnumFn(nint type, uint index, nint name, nint value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint ComponentFn(uint entity, uint hash, nint size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int TemplateFn(uint entity, uint hash, nint into, uint capacity, nint size);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadFn(nint key, nint buffer, nuint capacity, nint length);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ListFn(uint type, nint keys, nuint capacity, nint count);
 
@@ -78,9 +79,9 @@ public sealed unsafe class HarvestNativeTests : IDisposable
         Bind<TypesNative.Table>(types, "TypeField", new FieldFn(Field));
         Bind<TypesNative.Table>(types, "TypeEnum", new EnumFn(EnumValue));
         _backend.Tables["kiln.types"] = types;
-        var world = Alloc(sizeof(TemplateComponentTable));
+        var world = Alloc(sizeof(TemplateReadTable));
         Bind<WorldNative.Table>(world, "Component", new ComponentFn((e, h, s) => Component(_entity, e, h, s)));
-        Bind<TemplateComponentTable>(world, "TemplateComponent", new ComponentFn((e, h, s) => Component(_template, e, h, s)));
+        Bind<TemplateReadTable>(world, "TemplateRead", new TemplateFn(Template));
         _backend.Tables["kiln.world"] = world;
         var assets = Alloc(sizeof(ResourceStore.Table));
         Bind<ResourceStore.Table>(assets, "ResourceRead", new ReadFn(Read));
@@ -150,6 +151,14 @@ public sealed unsafe class HarvestNativeTests : IDisposable
     private static nint Component(Dictionary<(uint, uint), (nint Ptr, int Size)> table, uint entity, uint hash, nint size)
     {
         var c = table.GetValueOrDefault((entity, hash)); *(uint*)size = (uint)c.Size; return c.Ptr;
+    }
+    private int Template(uint entity, uint hash, nint into, uint capacity, nint size)
+    {
+        var c = _template.GetValueOrDefault((entity, hash));
+        *(uint*)size = (uint)c.Size;
+        if (c.Ptr == 0) return 2;  // KILN_ERR_NOT_FOUND
+        new ReadOnlySpan<byte>((void*)c.Ptr, (int)Math.Min(capacity, c.Size)).CopyTo(new Span<byte>((void*)into, (int)capacity));
+        return 0;
     }
     private void Component(bool template, string name, byte[] bytes)
     {

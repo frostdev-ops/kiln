@@ -361,6 +361,8 @@ TG_PLAIN(6)
 TG_PLAIN(7)
 int tg_asm_home(int);
 int tg_asm_checked(int);
+int tg_asm_leaving(int);
+int tg_asm_patched(int);
 uint64_t kiln_home_call(void* fn, int x);
 }
 #pragma code_seg()
@@ -374,6 +376,18 @@ uint64_t kiln_home_call(void* fn, int x);
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
         ".globl tg_asm_checked\n.def tg_asm_checked; .scl 2; .type 32; .endef\ntg_asm_checked:\n"
         "  push rbx\n  sub rsp, 0x20\n  mov eax, ecx\n  add eax, 1\n  add rsp, 0x20\n  pop rbx\n  ret\n"
+        "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
+        "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
+        ".text\n");
+// tg_asm_leaving: the same again, for a thread that is parked there only for a moment. tg_asm_patched: x + 1 whose first
+// detour replaces both instructions (5 bytes; the constant is the last), so a test can patch it as another module would.
+__asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
+        ".globl tg_asm_leaving\n.def tg_asm_leaving; .scl 2; .type 32; .endef\ntg_asm_leaving:\n"
+        "  push rbx\n  sub rsp, 0x20\n  mov eax, ecx\n  add eax, 1\n  add rsp, 0x20\n  pop rbx\n  ret\n"
+        "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
+        "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
+        ".globl tg_asm_patched\n.def tg_asm_patched; .scl 2; .type 32; .endef\ntg_asm_patched:\n"
+        "  mov eax, ecx\n  add eax, 1\n  ret\n"
         "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
         "  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n  int3\n"
         ".text\n");
@@ -1204,6 +1218,46 @@ void test_checked_install() {
     check(log_count("checked installation refused, nothing written") == refusals + 1, "no further refusal");
     A->revoke_owner(6);
     check(tg_asm_checked(41) == 42, "after the revoke the function is itself again");
+
+    // a thread that is in the way for a moment (33.33): the same call waits for it. No world runs here: 255 ms of waits
+    std::puts("-- detour_typed_checked waits for a thread that is gone a moment later");
+    HANDLE leaving = park_at(T(&tg_asm_leaving) + 1);
+    check(leaving != nullptr, "a thread is parked inside the first bytes");
+    if (!leaving) return;
+    const size_t refused = log_count("checked installation refused, nothing written");
+    const size_t later = log_count("checked installation written at attempt ");
+    std::thread ends([&] { Sleep(30); TerminateThread(leaving, 0); });
+    const KilnResult waited = A->detour_typed_checked(6, T(&tg_asm_leaving), &o, &sig, &checked_handler, nullptr, &h);
+    ends.join();
+    CloseHandle(leaving);
+    check(waited == KILN_OK && h != 0 && log_count("checked installation refused, nothing written") == refused,
+          "installed by the one call, no refusal", "rc " + std::to_string(waited));
+    check(log_count("checked installation written at attempt ") == later + 1, "kiln.log says that it took more than one attempt");
+    check(tg_asm_leaving(41) == 142, "the handler runs");
+
+    // another module patches the function during the wait: its bytes stay, and the next installation goes in over them
+    HANDLE inside = park_at(T(&tg_asm_patched) + 2);
+    check(inside != nullptr, "a thread is parked inside the first bytes of another function");
+    if (!inside) return;
+    auto* const code = reinterpret_cast<uint8_t*>(T(&tg_asm_patched));
+    std::thread other([&] {
+        Sleep(30);
+        DWORD old = 0;
+        VirtualProtect(code, 16, PAGE_EXECUTE_READWRITE, &old);
+        code[4] = 2;  // add eax, 2 instead of 1
+        FlushInstructionCache(GetCurrentProcess(), code, 16);
+        TerminateThread(inside, 0);
+    });
+    h = 0;  // a refusal leaves it as it is
+    const KilnResult patched = A->detour_typed_checked(6, T(&tg_asm_patched), &o, &sig, &checked_handler, nullptr, &h);
+    other.join();
+    CloseHandle(inside);
+    check(patched == KILN_HOOKS_ERR_UNCHECKED && h == 0 && tg_asm_patched(40) == 42 &&
+              log_count("another module changed its first bytes while Kiln waited") == 1,
+          "refused, and the other module's bytes are still there", "rc " + std::to_string(patched));
+    check(A->detour_typed_checked(6, T(&tg_asm_patched), &o, &sig, &checked_handler, nullptr, &h) == KILN_OK && tg_asm_patched(40) == 142,
+          "a later installation goes in over them and calls them as the original");
+    A->revoke_owner(6);
 }
 
 // ---- threads ----
