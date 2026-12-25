@@ -393,7 +393,8 @@ class Engine:
                     self._finish(t, e.verdict, str(e))
             ready.sort(key=lambda t: -t.way)
             again = [t for t in self.tasks.values() if t.state == "again"]
-            alone = [t for t in again if not t.step.gate]
+            alone = [t for t in again if not t.step.gate] + [t for t in ready if t.step.cls == "timing"]
+            ready = [t for t in ready if t.step.cls != "timing"]
             ready = [t for t in again if t.step.gate] + ready
             if self.alone:
                 return

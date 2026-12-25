@@ -154,7 +154,9 @@ def forecast(rows, machine):
     left = {n: d - done for n, d in left.items() if n not in done}
     cores, ram, now, running = int(machine.cores * OVERSELL), machine.ram_gb, 0.0, []
     while left or running:
-        for n in sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n]):
+        ready = sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n])
+        timing = [n for n in ready if by_name[n].step.cls == "timing"]  # one at a time, when nothing else can start
+        for n in [n for n in ready if n not in timing] or ([] if running else timing[:1]):
             s = by_name[n].step
             want = min(s.cores, machine.cores)
             grant = min(want, cores)

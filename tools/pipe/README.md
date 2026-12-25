@@ -51,7 +51,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text | |
+| `tier` `class` `owner` `protects` | `edit merge full release nightly`; `pure timing network device release`; free text. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
 
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail) and `stamped = [patterns of step names]`; `[unused]` with `"pattern" = "why no step needs it"`;

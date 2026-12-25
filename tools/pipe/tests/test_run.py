@@ -127,6 +127,23 @@ class ASmallBuild(SmallBuild):
         self.assertEqual((["header"], ["cc"]), (got["deps"], got["caches"]))
 
 
+class TimingSteps(SmallBuild):
+    def test_they_run_alone_and_last(self):
+        names = [f"q{i}" for i in range(4)]
+        steps = "".join(f'[step.{n}]\nrun = "run/wait.sh"\nwhy = "{n}"\nkind = "check"\nest_s = 1\n' for n in names)
+        steps += "".join(f'[step.{n}]\nrun = "run/wait.sh"\nwhy = "{n}"\nkind = "check"\nclass = "timing"\nest_s = 100\n' for n in ("a1", "a2"))
+        self.write("run/wait.sh", "#!/bin/sh\nsleep 0.4\n")
+        self.steps(steps + f'[target.t]\nwhy = "t"\nsteps = {json.dumps(["a1", *names, "a2"])}\n')
+        self.commit()
+        # the forecast knows it: the four side by side, then the two one after the other
+        self.assertIn("about 3m21s", self.pipe("plan", "t", "--cores", "4", want=0).stdout)
+        self.pipe("run", "t", "--cores", "4", want=0)
+        lines = [(e["ev"], e["step"]) for e in events(self) if e["ev"] in ("start", "end")]
+        self.assertEqual(set(names), {s for ev, s in lines[:8]})
+        self.assertEqual("start", lines[1][0], "the others run side by side")
+        self.assertEqual([("start", "a1"), ("end", "a1"), ("start", "a2"), ("end", "a2")], lines[8:])
+
+
 class APartOfADependency(SmallBuild):
     def setUp(self):
         super().setUp()
