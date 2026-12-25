@@ -103,10 +103,13 @@ why     = "every crate of others in the Rust programs, compiled for Windows"
 run     = "pipeline/run/rust-sources.sh"
 src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
            "crates/sfi/Cargo.toml", "crates/sfi/sfi-package/**", "crates/sfi/sfi-policy/**", "!crates/sfi/*/tests/**", "crates/sfi/kiln-abi/abi-manifest.json",
+           "crates/sfi/kiln-sfi/src/state/safety.rs",   # kiln-manage takes this one module (#[path])
            "runner/**", "!runner/kilnctl/tests/**", "launcher/src-tauri/**", "!launcher/src-tauri/tests/**", "tools/launcher/shipped-runtime.sh",
            # what only the programs read: they come with rust-stamped-*, and a change in one of them compiles no library again
            "!crates/kiln-cli/src/main.rs", "!runner/kilnctl/src/main.rs", "!launcher/src-tauri/build.rs", "!launcher/src-tauri/src/main.rs",
            "!launcher/src-tauri/src/this_program.rs", "!launcher/src-tauri/tauri*.json", "!launcher/src-tauri/capabilities/**",
+           # only the setups and packages have these
+           "!launcher/src-tauri/nsis/**", "!launcher/src-tauri/linux/*.hbs", "!launcher/src-tauri/linux/*.py",
            # the cook tools, whole: kiln-manage's build script takes what it finds there and names only the main files
            "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/soundcook/**", "tools/bootsnap/**",
            "!tools/*/tests/**", "!tools/*/lab/**", "!tools/*/samples/**", "!tools/soundcook/native/**",

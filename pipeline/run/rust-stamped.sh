@@ -6,6 +6,7 @@
 # Leaves cli/, direct/ and nexus/ with the programs as they are compiled, unsigned and in no package, for Windows with their PDBs.
 . pipeline/run/rust-env.sh
 crates "$PIPE_DEP/fetch-rust-crates/crates.tar"
+python3 pipeline/run/rust-stubs.py only
 export KILN_COOK_HELPERS=$PIPE_DEP/cook-helper/cook-helpers
 version=$(tools/release/version.sh build)
 [[ -z ${KILN_RELEASE_VERSION:-} ]] || export KILN_SDK_VERSION=$version   # the SDK packages that come out with it

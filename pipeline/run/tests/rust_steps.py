@@ -66,6 +66,7 @@ PLANTS = {
     "launcher/src-tauri/src/lib.rs": LIBS,
     "launcher/src-tauri/src/selfupdate/lib.rs": LIBS,
     "crates/sfi/sfi-package/src/lib.rs": LIBS,
+    "crates/sfi/kiln-sfi/src/state/safety.rs": LIBS,
     # files they embed: include_str!, include_bytes!, what kiln-manage's build script takes in without a word
     "schema/kiln.mod.schema.json": LIBS,
     "templates/mod/kiln.mod.json": LIBS,
@@ -76,6 +77,10 @@ PLANTS = {
     "native/services/vfx/expand.h": LIBS,
     "launcher/src/data/kiln-json.snapshot.json": LIBS | {"launcher-web"},
     "launcher/src/data/vendor-licenses/a.txt": LIBS | {"launcher-web"},
+    "schema/fixtures/resolver/new.json": LIBS,
+    "launcher/src-tauri/linux/io.frostdev.kiln.packages.xml": LIBS,
+    "launcher/src-tauri/windows/app.manifest": LIBS,
+    "branding/logo/kiln.ico": LIBS,
     "tools/animcook/animcook.py": LIBS,
     "tools/kfc/new_file.py": LIBS,
     "tools/soundcook/native/kiln_soundcook.cpp": {"cook-helper"} | both("rust") | STAMPED,
@@ -96,7 +101,7 @@ PLANTS = {
 }
 # what no program holds: nothing runs again
 NOTHING = ("crates/kiln-manage/tests/a.rs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
-           "tools/kfc/tests/a.py", "native/core/src/a.cpp", "managed/Kiln.Host/Program.cs", "README.md")
+           "tools/kfc/tests/a.py", "launcher/src-tauri/nsis/hooks.nsh", "launcher/src-tauri/linux/kiln-launcher.desktop.hbs", "native/core/src/a.cpp", "managed/Kiln.Host/Program.cs", "README.md")
 
 
 class MadeUpTree:
@@ -234,6 +239,16 @@ class Stubs(unittest.TestCase):
         with open(f"{self.root}/a/a.rs", encoding="utf-8") as f:
             self.assertEqual("// real\n", f.read())
         self.assertEqual([], self.stubs.write(self.root))
+
+    def test_a_forgotten_source_is_named_and_gets_no_empty_file(self):
+        self.write("a/a.rs", "")
+        self.write("b/src/lib.rs", "")
+        with self.assertRaises(SystemExit) as e:
+            self.stubs.write(self.root, only=["app/src/main.rs"])
+        self.assertEqual("rust-stubs: not among the sources of this step: app/build.rs", str(e.exception))
+        self.assertFalse(os.path.exists(f"{self.root}/app/build.rs"))
+        self.write("app/build.rs", "fn main() {}\n")
+        self.assertEqual([], self.stubs.write(self.root, only=[]))
 
     def test_the_names_are_those_of_every_package_of_ours(self):
         self.assertEqual(["app", "lib-a", "lib-b"], [m["package"]["name"] for _, m in self.stubs.packages(self.root)])

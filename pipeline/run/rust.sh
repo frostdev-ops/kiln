@@ -6,7 +6,8 @@
 #   rust.sh linux|windows
 . pipeline/run/rust-env.sh
 crates "$PIPE_DEP/fetch-rust-crates/crates.tar"
-python3 pipeline/run/rust-stubs.py write
+# what only the programs are made of comes with rust-stamped, so it is not here
+python3 pipeline/run/rust-stubs.py only crates/kiln-cli/src/main.rs runner/kilnctl/src/main.rs launcher/src-tauri/src/main.rs launcher/src-tauri/build.rs
 export KILN_COOK_HELPERS=$PIPE_DEP/cook-helper/cook-helpers
 take "rust-deps-$system"
 compile "${programs[@]}" --lib
