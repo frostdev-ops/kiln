@@ -361,7 +361,7 @@ class Task:
 
 class Engine:
     def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
-                 far=None, given=None):
+                 far=None, given=None, grows=None, early_cores=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
@@ -369,6 +369,10 @@ class Engine:
         self.packs = None        # what other machines have in their object caches (packs.Packs), or None
         self.saved = None        # the build image as another machine saved it (saved.Saved), or None
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
+        self.grows = grows       # a build still makes the input folders (stages.Growing), or None
+        self.all_cores = cores
+        self.cores = early_cores or cores if grows else cores   # so many while it is at it
+        self.asked = 0.0         # when it was last looked at
         self.estimate = estimate or (lambda name: None)
         self.stop = threading.Event()   # somebody stopped the run
         self.cut = threading.Event()    # ends the steps that run: stop, or a red gate
@@ -378,6 +382,7 @@ class Engine:
         self.halt = None         # (verdict, text): why no new step is started
         self.alone = None        # the step that runs with nothing beside it
         self.files = {}          # step -> its files of the repository, a submodule as all of its files
+        self.laid = set()        # paths of the repository that lie in the run's source folder
         self.looks = {}          # file of the run's source folder -> how it looks as long as nobody writes into it
         self.whole = None        # the same for the folder with the whole repository, once a red step needed it
         self.laying, self.sealing = threading.Lock(), threading.Lock()
@@ -405,13 +410,10 @@ class Engine:
 
     def go(self, steps, afterwards=None):
         """Runs these steps (dependencies first). Returns the run's verdict. afterwards() may name steps that are wrong all the same."""
-        if not steps:
+        if not steps and not self.grows:
             raise PipeError("there is no step to run, and nothing is not green")
         self.tasks = {s.name: Task(s) for s in steps}
-        for t in reversed(list(self.tasks.values())):
-            t.way += self.estimate(t.step.name) or t.step.est_s
-            for d in t.step.deps:
-                self.tasks[d].way = max(self.tasks[d].way, t.way)
+        self._ways()
         self._take_over()
         if os.environ.get("PIPE_SEAL") == "none":
             self.say("PIPE_SEAL=none: build and pack steps run outside the build image. What they make counts only on this machine, and no effect gives it out")
@@ -427,9 +429,10 @@ class Engine:
             self.far.join(self)
         self._resume()
         while True:
+            self._grown()
             self._start_ready()
             if not any(t.state == "running" for t in self.tasks.values()):
-                if self.stop.is_set() or not self._waits_for_others():
+                if self.stop.is_set() or not (self._waits_for_others() or (self.grows and self.grows.open and not self.halt)):
                     break
             try:
                 self._take_in(*self.ended.get(timeout=0.5))
@@ -437,11 +440,48 @@ class Engine:
                 self._accepted()
         return self._close(afterwards)
 
+    def _ways(self):
+        for t in self.tasks.values():
+            t.way = 0.0
+        for t in reversed(list(self.tasks.values())):
+            t.way += self.estimate(t.step.name) or t.step.est_s
+            for d in t.step.deps:
+                self.tasks[d].way = max(self.tasks[d].way, t.way)
+
+    def _grown(self):
+        """Takes in what the build beside the engine has finished since the last look: its files, and the steps that can start with them."""
+        if not self.grows or not self.grows.open or self.halt or self.stop.is_set() or time.monotonic() - self.asked < 1:
+            return
+        self.asked = time.monotonic()
+        try:
+            found = self.grows.look()
+            if not found:
+                return
+            stages, steps = found
+            for s in steps:
+                t = self.tasks.get(s.name)
+                if t and dataclasses.replace(s, why=t.step.why) != t.step:   # it ran without some of its files, or has none for its words
+                    raise PipeError(f"[{s.entry}] could start before all of its files were there ({self.grows.later(t.step, s)} came later): its deps "
+                                    "must name the stage that makes them, as \"stage:NAME\"")
+            new = [s for s in steps if s.name not in self.tasks]
+            self.lay_sources(new)
+        except PipeError as e:
+            self._halt(e.verdict, str(e))
+            return
+        self.tasks.update({s.name: Task(s) for s in new})
+        self._ways()
+        if not self.grows.open:
+            self.cores = self.all_cores
+        self.say(f"the build has finished {', '.join(stages)}: {len(new)} more steps can start" +
+                 (f"; it still makes {', '.join(self.grows.open)}" if self.grows.open else ", and that was all of it"))
+
     def lay_sources(self, steps):
         """The run's source folder: every file that one of these steps names."""
-        self.files = {s.name: self.tree.expand(s.src) for s in steps}
-        src = f"{self.run.path}/src"
-        self.looks = {p: _look(f"{src}/{p}") for p in self.tree.export(src, sorted({p for s in steps for p in s.src}))}
+        self.files.update({s.name: self.tree.expand(s.src) for s in steps})
+        src, new = f"{self.run.path}/src", {p for s in steps for p in s.src} - self.laid
+        with self.laying:   # a red step beside this may just have the whole repository laid out, with the same index
+            self.looks.update({p: _look(f"{src}/{p}") for p in self.tree.export(src, sorted(new))})
+        self.laid |= new
 
     def _take_over(self):
         """If this run's last engine was killed, its steps are being ended just now. Waits for that, and ends what is left where the
@@ -781,7 +821,7 @@ class Engine:
             must.update({f"{src}/{p}": self.looks[p] for p in self.files[s.name]})
         for name, paths in s.inputs:
             folder = self.folders[name]
-            for p in (folder.files if view == "whole" else paths):
+            for p in (list(folder.files) if view == "whole" else paths):   # a list: a folder may grow while this goes on
                 must[f"{to}/in/{name}/{p}"] = self._lay_input(folder, p, f"{to}/in/{name}/{p}")
                 if view == "whole":
                     _unread(f"{to}/in/{name}/{p}")
@@ -840,7 +880,8 @@ class Engine:
         declared = set(self.files[s.name])
         out = [p for p in self.whole if p not in declared and read(f"{view.src}/{p}")]
         for name, paths in s.inputs:
-            out += [f"{name}:{p}" for p in self.folders[name].files if p not in set(paths) and read(f"{view.inputs}/{name}/{p}")]
+            whole = [os.path.relpath(os.path.join(b, n), f"{view.inputs}/{name}") for b, _, files in os.walk(f"{view.inputs}/{name}") for n in files]
+            out += [f"{name}:{p}" for p in whole if p not in set(paths) and read(f"{view.inputs}/{name}/{p}")]
         return sorted(out)
 
     def _collect(self, s, out, ended):
@@ -965,6 +1006,11 @@ class Engine:
                     continue
                 bad = [d for d in t.step.deps if not self._passed(self.tasks[d])]
                 self.run.journal.write("skip", step=t.step.name, because=bad or [self.halt[1] if self.halt else "not started"])
+        if self.grows and not self.halt and not self.stop.is_set():
+            try:
+                self.grows.stages.unchanged()   # what was looked at is still what lies there
+            except PipeError as e:
+                self._halt(e.verdict, str(e))
         verdicts = ["PASS" if self._passed(t) else t.result["verdict"] for t in self.tasks.values() if t.state == "done"]
         if self.stop.is_set():
             verdicts.append("STOPPED")

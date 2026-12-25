@@ -123,6 +123,9 @@ class Run:
             raise PipeError(f"{self.path}/plan.json has format {p.get('schema')!r}, this pipe knows {PLAN_SCHEMA}: use the pipe that wrote it")
         return p
 
+    def write_plan(self, plan):
+        write_atomic(f"{self.path}/plan.json", _json({**plan, "run": self.name}))
+
     def events(self):
         return formats.Journal.read(self.journal_path)
 
@@ -353,7 +356,7 @@ class Runs:
                     return last, "busy"
                 done = last.done()
                 if done is None or done["verdict"] in ("STOPPED", "INFRA") or (done["verdict"] == "UNSURE" and last._accepted):
-                    write_atomic(f"{last.path}/plan.json", _json({**plan, "run": last.name}))
+                    last.write_plan(plan)
                     last.journal = formats.Journal(last.journal_path)
                     return last, "resumed"
                 os.close(last.lock)
@@ -361,7 +364,7 @@ class Runs:
             run = Run(f"{self.root}/{base}-{n}")
             os.makedirs(f"{run.path}/steps", exist_ok=True)  # it is there without a plan if an engine was killed right here
             run.take()
-            write_atomic(f"{run.path}/plan.json", _json({**plan, "run": run.name}))
+            run.write_plan(plan)
             run.journal = formats.Journal(run.journal_path)
             return run, "new"
         finally:

@@ -73,7 +73,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 | `why` | one line: what it makes or proves. For a check it is the text of its PASS/FAIL line. `{NAME:x-*.zip}` = what the one `*` stands for in the one file of that input folder (a release's version, for example) | must be there |
 | `kind` | `build` `pack` `check` `lab` `effect` `fetch` | `check` in a `[check]` table, else must be there |
 | `src` | patterns of the files it reads. `*` stays inside a folder, `**` crosses folders, `!x` takes files out, `NAME:x` is a file of the input folder NAME. `SUBMODULE.commit` is a file with the commit a submodule is pinned to. A pattern without a file is an error, also when `!` took its last one | `[]` |
-| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps) | `[]` |
+| `deps` | steps whose outputs it reads (an entry with `discover` = all its steps); `stage:NAME`, a stage whose files it reads, see "A build that still runs" | `[]` |
 | `out` | patterns of the outputs it leaves in `$PIPE_OUT`. Others are refused, a pattern without a file is refused | `[]` |
 | `discover` | patterns; one step `ENTRY/NAME` per file found; finding none is an error; in an input folder, a pattern without a file is a step `ENTRY` that is `BROKEN`, also beside others that find some. The file counts as read | |
 | `name` | `stem` (file name without its ending) or `path` (all of it, `/` allowed) | `stem` |
@@ -94,7 +94,7 @@ Both tables take the same fields. An unknown field, table or option ends the com
 Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (a repository path that no step names makes
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
-`[input.NAME] why = "…"`, a folder given with `--input`; `[target.NAME] why = "…"`, `steps = […]`.
+`[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`.
 
 ### What a step sees
 
@@ -208,10 +208,31 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `skip` | `step because` (steps that did not pass) |
 | `accept` | `step key reason by` |
 | `done` | `verdict exit wall_s` |
+| `stage` | `stage files` (with `--stages`: this stage was listed, and so many files are there now) |
 | `helper` | `name state cores ram_gb message` (`joined` or `gone`) |
 | `send` | `step to` (after `start`: it runs on that helper) |
 | `wait` | `step for` (an effect waits for the machine that runs them) |
 | `cold` | `step answer message` (`same` `alike` `different` `unknown`, against the release) |
+
+## A build that still runs
+
+`pipe run TARGET --input release=DIR --stages LISTS` begins while something else still makes the files in DIR, stage by stage. When the files of a
+stage lie in DIR under their final names, their maker writes `LISTS/<stage>.json` (under another name, then renamed):
+```json
+{"schema":1,"stage":"runtime","commit":"…","inputs":{"release":[["runtime/kiln-runtime-1.0.zip","644","<sha256>"]]}}
+```
+The engine looks there every second. Only listed files exist for it. When a step starts:
+
+| The step | starts when |
+|---|---|
+| has `deps = ["stage:runtime", …]` | these stages are listed. It must name every stage whose files it reads: one that turns out to have started too early ends the run (`BROKEN`), and the message names the file |
+| only reads the one file that its `discover` found | that file is listed |
+| reads nothing of an input folder | at once |
+| anything else | every `[stage.NAME]` of `steps.toml` is listed |
+
+Without `--stages` the `stage:` words mean nothing, and they are not in the key: the steps, keys and lines are those of a run on the finished folder.
+A listed file never changes. One that does, that is not what its list says, or that no stage has listed once all are there, ends the run
+(`INFRA`). `--early-cores N` promises steps only N cores until the last stage is listed. The same command again goes on with the run, as always.
 
 ## Several machines
 

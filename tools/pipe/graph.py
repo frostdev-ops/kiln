@@ -45,6 +45,8 @@ class Step:
     src: tuple = ()       # repository files it reads, its script among them
     inputs: tuple = ()    # ((input name, (paths)), …)
     deps: tuple = ()      # step names
+    stages: tuple = ()    # of a build beside the engine: those whose files it reads (stages.py)
+    found: bool = False   # discover found it in an input folder
     out: tuple = ()       # patterns
     needs: tuple = ()
     env: tuple = ()
@@ -82,6 +84,7 @@ class Declared:
     entries: dict         # name -> (where, table)
     targets: dict         # name -> (why, [names])
     inputs: dict          # name -> why
+    stages: dict          # name -> why
     unused: dict          # pattern -> why
     unnamed_paths: str = "fail"
     stamped: tuple = ()
@@ -156,7 +159,7 @@ def _near(name, known):
 
 def parse(texts):
     """{path: TOML text} -> Declared. Every fault of every file is in the one error."""
-    d = Declared({}, {}, {}, {})
+    d = Declared({}, {}, {}, {}, {})
     bad = []
     settings_seen = {}
     for path in sorted(texts, key=lambda p: (p != STEPS_FILE, p)):
@@ -176,12 +179,12 @@ def parse(texts):
             elif table == "target" and main and isinstance(body, dict):
                 for name, t in body.items():
                     _target(d, bad, path, name, t)
-            elif table == "input" and main and isinstance(body, dict):
+            elif table in ("input", "stage") and main and isinstance(body, dict):
                 for name, t in body.items():
                     if not PLAIN_NAME.fullmatch(name) or not isinstance(t, dict) or set(t) != {"why"} or not _is(t["why"], TEXT):
-                        bad.append(f"{path}: [input.{name}] needs a plain name and exactly one field, why")
+                        bad.append(f"{path}: [{table}.{name}] needs a plain name and exactly one field, why")
                     else:
-                        d.inputs[name] = t["why"]
+                        (d.inputs if table == "input" else d.stages)[name] = t["why"]
             elif table == "unused" and main and isinstance(body, dict):
                 for pattern, why in body.items():
                     if not _is(why, TEXT):
@@ -191,7 +194,7 @@ def parse(texts):
                 settings_seen = body
             else:
                 bad.append(f"{path}: unknown table or field {table!r}; known here: step, check" +
-                           (", target, input, unused, settings" if main else f" (target, input, unused and settings live in {STEPS_FILE})"))
+                           (", target, input, stage, unused, settings" if main else f" (target, input, stage, unused and settings live in {STEPS_FILE})"))
     for k, v in settings_seen.items():
         if k not in SETTINGS:
             bad.append(f"{STEPS_FILE}: [settings] has no {k!r}; known: {', '.join(SETTINGS)}")
@@ -309,7 +312,10 @@ def _rules(d, bad):
             if folder not in d.inputs or rest.count("*") != 1 or re.search(r"[?\[]", rest):
                 bad.append(f"{at}: why: {{{word}}} must be an input folder of {STEPS_FILE}, a colon and a path with exactly one *")
         for x in e.get("deps", []):
-            if x not in d.entries and x.split("/")[0] not in d.entries:
+            if x.startswith("stage:"):
+                if x[6:] not in d.stages:
+                    bad.append(f"{at}: deps names {x!r}, and {STEPS_FILE} has no such [stage.NAME].{_near(x[6:], d.stages)}")
+            elif x not in d.entries and x.split("/")[0] not in d.entries:
                 bad.append(f"{at}: deps names {x!r}, which is no step.{_near(x, d.entries)}")
     for name, (_, steps) in d.targets.items():
         for x in steps:
@@ -520,7 +526,9 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
     kind = e["kind"]
     return Step(
         name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=tuple(sorted(src)),
-        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), deps=tuple(e.get("deps", ())),
+        inputs=tuple((k, tuple(sorted(v))) for k, v in sorted(inputs.items())), found=bool(folder),
+        deps=tuple(x for x in e.get("deps", ()) if not x.startswith("stage:")),
+        stages=tuple(x[6:] for x in e.get("deps", ()) if x.startswith("stage:")),
         out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),

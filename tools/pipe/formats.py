@@ -11,6 +11,7 @@ RESULT_SCHEMA = 1   # rec/<step>/<key>.json
 JOURNAL_SCHEMA = 1  # journal.jsonl
 STORE_SCHEMA = 1    # the store's folder
 PLAN_SCHEMA = 1     # plan.json, accept.jsonl
+STAGE_SCHEMA = 1    # the list of a stage of a build beside the engine (stages.py)
 POST_SCHEMA = 1     # what an engine, its helpers and the door say to each other (post.py)
 
 EXIT = {"PASS": 0, "FAIL": 1, "UNSURE": 2, "INFRA": 3, "BROKEN": 4, "STOPPED": 5}
@@ -33,6 +34,7 @@ JOURNAL_EVENTS = {
     "skip": ("step", "because"),
     "accept": ("step", "key", "reason", "by"),
     "done": ("verdict", "exit", "wall_s"),
+    "stage": ("stage", "files"),   # only with --stages
     # only in a run that was started from another machine, or with --cold
     "helper": ("name", "state", "cores", "ram_gb", "message"),
     "send": ("step", "to"),

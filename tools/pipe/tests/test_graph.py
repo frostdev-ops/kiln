@@ -77,6 +77,12 @@ class Rules(unittest.TestCase):
 
     def test_names_and_deps(self):
         self.refused("deps names 'b', which is no step", OK + 'deps = ["b"]')
+        stage = '[stage.zip]\nwhy = "x"\n'
+        self.refused("deps names 'stage:zib', and pipeline/steps.toml has no such [stage.NAME]. Did you mean zip?", stage + OK + 'deps = ["stage:zib"]')
+        self.refused("[stage.zip] needs a plain name and exactly one field, why", '[stage.zip]\n' + OK)
+        self.refused("unknown table or field 'stage'", OK, checks=stage)
+        s = load(stage + OK + 'deps = ["stage:zip"]').steps["a"]
+        self.assertEqual(((), ("zip",)), (s.deps, s.stages))
         self.refused("the name is taken by pipeline/steps.toml", OK, checks='[check.a]\nrun = "run/a.sh"\nwhy = "x"')
         self.refused("[target.t] names 'q'", OK + '[target.t]\nwhy = "t"\nsteps = ["q"]')
         with self.assertRaisesRegex(PipeError, "no target, step or entry is called 'al'.*Did you mean all"):
