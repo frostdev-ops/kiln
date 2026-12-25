@@ -17,8 +17,9 @@ enum {
     KILN_UI_ACTIVITY_UNKNOWN = 0,   /* this client cannot tell (yet) */
     KILN_UI_ACTIVITY_MAIN_MENU = 1, /* the start-up screens and the main menu */
     KILN_UI_ACTIVITY_LOADING = 2,   /* a loading screen or a cutscene, or in a world whose area round the player has not loaded */
-    KILN_UI_ACTIVITY_PLAYING = 3,   /* in the world, no screen open, nothing typed, alive */
-    KILN_UI_ACTIVITY_TYPING = 4,    /* a text field of the game or of Kiln has the keyboard */
+    KILN_UI_ACTIVITY_PLAYING = 3,   /* in the world, no screen open, nothing typed, alive. With ui.activity_game off the
+                                     * game's text fields are not seen: also while the player types in the game's chat */
+    KILN_UI_ACTIVITY_TYPING = 4,    /* in the world, and a text field of the game or of Kiln has the keyboard */
     KILN_UI_ACTIVITY_MENU = 5,      /* a screen of the game or a Kiln window has the input */
     KILN_UI_ACTIVITY_MAP = 6,       /* the world map (its own screen, or the tabbed menu's map tab) */
     KILN_UI_ACTIVITY_DEAD = 7       /* the player is dead */

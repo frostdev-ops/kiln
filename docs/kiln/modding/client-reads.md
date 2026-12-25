@@ -24,10 +24,10 @@ else if (now.Kind != ClientActivityKind.Unknown)
 
 | `Kind` | When |
 |---|---|
-| `MainMenu` | the main menu, the screen before it, the credits |
+| `MainMenu` | the main menu, the screen before it, the credits, also while the player types there |
 | `Loading` | a loading screen, the story film, or the world round the player still loading |
 | `Playing` | in the world with the game's HUD (also with the interface hidden): the keys move the character |
-| `Typing` | a text field of the game or of Kiln has the keyboard |
+| `Typing` | in the world, and a text field of the game or of Kiln has the keyboard |
 | `Menu` | a window is open: inventory, chest, pause menu, settings, or one of Kiln's |
 | `Map` | the world map, as its own screen or as the tabbed menu's map tab |
 | `Dead` | the character is dead and not back yet |
@@ -37,7 +37,8 @@ else if (now.Kind != ClientActivityKind.Unknown)
 
 On a game build where Kiln has measured the screens and not the rest (the capability `ui.activity_game` is off), a text
 field of the game is not seen, so the map answers `Unknown`; the tabbed menu's map tab answers `Menu`; and `AreaLoaded` is
-null.
+null. **`Playing` is then also the answer while the player types in the game's chat.** A mod that acts on a letter key asks
+`Capabilities.Is("ui.activity_game")` too.
 
 ## The base the player stands in
 
@@ -131,7 +132,8 @@ if (Appearance.ClientOf(Client.LocalPlayer) is { Voice: { IsNone: false } voice 
 ```
 
 Null means this game cannot tell. It is the game's own look, without what Kiln's look layer adds. Ask on the game's main
-thread, a tick or in a Kiln task.
+thread, a tick or in a Kiln task. `Appearance` is experimental: a mod that uses it opts in once in its project file, with
+[KILNX037](analyzers.md#kilnx037).
 
 ## The player and the others
 

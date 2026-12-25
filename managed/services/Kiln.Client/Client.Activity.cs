@@ -12,16 +12,18 @@ public enum ClientActivityKind
     /// not measured. Never take it for "not playing".</summary>
     Unknown = 0,
 
-    /// <summary>The main menu, the screen before it, or the credits.</summary>
+    /// <summary>The main menu, the screen before it, or the credits, also while the player types there.</summary>
     MainMenu = 1,
 
     /// <summary>A loading screen, the story film before or after it, or the world round the player is still loading.</summary>
     Loading = 2,
 
-    /// <summary>In the world with the game's HUD: the keys move the character.</summary>
+    /// <summary>In the world with the game's HUD: the keys move the character. On a game build where the capability
+    /// <c>ui.activity_game</c> is off, Kiln cannot see the game's own text fields: this is then also the answer while the
+    /// player types in the game's chat.</summary>
     Playing = 3,
 
-    /// <summary>A text field has the keyboard (the game's or Kiln's): the keys write text.</summary>
+    /// <summary>In the world, and a text field has the keyboard (the game's or Kiln's): the keys write text.</summary>
     Typing = 4,
 
     /// <summary>A window is open: the inventory, a chest, a settings page, the pause menu, or one of Kiln's.</summary>
