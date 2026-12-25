@@ -64,6 +64,7 @@ struct Registration {
     uint32_t flags = 0;      // KILN_ASSET_PUT_*
     bool bound = false, is_new = false, skipped = false, refused = false, pinned = false;
     bool game = false;       // the game has this key (resources) or hash (blobs: an override of the game's)
+    bool composed = false;   // Kiln's changes, made in the copy beneath or in the game's: no rival of it in a conflict
     std::string skip_why;    // a bound registration the game does not take ("a new key the game has", "no such game key")
     // blob
     uint32_t size = 0, h0 = 0, h1 = 0, h2 = 0;
@@ -90,7 +91,7 @@ struct Layer {
     std::string mod, who, via, origin, source, label, state;
     uint32_t generation = 0;
     uint64_t sequence = 0;
-    bool served = false;
+    bool served = false, composed = false;  // composed: Kiln's changes in another copy (Registration::composed)
 };
 struct Entry {
     std::string id, kind, source = "game";  // source: game, file, code, kiln (the served layer's)

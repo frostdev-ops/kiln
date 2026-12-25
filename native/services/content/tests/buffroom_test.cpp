@@ -199,6 +199,7 @@ uint32_t apply_value(KilnOwner, uint64_t, uint32_t, const GEntry&, const std::st
     return 1;
 }
 void forget_added(KilnOwner, uintptr_t) {}
+void forget_named_ids(KilnOwner) {}
 void GRegistry::add(GEntry e) {
     by_id[e.id] = static_cast<uint32_t>(entries.size());
     by_name[e.name] = static_cast<uint32_t>(entries.size());

@@ -150,6 +150,21 @@ the player's Steam id instead.
 - Entity attachments: a saved barrel `(was 2542) is back as entity 1311 with its attachment`; a Vukah's (DoNotSave) was
   session only; a destroyed barrel's attachment was dropped within 2.5 s.
 
+## Old-format saves: the `migrated` folder (client 27410447, static; seen in players' logs and save folders)
+At its start the client turns saves of the old format (`<hex8>`, `-1` to `-9`, `-index`, `_info`, `characters`) into `world<N>.ksd`
+and `character<N>.ksd` and moves the old files into a folder `migrated` beside them (log tag `[savedata2-migration]`).
+- **Two searches, both only for this**, called from `0x1067750` alone. The local one (`0x1064750`) walks one folder with
+  FindFirst/FindNext and skips every entry that is a folder (`0x10648b0`). Steam's (`0x1065af0`) goes through
+  GetFileCount/GetFileNameAndSize and skips every name with a `/` (`0x1065bf0`). Neither sees a file in `migrated`. In 112 game
+  logs with the tag, no line names a file with a folder in its path.
+- **The mover** (`0x106ac30`): local files go with `MoveFileExW`, flags 9 (replace existing, write through), so a file of the same
+  name in `migrated` is replaced. Steam's (`0x106b520`) are written to `migrated/<name>` with FileWrite, the old file is deleted
+  with FileDelete, and Steam is told to forget the new one (FileForget): it stays on this PC and is in no cloud.
+- **The search takes more than saves**: any other short name in the folder too, a player's own `world0.7z` or
+  `characters.backup` as well as a `.character0.ksd.kiln-editor-lock` that Kiln's editor left there (log: `Add container steam file`).
+- Not looked at: three more callers of the file helper `0xf75b20` (`0xacb660`, `0xef6160`, `0xf66f90`), and a restore of these files
+  with Steam running (they should raise no cloud conflict, as Steam doesn't sync them).
+
 ## Safety notes
 - Never write into the save folder's root: the game's migration scan moves unknown short file names there
   (EMF `re_saves.md` §4). Kiln's sidecars live in `kiln/data/worlds/<id>/`, backups in `kiln/backups/`.

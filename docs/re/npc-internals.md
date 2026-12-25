@@ -285,6 +285,15 @@ client: network_to_client_animation_graph_input -> ClientAnimationGraphInput, cl
 
 **Both sides need the same graph and clips.** The server's matter: root motion and slot positions are gameplay. A vanilla server-side change to a clip therefore changes melee hit positions, as `docs/re/abilities.md` 5 suspected: `SpawnImpact` colliders with an `attachmentSlot` read these slots, whose values follow the clip **[rt for the slots; hyp for the impact]**.
 
+**How a graph asks for a state** **[data]** (dev33.33, the 281 graphs of the dedicated server's data). Most conditions are `IdParameterEqualsConstant`
+or `IdParameterEqualsConstantList`, which name the input themselves (`parameterHash`). Some are `IdEqualsConstant` instead: it holds `comparatorValue` and
+reads its number from the node in `a`, an `IDParameter` whose `parameterHash` is the state input. A state can also be asked for by an overlay
+(`IsOverlayActive`), by a global transition or by a local one only. Of 4,421 states, 3,996 are asked for in one of these ways; of the other 425 the graph goes
+on to 256 by itself, 134 are a machine's first state, and 35 are picked by another condition. `tools/animcook/anicook/graphfrom.py` reads all of these when it
+adds states beside one. Only a way in from a certain state (a local transition) must stay one: a global transition on the same id holds in the state that follows
+too, and pulls the graph back each time that one is reached (157 states of the 280 graphs without the player's, run in the client's own machine update).
+**[hyp]**: nothing added this way has been watched in a client.
+
 ### 2.6 Proof in the lab **[rt]**
 `Kiln_NpcRe_Stickman`: 6 joints, 2 clips (±30° loop 2 s, 0..−90..0 over 1.5 s), 10 graph nodes, all Kiln's GUIDs, served through kiln.assets; 0 errors (lines from two runs):
 ```

@@ -11,7 +11,7 @@ graph, and the move sets (one arsenal per fight style) Kiln owns. The body and t
 | Reference | `tools/animcook/anicook/villagergraph.py` (tests `tools/animcook/tests/test_villagergraph.py`) |
 | Native | `native/services/playeranim/villager.cpp` (portable, the same bytes as the Python: `tests/run.sh`), wired in `playeranim.cpp` |
 | C table | `kiln.playeranim` v1, appended: `villager_state`, `villager_graph_hash`, `villager_enters` (`kiln_playeranim.h`) |
-| Managed | PlayerAnimStates' internal VillagerGraph, VillagerGraphHash and VillagerEnters (Kiln.PlayerAnim); `VillagerMoves` (Kiln.Creatures, internal) |
+| Managed | `PlayerAnimStates.VillagerGraph`, `VillagerGraphHash`, `VillagerEnters`, `AnimationGraph` (Kiln.PlayerAnim; public since 0.2.0-dev.33.33); `Villager.AnimationGraph`; `VillagerMoves` (Kiln.Creatures, internal) |
 | Join | `VillagerGraphGate` (Kiln.Network): a client must serve the server's villager graph |
 | Capability | `anim.villager_states` |
 | Tests | `native/services/playeranim/tests/test_villager.cpp`, `test_service.cpp`; `managed/tests/Kiln.PlayerAnim.Tests/VillagerTableTests.cs`, `Kiln.Blocks.Tests/VillagerMovesTests.cs`, `Kiln.Network.Tests/VillagerGraphGateTests.cs` |
@@ -46,12 +46,13 @@ the game reads the graph:
 The copies keep the player's node ids and every field, the transplanted states and the overlay machine get their new parent.
 The villager's own nodes stay byte for byte, but `Main`, whose states and global transitions only grow (28 of 34 global
 transitions become 29) and whose Run entry becomes the Run-or-Sprint list, and `Walk`'s and `Run`'s gender selectors, whose
-inputs become the blend spaces (his own walk and run clips and Run's compare stay in the graph, unused). It is read from the
-game's own two graphs, never from a merged player graph, so a mod's player states do not reach villagers. kiln.log:
+inputs become the blend spaces (his own walk and run clips and Run's compare stay in the graph, unused). The player's graph it
+reads is the game's own, never a merged one: a mod's state reaches villagers only when it says so (below). kiln.log:
 
 ```
 playeranim: villager graph: 505 node(s) of the player's combat machines and harvest swing nested under Main (63 entry ids), 25656 -> 98464 bytes, ... hash 536791f5ed6c647a
 playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched
+playeranim: villager graph: no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served
 playeranim: villager graph: off: <reason>: the game's villager graph is untouched, villagers fight with no moves of their own
 ```
 
@@ -61,16 +62,53 @@ player's `SM_Locomotion_Sprint_FullBody/Sprint_F_FullBody` forward unarmed sprin
 while the graph does not enter a state on Sprint, Run entered by one global transition on one compare of the state input), another
 skeleton, an id of the copies the villager graph already uses, an entry id the villager graph already compares, no room left in
 `Main`, a field the merge writes that the reflection lacks, a graph that does not encode back to its own bytes, a merged graph
-that fails its checks, or kiln.assets refusing the put (another owner already overrides the villager graph): no merged graph, the
-game's is served, `anim.villager_states` is unavailable with the reason, and villager combat refuses every style.
+that fails its checks, or kiln.assets refusing the put: no merged graph, the served one stays as it is,
+`anim.villager_states` is unavailable with the reason, and villager combat refuses every style.
 
-**Cost:** about 25 ms of a boot (an optimized host build on the game's graphs: 24 ms), once. **Without bodies it costs nothing:** nothing is read, nothing is put, `anim.villager_states` is available ("no villager combat
-bodies in this start"). `kiln/config/playeranim.json`: `"villager": false` turns it off (policy), `"enabled": false` turns off
+**A mod's own villager graph** (since 0.2.0-dev.33.33). When a mod serves its own copy of `402df515`, the merge is made
+into that copy: it is read as served, merged where all the checks above hold for it, and pinned right above the mod's copy
+(taken because it was made from the copy served then, [assets.md](assets.md#limits)). kiln.log names the mod once. Where the merge does not fit the copy, the
+mod's graph is served and the reason says which mod and why. `Main/Walk` and `Main/Run` are what a copy most easily loses: with
+either renamed, or no longer the game's choice between two clips, Kiln's moves stay out. Other blend times, other clips and other
+states of the mod's stay as the mod made them.
+
+A copy that has Kiln's moves in it already (a cook's copy of the game's villagers' graph has them, and so has a dump of the graph
+a game serves) is served with its own bytes, and mods' villager states still go into it. Kiln's combat machine, its entry list with
+every id and the player's nodes have to be in it as Kiln made them; blend times, the walk and further states are the copy's own.
+Where a part is gone the reason is "the graph holds Kiln's moves already, but not whole: ...".
+
+The merged graph is settled once per start. A mod that is reloaded, updated or switched off while the game runs changes nothing
+until the next start: its new copy is refused with "pinned for this process" in kiln.log, and what was merged stays served. When
+two mods serve a copy, the one kiln.assets would serve (a new-SDK mod's before an old one's, then the later registration) gets
+the moves, and Registry Conflicts names the two.
+
+```
+playeranim: villager graph: mod <id> replaces the villagers' graph (402df515): Kiln's moves are merged into that copy, which is served with them
+playeranim: villager graph: mod <id> replaces the villagers' graph (402df515): Kiln's moves are in that copy already
+playeranim: villager graph: a copy with Kiln's moves in it (63 entry ids), 98464 -> 98464 bytes, ... hash <hash>
+playeranim: villager graph: off: mod <id> replaces the villagers' graph (402df515) and Kiln's moves don't fit it: <reason>: mod <id>'s graph is served as it is, villagers fight with no moves of their own
+```
+
+**Mods' states for villagers** (since 0.2.0-dev.33.33). A state with `"villagers": true` in `player-states.json` (or
+`Villagers = true` in `PlayerAnimStates.Define` and `DefinePlayerPose`) is merged into the graph above, after the combat merge and
+with the player merge's own rules (`playergraph.py`, `merge.cpp`), judged on this graph: a neighbour is a state of the five
+attack machines or `Block_FullBody` (`SM_Main/...` names the combat machine), and a pose like `Parry_FullBody` goes beside the
+villagers' `Hit_FullBody`. With such a state the merge runs also without a combat body; when every one is refused and no body
+was made, nothing is put. Each state's status in this graph is its own (`VillagerStatus`, `VillagerReason`), the refusals are
+in kiln.log as `playeranim: villager graph: ...` lines, and the graph's room is given out in mod and name order. If this part
+fails as a whole, the combat merge is served without it and the states are unavailable with the reason. The modder's guide:
+[animations.md](../modding/animations.md#for-villagers-too).
+
+**Cost:** about 25 ms of a boot (an optimized host build on the game's graphs: 24 ms), once. **Without bodies and
+without villager states it costs nothing:** nothing is read, nothing is put, `anim.villager_states` is available ("no villager
+combat bodies in this start"). `kiln/config/playeranim.json`: `"villager": false` turns it off (policy), `"enabled": false` turns off
 both merges; `"testVillagerMissingField"` is a lab switch. `kiln/data/playeranim/status.json` has a `"villager"` part: the state,
 the reason, the hash, the capability row, the merge's report, the number of entry ids and the times.
 
-**Join.** The merged graph is the same bytes on every side with the same game build and the same boot mods. HELLO and WELCOME
-carry the villager graph's hash (`kiln.playeranim.villager`). A server with the merge refuses a client that serves the game's own
+**Join.** The merge is the same on every side with the same game build and the same boot mods (their villager states
+included), whatever the load order. HELLO and WELCOME carry its hash (`kiln.playeranim.villager`). A side that cannot count
+the server's clock serves a timed pose's clip so that it plays by itself, which is other bytes, but the hash is of the merge
+before that, so it can still join. A server with the merge refuses a client that serves the game's own
 villager graph or another merge (modSync off: a warning instead), as for the player graph. A server without it (no villager
 combat bodies there) lets a client with it in, with a line in its log: Kiln's villager combat never sends a villager a merged
 state's id there (a mod that plays a player sequence on a villager itself, a chop for one, does, and then only a client with
@@ -146,10 +184,10 @@ such component: the poses take the select's default (the first, unarmed) until a
 |---|---|
 | `VillagerMoves.Keys` | the styles in `VillagerFightStyle`'s order, camelCase: `Keys[(int)style]` |
 | `VillagerMoves.Find(key)`, `At(index)` | the `Style`: `Key`, `Index`, `Reach`, `PrimaryAnimationSet`, `AnimationSetId`, `Moves`, `Landing` (the moves its arsenal holds), `Arsenal` (its fixed GUID), `Plain` |
-| `VillagerMoves.WhyNot(key)` | null when the style's moves can play here (it has moves that land, and the villager graph is merged and enters each one's state), else the reason: refuse the order with it (`NotCombatReady`); greatsword and hammer are refused in this build |
+| `VillagerMoves.WhyNot(key, graph)` | null when the style's moves can play here (it has moves that land, and the villagers' graph is merged and enters each one's state), else the reason: refuse the order with it (`NotCombatReady`); greatsword and hammer are refused in this build. With the graph one villager really uses (`Villager.AnimationGraph`) it judges that one, and names the state it does not enter. `WhyNotOn(villager, key)` is the question for one villager: a template without a graph, or with one that cannot be read, is a reason too |
 | `VillagerMoves.Arsenal(key)` | tick thread: the style's arsenal GUID, written on the first ask; throws `InvalidOperationException(WhyNot)` when it can't play. Set it as the fighting villager's per-entity arsenal (`CreatureRef.Arsenal`) |
 | `VillagerMoves.CarryTags` | the entity tags that let the tagged moves land |
-| PlayerAnimStates' internal VillagerGraph, VillagerGraphHash, VillagerEnters(id) | the merge's state, the served graph's hash, whether it enters a state on an id |
+| `PlayerAnimStates.VillagerGraph`, `VillagerGraphHash`, `VillagerEnters(id)` | the merge's state, the served graph's hash, whether it enters a state on an id |
 | native `kiln.playeranim`: `villager_state`, `villager_graph_hash`, `villager_enters` | the same for native code |
 
 `anim.villager_states` is decided when the resource service comes up, before mods load. A block's `Styles` are the styles a

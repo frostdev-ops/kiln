@@ -372,6 +372,9 @@ What the issue asked that this release does not do, and what each would take:
   world holds the tree wait for the next world (`status.pending`).
 - Nodes stay in a running world until it ends. A definition that goes away (mod unloaded) is left out of the next
   world, and the login guard refunds it there.
+- **A mod that replaces the whole tree** (an asset override of the `SkillTreeResource`): Kiln's nodes go into its tree (since
+  0.2.0-dev.33.33). When that tree is removed, reloaded or followed by another mod's while the game runs, they go into the
+  one that is served then, at the next world load.
 
 ### Order and the caps
 - **SKILLS page (kiln#274).** The game's page keeps **256 nodes, 512 links, 32 roots and 8 links per node** in its

@@ -3714,25 +3714,27 @@ struct TplCall {
     uintptr_t world;
     uint32_t hash;
     uint32_t entity;
-    const uint8_t* bytes;
+    bool read;
+    uint8_t first;  // the value's first byte, read under the same guard: the game's pointer is not always one to its data
 };
 void tpl_call_impl(void* p) {
     auto* c = static_cast<TplCall*>(p);
-    c->bytes = nullptr;
+    c->read = false;
     if (!c->world || !c->entity) return;
     const auto cr = gf::world::getTemplateComponent::call(g_owner, reinterpret_cast<void*>(c->world), c->hash, c->entity);
-    if (gf_check_fault(cr) || !cr.ok()) return;
-    c->bytes = static_cast<const uint8_t*>(cr.value);
+    if (gf_check_fault(cr) || !cr.ok() || !cr.value) return;
+    c->first = *static_cast<const uint8_t*>(cr.value);
+    c->read = true;
 }
 
 // The template's canReceiveAreaDeposit when it can be read. A fault, a missing reader or an entity whose archetype lacks
 // the component (GetTemplateComponent answers null: a container only the live crafting-stock overlay lists) leaves the bit
 // unknown, and takes_deposits gives such a container no deposits.
 bool template_deposit(KilnEntity e, bool* on) {
-    TplCall c{items_server_world(), H_STOCK, e, nullptr};
+    TplCall c{items_server_world(), H_STOCK, e, false, 0};
     unsigned long code = 0;
-    if (!guard(&tpl_call_impl, &c, &code) || !c.bytes) return false;
-    *on = c.bytes[0] != 0;
+    if (!guard(&tpl_call_impl, &c, &code) || !c.read) return false;
+    *on = c.first != 0;
     return true;
 }
 

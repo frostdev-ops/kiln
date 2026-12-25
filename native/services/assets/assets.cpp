@@ -1189,8 +1189,34 @@ uint32_t KILN_CALL t_sound_take(const uint8_t* sound_guid) {
         return KILN_ASSETS_SOUND_UNKNOWN;
     }
 }
+void KILN_CALL t_composed_by(const KilnAssetKey* key, KilnStr mods, uint32_t again) {
+    try {
+        store_composed_by(key, mods, again);
+    } catch (...) {  // never throws across the table: the log names the service instead
+    }
+}
+uint32_t KILN_CALL t_serves(KilnOwner owner, const KilnAssetKey* key) {
+    try {
+        return store_serves(owner, key);
+    } catch (...) {  // never throws across the table: nothing known to have changed
+        return 1;
+    }
+}
+KilnResult KILN_CALL t_registry_entry(const KilnAssetKey* key, char* out, size_t cap, size_t* out_len) {
+    if (!key || (!out && cap)) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        const std::string j = store_registry_entry(*key);
+        if (out_len) *out_len = j.size();
+        if (j.empty()) return KILN_ERR_NOT_FOUND;
+        if (cap < j.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(out, j.c_str(), j.size() + 1);
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
-                                              &t_carry_now, &t_carry_scalars, &t_sound_take};
+                                              &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

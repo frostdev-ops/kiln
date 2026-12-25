@@ -239,6 +239,7 @@ Snapshot build(const std::vector<Registration>& regs, NameFn name, void* user) {
         l.mod = !r.mod.empty() ? r.mod : o.mod;
         l.who = !o.label.empty() ? o.label : !r.mod.empty() ? r.mod : !o.mod.empty() ? o.mod : "owner " + std::to_string(r.owner);
         l.generation = r.generation;  // the layer's own (store.cpp layer_generation): the stack it is served in
+        l.composed = r.composed;
         l.via = r.via, l.origin = r.origin, l.source = r.source, l.label = r.label, l.sequence = r.sequence;
         return l;
     };
@@ -381,17 +382,26 @@ json entry_doc(const Entry& e) {
 }
 // Two owners layer one entry: the served layer wins, the others are beneath it (the store's order: the last registration, a
 // generation-1 layer over every generation-0 one).
+// What Kiln composed into a copy is not a rival of it: while such a layer is served, the conflict is between the copies
+// beneath, and the winner is the one it was made in (the last of the highest generation).
 bool conflict_of(const Entry& e, json* out) {
+    const Layer* win = nullptr;
+    for (const Layer& l : e.layers)
+        if (l.served) win = &l;
+    const bool composed = win && win->composed;
+    if (composed) {
+        win = nullptr;
+        for (const Layer& l : e.layers)
+            if (!l.composed && (l.state == "beneath" || l.state == "pending") && (!win || l.generation >= win->generation)) win = &l;
+    }
     std::vector<const Layer*> owners;
     std::set<std::string> seen;
     for (const Layer& l : e.layers) {
+        if (composed && l.composed) continue;
         const std::string k = (l.mod.empty() ? l.who : l.mod) + "\x1f" + l.who;
         if (seen.insert(k).second) owners.push_back(&l);
     }
     if (owners.size() < 2) return false;
-    const Layer* win = nullptr;
-    for (const Layer& l : e.layers)
-        if (l.served) win = &l;
     json losers = json::array();
     std::string names;
     bool older = false;  // a loser of an older generation: the new-SDK layer is above it whatever the order (two stacks)

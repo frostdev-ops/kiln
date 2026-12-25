@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,6 +28,8 @@
 #include "nlohmann/json.hpp"
 #include "services/kiln_gamedata.h"
 #include "services/kiln_types.h"
+
+struct KilnAssetsApi;
 
 namespace kc {
 
@@ -197,6 +200,34 @@ void configs_scan();
 // Parses a JSON value for a leaf (numbers, bools, enum / flag names, GUID text, names of templates / sequences for
 // references, {"mul","add","min","max","raiseOnly","lowerOnly","set"} ops on the original). *reset: {"reset": true}.
 bool parse_leaf(const Field& f, const gjson& v, const uint8_t* original, uint8_t* out, bool* reset, std::string* err);
+// While a LenientRefs stands, this thread's parse_leaf writes a reference whose target's type it cannot confirm and says so in
+// RefSay instead of refusing it (a data rule warns). warning: what looks wrong, and then: what comes of it once it is written;
+// note: what nothing can check. brief: only whether there is one, not what (the types that have the GUID are all of them asked).
+// needed: nothing works without the target (an animation graph), so a rule is refused and the game's own stays.
+struct RefSay {
+    std::string warning, then, note;
+    bool brief = false, needed = false;
+};
+inline RefSay*& ref_say() {
+    thread_local RefSay* say = nullptr;
+    return say;
+}
+struct LenientRefs {
+    RefSay* was;
+    explicit LenientRefs(RefSay* s) : was(ref_say()) { ref_say() = s; }
+    ~LenientRefs() { ref_say() = was; }
+    LenientRefs(const LenientRefs&) = delete;
+};
+// The mod whose definition is being applied on this thread, for such a line: a definition's values name only the definition.
+struct DefiningMod {
+    static std::string& name() {
+        thread_local std::string mod;
+        return mod;
+    }
+    explicit DefiningMod(const std::string& mod) { name() = mod; }
+    ~DefiningMod() { name().clear(); }
+    DefiningMod(const DefiningMod&) = delete;
+};
 
 // ---- structural edits of a boot resource patch (gamedata_bootstruct.cpp) -----------------------------------------
 // Made in the copy of a resource before its field writes, in this order: remove, add, copy (components), clear, remove,
@@ -307,6 +338,45 @@ inline std::string drop_table_refusal(const Field& f, uint32_t section, bool clo
            "drops registry, or clone the template and point the clone at a table of the mod's own)";
 }
 
+// ============================================================================================= a boot patch's references
+// A resource patch's "set" of a reference (gamedata_bootpatch.cpp) is written before any world: there are no registries, and
+// only what kiln.assets serves can be read. boot_reference (gamedata_walk.cpp) takes parse_leaf's words (a GUID, a name,
+// "none") and makes its check of the target's type there.
+//
+// While an EarlyReads stands, this thread's res_list, res_data and res_exists read through its kiln.assets table; every
+// other reader finds what it did.
+inline thread_local const KilnAssetsApi* early_reads = nullptr;
+struct EarlyReads {
+    const KilnAssetsApi* was;
+    explicit EarlyReads(const KilnAssetsApi* a) : was(early_reads) { early_reads = a; }
+    ~EarlyReads() { early_reads = was; }
+    EarlyReads(const EarlyReads&) = delete;
+};
+// What one start's patches share: the names the resources give (read the first time one is asked) and what was said once.
+struct BootNames {
+    struct Section {  // one registry's words (GRegistry::lookup): a name, the name in any case, "0x<id>"
+        std::unordered_map<std::string, std::array<uint8_t, 16>> exact, folded;
+        std::unordered_map<uint32_t, std::array<uint8_t, 16>> ids;
+    };
+    bool read = false;
+    Section templates, sequences, perks, items;  // items: "item:<name>"
+    std::set<std::string> said;
+};
+struct BootRef {
+    uint8_t guid[16] = {};  // what is written; all zero: no reference
+    std::string error;      // not empty: nothing is written
+    std::string warning;    // not empty: written, and this is said
+    std::string note;       // not empty: written, and the log says that nothing could check it (no warning: it may well be right)
+};
+BootRef boot_reference(const Field& f, const std::string& text, BootNames* names);
+// The patcher's way to the two: gamedata_bootrefs.cpp sets it. Unset (a host test without the walker) a patch's reference
+// is refused as any member that is no scalar.
+struct BootRefHooks {
+    bool (*identity)(const std::string& member);
+    BootRef (*reference)(const Field& f, const std::string& text, BootNames* names);
+};
+inline const BootRefHooks* boot_ref_hooks = nullptr;
+
 // ============================================================================================= registries =======
 struct GEntry {
     uint32_t id = 0;
@@ -354,6 +424,9 @@ void sequence_clone_entries(GRegistry& S, const uint8_t guid[16], const std::str
 // ============================================================================================= changes ==========
 // Applies one value (any JSON for a path) as owner's layer; fans out over [*] and struct objects. Returns the number
 // of leaves changed; *err collects problems.
+// The ids beside references this owner's rules named so far are values like any now: what its next rule's reference writes takes
+// them again (a clone definition derived from another: one owner, source and sequence number for both).
+void forget_named_ids(KilnOwner owner);
 void forget_added(KilnOwner owner, uintptr_t header);  // a config list goes back to what the game has: this owner's added elements are not kept for it
 uint32_t apply_value(KilnOwner owner, uint64_t seq, uint32_t section, const GEntry& e, const std::string& path,
                      const gjson& value, const std::string& source, std::vector<std::string>* errs);

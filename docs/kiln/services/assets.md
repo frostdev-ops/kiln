@@ -237,9 +237,26 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   load order. Among old mods nothing changes (the last registration, as before the Gate): old mods keep their bytes. A layer
   takes its mod's generation when it is registered: the mod's owner's as the Gate composes it (Kiln.Host's order,
   `declare_generation`; a hosted loader's package is 0); an assets.json entry its mod folder's `kiln.mod.json` (or
-  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX) that mod's; Kiln's own layers keep their place (0).
+  `native.json`); a Kiln service's layer for a mod (kiln.vfx's built VFX, and since 0.2.0-dev.33.33 its reskins of game
+  materials) that mod's; Kiln's own layers are 0, except the composed ones below.
   The content catalog's served registration and the report's winner follow the same rule, and the conflict line says when a
   new-SDK layer sits above old-SDK ones.
+- **What Kiln composes into a resource** (since 0.2.0-dev.33.33). A Kiln service that reads the served copy, changes it and
+  puts it back (kiln.content's resource patches, restart registry fields and villager bodies, the quest pack, kiln.skills'
+  tree, kiln.worldtables, kiln.surfaces) takes the generation of the copy it read and is served right above it, so a mod's
+  whole copy does not hide those changes, whatever that mod's generation (before, a mod built for the Gate did). Composed
+  over the game's own copy it is generation 0, as before. It holds its source's bytes, so it goes with them: the mod removed,
+  unloaded or reloaded, or its copy put again with other bytes, and Kiln's changes to that resource are served again from the
+  next start; the skill tree's from the next world load. One kiln.log line per removal names the resources and the mods whose
+  changes went. A copy that is gone between the read and the put is never served: that put is refused
+  (`KILN_ERR_UNAVAILABLE`).
+- **A mod's whole copy put after Kiln's changes** (while the game runs) is a later layer like any other: it is served when it
+  is of the same or a newer generation, and kiln.log names the resource, that mod and the mods whose changes it hides. A copy
+  made from the served one (read it, change it, put it back) has them: nothing is said.
+- **Two mods replacing one resource whole**: kiln.log names it once per start (type, its name where it has one, id), which
+  mod is served and which is not, in the words of the registry's conflict line; not when the served copy has everything the
+  other changed (a patch made for both mods). Nothing is refused.
+- Each of these three kinds of line comes at most five times in a start, then one line says that there are more.
 - **Ids**: `game:<kind>/<resource id>[/<part>]` for what the game has (kinds: model, texture, material, sound, vfx, animation,
   impactProgram, icon, uiImage; `game:resource.<type hash>/<id>` for any other resource), `<mod>:...` for what a mod adds,
   `game:blob/<size>-<h0>-<h1>-<h2>` for a content blob, `<mod>:<kind>/<name>` for a reference a Kiln service declared (a
@@ -655,6 +672,12 @@ timeout.
   `assets.json` entry for it is refused at boot with a kiln.log line naming the key, and `Assets.Override` /
   `Assets.Register` throw `ArgumentException`. Add states in `assets/player-states.json` instead
   ([playeranim.md](playeranim.md)). `KILN_ASSET_PUT_PIN` is for native services only; kiln.playeranim is its one caller.
+- **The villagers' graph** (`402df515-5965-4b01-a17b-17d482a91af4`) is not reserved: a mod may serve its own copy of it.
+  Since 0.2.0-dev.33.33 kiln.playeranim makes its merge from the served bytes and pins it. The pin is taken over the mod's
+  copy because it was made from the copy served at that moment (a pin made from anything else is refused as before); the mod's
+  registration stays beneath it, and Registry Conflicts does not call the two rivals. The pin is there only in a start where
+  a mod uses villager combat or villager states. In such a start the graph is settled before play, so a mod brings its own
+  copy as a file of its package, not with `Assets.Override` from code: that one comes after the pin and is refused.
 - **No save impact**: nothing is written to the game's files or the save; mod resources exist only while the mod runs.
   A removed mod's resources come off; items that referenced only a mod's resources fall back to the vanilla look/name.
 - The merged content map the game is handed, and the per-type key lists it is given, are kept for the session: the game holds on to them.

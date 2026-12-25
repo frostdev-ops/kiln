@@ -38,6 +38,7 @@ from kfc.archive import Kfc  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
 from anicook import blocks as B, clips as C, graphgen as G, playergraph as PG, playerstates as PS, recipe, skeleton as K  # noqa: E402
+from anicook import graphfrom as FR  # noqa: E402
 from anicook.gltfdoc import Doc  # noqa: E402
 
 DEFAULT_GAME = Path.home() / ".local/share/Steam/steamapps/common/Enshrouded"
@@ -287,6 +288,25 @@ def cmd_player_states(a):
     return 1 if bad else 0
 
 
+def cmd_graph_states(a):
+    """What a graph step's "like" may name in one of the game's animation graphs, and why not the other states."""
+    t, k, _ = _types(a)
+    if k is None:
+        raise recipe.RecipeError("graph-states reads the installed game, and none was found (--game)")
+    value, warnings = FR.read_source(k, t, a.guid)
+    usable, unusable = FR.states_of(value)
+    for w in warnings:
+        print(f"warning: {w}")
+    print(f"{len(usable)} states a \"like\" may name:")
+    for name in usable:
+        print(f"  {name}")
+    if unusable:
+        print(f"{len(unusable)} it may not:")
+        for name, why in unusable:
+            print(f"  {name}: {why}")
+    return 0
+
+
 def cmd_info(a):
     doc = Doc(a.file)
     try:
@@ -343,6 +363,9 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("--graph")
     p.add_argument("--game", default=argparse.SUPPRESS)
+    p = sub.add_parser("graph-states")
+    p.add_argument("guid")
+    p.add_argument("--game", default=argparse.SUPPRESS)
     p = sub.add_parser("info")
     p.add_argument("file")
     p = sub.add_parser("clip")
@@ -351,7 +374,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         return {"recipe": cmd_recipe, "info": cmd_info, "clip": cmd_clip, "gen-types": cmd_gen_types, "player-graph": cmd_player_graph,
-                "player-states": cmd_player_states}[a.cmd](a)
+                "player-states": cmd_player_states, "graph-states": cmd_graph_states}[a.cmd](a)
     except (recipe.RecipeError, K.SkeletonError, C.ClipError, G.GraphError, GltfError, PS.DefinitionError) as e:
         print(f"animcook: {e}", file=sys.stderr)
         return 2

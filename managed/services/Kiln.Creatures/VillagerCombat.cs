@@ -164,12 +164,13 @@ public static class VillagerCombat
     /// <summary>Why a fight style's moves cannot play on a villager here (<see cref="VillagerMoves.WhyNot"/>: the villager graph's
     /// merge, moves that land; greatsword and hammer in this build); null when they can. A Fight or Order with such a style is
     /// refused (<see cref="VillagerCombatRefusal.NotCombatReady"/>) before anything changes. A seam for the tests.</summary>
-    internal static Func<VillagerFightStyle, string?> StyleWhyNot = static s => VillagerMoves.WhyNot(VillagerMoves.Keys[(int)s]);
+    internal static Func<VillagerFightStyle, EntityId, string?> StyleWhyNot =
+        static (s, villager) => VillagerMoves.WhyNotOn(villager, VillagerMoves.Keys[(int)s]);
 
     /// <summary>The arsenal of a fight style's moves (<see cref="VillagerMoves.Arsenal"/>: the player's own sequences, written on
     /// the first ask; throws when <see cref="StyleWhyNot"/> has a reason). A fighter always gets it: his body's own arsenal (the
     /// companion premade's creature attacks) does not work on a villager's body. A seam for the tests.</summary>
-    internal static Func<VillagerFightStyle, Guid> StyleArsenal = static s => VillagerMoves.Arsenal(VillagerMoves.Keys[(int)s]);
+    internal static Func<VillagerFightStyle, Guid> StyleArsenal = static s => VillagerMoves.Define(VillagerMoves.Styles[(int)s]);
 
     /// <summary>Capability <c>villagers.combat</c>: the death guard (kiln.combat), the villager brain gate (kiln.creatures)
     /// and the worker skip (kiln.routines) are here, and this start made villager combat bodies.</summary>

@@ -654,3 +654,10 @@ pub struct KilnWorldBoundedFindApi {
     pub base: KilnWorldApi,
     pub find_bounded: Option<unsafe extern "C" fn(u32, *mut KilnEntity, u32, u32, *mut u32) -> KilnResult>,
 }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnWorldTemplateReadApi {
+    pub base: KilnWorldBoundedFindApi,
+    pub template_read: Option<unsafe extern "C" fn(KilnEntity, u32, *mut core::ffi::c_void, u32, *mut u32) -> KilnResult>,
+}
