@@ -99,13 +99,14 @@ def hash_inputs(steps, folders, threads):
             for name, paths in wanted.items()}
 
 
-def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None):
-    """Call hash_inputs first. shared: the store behind the door (shared.Shared), whose door also brings the machine for effects."""
+def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None, later=()):
+    """Call hash_inputs first. shared: the store behind the door (shared.Shared), whose door also brings the machine for effects. later: the
+    steps that read what this very run makes; nothing is known of their files yet."""
     nothing = {"digest": outputs_digest([]), "outputs": []}
     rows, made, missing = [], {}, []
     for s in steps:
-        key, material, problem = None, None, s.problem
-        if all(d in made for d in s.deps):
+        key, material, problem = None, None, "" if s.name in later else s.problem
+        if s.name not in later and all(d in made for d in s.deps):
             try:
                 material = keys.material(s, tree, folders, keys.digests_for(s, made), image=keys.image_of(s, machine.name))
                 key = keys.key_of(material)
@@ -131,7 +132,9 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
         lacks = [n for n in s.private if not os.environ.get(n)]
         if lacks:
             missing.append((EXIT["INFRA"], f"{s.name}: {no_private(lacks)}"))
-        if key is None:
+        if s.name in later:
+            because = "reads what this run makes"
+        elif key is None:
             because = "after " + ", ".join(d for d in s.deps if d not in made)[:60] if not problem else "cannot run"
         elif again:
             because = "--fresh" if fresh else "--anew"

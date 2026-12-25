@@ -90,6 +90,7 @@ class Declared:
     inputs: dict          # name -> why
     stages: dict          # name -> why
     unused: dict          # pattern -> why
+    makers: dict = dataclasses.field(default_factory=dict)   # stage -> {"steps": [entries], "files": [paths]}: steps that make the input folders
     unnamed_paths: str = "fail"
     stamped: tuple = ()
     shared_caches: tuple = ()
@@ -180,16 +181,21 @@ def parse(texts):
         for table, body in doc.items():
             if table in ("step", "check") and isinstance(body, dict):
                 for name, entry in body.items():
-                    _entry(d, bad, path, table, name, entry)
+                    _entry(d, bad, path, table, name, _like(bad, path, table, name, entry, body))
             elif table == "target" and isinstance(body, dict):
                 for name, t in body.items():
                     _target(d, bad, path, name, t)
             elif table in ("input", "stage") and main and isinstance(body, dict):
                 for name, t in body.items():
-                    if not PLAIN_NAME.fullmatch(name) or not isinstance(t, dict) or set(t) != {"why"} or not _is(t["why"], TEXT):
-                        bad.append(f"{path}: [{table}.{name}] needs a plain name and exactly one field, why")
+                    makes = isinstance(t, dict) and table == "stage" and {k: t[k] for k in ("steps", "files") if k in t}
+                    if not PLAIN_NAME.fullmatch(name) or not isinstance(t, dict) or set(t) - set(makes or ()) != {"why"} or not _is(t["why"], TEXT):
+                        bad.append(f"{path}: [{table}.{name}] needs a plain name and exactly one field, why" + (" (and steps, files, when steps make it)" if table == "stage" else ""))
+                    elif makes and not (makes.get("steps") and all(_is(v, TEXTS) for v in makes.values())):
+                        bad.append(f"{path}: [stage.{name}]: steps names the steps that make it, and files the paths that are known beforehand")
                     else:
                         (d.inputs if table == "input" else d.stages)[name] = t["why"]
+                        if makes:
+                            d.makers[name] = {"files": [], **makes}
             elif table == "unused" and main and isinstance(body, dict):
                 for pattern, why in body.items():
                     if not _is(why, TEXT):
@@ -261,6 +267,18 @@ def _entry(d, bad, path, table, name, body):
         if k not in e and k not in body:
             bad.append(f"{at}: {k} is missing")
     d.entries[name] = (path, e)
+
+
+def _like(bad, path, table, name, entry, beside):
+    """`like = "OTHER"`: the fields of another entry of the same table and file, but for those that this one names itself."""
+    if not isinstance(entry, dict) or "like" not in entry:
+        return entry
+    other = beside.get(entry["like"]) if isinstance(entry["like"], str) else None
+    if not isinstance(other, dict) or "like" in other:
+        bad.append(f"{path}: [{table}.{name}]: like names {entry['like']!r}, " + ("which is like another one itself: name that" if other else
+                   f"which is no [{table}.…] of this file.{_near(str(entry['like']), beside)}"))
+        other = {}
+    return {k: v for k, v in {**other, **entry}.items() if k != "like"}
 
 
 def _target(d, bad, path, name, t):
@@ -347,10 +365,47 @@ def _rules(d, bad):
                 bad.append(f"{at}: deps names {dep!r}, which is no step.{_near(dep, d.entries)}")
             if colon and not _inside(what):
                 bad.append(f"{at}: deps: {what!r} is not a path among the outputs of {dep}")
-    for name, (_, steps) in d.targets.items():
-        for x in steps:
+    flat = {}
+    for name in d.targets:
+        flat[name] = _flat(d, name, (name,), bad)
+    for name, (why, _) in d.targets.items():
+        d.targets[name] = why, flat[name]
+        for x in flat[name]:
             if x not in d.entries and x.split("/")[0] not in d.entries:
-                bad.append(f"{d.target_files[name]}: [target.{name}] names {x!r}, which is no step.{_near(x, d.entries)}")
+                bad.append(f"{d.target_files[name]}: [target.{name}] names {x!r}, which is no step.{_near(x, [*d.entries, *d.targets])}")
+    if d.makers and set(d.makers) != set(d.stages):
+        bad.append(f"{STEPS_FILE}: [stage.{min(set(d.stages) - set(d.makers))}] names no steps, and other stages do: a folder is made by steps or by a build beside them")
+    for stage, m in d.makers.items():
+        for x in m["steps"]:
+            if not any(p.split("/")[0] in d.inputs and "/" in p for p in d.entries.get(x, ("", {}))[1].get("out", [])):
+                bad.append(f"{STEPS_FILE}: [stage.{stage}] names {x!r}, " + ("whose out puts nothing below an input folder's name (release/…)" if x in d.entries
+                           else f"which is no step.{_near(x, d.entries)}"))
+        for p in m["files"]:
+            if p.split("/")[0] not in d.inputs or not _inside(p) or re.search(r"[*?\[{}]", p.replace("{version}", "")):
+                bad.append(f"{STEPS_FILE}: [stage.{stage}] files: {p!r} is not the path of one file below an input folder's name; only {{version}} is filled in")
+
+
+def _flat(d, name, above, bad):
+    """The steps of a target, those of the targets that it names in their place."""
+    out = []
+    for x in d.targets[name][1]:
+        if x in above:
+            bad.append(f"{d.target_files[name]}: these targets name each other: {' -> '.join([*above, x])}")
+        else:
+            out += _flat(d, x, (*above, x), bad) if x in d.targets and x not in d.entries else [x]
+    return list(dict.fromkeys(out))
+
+
+def makes(d, target):
+    """What the steps of this target make of the input folders: {stage: {"steps", "files"}}, or {} when somebody has to give the folders."""
+    asked = set(d.targets[target][1]) if target in d.targets else set()
+    makers = {x for m in d.makers.values() for x in m["steps"]}
+    if not asked & makers:
+        return {}
+    if makers - asked:
+        raise PipeError(f"the target {target} has {min(asked & makers)}, which makes a part of a folder that steps read, but not {min(makers - asked)}, which makes "
+                        "another part: name all of them or none")
+    return d.makers
 
 
 # ---------------------------------------------------------------- the files
@@ -635,5 +690,5 @@ def check_inputs(d, names):
 
 def load(tree, inputs, d=None):
     """tree: keys.Tree; inputs: {name: keys.Folder}"""
-    return expand(d or declared(tree), {p: m for p, (m, _) in tree.files.items()}, {k: list(f.files) for k, f in inputs.items()},
+    return expand(d or declared(tree), {p: m for p, (m, _) in tree.files.items()}, {k: sorted({*f.files, *getattr(f, "expected", ())}) for k, f in inputs.items()},
                   lambda p: tree.read(p).decode("utf-8", "replace"))

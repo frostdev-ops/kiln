@@ -10,6 +10,7 @@ import os
 import re
 
 import formats
+import keys
 from formats import PipeError, infra
 
 
@@ -26,13 +27,17 @@ def startable(steps, stages):
     """Those of these steps (dependencies first) that can start by now, as far as the build beside the engine goes."""
     names, out = set(), []
     for s in steps:
-        if not set(reads(s, stages.names)) & set(stages.open) and set(s.deps) <= names:
+        there = all(p in stages.folders[k].files for k, paths in s.inputs for p in paths)   # not only expected (Made)
+        if there and not set(reads(s, stages.names)) & set(stages.open) and set(s.deps) <= names:
             names.add(s.name)
             out.append(s)
     return out
 
 
 class Stages:
+    beside = True   # something else makes the files, and its machine may be busy with that
+    planned = None  # the names of all steps, where they must not change any more (Made)
+
     def __init__(self, folder, names, folders):
         """names: every stage of pipeline/steps.toml; folders: {input: keys.Folder}, which get the files as they are listed."""
         if not os.path.isdir(folder):
@@ -106,6 +111,62 @@ class Stages:
                 raise infra(f"{os.path.join(folder.path, more[0])}: no stage listed this file, so no step would look at it")
 
 
+class Made(Stages):
+    """The same when this run's own steps make the folders. [stage.NAME] steps = […] names them: their outputs below an input folder's name
+    (release/linux/x.deb) are its files. `files` names those that are known beforehand, so that the steps which discover finds in them are
+    in the plan from the start: whoever follows the run holds it against the plan that it began with."""
+    beside = False
+
+    def __init__(self, makers, version, inputs):
+        """makers: graph.makes(); version: what {version} in `files` stands for; inputs: the names of the input folders."""
+        self.names, self.makers = tuple(makers), makers
+        self.open, self.commit, self.folder = list(self.names), None, None
+        self.expected = {n: [p.replace("{version}", version) for p in m["files"]] for n, m in makers.items()}
+        self.inputs = tuple(inputs)
+        self.folders = {k: keys.Folder.made(k, [p[len(k) + 1:] for paths in self.expected.values() for p in paths if p.startswith(f"{k}/")]) for k in inputs}
+        self.listed = {k: {} for k in inputs}
+        self.passed, self.store, self.planned = lambda step: None, None, None
+
+    def at(self, folder, store, passed):
+        """Where the folders are to lie. passed(step): the result of a step of this run that has passed, else None."""
+        self.folder, self.store, self.passed = folder, store, passed
+        for k, f in self.folders.items():
+            f.path = os.path.realpath(f"{folder}/{k}")
+            os.makedirs(f.path)
+
+    def news(self):
+        new = []
+        for n in list(self.open):
+            results = {x: self.passed(x) for x in self.makers[n]["steps"]}
+            if all(results.values()):
+                self._lay(n, results)
+                self.open.remove(n)
+                new.append(n)
+        if new:
+            self.unchanged()
+        return new
+
+    def _lay(self, stage, results):
+        rows = [(x, o) for x, r in results.items() for o in r["outputs"] if o["path"].split("/")[0] in self.folders]
+        lacks = sorted(set(self.expected[stage]) - {o["path"] for _, o in rows})
+        if lacks:
+            raise PipeError(f"[stage.{stage}] files names {lacks[0]}, and {' and '.join(results)} did not make it")
+        for step, o in rows:
+            name, _, path = o["path"].partition("/")
+            if path in self.listed[name]:
+                raise PipeError(f"{o['path']} is made by {step} and by another step of a stage before it")
+            self.listed[name][path] = [o["mode"], o["sha256"]]
+        if not self.store.lay_out({"outputs": [o for _, o in rows]}, self.folder):
+            raise infra(f"an output of {' or '.join(results)} is gone from the store or damaged: start the same command again and it is made anew")
+        for _, o in rows:
+            name, _, path = o["path"].partition("/")
+            self.folders[name].add(path)
+            self.folders[name].sums[path] = o["sha256"]   # the store has just laid it out under this name
+
+    def hash(self, steps, threads):
+        """Nothing to do: what is laid out has its hash from the step that made it."""
+
+
 class Growing:
     """What the engine asks: which steps can start by now."""
 
@@ -117,12 +178,22 @@ class Growing:
     def open(self):
         return self.stages.open
 
+    @property
+    def beside(self):
+        """Is a build at work that the engine cannot see? Then it has to wait for it, and a step may be red because of it."""
+        return bool(self.stages.open) and self.stages.beside
+
     def look(self):
         """(stages listed since the last look, the steps that can start by now), or None if there is nothing new."""
         new = self.stages.news()
         if not new:
             return None
         steps = self.load()
+        planned, names = self.stages.planned, {s.name for s in steps}
+        if planned and planned != names:
+            raise PipeError(f"with the files of {', '.join(new)} there is " + (f"a step {min(names - planned)}, which was not in the plan" if names - planned else
+                            f"no step {min(planned - names)} any more, which was in the plan") +
+                            " that this run began with: files of [stage.NAME] must name every file that a discover finds")
         can = startable(steps, self.stages)
         self.stages.hash(can, self.threads)
         self.tell(steps, new)

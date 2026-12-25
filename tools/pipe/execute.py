@@ -464,7 +464,7 @@ class Engine:
             self._grown()
             self._start_ready()
             if not any(t.state == "running" for t in self.tasks.values()):
-                if self.stop.is_set() or not (self._waits_for_others() or (self.grows and self.grows.open and not self.halt)):
+                if self.stop.is_set() or not (self._waits_for_others() or (self.grows and self.grows.beside and not self.halt)):
                     break
             try:
                 self._take_in(*self.ended.get(timeout=0.5))
@@ -482,7 +482,7 @@ class Engine:
 
     def _grown(self):
         """Takes in what the build beside the engine has finished since the last look: its files, and the steps that can start with them."""
-        if not self.grows or not self.grows.open or self.halt or self.stop.is_set() or time.monotonic() - self.asked < 1:
+        if not self.grows or not self.grows.open or self.halt or self.stop.is_set() or (self.grows.beside and time.monotonic() - self.asked < 1):
             return
         self.asked = time.monotonic()
         try:
@@ -505,7 +505,7 @@ class Engine:
         if not self.grows.open:
             self.cores = self.all_cores
         self.say(f"the build has finished {', '.join(stages)}: {len(new)} more steps can start" +
-                 (f"; it still makes {', '.join(self.grows.open)}" if self.grows.open else ", and that was all of it"))
+                 (f"; still in the making: {', '.join(self.grows.open)}" if self.grows.open else ", and that was all of it"))
 
     def lay_sources(self, steps):
         """The run's source folder: every file that one of these steps names."""
@@ -604,7 +604,7 @@ class Engine:
                     full = True  # nothing smaller goes past it any more, only to other machines
             if not changed:
                 # alone: also without the build beside the engine, which may be why the step was red or its machine had no room
-                if alone and not running and not self.halt and not (self.grows and self.grows.open):
+                if alone and not running and not self.halt and not (self.grows and self.grows.beside):
                     self._start(alone[0], running, alone=True)
                 return
 
@@ -1117,7 +1117,7 @@ class Engine:
         verdict = formats.worst(verdicts)
         if self.grows and self.halt and verdict == "FAIL":
             verdict = self.halt[0]   # the files were not what the build said, or not all of them came: no answer about what it makes in the end
-        open_ = [t.step.name for t in self.tasks.values() if t.state != "done" and not t.unasked]
+        open_ = [t.step.name for t in self.tasks.values() if t.state != "done" and not t.unasked] + [f"the stage {n}" for n in (self.grows.open if self.grows else ())]
         if verdict == "PASS" and open_:  # must not happen; if it does, it is not green
             verdict = "INFRA"
             self.say(f"pipe itself failed: it ended without a reason before {', '.join(open_[:5])}")

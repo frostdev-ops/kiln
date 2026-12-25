@@ -82,7 +82,8 @@ A file with another number is refused, never guessed. The numbers are in `format
 
 ### A step: `pipeline/steps.toml` (`[step.NAME]`) and `pipeline/checks/*.toml` (`[check.NAME]`)
 
-Both tables take the same fields. An unknown field, table or option ends the command (exit 4).
+Both tables take the same fields. An unknown field, table or option ends the command (exit 4). `like = "OTHER"` takes over every field of another
+entry of the same table and file that this one does not name itself: for a step that differs only in what it takes in (`rust-windows-signed`).
 
 | Field | Meaning | If left out |
 |---|---|---|
@@ -113,7 +114,8 @@ Other tables of `steps.toml`: `[settings]` with `unnamed_paths = "fail"|"off"` (
 `plan` fail), `stamped = [patterns of step names]` and `shared_caches = [names]`: caches that travel to other machines, only for those whose
 files are written once under a name that says what is in them (ccache, sccache); `[unused]` with `"pattern" = "why no step needs it"`;
 `[input.NAME] why = "…"`, a folder given with `--input`; `[stage.NAME] why = "…"`, a stage of the build that makes such folders; `[target.NAME] why = "…"`, `steps = […]`
-(a target may also stand in `pipeline/checks/*.toml`, beside its steps).
+(a target may also stand in `pipeline/checks/*.toml`, beside its steps; a target named in `steps` stands for its steps). `[stage.NAME]` may also name
+`steps` and `files`, see "A run that makes the folder itself".
 
 ### What a step sees
 
@@ -273,6 +275,20 @@ A listed file never changes. One that does, that is not what its list says, or t
 what passed stays as it is while its files are the same, what was red runs again.
 A red step is told at once and has its second try, alone, when the last stage is listed: before that the build itself may be what makes it red. A run that
 the build ended keeps that word (`BROKEN`, `INFRA`) even with a red step in it, since nobody knows whether those files are the final ones.
+
+## A run that makes the folder itself
+
+```toml
+[stage.runtime]
+why   = "the runtime zip"
+steps = ["runtime-zip"]                                    # their outputs below an input folder's name are its files
+files = ["release/runtime/kiln-runtime-{version}.zip"]     # known beforehand: what a `discover` finds
+```
+A target that has the steps of all stages in it (`release`) needs no `--input` for the folders that they make, and refuses one. When the steps of a stage have
+passed, their outputs below `release/`, `symbols/`, … are laid into the run's own folder, and the checks of that stage start in the same run, by the rules
+of the table above; their keys are those of a run on the finished folder. `files` with `{version}`, the version of the newest data file, are there for the
+names: which steps there are must be known when the run begins, since the door holds the run against its plan. A discover that finds another file
+ends the run (`BROKEN`). `pipe run release-checks --input release=DIR` looks at a finished folder as before.
 
 ## Several machines
 

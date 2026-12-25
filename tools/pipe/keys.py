@@ -263,6 +263,13 @@ class Folder:
         for p in () if grows else self.walk():
             self.files[p] = self.look(os.path.join(self.path, p))
 
+    @classmethod
+    def made(cls, name, expected):
+        """One that the run's own steps fill (stages.Made). expected: the files that are known by name before they are there."""
+        f = cls.__new__(cls)
+        f.name, f.path, f.files, f.sums, f.expected = name, None, {}, {}, tuple(expected)
+        return f
+
     def walk(self):
         """Every file and link in the folder."""
         for base, dirs, files in os.walk(self.path, onerror=self._error):

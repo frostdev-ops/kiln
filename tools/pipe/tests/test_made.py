@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: MIT
+"""A run whose own steps make the folder that its checks read ([stage.NAME] steps): what starts when, and what must stop it."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+from tests.made_up import PIPE, MadeUp, events
+import graph
+from formats import PipeError
+
+STEPS = '''
+[input.release]
+why = "the release's folder"
+[stage.zip]
+why = "a-….zip"
+steps = ["make-zip"]
+files = ["release/a-{version}.zip"]
+[stage.setup]
+why = "b-….exe"
+steps = ["make-setup"]
+files = ["release/win/b-{version}.exe"]
+[stage.folder]
+why = "everything else"
+steps = ["make-rest"]
+
+[target.checks]
+why = "the checks of a finished folder"
+steps = ["sums", "zip", "each"]
+[target.release]
+why = "the folder and its checks"
+steps = ["make-zip", "make-setup", "make-rest", "checks"]
+
+[step.make-zip]
+run = "run/make.sh a-1.0.0-dev.2.zip zip"
+why = "the zip"
+kind = "pack"
+out = ["release/a-*.zip", "notes/zip.txt"]
+
+[step.make-setup]
+like = "make-zip"
+run = "run/make.sh win/b-1.0.0-dev.2.exe setup"
+why = "the setup"
+src = ["src/setup.txt"]
+out = ["release/win/*.exe", "notes/setup.txt"]
+
+[step.make-rest]
+run = "run/rest.sh"
+why = "a list of the others"
+kind = "pack"
+deps = ["make-zip", "make-setup"]
+out = ["release/**"]
+
+[step.sums]
+run = "run/look.sh sums"
+why = "the whole folder"
+kind = "check"
+src = ["release:**"]
+
+[step.zip]
+run = "run/look.sh zip"
+why = "the zip of {release:a-*.zip}"
+kind = "check"
+src = ["release:a-*.zip"]
+deps = ["stage:zip"]
+
+[step.each]
+discover = ["release:**/*.zip", "release:**/*.exe"]
+name = "path"
+run = "run/look.sh each {path}"
+why = "each file"
+kind = "check"
+'''
+NAMES = {"make-zip", "make-setup", "make-rest", "sums", "zip", "each/a-1.0.0-dev.2.zip", "each/win/b-1.0.0-dev.2.exe"}
+
+
+class Made(MadeUp):
+    def setUp(self):
+        super().setUp()
+        self.gate = f"{self.home}/gate"
+        self.write("run/make.sh", '#!/bin/bash -e\nmkdir -p "$PIPE_OUT/notes" "$PIPE_OUT/release/$(dirname "$1")"\n'
+                                  f'[ "$2" != setup ] || while [ -e {self.gate} ]; do sleep 0.05; done\n'
+                                  'cat src/setup.txt 2>/dev/null >"$PIPE_OUT/release/$1" || echo "$2" >"$PIPE_OUT/release/$1"\n'
+                                  'if grep -q red "$PIPE_OUT/release/$1"; then exit 1; fi\necho "about $2" >"$PIPE_OUT/notes/$2.txt"\n')
+        self.write("run/rest.sh", '#!/bin/bash -e\nmkdir -p "$PIPE_OUT/release/deep"\ncat "$PIPE_DEP"/make-*/release/* "$PIPE_DEP"/make-*/release/win/* 2>/dev/null >"$PIPE_OUT/release/README" || :\n'
+                                  'cp run/rest.sh "$PIPE_OUT/release/deep/run.sh"\n')
+        self.write("run/look.sh", '#!/bin/bash -e\ncd "$PIPE_IN/release"\nfind . -type f | sort | xargs cat\n')
+        self.write("src/setup.txt", "the setup\n")
+        self.write("docs/kiln/release-notes/1.0.0-dev.2.toml", "schema = 1\n")
+        self.steps(STEPS)
+        self.commit()
+
+    def folder(self):
+        """What the steps made, put into a folder by hand."""
+        to = f"{self.home}/finished"
+        for step in ("make-zip", "make-setup", "make-rest"):
+            for o in self.result(step)["outputs"]:
+                if o["path"].startswith("release/"):
+                    path = f"{to}/{o['path'].removeprefix('release/')}"
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(f"{self.store}/blob/{o['sha256'][:2]}/{o['sha256']}", "rb") as a, open(path, "wb") as b:
+                        b.write(a.read())
+                    os.chmod(path, int(o["mode"], 8))
+        return to
+
+    def begin(self, *more):
+        p = subprocess.Popen([sys.executable, f"{PIPE}/pipe", "run", "release", "--cores", "4", *more], cwd=self.repo, env=self.env(), text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+        return p
+
+    def until(self, *steps):
+        end = time.monotonic() + 40
+        while True:
+            ended = {e["step"] for e in events(self) if e["ev"] == "end"} if os.path.isdir(self.runs) and any(n != ".lock" for n in os.listdir(self.runs)) else set()
+            if set(steps) <= ended:
+                return ended
+            self.assertLess(time.monotonic(), end, f"ended: {ended}")
+            time.sleep(0.05)
+
+    def plan_names(self):
+        with open(f"{self.runs}/{self.newest_run()}/plan.json", encoding="utf-8") as f:
+            return {s["step"] for s in json.load(f)["steps"]}
+
+    def test_a_check_starts_with_its_stage_and_the_plan_never_changes(self):
+        with open(self.gate, "w"):
+            pass
+        planned = json.loads(self.pipe("plan", "release", "--json", want=0).stdout)
+        self.assertEqual(([], NAMES), (planned["missing"], {s["step"] for s in planned["steps"]}))
+        self.assertEqual("reads what this run makes", next(s["because"] for s in planned["steps"] if s["step"] == "sums"))
+        p = self.begin()
+        early = self.until("make-zip", "zip", "each/a-1.0.0-dev.2.zip")
+        self.assertEqual({"make-zip", "zip", "each/a-1.0.0-dev.2.zip"}, early)
+        self.assertEqual(NAMES, self.plan_names())
+        os.unlink(self.gate)
+        out = p.communicate(timeout=60)[0]
+        self.assertEqual((0, NAMES), (p.returncode, self.until(*NAMES)), out)
+        self.assertEqual(NAMES, self.plan_names())
+        self.assertIn("the build has finished zip:", out)
+        self.assertIn("PASS  the zip of 1.0.0-dev.2", out)
+        # a run on the finished folder asks the very same questions
+        keys = {s: self.result(s)["key"] for s in NAMES if not s.startswith("make-")}
+        self.pipe("run", "checks", "--input", f"release={self.folder()}", want=0)
+        self.assertEqual(keys, {s: self.result(s)["key"] for s in keys})
+
+    def test_a_red_maker_ends_the_run(self):
+        self.write("src/setup.txt", "red\n")
+        self.commit()
+        out = self.pipe("run", "release", want=1, timeout=60).stdout
+        self.assertIn("FAIL    make-setup", out)
+        self.assertEqual({"make-zip", "make-setup", "zip", "each/a-1.0.0-dev.2.zip"}, self.until("make-setup"))
+
+    def test_killed_and_started_again(self):
+        with open(self.gate, "w"):
+            pass
+        p = self.begin()
+        self.until("zip")
+        p.send_signal(signal.SIGKILL)
+        p.communicate()
+        os.unlink(self.gate)
+        self.pipe("run", "release", "--cores", "4", want=0)
+        self.assertEqual(1, len([n for n in os.listdir(self.runs) if n.startswith("release-")]))
+        self.assertEqual(1, len([e for e in events(self) if e["ev"] == "end" and e["step"] == "make-zip"]))   # it was not made a second time
+        self.assertFalse(os.path.exists(f"{self.runs}/{self.newest_run()}/made"))
+
+    def test_a_file_that_the_stage_does_not_name(self):
+        self.steps(STEPS.replace('files = ["release/a-{version}.zip"]\n', ""))
+        self.commit()
+        out = self.pipe("run", "release", want=4).stdout
+        self.assertIn("there is a step each/a-1.0.0-dev.2.zip, which was not in the plan that this run began with", out)
+        self.assertIn("files of [stage.NAME] must name every file", out)
+
+    def test_a_file_that_nobody_made(self):
+        self.steps(STEPS.replace("release/win/b-{version}.exe", "release/win/c-{version}.exe"))
+        self.commit()
+        self.assertIn("[stage.setup] files names release/win/c-1.0.0-dev.2.exe, and make-setup did not make it", self.pipe("run", "release", want=4).stdout)
+
+    def test_two_that_make_the_same_file(self):
+        self.write("run/rest.sh", '#!/bin/bash -e\nmkdir "$PIPE_OUT/release"\necho >"$PIPE_OUT/release/a-1.0.0-dev.2.zip"\n')
+        self.commit()
+        self.assertIn("release/a-1.0.0-dev.2.zip is made by make-rest and by another step", self.pipe("run", "release", want=4).stdout)
+
+    def test_what_is_asked_wrongly(self):
+        self.assertIn("release makes that folder itself", self.pipe("run", "release", "--input", f"release={self.home}", want=4).stdout)
+        self.assertIn("--only zip: it reads the folder that all of release makes", self.pipe("run", "release", "--only", "zip", want=4).stdout)
+        self.assertIn("needs the folder 'release'", self.pipe("run", "checks", want=4).stdout)
+        self.pipe("run", "release", "--only", "make-setup", want=0)
+        self.pipe("run", "release", "--ahead", want=0)
+        self.assertEqual({"make-zip", "make-setup", "make-rest"}, self.until("make-rest"))
+
+
+class Rules(unittest.TestCase):
+    def refused(self, needle, change, target="release"):
+        with self.assertRaises(PipeError) as e:
+            graph.makes(graph.parse({"pipeline/steps.toml": "schema = 1\n" + change(STEPS)}), target)
+        self.assertIn(needle, str(e.exception))
+
+    def test_the_words(self):
+        self.refused("[target.release] names 'chekcs', which is no step. Did you mean checks", lambda s: s.replace('"make-rest", "checks"]', '"make-rest", "chekcs"]'))
+        self.refused("name each other: release -> checks -> release", lambda s: s.replace('steps = ["sums", ', 'steps = ["release", "sums", '))
+        self.refused("like names 'make-zpi', which is no [step.…] of this file. Did you mean make-zip", lambda s: s.replace('like = "make-zip"', 'like = "make-zpi"'))
+        self.refused("which is like another one itself", lambda s: s + '[step.third]\nlike = "make-setup"\n')
+        self.refused("but not make-rest, which makes another part", lambda s: s.replace('"make-setup", "make-rest", "checks"', '"make-setup", "checks"'))
+        self.refused("[stage.folder] names no steps, and other stages do", lambda s: s.replace('steps = ["make-rest"]\n', "", 1))
+        self.refused("[stage.folder] names 'sums', whose out puts nothing below", lambda s: s.replace('steps = ["make-rest"]', 'steps = ["sums"]'))
+        self.refused("is not the path of one file below an input folder", lambda s: s.replace("release/a-{version}.zip", "release/a-*.zip"))
+        self.refused("[stage.zip]: steps names the steps that make it", lambda s: s.replace('steps = ["make-zip"]', "steps = []"))
+
+    def test_like_takes_everything_but_what_is_said_anew(self):
+        d = graph.parse({"pipeline/steps.toml": "schema = 1\n" + STEPS})
+        self.assertEqual({"run": "run/make.sh win/b-1.0.0-dev.2.exe setup", "why": "the setup", "kind": "pack", "src": ["src/setup.txt"],
+                          "out": ["release/win/*.exe", "notes/setup.txt"]}, d.entries["make-setup"][1])
+        self.assertEqual(["make-zip", "make-setup", "make-rest", "sums", "zip", "each"], d.targets["release"][1])
+
+
+if __name__ == "__main__":
+    unittest.main()

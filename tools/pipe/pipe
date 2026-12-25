@@ -31,6 +31,7 @@ import packs  # noqa: E402
 import plan as plans  # noqa: E402
 import publish  # noqa: E402
 import post as posts  # noqa: E402
+import release  # noqa: E402
 import report  # noqa: E402
 import runs as runs_  # noqa: E402
 import saved  # noqa: E402
@@ -160,8 +161,9 @@ def places():
 class Loaded:
     """The repository around this folder, its graph and the given folders."""
 
-    def __init__(self, given, stages=None, commit=""):
-        """stages: the folder with the lists of a build that still makes the given folders, or None. commit: its files, not the working tree's."""
+    def __init__(self, given, stages=None, commit="", target=""):
+        """stages: the folder with the lists of a build that still makes the given folders, or None. commit: its files, not the working tree's.
+        target: what is asked for; it may make the folders itself, and then none is given."""
         self.scratch = tempfile.mkdtemp(prefix="pipe-tree-")
         try:
             given = runs_.folders_of(given)
@@ -170,12 +172,24 @@ class Loaded:
             graphs.check_inputs(self.declared, given)  # before a folder is walked that nobody asked for
             self.folders = {name: keys.Folder(name, path, grows=bool(stages)) for name, path in given.items()}
             self.stages = stages_.Stages(stages, self.declared.stages, self.folders) if stages else None
+            makes = graphs.makes(self.declared, target)
             if stages:
                 self.stages.news()
+            elif makes:
+                self.makes(target, makes, given)
             self.load()
         except BaseException:
             self.close()
             raise
+
+    def makes(self, target, makes, given):
+        """The steps of the target make the folders that its other steps read."""
+        made = sorted({p.split("/")[0] for m in makes.values() for x in m["steps"] for p in self.declared.entries[x][1]["out"]} & set(self.declared.inputs))
+        twice = [k for k in made if k in given]
+        if twice:
+            raise PipeError(f"--input {twice[0]}: {target} makes that folder itself. To look at a finished one: pipe run release-checks --input release=DIR")
+        self.stages = stages_.Made(makes, release.newest(self.tree.files) or "", made)
+        self.folders.update(self.stages.folders)
 
     def load(self):
         self.graph = graphs.load(self.tree, self.folders, self.declared)
@@ -252,6 +266,10 @@ def pick(l, target, only=(), anew=(), ahead=False):
     unknown = set(anew) - {s.name for s in l.graph.steps.values()}
     if unknown:
         raise PipeError(f"--anew {sorted(unknown)[0]}: no such step")
+    if only and isinstance(l.stages, stages_.Made):
+        reads = [s.name for s in steps if s.inputs or s.problem]
+        if reads:
+            raise PipeError(f"--only {reads[0]}: it reads the folder that all of {target} makes. On a finished one: pipe run {reads[0]} --input release=DIR")
     if not ahead:
         return steps
     steps = plans.ahead(steps)
@@ -265,12 +283,14 @@ def cmd_plan(a):
         return publish.plan(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
-    with Loaded(a.input) as l:
+    with Loaded(a.input, target=a.target) as l:
         steps = plans.with_times(pick(l, a.target, a.only, a.anew, a.ahead), store, machine.cls)
-        plans.hash_inputs(steps, l.folders, min(8, machine.cores))
+        made = isinstance(l.stages, stages_.Made)
+        now = stages_.startable(steps, l.stages) if made else steps
+        plans.hash_inputs(now, l.folders, min(8, machine.cores))
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
-                       times=door and door.times(steps, machine.cls))
+                       times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now})
         seconds = {n + 1: round(plans.forecast(p.rows, machine, n)[0], 1) for n in range(a.machines)}
         if a.json:
             print(json.dumps({"schema": formats.PLAN_SCHEMA, "target": a.target, "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty,
@@ -289,7 +309,7 @@ def cmd_run(a):
     if publish.release_of(a.target):
         return publish.run(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
-    with Loaded(a.input, a.stages) as l:
+    with Loaded(a.input, a.stages, target=a.target) as l:
         publish.by_hand(l.graph, pick(l, a.target, a.only, a.anew, a.ahead))
         return start(l, machine, a.target, only=a.only, fresh=a.fresh, keep_going=a.keep_going, anew=a.anew, ahead=a.ahead, proof=a.cold, post=a.post,
                      early_cores=a.early_cores)[0]
@@ -307,8 +327,11 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     door = Door(post, store) if post else None
     store_runs = runs_.Runs(folder)
     threads, can, grows = min(8, machine.cores), steps, None
+    made = isinstance(l.stages, stages_.Made)
+    if made and (only or ahead):   # none of these steps reads what is made on the way
+        l.stages, made = None, False
     if l.stages:   # what is not finished yet has no hash: the run is known by the folder with the lists, and each step by its key
-        can, inputs = stages_.startable(steps, l.stages), {"stages": l.stages.folder}
+        can, inputs = stages_.startable(steps, l.stages), {} if made else {"stages": l.stages.folder}
         l.stages.hash(can, threads)
     else:
         inputs = plans.hash_inputs(steps, l.folders, threads)
@@ -324,7 +347,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
         return [{"step": s.name, "entry": s.entry, "kind": s.kind, "why": s.why, "deps": list(s.deps), "est_s": round(est[s.name], 1)} for s in steps]
 
     plan = {"schema": formats.PLAN_SCHEMA, "target": target, "only": list(only), "fresh": fresh, "keep_going": keep_going, "repo": l.tree.repo,
-            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items()}, "has": sorted(machine.has),
+            "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items() if f.path}, "has": sorted(machine.has),
             "began": formats.now(), "forecast_s": round(looks.seconds, 1), "steps": rows(steps)}
     if l.stages:
         plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False) for s in steps], machine)[0], 1))
@@ -340,6 +363,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
                 run.journal.write("stage", stage=name, files=sum(len(f.files) for f in l.folders.values()))
 
         grows = stages_.Growing(l.stages, load, threads, tell)
+        l.stages.planned = {s.name for s in steps} if made else None
     while True:
         run, state = store_runs.open(target, identity, plan)
         if state != "busy":
@@ -372,6 +396,9 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=anew,
                             keep_going=keep_going, say=say, estimate=est.get, far=far, given=given, grows=grows, early_cores=early_cores,
                             **asks)
+    if made:
+        execute.make_away(f"{run.path}/made")
+        l.stages.at(f"{run.path}/made", store, lambda name: engine.tasks[name].result if name in engine.tasks and engine._passed(engine.tasks[name]) else None)
     if door:
         engine.saved = saved.Saved(door.shared, store, say)
     if far:
@@ -469,7 +496,7 @@ def cmd_work(a):
     post = posts.Post(a.post)
     if not post.hold():
         raise PipeError(f"another pipe works with the post box {a.post}")
-    with Loaded([]) as l:
+    with Loaded([], target=a.target) as l:
         steps = plans.choose(l.graph, a.target)
         store, line = Store(where), posts.Line(post)
         run = runs_.Run(hold.work_folder(os.path.abspath(os.path.expanduser(folder)), post.folder))
