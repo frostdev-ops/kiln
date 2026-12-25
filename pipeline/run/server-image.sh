@@ -19,8 +19,11 @@ art=docker/server/.artifacts; mkdir -p "$art"
 cp "$rel"/runtime/* "$art/"
 (cd "$art" && sha256sum kilnctl "kiln-runtime-$version.zip" | tee SHA256SUMS >"$PIPE_OUT/inputs.sha256")
 b=kiln-image-$$ tag=kiln-image-check:$$
-docker buildx create --name "$b" --driver docker-container >/dev/null
-trap 'docker buildx rm "$b" >/dev/null 2>&1 || true; docker image rm "$tag" >/dev/null 2>&1 || true' EXIT
+trap 'docker buildx rm "$b" >/dev/null 2>&1 || true; docker rm -fv "$b" >/dev/null 2>&1 || true; docker image rm "$tag" >/dev/null 2>&1 || true' EXIT
+# buildx's own builder, started here: one that buildx starts lies outside the job's slice (tools/pipe/shims/docker)
+docker run -d --rm --privileged --name "$b" moby/buildkit:buildx-stable-1 >/dev/null
+docker buildx create --name "$b" --driver remote "docker-container://$b" >/dev/null
+docker buildx inspect --bootstrap "$b" >/dev/null   # until it answers
 docker buildx build --builder "$b" --progress plain --output "type=oci,dest=$PIPE_OUT/image.tar,compression=gzip" "${args[@]}"
 docker buildx build --builder "$b" --progress quiet --load -t "$tag" "${args[@]}" >/dev/null
 docker run --rm --entrypoint /bin/bash "$tag" -c 'cat /opt/kiln/version; kilnctl --version; sha256sum /opt/kiln/bin/kilnctl /opt/kiln/bundle/*.zip' |
