@@ -40,6 +40,13 @@ def units_of(result):
     return {u: s for u, (_, s) in ((result.get("tests") or {}).get("units") or {}).items()}
 
 
+def known_times(times):
+    """The times of a step as another machine tells them, checked, in the form that a Step has them."""
+    if not isinstance(times, dict) or not all(type(s) in (int, float) and 0 <= s < 1e6 for s in times.values()):
+        raise PipeError("the times that a shard is split by are no table of seconds")
+    return tuple(sorted(times.items()))
+
+
 def add_up(results):
     """The shards' results, which all passed -> (faults, tests). No fault: every unit ran in exactly one shard, with all its cases.
 

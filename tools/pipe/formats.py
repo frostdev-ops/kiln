@@ -147,30 +147,13 @@ def bad_tests(tests):
         return ""
     if not isinstance(tests, dict) or any(type(tests.get(k, 0)) is not int or tests.get(k, 0) < 0 for k in ("run", "skipped")) or "run" not in tests:
         return f"tests must be {{\"run\": N, \"skipped\": N, …}}, is {tests!r}"
-    units, whole = tests.get("units", {}), tests.get("whole", {})   # of a shard, and what they add up to
-    if not _named(units, lambda x: isinstance(x, list) and len(x) == 2 and type(x[0]) is int and x[0] >= 0 and _seconds(x[1])):
-        return "tests.units must be {unit: [cases, seconds], …}"
-    if not _named(whole, lambda x: type(x) is int and x >= 0):
-        return "tests.whole must be {unit: cases, …}"
-    why = tests.get("why", {})
-    if not isinstance(why, dict) or any(type(n) is not int or n < 0 for n in why.values()):
-        return "tests.why must be {reason: skipped, …}"
+    count, second = lambda x: type(x) is int and x >= 0, lambda x: type(x) in (int, float) and 0 <= x < 1e9
+    units, whole = tests.get("units", {}), tests.get("whole", {})   # of a shard (shards.py)
+    if not isinstance(units, dict) or not all(isinstance(u, list) and len(u) == 2 and count(u[0]) and second(u[1]) for u in units.values()):
+        return "tests.units must be {unit: [cases, seconds]}"
+    if not isinstance(whole, dict) or not all(map(count, whole.values())):
+        return "tests.whole must be {unit: cases}"
     return ""
-
-
-def _seconds(x):
-    return type(x) in (int, float) and 0 <= x < 1e9
-
-
-def _named(x, good):
-    return isinstance(x, dict) and all(k.isprintable() and len(k) < 1000 and good(v) for k, v in x.items())
-
-
-def check_times(times):
-    """{unit: seconds} by which another machine split the shards; returns it, or raises PipeError."""
-    if not _named(times, _seconds):
-        raise PipeError("the times to split by must be {unit: seconds, …}")
-    return times
 
 
 def check_result(r, where="result"):

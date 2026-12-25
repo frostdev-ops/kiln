@@ -465,7 +465,7 @@ class Engine:
                 if t.state != "done" and t.step.name in self.before and self._make_key(t):
                     self._had_ended(t)
             except PipeError:
-                continue  # it is said when the step's turn comes
+                pass  # it is said when the step's turn comes
         done = sum(t.state == "done" for t in self.tasks.values())
         if done:
             self.say(f"goes on with run {self.run.name}: {done} of {len(self.tasks)} steps had ended")
@@ -637,9 +637,6 @@ class Engine:
         threading.Thread(target=self._work, args=(t, view, cores, ram), daemon=True, name=s.name).start()
         return True
 
-    def started(self, t, view, cores, ram):
-        self.run.journal.write("start", step=t.step.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
-
     def _add_up(self, t):
         faults, tests = shards.add_up([self.tasks[d].result for d in t.step.deps])
         if faults:
@@ -650,6 +647,9 @@ class Engine:
             verdict, message = "PASS", ""
         tried = {**self._no_try(t, "declared", 0.0, message, verdict), "report": {"tests": tests, "findings": [{"message": f} for f in faults[:50]]}}
         self._finish(t, verdict, message, tried)
+
+    def started(self, t, view, cores, ram):
+        self.run.journal.write("start", step=t.step.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
 
     def _waits_for_others(self):
         return not self.halt and any(t.promised or (t.looked and t.lock is None) for t in self.tasks.values() if t.state in ("waiting", "again"))

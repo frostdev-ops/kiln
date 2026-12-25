@@ -7,6 +7,7 @@ import time
 
 import formats
 import keys
+import shards
 from execute import Task
 from post import Away
 
@@ -65,8 +66,8 @@ class Worker:
         n, name = do["n"], do["step"]
         try:
             step = self.steps.get(name)
-            if step and step.shard:   # split as at home, or two shards run the same class
-                step = dataclasses.replace(step, times=tuple(sorted(formats.check_times(do.get("times")).items())))
+            if step and step.shard:   # split by the seconds that the run knows, not by those of this machine
+                step = dataclasses.replace(step, times=shards.known_times(do["times"]))
             why = self._refuse(step, do) if step else f"no step {name} here"
             if why:
                 self.line.post.send(refused={"n": n, "why": why})
@@ -103,7 +104,7 @@ class Worker:
             wrong = formats.bad_outputs(r["outputs"])
             if wrong or r["digest"] != formats.outputs_digest(r["outputs"]):
                 return f"the outputs of {d} cannot be right: {wrong or 'their digest is another one'}"
-            if not self.shared.fetch({o["sha256"]: o["size"] for o in r["outputs"]}):
+            if not self.shared.fetch({o["sha256"]: o["size"] for o in keys.taken(step, d, r)}):
                 return f"the outputs of {d} did not get here"
             deps[d] = Task(self.steps[d])
             deps[d].result = {"digest": r["digest"], "outputs": r["outputs"]}

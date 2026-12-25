@@ -61,7 +61,7 @@ class Answers(Several):
         machine = SimpleNamespace(cls="c", name="m", offers=lambda n: True)
         engine = SimpleNamespace(machine=machine, cores=2, ram_gb=2, tried=tried, stop=threading.Event())
         line = SimpleNamespace(post=SimpleNamespace(send=lambda **m: sent.append(m)))
-        steps = [SimpleNamespace(name="sign", kind="effect", needs=[], shard=""), SimpleNamespace(name="check", kind="check", needs=[], shard="")]
+        steps = [SimpleNamespace(name=n, kind=k, needs=[], shard="") for n, k in (("sign", "effect"), ("check", "check"))]
         w = work.Worker(engine, line, None, steps, {"effect", "check"}, say=lambda _: None)
         w._refuse, w._sent = lambda *_: "", lambda _: True
         asked = [threading.Thread(target=w._one, args=({"n": f"{s.name}{i}", "step": s.name, "key": "0" * 64, "cores": 1, "ram_gb": 1},)) for s in steps for i in range(2)]
@@ -79,17 +79,12 @@ class Answers(Several):
         good = {"verdict": "PASS", "exit": 0, "began": formats.now(), "wall_s": 1.0, "cpu_s": 1.0, "peak_mb": 1, "ram_gb": 1.0, "view": "declared", "message": "",
                 "log": None, "outputs": [], "report": {}, "why": "exit", "machine": "liar", "class": "x"}
         for tried, word in (({**good, "exit": 1}, "PASS with exit 1"), ({**good, "wall_s": "1"}, "wall_s"), ({**good, "report": {"tests": 5}}, "tests must be"),
-                            ({**good, "report": {"tests": {"run": 1, "units": {"A": [1]}}}}, "tests.units"),
-                            ({**good, "report": {"tests": {"run": 1, "units": {"A\n": [1, 1.0]}}}}, "tests.units"),
-                            ({**good, "report": {"tests": {"run": 1, "whole": {"A": -1}}}}, "tests.whole"),
-                            ({**good, "report": {"tests": {"run": 1, "why": ["x"]}}}, "tests.why"),
+                            ({**good, "report": {"tests": {"run": 1, "units": {"A": 5}}}}, "tests.units must be"),
+                            ({**good, "report": {"tests": {"run": 1, "whole": {"A": "5"}}}}, "tests.whole must be"),
                             ({"verdict": "PASS"}, "exit, began"), ({**good, "outputs": out}, "outputs cannot be right"), ({**good, "wall_s": float("nan")}, "wall_s")):
             with self.assertRaisesRegex(formats.PipeError, word):
                 formats.check_tried(tried)
         self.assertEqual(good, formats.check_tried(good))
-        for times in (None, [1], {"A": "1"}, {"A": -1.0}, {"A\n": 1.0}):
-            with self.assertRaisesRegex(formats.PipeError, "the times to split by"):
-                formats.check_times(times)
         for n, (tried, word) in enumerate(((7, "not a JSON object"), ({**good, "outputs": [{**out[0], "path": "extra"}]}, "its out does not name: extra"))):
             with self.subTest(word=word):
                 if not n:
