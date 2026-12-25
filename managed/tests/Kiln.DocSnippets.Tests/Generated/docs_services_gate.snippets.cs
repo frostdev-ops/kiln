@@ -27,3 +27,35 @@ if (!hold.Release()) Log.Info(hold.Reason ?? "the hold was gone already");   // 
         }
     }
 }
+
+namespace DocSnippets.docs_services_gate_2
+{
+    using static DocSnippets.docs_services_gate_2.Stubs;
+    internal static class Stubs
+    {
+        public static PlayerRef player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 213 "docs/kiln/services/gate.md"
+// while the mod's effect is on: stamina never under 20, and falls no faster than about 4 m/s, inside the game's own step
+var key = PlayerKeys.Of(player);
+GateHold? stamina = null, falling = null;
+if (Gate.CanHoldInStep(CharacterState.Attributes.Stamina, key))
+    stamina = Gate.Hold(CharacterState.Attributes.Stamina, key, GateHoldKind.Min, 20, cadence: GateCadence.Inline);
+if (Gate.CanHoldInStep(CharacterState.Velocity.Y, key))
+    falling = Gate.Hold(CharacterState.Velocity.Y, key, GateHoldKind.Min, -4, cadence: GateCadence.Inline);
+
+// when the effect ends: the game's own values again
+stamina?.Dispose();
+falling?.Dispose();
+
+// the mod's own code writes the countdown inside the step: it says so, once
+GateDeclaration said = Gate.DeclareInPlace(CharacterState.OutsideCountdown);
+if (!said.Ok) throw new InvalidOperationException(said.Reason);
+#line default
+        }
+    }
+}

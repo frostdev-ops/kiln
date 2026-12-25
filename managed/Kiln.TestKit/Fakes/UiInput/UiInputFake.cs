@@ -148,7 +148,10 @@ internal sealed unsafe class UiInputFake : IKitFake
             "native ones (native/services/ui/tests/own_parity.json runs on both). SetPad and Unplug set what the game's last " +
             "poll of a controller read, and SetDualSense the same for a wired DualSense. PlugDualSense, Touch and " +
             "UnplugDualSense play a wired DualSense's touchpad for PadInput.Touchpad and PadInput.OnTouchpad (handed over at once on the caller's thread), with Kiln's release at a " +
-            "focus loss, a world change and an unplug. Offline: the game window, raw input and XInput themselves, Kiln's menu " +
+            "focus loss, a world change and an unplug. GameInput.Share and GameInput.Shares (since 1.0; a client-side " +
+            "harness, a server one takes nothing): who wins and the filters as listed, each kiln.Step() asks every share's " +
+            "Update, and KilnHarness.Input.EndShares, FocusLost and WorldChange play the game's ends; what the game reads " +
+            "under a share is not modelled. Offline: the game window, raw input and XInput themselves, Kiln's menu " +
             "key and Escape ahead of the owners, the key subscribers' and bindings' own answers (Others take nothing), the " +
             "cursor, the DualSense's HID reports, its rumble, the merging of moves not read yet and the quiet while the game " +
             "window is in the back."));
