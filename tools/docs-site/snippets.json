@@ -146,17 +146,18 @@
       "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
       "8": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; private Cat[]? _sorted; }"] },
       "9": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
-      "20": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "27": { "wrap": "method" },
-      "34": { "wrap": "method" },
-      "35": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "39": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "40": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "41": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "42": { "wrap": "file" },
+      "18": { "wrap": "method", "stubs": ["UiDraw ui"] },
+      "21": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
+      "28": { "wrap": "method" },
+      "35": { "wrap": "method" },
+      "36": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "40": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "41": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "42": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
       "43": { "wrap": "file" },
-      "44": { "wrap": "members" },
-      "45": { "wrap": "members" }
+      "44": { "wrap": "file" },
+      "45": { "wrap": "members" },
+      "46": { "wrap": "members" }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -443,6 +444,13 @@
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" }
     } },
-    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" } } }
+    "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" }, "3": { "wrap": "file" } } },
+    "docs/kiln/services/map-views-and-pan.md": { "cover": "listed", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/services/markers.md": { "cover": "listed", "fences": { "8": { "wrap": "method" } } },
+    "docs/kiln/services/players.md": { "cover": "listed", "fences": {
+      "9": { "wrap": "method", "types": ["public sealed partial class Snippet { private string _file = \"\"; }"] },
+      "10": { "wrap": "method" }
+    } },
+    "docs/kiln/services/time.md": { "cover": "listed", "fences": { "6": { "wrap": "members" } } }
   }
 }
