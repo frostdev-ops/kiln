@@ -90,6 +90,7 @@ struct Owner {
     std::vector<std::string> needs;            // the envelope's "requires"
     KilnOwner process = 0;                     // "boot:<id>", from the commit on
     uint64_t read_bytes = 0;                   // game-data values read_resource gave it (KILN_BOOT_AUTHOR_READ_MAX)
+    uint32_t unread = 0;                       // its reads that answered Unavailable (kUnavailableLines)
     std::string refusal;                       // why its frame fails, as its host said (stage "ir"/"refusal")
 };
 
@@ -170,10 +171,13 @@ boot_view::LiveView& g_live_view = *new boot_view::LiveView(&live_assets);
 // test its own); kiln-eml itself is loaded before decide() (an early plugin).
 boot_view::FilesView::Getter g_files_getter = nullptr;
 boot_view::FilesView& g_files_view = *new boot_view::FilesView;
-// What OnBoot's reads came to, for the one line at the generation's end (g_mutex).
+// What OnBoot's reads came to, for the one line at the generation's end (g_mutex). The start waits for them, so a long
+// wait is said while it lasts: a start that ends in the middle (a host that takes it for a hang) shows what it was at.
+constexpr double kSlowReadsMs = 10000;      // the first such line; the next ones at twice the time
+constexpr uint32_t kUnavailableLines = 20;  // a mod's unavailable reads written one by one; more are only counted
 struct Reads {
     uint32_t answered = 0, refused = 0;
-    double ms = 0;
+    double ms = 0, say_at = kSlowReadsMs;
 } g_reads;
 boot_view::BaseView& base_view() {
     if (g_base.load() == Base::Files) return g_files_view;
@@ -718,18 +722,30 @@ KilnResult KILN_CALL b_read_resource(KilnOwner owner, KilnStr query, char* out, 
     size_t need = 0, value = 0;
     const KilnResult rc = view.tree(sv(query), capacity, KILN_BOOT_RESULT_MAX, left, &json, &need, &value, &why);
     const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+    // files that could not be opened were said once, with what every read answers then: not again for each read
+    const bool say_why = rc == KILN_ERR_UNAVAILABLE && !(g_base.load() == Base::Files && g_files_view.failed());
+    uint32_t line = 0;
+    Reads slow;
     {
         std::lock_guard lk(g_mutex);
         g_reads.ms += took;
         if (rc != KILN_ERR_BUFFER_TOO_SMALL) ++(rc == KILN_OK ? g_reads.answered : g_reads.refused);
+        if (const auto author = g_by_author.find(owner); say_why && author != g_by_author.end()) line = ++g_owners[author->second].unread;
+        if (g_reads.ms >= g_reads.say_at) {
+            slow = g_reads;
+            while (g_reads.say_at <= g_reads.ms) g_reads.say_at *= 2;
+        }
     }
+    if (slow.ms > 0)
+        KLOG_I("boot: OnBoot's reads of the game's data took %.0f s so far (%u read(s), the last one of %s); the start goes on after them",
+               slow.ms / 1000, slow.answered + slow.refused, id.c_str());
     if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
         *required = need;
         return rc;
     }
-    // files that could not be opened were said once, with what every read answers then: not again for each read
-    if (rc == KILN_ERR_UNAVAILABLE && !(g_base.load() == Base::Files && g_files_view.failed()))
-        KLOG_W("boot: %s: game data %.*s: %s", id.c_str(), static_cast<int>(std::min<size_t>(query.len, 200)), query.ptr, why.c_str());
+    if (line && line <= kUnavailableLines)
+        KLOG_W("boot: %s: game data %.*s: %s%s", id.c_str(), static_cast<int>(std::min<size_t>(query.len, 200)), query.ptr, why.c_str(),
+               line == kUnavailableLines ? " (more such reads are only counted)" : "");
     if (rc != KILN_OK) return rc;
     {
         std::lock_guard lk(g_mutex);

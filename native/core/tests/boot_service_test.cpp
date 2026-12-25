@@ -2418,6 +2418,7 @@ static void package_scan_case() {
 // ---- the game's own files (boot_files_eml.h), kiln-eml's reader faked by its C table ----
 struct FakeFiles {
     std::map<std::string, std::string> results;  // query -> the result; any other query is not found
+    std::string unavailable;                     // why a query of resource: is unavailable
     int opens = 0, closes = 0, queries = 0;
     bool refuse_open = false;
     std::string game, stem, reply;
@@ -2433,6 +2434,11 @@ void* fake_files_open(const char* game, const char* stem, char* message, size_t 
 }
 int32_t fake_files_query(void*, const char* query, size_t n, const char** reply, size_t* reply_bytes, size_t* value_bytes) {
     ++t_files.queries;
+    if (std::string_view(query, n).starts_with("resource:")) {
+        *reply = t_files.unavailable.data();
+        *reply_bytes = t_files.unavailable.size();
+        return 2;
+    }
     const auto it = t_files.results.find(std::string(query, n));
     t_files.reply = it == t_files.results.end() ? "not in the game's files" : it->second;
     *reply = t_files.reply.data();
@@ -2541,6 +2547,27 @@ void game_files_cases() {
         CHECK(logged("game data item:Huge: the record is larger than one result may be"));
         CHECK(logged("game data names:items: the list of names is larger than one result may be"));
         commit();
+    }
+    {  // a long wait is said while it lasts; thousands of reads for one reason do not fill the log
+        make_snapshot("gf-slow");
+        t_files = {};
+        t_files.results["item:From_Files"] = item;
+        t_files.unavailable = "enshrouded_server.kfc_resources changed while it was read";
+        const KilnOwner a = open_author();
+        CHECK(read_all(a, "item:From_Files", &rc) == item && !logged("so far"));
+        kiln::boot_svc::g_reads.ms = kiln::boot_svc::g_reads.say_at = 10000;  // as if it had taken the ten seconds
+        CHECK(read_all(a, "item:From_Files", &rc) == item && read_all(a, "item:From_Files", &rc) == item);
+        CHECK(times_logged("boot: OnBoot's reads of the game's data took 10 s so far (1 read(s), the last one of ") == 1);
+        CHECK(times_logged("so far") == 1 && kiln::boot_svc::g_reads.say_at == 20000);  // the next one at twice the time
+        const std::string query = "resource:" + std::string(kGuidItem) + "/1a2b3c4d/0";
+        for (int i = 0; i < 30; ++i) CHECK(read_all(a, query, &rc).empty() && rc == KILN_ERR_UNAVAILABLE);
+        CHECK(times_logged("changed while it was read") == 20 && times_logged("(more such reads are only counted)") == 1);
+        const KilnOwner b = 42;  // another mod's first one is still said
+        uint64_t gen = 0;
+        B.begin_owner(b, ks("b"), 1, &gen);
+        CHECK(read_all(b, query, &rc).empty() && times_logged("boot: b: game data resource:") == 1);
+        commit();
+        CHECK(logged("3 read(s) answered, 31 not found or unavailable"));
     }
     {  // no reader (kiln-eml not loaded), or no .kfc: unavailable as before, with both reasons
         make_snapshot("gf-noreader");
