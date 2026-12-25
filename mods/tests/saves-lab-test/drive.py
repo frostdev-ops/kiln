@@ -389,6 +389,19 @@ class Player:
         return json.loads(m[2])
 
     def state(self):
+        """The backpack and the extra storage, once two readings a second apart agree: a lab box steps the game about 20
+        times a second, and a count caught in the middle of a move is no loss. A count that stays off is."""
+        last = self.read_state()
+        for _ in range(15):
+            self.pump(1.0)
+            now = self.read_state()
+            if now == last:
+                return now
+            last = now
+        info(f"the count never stayed the same for a second: {brief(last['storage'])} in storage, {brief(last['backpack'])} in the backpack")
+        return last
+
+    def read_state(self):
         s = self.sl("state")
         as_holding = lambda stacks: holding([("", i, n) for i, n in stacks or []])
         return {
