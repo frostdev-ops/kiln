@@ -3087,12 +3087,13 @@ void test_state_and_tap_state() {
     check(api->header.size >= offsetof(KilnGateFunctionsApi, tap_state) + sizeof(api->tap_state) && api->state &&
               api->tap_state,
           "state: table carries state and tap_state");
-    check(sizeof(KilnGateFunctionsApi) == 216 && offsetof(KilnGateFunctionsApi, state) == 160 &&
+    check(sizeof(KilnGateFunctionsApi) == 248 && offsetof(KilnGateFunctionsApi, state) == 160 &&
               offsetof(KilnGateFunctionsApi, tap_state) == 168 && offsetof(KilnGateFunctionsApi, address) == 176 &&
               offsetof(KilnGateFunctionsApi, tap_address) == 184 &&
               offsetof(KilnGateFunctionsApi, prepare_call) == 192 &&
-              offsetof(KilnGateFunctionsApi, note_call_fault) == 200 && offsetof(KilnGateFunctionsApi, wrap) == 208,
-          "state: appended after call_ex (160 -> 176 -> 208 -> 216 bytes)");
+              offsetof(KilnGateFunctionsApi, note_call_fault) == 200 && offsetof(KilnGateFunctionsApi, wrap) == 208 &&
+              offsetof(KilnGateFunctionsApi, wrap_call) == 216,
+          "state: appended after call_ex (160 -> 176 -> 208 -> 216 -> 248 bytes)");
 
     auto agree = [&](uint32_t id, const char* what) {
         KilnGameFuncInfo fi{};
@@ -4465,7 +4466,7 @@ void test_asymmetric_ebr_mt_hammer() {
           "ebr-hammer: 8 readers + 2 writers completed with zero UAF and exact destroy_user reclamation");
 }
 
-// ---- Test 28: Additive tail ABI prefix compatibility (152/160/176/208/216B) + 48/56B descriptors ------------------------
+// ---- Test 28: Additive tail ABI prefix compatibility (152/160/176/208/216/248B) + 48/56B descriptors ------------------------
 void test_old_table_prefixes_and_descriptor_sizes() {
     static const TapDesc kAbiTaps[] = {
         {"aTap", "abi/Tap", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RAX, 0ull},
@@ -4481,16 +4482,17 @@ void test_old_table_prefixes_and_descriptor_sizes() {
     GameFunctionsCore core(host.make_env(true), kAbiFuncs, 1);
     const KilnGateFunctionsApi* full = core.table();
 
-    check(sizeof(KilnGateFunctionsApi) == 216 && full->header.size == 216 &&
+    check(sizeof(KilnGateFunctionsApi) == 248 && full->header.size == 248 &&
               offsetof(KilnGateFunctionsApi, call_ex) == 152 && offsetof(KilnGateFunctionsApi, state) == 160 &&
               offsetof(KilnGateFunctionsApi, address) == 176 && offsetof(KilnGateFunctionsApi, tap_address) == 184 &&
               offsetof(KilnGateFunctionsApi, prepare_call) == 192 &&
-              offsetof(KilnGateFunctionsApi, note_call_fault) == 200 && offsetof(KilnGateFunctionsApi, wrap) == 208,
-          "abi-prefix: exact additive v1 tail layout (152/160/176/208/216 bytes)");
+              offsetof(KilnGateFunctionsApi, note_call_fault) == 200 && offsetof(KilnGateFunctionsApi, wrap) == 208 &&
+              offsetof(KilnGateFunctionsApi, wrap_call) == 216 && offsetof(KilnGateFunctionsApi, call_link) == 240,
+          "abi-prefix: exact additive v1 tail layout (152/160/176/208/216/248 bytes)");
 
-    // Simulate older 152-byte (pre-call_ex), 160-byte (pre-state), 176-byte (pre-address/prepare_call) and 208-byte
-    // (pre-wrap) table views.
-    for (uint32_t prefix_sz : {152u, 160u, 176u, 208u}) {
+    // Simulate older 152-byte (pre-call_ex), 160-byte (pre-state), 176-byte (pre-address/prepare_call), 208-byte
+    // (pre-wrap) and 216-byte (pre-wrap_call) table views.
+    for (uint32_t prefix_sz : {152u, 160u, 176u, 208u, 216u}) {
         KilnGateFunctionsApi view{};
         std::memcpy(&view, full, prefix_sz);
         view.header.size = prefix_sz;
@@ -4502,9 +4504,10 @@ void test_old_table_prefixes_and_descriptor_sizes() {
         const bool has_state = view.header.size >= offsetof(KilnGateFunctionsApi, tap_state) + sizeof(view.tap_state);
         const bool has_prep = view.header.size >= offsetof(KilnGateFunctionsApi, note_call_fault) + sizeof(view.note_call_fault);
         const bool has_wrap = view.header.size >= offsetof(KilnGateFunctionsApi, wrap) + sizeof(view.wrap);
+        const bool has_wrap_call = view.header.size >= offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(view.wrap_call);
         check(has_call_ex == (prefix_sz >= 160u) && has_state == (prefix_sz >= 176u) &&
-                  has_prep == (prefix_sz >= 208u) && !has_wrap,
-              "abi-prefix: header.size gates call_ex / state / prepare_call / wrap cleanly");
+                  has_prep == (prefix_sz >= 208u) && has_wrap == (prefix_sz >= 216u) && !has_wrap_call,
+              "abi-prefix: header.size gates call_ex / state / prepare_call / wrap / wrap_call cleanly");
         if (has_call_ex) {
             KilnCallFrame cf{};
             check(view.call_ex(0, 0x00990600u, &cf, 0, KILN_GF_CALL_EX_BYPASS_ALL) == KILN_OK,

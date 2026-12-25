@@ -4780,6 +4780,14 @@ int main(int argc, char** argv) {
         std::puts(g_fail ? "FAILED" : "all passed");
         return g_fail ? 1 : 0;
     }
+    if (argc > 1 && !std::strcmp(argv[1], "groups")) {  // the patch groups alone (many quick runs)
+        g_service->init();
+        A = static_cast<const KilnHooksApi*>(g_service->table);
+        test_patch_groups();
+        std::printf("%d passed, %d failed\n", g_pass, g_fail);
+        std::puts(g_fail ? "FAILED" : "all passed");
+        return g_fail ? 1 : 0;
+    }
     if (argc > 1 && !std::strcmp(argv[1], "protect")) {  // kiln.internal.hooks alone (quick repeats on real Windows)
         g_service->init();
         A = static_cast<const KilnHooksApi*>(g_service->table);
