@@ -155,19 +155,31 @@ const ARCHIVED: &[(&str, &str)] = &[
 
 /// Writes that archive as the earlier launcher did: the manifest has no word of old copies.
 fn earlier_archive(fx: &Fx, id: &str) {
+    write_archive(fx, id, "world", "legacy-hex", "3ad85aea", ARCHIVED, &[]);
+}
+
+/// `records`: Kiln's records (`label/file`) as they were when the archive was made.
+fn write_archive(fx: &Fx, id: &str, kind: &str, format: &str, slot: &str, files: &[(&str, &str)], records: &[(&str, &str)]) {
     let dir = archive::archives_root(&fx.dirs, &fx.inst).join(id);
-    let (mut entries, mut rows, mut total) = (Vec::new(), String::new(), 0);
-    for (rel, text) in ARCHIVED {
-        put(&dir.join("local").join(rel), text.as_bytes());
+    let (mut entries, mut rows, mut total) = (Vec::new(), Vec::new(), 0);
+    let slot_files = files.iter().map(|(rel, text)| ("slot", "local", *rel, *text));
+    let records = records.iter().map(|(path, text)| {
+        let (label, rel) = path.split_once('/').unwrap();
+        (label, label, rel, *text)
+    });
+    for (role, label, rel, text) in slot_files.chain(records) {
+        put(&dir.join(label).join(rel), text.as_bytes());
         let (size, sha) = (text.len(), hash::sha256_hex(text.as_bytes()));
-        rows.push_str(&format!("slot|local|{rel}|{size}|{sha}\n"));
-        entries.push(serde_json::json!({ "role": "slot", "dir": "local", "rel": rel, "source": "x", "size": size, "sha256": sha }));
+        rows.push((role, label, rel, size, sha.clone()));
+        entries.push(serde_json::json!({ "role": role, "dir": label, "rel": rel, "source": "x", "size": size, "sha256": sha }));
         total += size;
     }
+    rows.sort();
+    let rows: String = rows.iter().map(|(role, dir, rel, size, sha)| format!("{role}|{dir}|{rel}|{size}|{sha}\n")).collect();
     let manifest = serde_json::json!({
-        "format": 1, "id": id, "gameId": fx.inst.id, "name": "World slot 1", "kind": "world", "slotFormat": "legacy-hex",
-        "originalSlot": "3ad85aea", "originalSlotIndex": 0, "sourceDirLabel": "local", "sourceSubdir": "default/migrated",
-        "created": "2026-12-21T20:30:34Z", "freedSlot": true, "hasKilnData": false, "files": ARCHIVED.len(), "bytes": total,
+        "format": 1, "id": id, "gameId": fx.inst.id, "name": "World slot 1", "kind": kind, "slotFormat": format,
+        "originalSlot": slot, "sourceDirLabel": "local", "sourceSubdir": "default/migrated",
+        "created": "2026-12-21T20:30:34Z", "freedSlot": true, "hasKilnData": false, "files": entries.len(), "bytes": total,
         "manifestSha256": hash::sha256_hex(rows.as_bytes()),
         "entries": entries,
     });
@@ -200,15 +212,52 @@ fn an_earlier_archive_of_an_old_copy_goes_back_into_migrated_only() {
     assert_eq!(restore(None, false).unwrap().restored_slot, "3ad85aea");
     assert_eq!(tree(&fx.local), before, "back in `migrated`, and nothing else changed");
 
-    // there again: replaced only when confirmed, and no other file of the folder is deleted for it
-    let err = restore(None, false).unwrap_err();
-    assert_eq!(err.code, ErrorCode::Conflict, "{err}");
+    // there again, the very same files: nothing to do. A file of its own beside them is no reason to refuse.
     put(&fx.local.join("default/migrated/3ad85aea-2"), b"a later rolling file");
-    put(&fx.local.join("default/migrated/3ad85aea"), b"changed since");
-    restore(None, true).unwrap();
     let mut want = before;
     want.insert("default/migrated/3ad85aea-2".into(), b"a later rolling file".to_vec());
+    assert!(!archive::slot_options_in(&fx.dirs, &fx.inst, &fx.saves, id).unwrap()[0].occupied);
+    restore(None, false).unwrap();
     assert_eq!(tree(&fx.local), want);
+
+    // another old copy under one of its names is never written over, confirmed or not: the archive keeps this one
+    put(&fx.local.join("default/migrated/3ad85aea-1"), b"another world's");
+    fs::remove_file(fx.local.join("default/migrated/3ad85aea")).unwrap();
+    want.insert("default/migrated/3ad85aea-1".into(), b"another world's".to_vec());
+    want.remove("default/migrated/3ad85aea");
+    let opts = archive::slot_options_in(&fx.dirs, &fx.inst, &fx.saves, id).unwrap();
+    assert_eq!((opts[0].occupied, opts[0].existing_file.as_deref()), (true, Some("3ad85aea-1")));
+    for overwrite in [false, true] {
+        let err = restore(None, overwrite).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict, "{err}");
+        assert_eq!(tree(&fx.local), want, "all of its files or none");
+    }
+    assert!(archive::verify_archive(&fx.dirs, &fx.inst, id).is_ok());
+}
+
+/// An archive also holds Kiln's records as they were on its day (for the old `characters` file: every character's).
+/// Freeing the "slot" never took them out of the game folder, so the ones there are the newer ones.
+#[test]
+fn an_old_copy_brings_back_none_of_kilns_records() {
+    let fx = fixture("records");
+    let live = fx.inst.path.join("kiln/data");
+    put(&live.join("characters/aa.json"), b"today");
+    put(&live.join("worlds/3ad85aea/9/world.json"), b"today");
+    let before = tree(&live);
+    let old = [("default/migrated/characters", "old characters"), ("default/migrated/characters-index", "{\"latest\":0}")];
+    write_archive(&fx, "chars", "character", "legacy-characters", "characters", &old,
+        &[("kiln-characters/aa.json", "three days ago"), ("kiln-characters/bb.json", "a character deleted since")]);
+    write_archive(&fx, "world", "world", "legacy-hex", "3ad85aea", ARCHIVED, &[("kiln-worlds/3ad85aea/9/world.json", "three days ago")]);
+    for (rel, _) in old.iter().chain(ARCHIVED) {
+        fs::remove_file(fx.local.join(rel)).unwrap();
+    }
+    for id in ["chars", "world"] {
+        archive::restore_archive_in(&fx.dirs, &fx.inst, &fx.saves, id, None, true, &|| Ok(false)).unwrap();
+    }
+    assert_eq!(tree(&live), before);
+    for (rel, text) in old.iter().chain(ARCHIVED) {
+        assert_eq!(fs::read(fx.local.join(rel)).unwrap(), text.as_bytes(), "{rel}");
+    }
 }
 
 #[test]
@@ -247,6 +296,125 @@ fn a_profile_switch_leaves_the_old_copies_where_they_are() {
     assert_eq!(tree(&fx.local), before);
 }
 
+/// Two profiles whose worlds the game converted apart: both have old copies of the same names. A launcher before
+/// 0.2.0-dev.33.32 kept each one's in its own set (they went out of the game folder with the other profile's worlds).
+#[test]
+fn switching_there_and_back_keeps_every_version_of_an_old_copy() {
+    let fx = fixture("versions");
+    let world = fx.local.join("default/migrated/3ad85aea");
+    let only_theirs = fx.local.join("default/migrated/36d8549e");
+    let creative = profile::create(&fx.dirs, "Creative", None).unwrap();
+    let to_creative = SaveOwner::Profile { profile_id: creative.id.clone() };
+    put(&world, b"creative's old world");
+    put(&only_theirs, b"only creative's");
+    profile_saves::set_profile_isolation_in(
+        &fx.dirs, &creative.id, Some((&fx.inst, &fx.saves)), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+    )
+    .unwrap();
+    fs::remove_file(&only_theirs).unwrap();
+    put(&world, b"old world one");
+    let shared = tree(&fx.local);
+
+    let switch = |to: &SaveOwner| {
+        let before = tree(&fx.local);
+        let from = profile_saves::read_owner_state(&fx.dirs, &fx.inst.id).unwrap().active;
+        profile_saves::sync_for_owner_in(&fx.dirs, &fx.inst, &fx.saves, to, &|| Ok(false)).unwrap();
+        // whatever a switch writes over is whole in the set of the profile it leaves
+        let set = tree(&profile_saves::stash_dir(&fx.dirs, &fx.inst.id, &from).join("local"));
+        for (rel, bytes) in old_of(&before) {
+            assert_eq!(set.get(rel).map(Vec::as_slice), Some(bytes), "{rel}");
+        }
+    };
+    // no automatic backup is needed for any of it
+    let no_backups = || for b in saves::backups(&fx.dirs, &fx.inst).unwrap() { saves::delete(&fx.dirs, &fx.inst, &b.id).unwrap(); };
+    for _ in 0..2 {
+        switch(&to_creative);
+        no_backups();
+        assert_eq!(fs::read(&world).unwrap(), b"creative's old world");
+        assert_eq!(fs::read(&only_theirs).unwrap(), b"only creative's");
+        switch(&SaveOwner::Shared);
+        no_backups();
+        let mut want = shared.clone();
+        want.insert("default/migrated/36d8549e".into(), b"only creative's".to_vec());
+        assert_eq!(tree(&fx.local), want, "every file of its own is back; the other's stays beside them");
+    }
+}
+
+/// The name counts only below the save folder, and only the whole name.
+#[test]
+fn a_live_save_is_never_taken_for_an_old_copy() {
+    let fx = fixture("names");
+    let saved_games = fx.root.join("migrated/Migrated");
+    for rel in ["default/world1.ksd", "my-migrated/world2.ksd", "migrated2/world3.ksd", "migrated.old/3ad85aea"] {
+        put(&saved_games.join(rel), b"live");
+    }
+    put(&saved_games.join("migrated"), b"a file of that name");
+    let saves = vec![SaveDir { label: "local".into(), path: saved_games.clone(), steam_id: None, recursive: true }];
+    let mut got: Vec<String> = archive::list_slots_in(&fx.inst, &saves).unwrap().into_iter().map(|s| s.slot_key).collect();
+    got.sort();
+    assert_eq!(got, ["3ad85aea", "world1", "world2", "world3"]);
+    assert_eq!(saves::list_in(&saves).unwrap().len(), 5);
+    assert!(archive::old_copies_in(&saves).unwrap().is_empty());
+}
+
+#[test]
+fn a_folder_with_only_old_copies_is_backed_up_and_guarded_before_a_restore() {
+    let fx = fixture("only-old");
+    for (rel, _) in LIVE {
+        fs::remove_file(fx.local.join(rel)).unwrap();
+    }
+    let before = tree(&fx.local);
+    let b = saves::backup_from(&fx.dirs, &fx.inst, &fx.saves, BackupReason::Manual, None, None).unwrap();
+    assert_eq!(b.files as usize, OLD.len());
+    put(&fx.local.join("default/migrated/3ad85aea"), b"changed since");
+    saves::restore_to(&fx.dirs, &fx.inst, &fx.saves, &b.id).unwrap();
+    assert_eq!(tree(&fx.local), before);
+    let guard = saves::backups(&fx.dirs, &fx.inst).unwrap().into_iter().find(|b| b.reason == BackupReason::Restore).unwrap();
+    saves::restore_to(&fx.dirs, &fx.inst, &fx.saves, &guard.id).unwrap();
+    assert_eq!(fs::read(fx.local.join("default/migrated/3ad85aea")).unwrap(), b"changed since");
+}
+
+/// With Steam Cloud the game writes its old copies to `remote/migrated/` and has Steam forget them: no other PC and no
+/// cloud has them.
+#[test]
+fn steams_old_copies_are_in_the_backups_and_in_no_profile_set() {
+    let fx = fixture("steam");
+    let remote = fx.root.join("steam/userdata/1/1203620/remote");
+    for (rel, text) in [("world0.ksd", "cloud world"), ("migrated/3ad85aea-1", "old cloud world"), ("migrated/3ad85aea-index", "{}"),
+        ("migrated/characters", "old cloud characters"), ("backup/world0.ksd.backup-0", "rolling"), ("other/3bd85c7d", "a player's")] {
+        put(&remote.join(rel), text.as_bytes());
+    }
+    let steam = vec![SaveDir { label: "steam-1".into(), path: remote.clone(), steam_id: Some("1".into()), recursive: false }];
+    let slots: Vec<String> = archive::list_slots_in(&fx.inst, &steam).unwrap().into_iter().map(|s| s.slot_key).collect();
+    assert_eq!(slots, ["world0"]);
+    assert_eq!(saves::list_in(&steam).unwrap().len(), 1);
+    let old = archive::old_copies_in(&steam).unwrap();
+    assert_eq!(old.iter().map(|o| (PathBuf::from(&o.folder), o.count)).collect::<Vec<_>>(), [(remote.join("migrated"), 2)]);
+
+    let before = tree(&remote);
+    let b = saves::backup_from(&fx.dirs, &fx.inst, &steam, BackupReason::Manual, None, None).unwrap();
+    assert_eq!(b.files, 4, "the live world and the three old copies");
+    fs::remove_dir_all(remote.join("migrated")).unwrap();
+    saves::restore_to(&fx.dirs, &fx.inst, &steam, &b.id).unwrap();
+    assert_eq!(tree(&remote), before);
+
+    // a switch neither moves them nor puts them into a set (an earlier launcher refuses a set with a sub folder there)
+    let creative = profile::create(&fx.dirs, "Creative", None).unwrap();
+    let to_creative = SaveOwner::Profile { profile_id: creative.id.clone() };
+    profile_saves::set_profile_isolation_in(
+        &fx.dirs, &creative.id, Some((&fx.inst, &steam)), true, Some(SeedMode::Empty), &|| Ok(false),
+    )
+    .unwrap();
+    let mut without_world = before.clone();
+    without_world.remove("world0.ksd");
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.inst, &steam, &to_creative, &|| Ok(false)).unwrap();
+    assert_eq!(tree(&remote), without_world);
+    let set = tree(&profile_saves::stash_dir(&fx.dirs, &fx.inst.id, &SaveOwner::Shared).join("steam-1"));
+    assert_eq!(set.keys().collect::<Vec<_>>(), ["world0.ksd"]);
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.inst, &steam, &SaveOwner::Shared, &|| Ok(false)).unwrap();
+    assert_eq!(tree(&remote), before);
+}
+
 #[test]
 fn the_voxel_check_reads_no_old_copy() {
     let fx = fixture("voxel");
@@ -272,13 +440,19 @@ fn a_transfer_carries_the_old_copies_and_never_puts_one_among_live_saves() {
     let got = tree(&other);
     assert_eq!(old_of(&got), old_of(&tree(&fx.local)));
 
-    // only Steam's remote/ there: a live save goes to its top folder as before, an old copy keeps its folder
+    // only Steam's remote/ there: a live save goes to its top folder as before, an old copy to `migrated`, as the game's own
     let remote = fx.root.join("steam/userdata/1/1203620/remote");
-    fs::create_dir_all(&remote).unwrap();
+    put(&remote.join("migrated/3ad85aea"), b"that PC's own old world");
     let steam = vec![SaveDir { label: "steam-1".into(), path: remote.clone(), steam_id: Some("1".into()), recursive: false }];
-    transfer::import_transfer_in(&fx.dirs, &fx.inst, &steam, &zip, false, &|| Ok(false)).unwrap();
+    let err = transfer::import_transfer_in(&fx.dirs, &fx.inst, &steam, &zip, false, &|| Ok(false)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict, "{err}");
+    transfer::import_transfer_in(&fx.dirs, &fx.inst, &steam, &zip, true, &|| Ok(false)).unwrap();
     let got = tree(&remote);
-    assert!(got.contains_key("world1.ksd"), "{:?}", got.keys());
-    assert!(got.keys().all(|k| !k.starts_with("3ad85aea") && !k.starts_with("characters") && k != "3bd85c7d" && k != "38d857c4"), "{:?}", got.keys());
-    assert_eq!(old_of(&got), old_of(&tree(&fx.local)));
+    let mut want = BTreeMap::from([("world1.ksd".to_string(), b"new world".to_vec()), ("character0.ksd".to_string(), b"new character".to_vec())]);
+    want.extend(OLD.iter().map(|(rel, text)| (format!("migrated/{}", rel.rsplit('/').next().unwrap()), text.as_bytes().to_vec())));
+    assert_eq!(got, want);
+    // what the import wrote over is in the backup made before it
+    let guard = saves::backups(&fx.dirs, &fx.inst).unwrap().into_iter().find(|b| b.reason != BackupReason::Manual).unwrap();
+    saves::restore_to(&fx.dirs, &fx.inst, &steam, &guard.id).unwrap();
+    assert_eq!(fs::read(remote.join("migrated/3ad85aea")).unwrap(), b"that PC's own old world");
 }

@@ -1639,10 +1639,11 @@ fn build_import_plan(
             if target_dir.steam_id.is_some() {
                 steam_cloud_warning = true;
             }
-            // Only a folder without sub folders (Steam's remote/) takes a file into its top folder, where a file is a live
-            // save: an old copy keeps its `migrated` folder there.
-            let target_rel = if target_dir.recursive || entry.rel.rsplit_once('/').is_some_and(|(dir, _)| super::is_old_copy_dir(dir)) {
+            let target_rel = if target_dir.recursive {
                 entry.rel.clone()
+            } else if let Some(name) = super::old_copy_name(&entry.rel) {
+                // Steam's remote/: a file in its top folder is a live save, an old copy goes where the game has its own
+                format!("{}/{name}", super::OLD_COPIES_FOLDER)
             } else {
                 entry.rel.rsplit('/').next().unwrap_or(&entry.rel).to_string()
             };

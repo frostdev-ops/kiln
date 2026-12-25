@@ -1184,6 +1184,22 @@ fn existing_files_in_slot(dir: &SaveDir, subdir: &str, slot_key: &str) -> Result
     Ok(out)
 }
 
+/// The first file of an archived old copy whose place in the `migrated` folder holds something else. Nothing there is
+/// ever written over: the game reads none of it, so neither copy is worth the other.
+fn other_old_copy(dir: &SaveDir, m: &ArchiveManifest) -> Result<Option<String>> {
+    for e in m.entries.iter().filter(|e| e.role == "slot") {
+        let file = split_rel(&e.rel).1;
+        let there = restore_path(&dir.path, &join_rel(&m.archive.source_subdir, file))?;
+        match std::fs::symlink_metadata(&there) {
+            Ok(md) if md.is_file() && md.len() == e.size && hash::sha256_file(&there)?.0.eq_ignore_ascii_case(&e.sha256) => {}
+            Ok(_) => return Ok(Some(file.to_string())),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(None)
+}
+
 pub fn slot_options_in(
     dirs: &DataDirs,
     install: &GameInstall,
@@ -1206,14 +1222,18 @@ pub fn slot_options_in(
 
     let mut out = Vec::new();
     for (slot_key, slot_index, file) in cands {
-        let existing = existing_files_in_slot(target_dir, subdir, &slot_key)?;
+        let existing = if is_old_copy_dir(&m.archive.source_subdir) {
+            other_old_copy(target_dir, &m)?.into_iter().collect()
+        } else {
+            existing_files_in_slot(target_dir, subdir, &slot_key)?.into_iter().map(|(f, _)| f).collect::<Vec<_>>()
+        };
         let is_original = slot_key.eq_ignore_ascii_case(&m.archive.original_slot);
         out.push(SlotOccupancy {
             slot_key,
             slot_index,
             file,
             occupied: !existing.is_empty(),
-            existing_file: existing.first().map(|(f, _)| f.clone()),
+            existing_file: existing.into_iter().next(),
             is_original,
             recommended: false,
             target_dir_label: target_dir.label.clone(),
@@ -1381,7 +1401,13 @@ pub fn restore_archive_in(
         }
     };
 
-    let existing_in_slot = existing_files_in_slot(target_dir, subdir, &chosen_slot)?;
+    if old_copy && let Some(file) = other_old_copy(target_dir, &m)? {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            format!("{subdir} already has a different {file}. Kiln doesn't replace it, so this old copy stays in the archive."),
+        ));
+    }
+    let existing_in_slot = if old_copy { Vec::new() } else { existing_files_in_slot(target_dir, subdir, &chosen_slot)? };
     if !existing_in_slot.is_empty() && !allow_overwrite {
         return Err(Error::new(
             ErrorCode::Conflict,
@@ -1398,6 +1424,11 @@ pub fn restore_archive_in(
     let mut will_overwrite_any = !existing_in_slot.is_empty();
 
     for e in &m.entries {
+        // Kiln's records in an old copy's archive are from the day it was made. Freeing the "slot" left the ones in the
+        // game folder, which the characters and worlds of today use: those stay.
+        if old_copy && e.role != "slot" {
+            continue;
+        }
         let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
         let target = if e.role == "slot" {
             let remapped_rel = remap_slot_rel(
@@ -1409,6 +1440,9 @@ pub fn restore_archive_in(
             )?;
             let target = restore_path(&target_dir.path, &remapped_rel)?;
             restored_files.push(split_rel(&remapped_rel).1.to_string());
+            if old_copy && std::fs::symlink_metadata(&target).is_ok() {
+                continue; // the same file is there already (other_old_copy)
+            }
             planned_slot_targets.insert(target.clone());
             target
         } else if let Some(kiln_rel) = kiln_restore_folder(&e.role) {
@@ -1455,9 +1489,8 @@ pub fn restore_archive_in(
         None => e,
     })?;
 
-    // If replacing a multi-file legacy slot that had extra stale rolling files, clean them up AFTER commit. Old copies
-    // are never deleted: the game reads none of them, so none can get in its way.
-    if allow_overwrite && !old_copy {
+    // If replacing a multi-file legacy slot that had extra stale rolling files, clean them up AFTER commit.
+    if allow_overwrite {
         let mut flushed_parents = BTreeSet::new();
         for (_, old_abs) in &existing_in_slot {
             if !planned_slot_targets.iter().any(|t| same_host_path(t, old_abs)) {

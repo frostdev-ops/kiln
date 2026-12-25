@@ -14,8 +14,9 @@
 //! Windows). A backup is `<backup dir>/<id>/` with one sub folder per source (`steam-<steamid>/`, `local/`) and
 //! `backup.json`; restore puts every file back byte-identically.
 //!
-//! A game folder can also hold saves of the game's old format in a `migrated` folder ([`OLD_COPIES_FOLDER`]): every
-//! backup, restore, profile switch and transfer keeps them, and nothing lists them as a save slot.
+//! A game folder can also hold saves of the game's old format in a `migrated` folder ([`OLD_COPIES_FOLDER`]), Steam's
+//! `remote/` too: every backup and restore holds them, a profile switch leaves them there, and nothing lists them as a
+//! save slot. A transfer carries those of the local folder; those of `remote/` stay on their PC.
 
 use crate::game::{GameInstall, GameKind};
 use crate::hash;
@@ -181,13 +182,20 @@ pub struct BackupManifest {
 
 /// (0.2.0-dev.33.32) The folder the game moves the files of its old save format into once it has converted them (its
 /// log's `[savedata2-migration]`), beside the new files. The game names it only to move files there, and its search for
-/// saves skips folders (read in the client's exe, 2026-12-24): what is in it is never loaded again.
+/// saves skips folders, in Steam's list every name with a `/` (read in the client's exe, 2026-12-24, docs/re/saves.md):
+/// what is in it is never loaded again.
 pub const OLD_COPIES_FOLDER: &str = "migrated";
 
 /// Whether a '/' separated folder path goes through an [`OLD_COPIES_FOLDER`]. Case does not matter: the game is a
 /// Windows program, natively and under Proton.
 pub(super) fn is_old_copy_dir(dir: &str) -> bool {
     dir.split('/').any(|p| p.eq_ignore_ascii_case(OLD_COPIES_FOLDER))
+}
+
+/// What of the file at `rel` lies below its [`OLD_COPIES_FOLDER`], None for any other file.
+pub(super) fn old_copy_name(rel: &str) -> Option<&str> {
+    let (dir, rest) = rel.split_once('/')?;
+    if is_old_copy_dir(dir) { Some(rest) } else { old_copy_name(rest) }
 }
 
 /// Whether the file at `rel` ('/' separated, relative to `d`) is such an old copy. Only in the game's own save folders:
@@ -457,6 +465,16 @@ pub(super) fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
 fn files_of_checked(d: &SaveDir, guarded: bool) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     walk(&d.path, "", d.recursive, guarded, &mut out)?;
+    // Of Steam's remote/ only the top folder is read (`backup/` holds the game's rolling copies) and (0.2.0-dev.33.32)
+    // its old copies: the game has Steam forget them, so no cloud and no other PC has them.
+    if d.steam_id.is_some() && !d.recursive {
+        for e in std::fs::read_dir(&d.path).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if is_old_copy_dir(&name) && e.file_type().is_ok_and(|t| t.is_dir()) {
+                walk(&e.path(), &name, true, guarded, &mut out)?;
+            }
+        }
+    }
     out.sort();
     Ok(out)
 }
