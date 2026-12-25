@@ -5,6 +5,21 @@
 # A test that measures time is named in <project>.timing beside the .csproj, with the reason: it runs alone, after the others.
 schema = 1
 
+[target.managed]
+why   = "the managed code: one build, then every unit test"
+steps = ["managed-tests", "managed-long", "managed-timing"]
+
+[step.fetch-check-nuget]
+run     = "pipeline/run/fetch.py nuget pipeline/nuget-check.txt"
+src     = ["pipeline/nuget-check.txt"]
+kind    = "fetch"
+net     = true
+sha256  = "02f3d064958dd1adb7e9c87bf35ea398a547bfd18e941442f4d72c1b1c92da3d"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 20
+why     = "the NuGet packages of the managed projects and their tests"
+
 [step.managed-check]
 run     = "pipeline/run/managed-check.sh"
 src     = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "VERSION", "agent/skills/kiln-modding/references/versions.md", "managed/**", "mods/**",

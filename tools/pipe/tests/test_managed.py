@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 """The managed build and its tests (pipeline/run/managed-check.sh, dotnet-test.sh) with a made-up dotnet: what is laid out, what is
 counted, and every way a test program can end that must not look green."""
+import hashlib
 import json
 import os
 import subprocess
+import sys
 import textwrap
 import unittest
 
@@ -279,6 +281,27 @@ class TheTests(Managed):
         self.assertEqual({"B": [1, 1.25]}, self.run_it(0, "timing/X.Tests")["tests"]["units"])
         self.write("managed/tests/X.Tests/X.Tests.timing", "B.slow\nB.gone\n")
         self.assertEqual("X.Tests.timing names B.gone, which is no test", self.finding(self.run_it(1, "timing/X.Tests"))[3])
+
+
+class ThePackages(MadeUp):
+    def test_an_update_writes_into_the_file_where_the_step_stands(self):
+        """fetch.py update, after the list of packages changed. Here the steps bring what a file of the repository says."""
+        self.write("run/bring.py", 'import os, sys\nopen(os.environ["PIPE_OUT"] + "/x", "w").write(open(sys.argv[1]).read())\n')
+        step = '# why {0}\n[step.{0}]\nrun = "run/bring.py {0}.txt"\nkind = "fetch"\nsha256 = "{1}"\nwhy = "x"\n'
+        files = {"pipeline/steps.toml": "first", "pipeline/checks/a.toml": "second", "pipeline/checks/b.toml": "third"}
+        for path, name in files.items():
+            self.write(path, step.format(name, "0" * 64) + '[step.other]\nsha256 = "1"\n')
+            self.write(f"{name}.txt", name)
+        update = [sys.executable, f"{KILN}/pipeline/run/fetch.py", "update"]
+        subprocess.run([*update, "second"], cwd=self.repo, check=True, capture_output=True)
+        read = lambda path: open(f"{self.repo}/{path}", encoding="utf-8").read()  # noqa: E731
+        want = {name: hashlib.sha256(name.encode()).hexdigest() for name in files.values()}
+        text = lambda name, sha: step.format(name, sha) + '[step.other]\nsha256 = "1"\n'  # noqa: E731
+        self.assertEqual({p: text(n, want[n] if n == "second" else "0" * 64) for p, n in files.items()}, {p: read(p) for p in files})
+        subprocess.run(update, cwd=self.repo, check=True, capture_output=True)
+        self.assertEqual({p: text(n, want[n]) for p, n in files.items()}, {p: read(p) for p in files})
+        r = subprocess.run([*update, "fourth"], cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual((1, "fetch: fourth is no fetch step\n"), (r.returncode, r.stderr))
 
 
 if __name__ == "__main__":

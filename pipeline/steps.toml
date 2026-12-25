@@ -17,21 +17,6 @@ why = "the debug symbols of the release's programs"
 [input.receipt]
 why = "receipt.json and notes.md of the release; pipe gives this folder itself"
 
-[target.managed]
-why   = "the managed code: one build, then every unit test (pipeline/checks/managed.toml)"
-steps = ["managed-tests", "managed-long", "managed-timing"]
-
-[step.fetch-check-nuget]
-run     = "pipeline/run/fetch.py nuget pipeline/nuget-check.txt"
-src     = ["pipeline/nuget-check.txt"]
-kind    = "fetch"
-net     = true
-sha256  = "02f3d064958dd1adb7e9c87bf35ea398a547bfd18e941442f4d72c1b1c92da3d"
-out     = ["*"]
-ram_gb  = 1
-est_s   = 20
-why     = "the NuGet packages of the managed projects and their tests"
-
 # ---- the checks on the finished files (moved out of tools/release/checks.sh; `why` is the text of the PASS/FAIL line)
 
 [step.check-sums]
