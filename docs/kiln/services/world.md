@@ -383,7 +383,7 @@ presentation; a program that must change what others see belongs in the server w
   program it conflicts with. Its names are checked against **that** world's maps first: a name the client world lacks
   refuses it there only, with the name (`EcsProgramRefusedEvent` for a world after the bind, also when the mod's callback
   threw there: the binding then stays off, and the event comes again in each later client world; `kiln.log`:
-  `program … refused for the client world: …`). Registered: `program kiln_managed_… registered into the client world as #N`. At the client
+  `program <mod id>/<key> refused for the client world: …`, since 0.2.0-dev.33.35). Registered: `program kiln_managed_… registered into the client world as #N`. At the client
   world's first step kiln.log lists its event types (`client world 0x… event map (question 4): …`; a host's server world's
   too) while such a program exists.
 - **Threads.** The callback runs on the game's workers or the main thread, several slices at once: no tick-thread API in
@@ -560,7 +560,8 @@ if (W->register_program(owner, &d, &g_prog) == KILN_OK)
   kept, also when it was not made (a client-world program may then have the slot). Later
   calls return `KILN_ERR_UNAVAILABLE`.
 - **Names** are checked against the world's maps at that moment; one unknown component/event → the program is
-  `KILN_PROGRAM_REFUSED` (logged: `program X refused: read: unknown component 'Y'`). A singleton that is not registered
+  `KILN_PROGRAM_REFUSED` (logged: `program X refused: read: unknown component 'Y'`; since 0.2.0-dev.33.35 a C# mod's
+  program is `X` = `<mod id>/<key>` in every such line, not the engine's `kiln_managed_…`). A singleton that is not registered
   yet only warns; if it is still missing when the world starts, the engine skips the program (`KILN_PROGRAM_SKIPPED`).
   Check `program_info` after the first step if your feature depends on it.
 - **Modes**: `each` (kiln.world iterates, calls you per entity; a fault disables the program but the slice is still
