@@ -679,6 +679,16 @@ ram_gb  = 1
 est_s   = 10
 why     = "what Tauri's bundler would download while it packs: linuxdeploy, the AppImage runtime, NSIS's plugins"
 
+[step.fetch-licence-texts]
+run     = "pipeline/run/fetch.py file https://archive.archlinux.org/packages/l/licenses/licenses-20240728-1-any.pkg.tar.zst"
+kind    = "fetch"
+net     = true
+sha256  = "47e9f4ad914da21f6326cc4eb84a788043523191f80d8e661b936b25d7fa1879"
+out     = ["*"]
+ram_gb  = 1
+est_s   = 2
+why     = "the standard texts of the licences (SPDX), for packages that name one and bring no file of it"
+
 [step.fetch-python-win]
 run     = "pipeline/run/fetch.py file https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip"
 kind    = "fetch"
@@ -750,7 +760,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/ru
            "tools/vscode/package.json", "tools/vscode/package-lock.json"]
 deps    = ["fetch-rust-crates", "fetch-eml-crates", "fetch-sfi-crates", "fetch-shroudlink-crates", "fetch-shroudforge-crates", "fetch-enshwick-crates",
            "fetch-shroudforge", "fetch-shroudforge-npm", "fetch-enshwick", "fetch-vscode-npm", "fetch-launcher-bun", "fetch-check-nuget", "fetch-dotnet-win",
-           "fetch-python-win", "managed-runtime:notices/nuget/**"]
+           "fetch-python-win", "fetch-licence-texts", "managed-runtime:notices/nuget/**"]
 kind    = "pack"
 out     = ["notices.txt"]
 ram_gb  = 4

@@ -40,6 +40,12 @@ PY
 lists=()
 for f in "$PIPE_DEP"/managed-runtime/notices/nuget/*/project.assets.json; do lists+=(--nuget-assets "$f"); done
 
+# the standard texts for packages that name a licence and bring no file of it: this machine has none, and notices.py would only leave them out
+mkdir "$work/texts"
+tar --zstd -xf "$PIPE_DEP"/fetch-licence-texts/*.zst -C "$work/texts" usr/share/licenses/spdx
+export KILN_SPDX_TEXTS=$work/texts/usr/share/licenses/spdx
+[[ -s $KILN_SPDX_TEXTS/Apache-2.0.txt ]] || { echo "notices: the step fetch-licence-texts brought no Apache-2.0.txt" >&2; exit 1; }
+
 dotnet=$work/dotnet python=$work/python
 unzip -q "$PIPE_DEP"/fetch-dotnet-win/*.zip LICENSE.txt ThirdPartyNotices.txt -d "$dotnet"
 unzip -q "$PIPE_DEP"/fetch-python-win/*.zip LICENSE.txt -d "$python"
