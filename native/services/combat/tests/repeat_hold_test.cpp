@@ -195,7 +195,8 @@ static void conclusion() {
     --t_conclusion_depth;
 }
 
-// Kiln's Pre: the held hits go to the handler and, unless canceled, to the put-back list (combat.cpp on_pre_impl).
+// Kiln's Pre: the held hits go to the handler and, unless canceled, to the put-back list (combat.cpp on_pre_impl). A repeat of
+// a hit the game has written down goes nowhere; the list the game's question is answered from still holds these very hits.
 static void pre(Handler& h) {
     std::vector<Held> held;
     {
@@ -203,6 +204,7 @@ static void pre(Handler& h) {
         held.swap(g_held_new);
     }
     for (Held& x : held) {
+        if (held_repeat(g_system.load(), x.rec.b)) continue;
         ++h.events;
         if (h.cancel) continue;
         if (h.amount >= 0) put<int32_t>(x.rec.b, H.health_change, -h.amount);
@@ -400,12 +402,30 @@ int main() {
         CHECK_EQ(game.applied[kDoll], 1);
     }
 
-    // and attacks with the record's flag (the ordinary swing) stay one hit.
-    Attack swing = once;
-    swing.ignore_consecutive = true;
-    run({swing}, watch = Handler{true});
-    CHECK_EQ(game.applied[kDoll], 1);
-    CHECK_EQ(watch.events, 1);
+    // and attacks with the record's flag (the ordinary swing of a player or a creature) stay one hit: reported once, landed
+    // once, changed or canceled like any other. In 0.2.0-dev.33.31 none of them landed while a handler listened.
+    for (const bool asks : {true, false}) {
+        Attack swing = once;
+        swing.ignore_consecutive = true, swing.once = asks;
+        run({swing}, none);
+        CHECK_EQ(game.applied[kDoll], 1);
+        run({swing}, watch = Handler{true});
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(game.taken[kDoll], 10);
+        CHECK_EQ(watch.events, 1);
+        run({swing}, change = Handler{true, false, 25});
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(game.taken[kDoll], 25);
+        CHECK_EQ(change.events, 1);
+        run({swing}, cancel = Handler{true, true});
+        CHECK_EQ(game.applied[kDoll], 0);
+        CHECK_EQ(cancel.events, 3);
+        Attack next = swing;  // the next swing, while the first one's hit is held
+        next.impact = 0x505, next.from = 1;
+        run({swing, next}, watch = Handler{true});
+        CHECK_EQ(game.applied[kDoll], 2);
+        CHECK_EQ(watch.events, 2);
+    }
 
     if (g_fail) return std::printf("repeat hold: %d failed\n", g_fail), 1;
     std::printf("repeat hold: ok\n");
