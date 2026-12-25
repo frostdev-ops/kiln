@@ -128,14 +128,12 @@ struct SamplePorts {
         if (!range || size < kRangeReceiver + 4) return false;
         *receiver = *reinterpret_cast<const uint32_t*>(range + kRangeReceiver);
         const auto* rec = static_cast<const uint8_t*>(w->component(drop, g_item_hash, &size));
-        auto tpl = [drop](uint32_t* n) -> const uint8_t* {
-            const uintptr_t world = host::api()->server_world();
+        // kiln.world's read, not the game's own: that one can hand out a pointer that leads nowhere (docs/re/world.md
+        // "Template values")
+        auto tpl = [w, drop](uint32_t* n) -> const uint8_t* {
             *n = 0;
-            if (!world) return nullptr;
-            const auto res = gf::world::getTemplateComponent::call(host::owner(), reinterpret_cast<void*>(world), g_tpl_hash, drop);
-            if (!res.ok() || !res.value) return nullptr;
-            *n = g_drop.template_size;
-            return static_cast<const uint8_t*>(res.value);
+            if (w->header.size < offsetof(KilnWorldApi, template_component) + sizeof(void*) || !w->template_component) return nullptr;
+            return static_cast<const uint8_t*>(w->template_component(drop, g_tpl_hash, n));
         };
         return pickup::sample_item(g_drop, rec, size, tpl, item, amount);
     }
@@ -168,9 +166,9 @@ void ready() {
         return not_in("a constant of the walk-over helper's arguments did not resolve (events/pickup.*)", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
     if (std::string layout_why; !pickup::drop_layout(kiln::game_enum::types(api), c, &g_drop, &layout_why))
         return not_in(layout_why.c_str(), KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
-    if (g_drop.template_fallback && !gf::world::getTemplateComponent::is_resolved())
-        return not_in("GetTemplateComponent did not resolve: the samples could not read a drop's template item where this build's helper "
-                      "falls back to it", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
+    if (g_drop.template_fallback && (!gf::world::getTemplateComponent::is_resolved() || !api->feature(ks("world.template_values"))))
+        return not_in("GetTemplateComponent or world.template_values did not resolve: the samples could not read a drop's template item "
+                      "where this build's helper falls back to it", KILN_CAP_REASON_SYMBOL_MISSING, KILN_LOG_WARN);
     if (!host::world_layout_known())
         return not_in("the world layout constants world.storage, storage.kind and items/storage.next_id did not resolve: the hook could not tell the server world "
                       "from a hosting client's client and prediction worlds",

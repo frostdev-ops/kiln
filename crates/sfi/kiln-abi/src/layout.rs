@@ -11820,6 +11820,10 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_world::KilnWorldBoundedFindApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldBoundedFindApi, base) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldBoundedFindApi, find_bounded) == 672);
+    assert!(core::mem::size_of::<crate::services::kiln_world::KilnWorldTemplateReadApi>() == 688);
+    assert!(core::mem::align_of::<crate::services::kiln_world::KilnWorldTemplateReadApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldTemplateReadApi, base) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_world::KilnWorldTemplateReadApi, template_read) == 680);
     assert!(core::mem::size_of::<crate::services::kiln_world_area::KilnWorldAreaRequest>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_world_area::KilnWorldAreaRequest>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_world_area::KilnWorldAreaRequest, size) == 0);

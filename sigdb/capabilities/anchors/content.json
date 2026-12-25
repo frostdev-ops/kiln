@@ -215,15 +215,15 @@
     "sigdb/symbols/client.d/fog-live.json:176-242": "\"render.fog_live\": {",
     "sigdb/symbols/client.d/fog-live.json:243-285": "\"render.fog_height\":",
     "sigdb/symbols/client.d/gamedata.json:62": "\"@gamedata/RegisterTemplateInfo.span1\":",
-    "sigdb/symbols/client.d/gamedata.json:516": "\"gamedata.template_records",
-    "sigdb/symbols/client.d/gamedata.json:560": "\"gamedata.template_table_layout",
-    "sigdb/symbols/client.d/gamedata.json:603": "\"gamedata.perk_map_layout",
-    "sigdb/symbols/client.d/gamedata.json:633": "\"gamedata.sequence_map_layout",
+    "sigdb/symbols/client.d/gamedata.json:534": "\"gamedata.template_records",
+    "sigdb/symbols/client.d/gamedata.json:578": "\"gamedata.template_table_layout",
+    "sigdb/symbols/client.d/gamedata.json:621": "\"gamedata.perk_map_layout",
+    "sigdb/symbols/client.d/gamedata.json:651": "\"gamedata.sequence_map_layout",
     "sigdb/symbols/server.d/gamedata.json:62": "\"@gamedata/RegisterTemplateInfo.span1\":",
-    "sigdb/symbols/server.d/gamedata.json:516": "\"gamedata.template_records",
-    "sigdb/symbols/server.d/gamedata.json:560": "\"gamedata.template_table_layout",
-    "sigdb/symbols/server.d/gamedata.json:603": "\"gamedata.perk_map_layout",
-    "sigdb/symbols/server.d/gamedata.json:633": "\"gamedata.sequence_map_layout",
+    "sigdb/symbols/server.d/gamedata.json:534": "\"gamedata.template_records",
+    "sigdb/symbols/server.d/gamedata.json:578": "\"gamedata.template_table_layout",
+    "sigdb/symbols/server.d/gamedata.json:621": "\"gamedata.perk_map_layout",
+    "sigdb/symbols/server.d/gamedata.json:651": "\"gamedata.sequence_map_layout",
     "sigdb/symbols/server.d/loot.json:30-41": "\"@content/LootContextBuilt.fill\":"
   }
 }

@@ -4250,7 +4250,7 @@
           "size": 216
         }
       },
-      "sha256": "864d2cb276bc1f80d4ef6f70c8a975139aeb7fcaad18f77583b7a8eb3901e945"
+      "sha256": "9e96b0cd31c2f6f6f27ebdf4dd0f17469415570622267fa58d8917be027b9544"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -16678,6 +16678,14 @@
           },
           "size": 32
         },
+        "KilnWorldTemplateReadApi": {
+          "align": 8,
+          "fields": {
+            "base": 0,
+            "template_read": 680
+          },
+          "size": 688
+        },
         "KilnWorldWriteInfo": {
           "align": 4,
           "fields": {
@@ -16750,7 +16758,7 @@
           "size": 72
         }
       },
-      "sha256": "9ee2f6df585a9e34b7ee82c49e86d8210faeca42336ee363c252351592b045e3"
+      "sha256": "e5b395fe9f6d7fe974a29a31e8d74efcd2e7cf41a185f9b017bb73fec967cb32"
     },
     "native/core/abi/services/kiln_world_area.h": {
       "function_macros": [],
@@ -17234,7 +17242,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "800ecf6c47d396dba47a9bf2a4e343c73e45e5229dc9075240554a518e660e7a",
+    "src/layout.rs": "4f0bf478d2e371ed764dc5f135e09743c6803bece897905aae64cb9dd7065924",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17377,7 +17385,7 @@
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_visuals.rs": "505809b1b85194617742c6956d8aa7ca58218e75c946591a9e903a25eb7b1c5d",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
-    "src/services/kiln_world.rs": "fc15135f989454ef07033599658cd9a0fa5b3bf1da08d003c8ed2db2e81511ec",
+    "src/services/kiln_world.rs": "b276555526416c4bc5730da9204f7e9242caa9413d1cec52f9fd8555af8e0a1f",
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",

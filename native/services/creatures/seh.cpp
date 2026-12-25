@@ -90,6 +90,9 @@ bool seh_template_slot(uintptr_t w, uint32_t hash, uint32_t entity, void*** out)
         !seh_read(rec + L.rec_chunk, &chunk, sizeof chunk) || !chunk ||
         !seh_read(rec + L.rec_index, &index, sizeof index))
         return false;
+    // A component that exists per entity only has no template column: at 0 is the chunk's own header and entity list
+    // (docs/re/world.md "Template values"). What is there is no template value, and nothing may be written over it.
+    if (!col) return true;
     *out = reinterpret_cast<void**>(chunk + col + static_cast<uint64_t>(index) * 8);
     return true;
 }

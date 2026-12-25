@@ -30,7 +30,7 @@
     "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:217-225": "public bool WriteDrops",
     "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:234-249": "public string? Hit(EntityId",
     "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:302-322": "internal static (CapabilityState",
-    "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:174": "public const string Capability",
+    "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:175": "public const string Capability",
     "native/core/abi/services/kiln_abilities.h:28": "#define KILN_ABILITIES_SERVICE",
     "native/core/src/tick.cpp:292-294": "if (!sigdb::feature(\"impact",
     "native/services/abilities/abilities.cpp:905-922": "void on_register_after",

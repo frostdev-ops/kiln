@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 2589,
-    "constants": 2838,
-    "features": 559
+    "symbols": 2590,
+    "constants": 2840,
+    "features": 560
   },
   "features": {
     "abilities.attributes": true,
@@ -651,6 +651,7 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
+    "world.template_values": true,
     "world.write": true,
     "worldtables.preview_layout": true
   },
@@ -2950,6 +2951,8 @@
     "gamedata/tmpl.inline_cap": "0x32c8",
     "gamedata/tmplinfo.dyn_span_shift": "0x4",
     "gamedata/tmplinfo.dyn_spans": "0x78",
+    "gamedata/tmplinfo.tpl_span_shift": "0x4",
+    "gamedata/tmplinfo.tpl_spans": "0x88",
     "gamedata/tmplres.comp_count": "0x14",
     "gamedata/ts.span_alloc": "0x215388",
     "gamedata/ts.span_arena": "0x215368",
@@ -7721,6 +7724,7 @@
         "@gamedata/RegisterTemplateInfo.map_count": "static",
         "@gamedata/RegisterTemplateInfo.span1": "static",
         "@gamedata/RegisterTemplateInfo.span2": "static",
+        "@gamedata/RegisterTemplateInfo.template_spans": "static",
         "@gamedata/SequenceMapCreate.arrays": "static",
         "@gamedata/SequenceMapCreate.entry": "static",
         "@gamedata/SequenceMapDestroy.body": "static",
@@ -7783,6 +7787,8 @@
         "gamedata/tmpl.inline_cap": "static",
         "gamedata/tmplinfo.dyn_span_shift": "static",
         "gamedata/tmplinfo.dyn_spans": "static",
+        "gamedata/tmplinfo.tpl_span_shift": "static",
+        "gamedata/tmplinfo.tpl_spans": "static",
         "gamedata/tmplres.comp_count": "static",
         "gamedata/ts.span_alloc": "static",
         "gamedata/ts.span_arena": "static",
@@ -7798,7 +7804,8 @@
         "gamedata.template_dynamic_spans": "static",
         "gamedata.template_records": "static",
         "gamedata.template_span_layout": "static",
-        "gamedata.template_table_layout": "static"
+        "gamedata.template_table_layout": "static",
+        "world.template_values": "static"
       }
     },
     "gameplay": {
