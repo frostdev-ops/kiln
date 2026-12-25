@@ -276,7 +276,7 @@ internal static class BodyPartSync
     {
         if (entity.IsNone) return;
         EnsureStarted();
-        var list = Cut(draw);
+        var list = Cut(entity, draw);
         lock (Gate)
         {
             if (list is null)
@@ -297,15 +297,23 @@ internal static class BodyPartSync
         foreach (var f in frames) _host.Broadcast(list is null ? BodyPartWire.MsgClear : BodyPartWire.MsgSet, f);
     }
 
-    private static PlacedDraw? Cut(PlacedDraw? draw)
+    private static PlacedDraw? Cut(EntityId entity, PlacedDraw? draw)
     {
         if (draw is null || (draw.Parts.Count == 0 && draw.Regions.Count == 0)) return null;
         if (draw.Parts.Count <= BodyPartWire.MaxList && draw.Regions.Count <= BodyPartWire.MaxList) return draw;
         if (!_cutLogged)
         {
             _cutLogged = true;
-            _host.Log(LogLevel.Warn, $"a character has more than {BodyPartWire.MaxList} parts or hidden regions in mods' places; " +
-                                     "the rest is not drawn");
+            // the places' names decide which go, as native draws them
+            string[] left =
+            [
+                .. draw.Parts.Skip(BodyPartWire.MaxList).Select(r =>
+                    BodyPlaceCatalog.PartByItem(r.Item) is { } p ? $"{p.Mod}:{p.Block}" : $"item {r.Item}"),
+                .. draw.Regions.Skip(BodyPartWire.MaxList).Select(s => BodyPlaceCatalog.RegionByShape(s)?.Key ?? $"region {s}"),
+            ];
+            _host.Log(LogLevel.Warn, $"character {entity.Value} has more than {BodyPartWire.MaxList} parts or hidden regions in mods' " +
+                                     $"places, the most Kiln sends for one; not drawn: {string.Join(", ", left.Take(8))}" +
+                                     (left.Length > 8 ? $" and {left.Length - 8} more" : ""));
         }
         return new PlacedDraw([.. draw.Parts.Take(BodyPartWire.MaxList)], [.. draw.Regions.Take(BodyPartWire.MaxList)]);
     }

@@ -176,7 +176,9 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         BodyPartSync.Set(A, Draw(many));
         BodyPartSync.Set(B, Draw(many));
         Assert.Equal(255, BodyPartSync.Held[A.Value].Parts.Count);
-        Assert.Single(h.Lines);
+        Assert.Contains("character 7 has more than 255 ", Assert.Single(h.Lines));   // and which: 45 of them, the first by number
+        Assert.Contains("item 256, item 257, ", h.Lines[0]);
+        Assert.EndsWith(" and 37 more", h.Lines[0]);
         Assert.True(BodyPartWire.TryDecodeEntries(h.Sent[0].Body, snapshot: false, out _, out var entries));
         Assert.Equal(255, Assert.Single(entries).Draw.Parts.Count);
     }
@@ -256,5 +258,26 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         Assert.Equal((24, 56, 24, 32), (sizeof(VisualsNative.PlacedModelData), sizeof(VisualsNative.PlacedPartDefData),
             sizeof(VisualsNative.PlacedPartData), sizeof(VisualsNative.PlacedStateData)));
         Assert.Equal((160, 184), (sizeof(VisualsNative.TableCreatures), sizeof(VisualsNative.TablePlaced)));
+    }
+
+    [Fact]
+    public void The_rows_fields_stand_where_the_header_has_them()   // the same numbers: body_places_stage_test.cpp, of the header
+    {
+        VisualsNative.PlacedModelData m;
+        Assert.Equal([0, 4, 20], new[] { At(&m, &m.Fits), At(&m, &m.Model), At(&m, &m.BoneSet) });
+        VisualsNative.PlacedPartDefData d;
+        Assert.Equal([0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 44, 48], new[]
+        {
+            At(&d, &d.Item), At(&d, &d.Place), At(&d, &d.HiddenWith), At(&d, &d.HiddenBy), At(&d, &d.HiddenFor), At(&d, &d.Flags),
+            At(&d, &d.Hides), At(&d, &d.AddsFits), At(&d, &d.Models), At(&d, &d.ModelCount), At(&d, &d.RegionCount), At(&d, &d.Regions),
+        });
+        VisualsNative.PlacedPartData p;
+        Assert.Equal([0, 4, 8, 12, 16, 20], new[]
+            { At(&p, &p.Place), At(&p, &p.Item), At(&p, &p.Flags), At(&p, &p.Color0), At(&p, &p.Color1), At(&p, &p.Color2) });
+        VisualsNative.PlacedStateData s;
+        Assert.Equal([0, 4, 8, 12, 16], new[]
+            { At(&s, &s.Place), At(&s, &s.Item), At(&s, &s.State), At(&s, &s.BoneSet), At(&s, &s.Model) });
+
+        static int At(void* row, void* field) => (int)((byte*)field - (byte*)row);
     }
 }

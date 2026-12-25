@@ -283,11 +283,11 @@ typedef struct KilnVisualsPlacedModel {
 typedef struct KilnVisualsPlacedPartDef {
     uint32_t item_id;
     uint32_t place_id;
-    uint32_t hidden_with; /* slots: not drawn while the equipment hides one of them */
+    uint32_t hidden_with; /* slots: not drawn while the equipment or another part hides one of them */
     uint32_t hidden_by;   /* slots: not drawn while one of them draws something */
     uint32_t hidden_for;  /* fits: not drawn while the character has one of them */
     uint32_t flags;       /* KILN_VISUALS_PLACED_* */
-    uint32_t hides;       /* slots this part hides */
+    uint32_t hides;       /* slots this part hides while it is there: not while its model is missing or it is covered */
     uint32_t adds_fits;   /* fits this part raises */
     const KilnVisualsPlacedModel* models;
     uint32_t model_count;  /* at most 256 */

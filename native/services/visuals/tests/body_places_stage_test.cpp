@@ -614,6 +614,36 @@ static void api_setup() {
 
 // ---- what C# hands over ----
 
+// The header's rows, field by field; Kiln.Visuals' tests have the same numbers of its own structs (BodyPartSyncTests).
+template <class T, size_t N>
+constexpr bool stands(const size_t (&at)[N], const size_t (&want)[N], size_t size) {
+    for (size_t i = 0; i < N; ++i)
+        if (at[i] != want[i]) return false;
+    return sizeof(T) == size;
+}
+#define AT(f) offsetof(R, f)
+template <class R>
+constexpr bool model_row() {
+    return stands<R>({AT(fits), AT(model), AT(bone_set)}, {0, 4, 20}, 24);
+}
+template <class R>
+constexpr bool def_row() {
+    return stands<R>({AT(item_id), AT(place_id), AT(hidden_with), AT(hidden_by), AT(hidden_for), AT(flags), AT(hides), AT(adds_fits),
+                      AT(models), AT(model_count), AT(region_count), AT(regions)},
+                     {0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 44, 48}, 56);
+}
+template <class R>
+constexpr bool part_row() {
+    return stands<R>({AT(place_id), AT(item_id), AT(flags), AT(color0), AT(color1), AT(color2)}, {0, 4, 8, 12, 16, 20}, 24);
+}
+template <class R>
+constexpr bool state_row() {
+    return stands<R>({AT(place_id), AT(item_id), AT(state), AT(bone_set), AT(model)}, {0, 4, 8, 12, 16}, 32);
+}
+#undef AT
+static_assert(model_row<KilnVisualsPlacedModel>() && def_row<KilnVisualsPlacedPartDef>() && part_row<KilnVisualsPlacedPart>() &&
+              state_row<KilnVisualsPlacedPartState>());
+
 constexpr KilnOwner kMods = 21;
 constexpr uint32_t kPlaceA = 500, kPlaceB = 501;
 static const Guid kPartA{0xa1, 1}, kPartB{0xb2, 2}, kBody{0xc3, 3}, kOtherHead{0xd4, 4};
