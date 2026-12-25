@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""release.sh's agent API index check and doc gate: one managed build for both, whose site the folder gets, and what stops the
-run. The real lines of release.sh over a small git repository; dotnet, the index generator and the docs build are stand-ins.
+"""release.sh's agent API index check and doc gate: one managed build for both, whose site the folder gets, beside the first
+compiles, and what stops the run. The real lines of release.sh over a small git repository; dotnet, the index generator and the docs build are stand-ins.
 Run: python3 -I tools/release/test_release_gates.py"""
-import os, re, subprocess, tempfile, unittest
+import os, re, signal, subprocess, tempfile, time, unittest
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEXT = (HERE / "release.sh").read_text(encoding="utf-8")
 INDEX = "agent/skills/kiln-modding/references/api-index"
 DOTNET = r"""echo "dotnet $*" >>"$T/calls"
+if [[ -e $T/hold ]]; then for ((i = 0; i < 100; i++)); do [[ ! -e $T/go ]] || break; sleep 0.05; done; [[ -e $T/go ]] || exit 1; fi
+if [[ -e $T/hang ]]; then bash -c 'echo $$ >"$T/pid.new"; mv "$T/pid.new" "$T/pid"; exec sleep 60'; fi
 while (($#)); do case $1 in *.slnx) sln=$2; sln=$1 ;; --artifacts-path) out=$2 ;; esac; shift; done
 ! grep -rq BROKEN "$(dirname "$sln")/src/managed" || { echo "x.cs(1,1): error CS1002"; exit 1; }
 sed -n 's/.*Path="\(.*\)".*/\1/p' "$sln" | while read -r p; do
@@ -42,7 +44,7 @@ mkdir -p "$1"; cat "$KILN_DOCS_STAGE"/*.xml >"$1/index.html"; tr '\0' '\n' <"$KI
 
 
 def function(name):
-    m = re.search(r"^%s\(\) \{.*?(^\}|\}$)" % re.escape(name), TEXT, re.M | re.S)
+    m = re.search(r"^%s\(\) \{(?:[^\n]*\}\n|.*?^\}\n)" % re.escape(name), TEXT, re.M | re.S)   # on one line, or to its closing line
     assert m, name
     return m.group(0)
 
@@ -95,13 +97,15 @@ class Gates(unittest.TestCase):
                      TEXT.index("# ---------------------------------------------------------------- 1. export")]
         a = TEXT.index("if ((docs_once)) && resume_py check")
         folder = TEXT[a:TEXT.index("\nfi\n", a) + 4]
+        last = re.search(r"^gates_seen wait.*\nif stage_run folder; then$", TEXT, re.M).group(0).splitlines()[0]
         script = "\n".join([
             "set -euo pipefail", f"repo={self.repo} here={self.d}/here lib={HERE}/lib work={self.work} out={self.out} src={self.work}/src",
             "stamps=$work/stamps log=$work/release.log t0=$(date +%s) cur_stage='' version=1.2.3 launcher_only=0 worktree=0 channel=dev",
-            f"commit=HEAD full=$(git -C $repo rev-parse HEAD) KILN_GIT=abc preflight_only={preflight_only} resume={resume}",
+            f"remote_pid='' gates_pid='' commit=HEAD full=$(git -C $repo rev-parse HEAD) KILN_GIT=abc preflight_only={preflight_only} resume={resume}",
             'mkdir -p "$stamps"; : >"$log"; preflight_key=$stamps/preflight.key; echo version=$version >"$preflight_key"',
             'source "$lib/run-locks.sh"', "low() { \"$@\"; }",
-            *map(function, ("resume_py", "die", "quiet", "step", "note", "export_tree")), gates, body,
+            *map(function, ("resume_py", "die", "quiet", "step", "note", "export_tree", "gates_seen", "end_tree", "cleanup_release")),
+            "trap cleanup_release EXIT", gates, body, last,
             'rm -rf "$out"; mkdir -p "$out/sdk"; export KILN_OUT=$work/out KILN_DOCS_STAGE=$work/old-stage KILN_SDK_VERSION=$version',
             'mkdir -p "$src"; cp -a "$repo/tools" "$src/"; mkdir -p "$work/old-stage"; echo old >"$work/old-stage/Kiln.Old.xml"; printf x >"$work/src-files"',
             folder, "echo END"])
@@ -185,6 +189,66 @@ class DocsOnce(Gates):
         (self.d / "overlay/tools/docs-site").mkdir(parents=True)
         self.ok(KILN_RELEASE_OVERLAY=str(self.d / "overlay"))
         self.assertEqual(["index", "dotnet", "docs", "docs"], self.kinds())
+
+
+ENDED = "while jobs -rp | grep -q .; do sleep 0.05; done"
+
+
+class Background(Gates):
+    def undocumented(self):
+        self.write("managed/Kiln.TestKit/docs.txt", "UNDOCUMENTED\n")
+        self.commit()
+
+    def test_the_first_compile_does_not_wait_for_the_gates(self):
+        (self.d / "hold").touch()                                # the gates' build ends only once the first compile runs
+        out = self.ok(body='step "first compile"; touch "$T/go"')
+        self.assertLess(out.index("== first compile"), out.index("the API index and the doc gate: passed"))
+        self.assertIn("END", out)
+        log = (self.work / "release.log").read_text()
+        self.assertIn("API index: current", log)
+        self.assertIn("undocumented: none", log)
+
+    def test_the_switch_runs_them_first(self):
+        self.ok(body='cp "$T/calls" "$T/at-first-compile"', KILN_GATES_BACKGROUND="0")
+        self.assertEqual(self.calls(), (self.d / "at-first-compile").read_text().splitlines())
+        self.assertFalse((self.work / "gates.log").exists())
+
+    def test_a_red_gate_stops_the_run_at_its_next_step(self):
+        self.undocumented()
+        r = self.run_sh(body=f'{ENDED}; : >"$stamps/cli.started"; cur_stage=cli; step "second compile"; echo COMPILED')
+        self.assertEqual(1, r.returncode)
+        self.assertNotIn("second compile", r.stdout)
+        self.assertNotIn("COMPILED", r.stdout)
+        self.assertIn("Kiln.X", r.stderr)
+        self.assertIn("release: the API index or the doc gate stopped the release", r.stderr)
+        self.assertIn("release: the doc gate failed", (self.work / "release.log").read_text())
+        self.assertTrue((self.work / "stamps/cli.failed").exists())
+
+    def test_a_red_gate_after_the_last_step_leaves_no_folder(self):
+        self.undocumented()
+        r = self.run_sh()
+        self.assertEqual(1, r.returncode)
+        self.assertFalse(self.out.exists())
+
+    def test_a_job_of_the_run_leaves_them_to_the_run(self):
+        out = self.ok(body=f'{ENDED}; job() {{ step "in a job"; echo JOB-DONE; }}; job & wait $!; step next')
+        self.assertLess(out.index("JOB-DONE"), out.index("the API index and the doc gate: passed"))
+
+    def test_a_run_that_stops_ends_them_and_all_they_started(self):
+        (self.d / "hang").touch()
+        r = self.run_sh(body='while [[ ! -e $T/pid ]]; do sleep 0.05; done; die "another stage failed"')
+        self.assertEqual(1, r.returncode)
+        pid = int((self.d / "pid").read_text())
+        for _ in range(40):
+            try:
+                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                return
+            if state == "Z":
+                return
+            time.sleep(0.05)
+        os.kill(pid, signal.SIGKILL)
+        self.fail("the gates' build still runs after the release stopped")
 
 
 if __name__ == "__main__":

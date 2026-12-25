@@ -104,8 +104,10 @@
 #   (tools/check.sh runs the same gate, with the real kilnctl only when one is built); a skipped kilnctl case fails it.
 # The doc gate: the API reference build (tools/docs-site/build.sh, in the preflight; the assemble step takes its site) runs with KILN_DOCS_STRICT=1: a public name with no XML
 #   summary fails the release (undocumented-baseline.txt names none). tools/check.sh holds it current in every commit (stage `docs`),
-#   and the preflight runs the same gate before anything is compiled (--preflight-only above). KILN_DOCS_ONCE=0: the index and
+#   and the preflight runs the same gate (--preflight-only above). KILN_DOCS_ONCE=0: the index and
 #   the gate each compile the documented projects and the site is built in the assemble step, as before.
+# The API index and the doc gate run beside the first compiles (log: $work/gates.log); when one of them is red the run stops at
+#   its next step, and never makes the folder. KILN_GATES_BACKGROUND=0: they run first, before the export, as before.
 # KILN_API_BASELINE: the last release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
 #   warning, at the start and in the closing text, and the release goes on.
 # Builds run one at a time (they share Cargo's build directory); KILN_RELEASE_NICE=1 runs them at the lowest priority.
@@ -290,7 +292,14 @@ if ((!preflight_only)); then
   printf '%s\n' "$out" >"$stamps/out"
 fi
 mkdir -p "$stamps"
-remote_pid=""
+remote_pid="" gates_pid=""
+# end_tree PID: ends a process and all it started, so none of them works on in $work after the run
+end_tree() {
+  local kids p
+  kids=$(cat "/proc/$1/task/$1/children" 2>/dev/null) || true
+  kill "$1" 2>/dev/null || true
+  for p in $kids; do end_tree "$p"; done
+}
 cleanup_release() {
   rm -rf -- "$work/appimage-root"
   # the kiln-win1 sample build (KILN_BUILD_REMOTE), when the release stops before it is collected
@@ -298,6 +307,7 @@ cleanup_release() {
   if [[ -n ${native_pid:-} ]]; then kill "$native_pid" 2>/dev/null || true; fi
   if [[ -n ${win_pid:-} ]]; then kill "$win_pid" 2>/dev/null || true; fi
   if [[ -n ${sdk_pid:-} ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
+  if [[ -n $gates_pid ]]; then end_tree "$gates_pid"; fi
 }
 trap cleanup_release EXIT
 trap 'exit 130' INT
@@ -311,7 +321,7 @@ else : >"$log"; fi
 # KILN_RELEASE_NICE=1: build at the lowest CPU and IO priority (on a machine someone is using)
 if [[ ${KILN_RELEASE_NICE:-} == 1 ]]; then low() { nice -n 19 ionice -c 3 "$@"; }; else low() { "$@"; }; fi
 t0=$(date +%s)
-step() { printf '\n== %s (%ss)\n' "$*" $(($(date +%s) - t0)) | tee -a "$log"; }
+step() { gates_seen; printf '\n== %s (%ss)\n' "$*" $(($(date +%s) - t0)) | tee -a "$log"; }
 note() { echo "$*" | tee -a "$log"; }
 # cur_stage: the stage this shell builds (stage_run). A failure through die marks it failed (<stage>.failed: its build
 # folders are consistent); one that cuts the run off (a signal, a crash) leaves <stage>.started, and --resume then
@@ -324,6 +334,18 @@ die() {
   exit 1
 }
 quiet() { "$@" >>"$log" 2>&1 || { tail -40 "$log" >&2; die "failed: $*"; }; }
+# gates_seen [wait]: once the API index and the doc gate in the background (gates_pid) have ended, takes their log into $log and
+# stops the run when they were red. Every step looks; wait: waits for them. Only in the run's own shell, not in a job of it.
+gates_seen() {
+  [[ -n $gates_pid && $BASHPID == "$$" ]] || return 0
+  if [[ ${1:-} != wait ]] && jobs -rp | grep -qx "$gates_pid"; then return 0; fi
+  local rc=0
+  wait "$gates_pid" || rc=$?
+  gates_pid=""
+  cat "$work/gates.log" >>"$log"
+  ((rc == 0)) || { tail -40 "$work/gates.log" >&2; die "the API index or the doc gate stopped the release (above; log: $work/gates.log)"; }
+  note "the API index and the doc gate: passed"
+}
 
 # ---------------------------------------------------------------- the commit
 if ((worktree)); then
@@ -455,7 +477,7 @@ if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/
 fi
 
 # ---------------------------------------------------------------- the doc gate, early
-# A public type or member with no XML summary stops the release (KILN_DOCS_STRICT=1). Found here, before any compile: the
+# A public type or member with no XML summary stops the release (KILN_DOCS_STRICT=1). Found early here: the
 # managed projects with a PublicAPI record
 # (the SDK's assemblies: Kiln.Api, Kiln.Testing, Kiln.Game, Kiln.TestKit, the services) built for their XML docs as
 # pack.sh builds them (GenerateDocumentationFile), then tools/docs-site/build.sh over their DLLs and XML docs: the modding
@@ -553,13 +575,21 @@ check_docs() {
   cur_stage=""
 }
 run_gates() {
+  local log=$log
+  if [[ ${1:-} == bg ]]; then log=$work/gates.log; : >"$log"; fi
   if ((docs_gate && docs_once)); then compile_docs; fi
   if ((index_gate)); then check_api_index; fi
   if ((docs_gate && !docs_once)); then compile_docs; fi
   if ((docs_gate)); then check_docs; fi
 }
-run_gates
-note "preflight: passed ($(($(date +%s) - t0))s)"
+# Beside the first compiles, which need nothing of them; gates_seen (above) collects them. KILN_GATES_BACKGROUND=0: here, as before.
+if ((!preflight_only && (index_gate || docs_gate))) && [[ ${KILN_GATES_BACKGROUND:-} != 0 ]]; then
+  run_gates bg & gates_pid=$!
+  note "preflight: passed but for the API index and the doc gate, which run beside the build (log: $work/gates.log) ($(($(date +%s) - t0))s)"
+else
+  run_gates
+  note "preflight: passed ($(($(date +%s) - t0))s)"
+fi
 if ((preflight_only)); then
   note "--preflight-only: nothing built (log: $log)"
   exit 0
@@ -1412,6 +1442,7 @@ done
 for c in "${!older[@]}"; do
   built_from="$built_from; its stages ${older[$c]} as built at $c, since none of their inputs changed"
 done
+gates_seen wait   # no folder, and nothing signed for the updater, without them
 if stage_run folder; then
 step "assemble $out"
 # the folder is made whole: whatever a run before left in it goes

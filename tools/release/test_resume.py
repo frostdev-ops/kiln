@@ -504,7 +504,7 @@ class ReleaseShText(unittest.TestCase):
             "# ---------------------------------------------------------------- 1. export"))
         for gate in ('"$here/roadmap.py" check', "the release notes --notes $notes are missing or empty", '"$lib/sf-source.sh" --check',
                      '"VERSION in the export is', '"$here/api-gate.sh" removed', '"$here/api-gate.sh" version-rule',
-                     'api_index.py" --xml', 'docs-site/build.sh" "${site_args[@]}"', '\nrun_gates\n', 'note "preflight: passed'):
+                     'api_index.py" --xml', 'docs-site/build.sh" "${site_args[@]}"', 'run_gates bg & gates_pid=$!', 'note "preflight: passed'):
             with self.subTest(gate=gate):
                 self.assertLess(self.at(gate), first_build)
 

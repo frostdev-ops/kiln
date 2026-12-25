@@ -457,6 +457,12 @@ SDK's assemblies) are built for their XML docs as `pack.sh` builds them, from an
 into the folder when its stamp (`docs-site`: this commit, every byte) holds, else builds it there. With `--preflight-only`
 only the gate runs (`--gate-only`). `KILN_DOCS_ONCE=0`: the index and the gate each have a build of their own and the site
 is built in the assemble step, as before.
+
+The index and the doc gate take five minutes, and no compile needs them: in a full run they go on in the background, beside
+the first compiles (log: `<work>/gates.log`, taken into the release's log when they have ended). When one of them is red,
+its message shows at once and the run stops at its next step; the release's folder is never made before both have passed.
+`--preflight-only` and `KILN_GATES_BACKGROUND=0` run them first, before the export, as before.
+
 `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` runs the preflight alone: it needs
 no updater key, takes no `KILN_GLIBC_DIR` lock, leaves `--out` alone and does not touch a build in `--work` that
 `--resume` could go on with (its log: `<work>/preflight.log`).
@@ -888,13 +894,13 @@ parameter, and `undocumented-baseline.txt` is empty.
 - `release.sh` builds the modding site with `KILN_DOCS_STRICT=1`: `tools/docs-site/build.sh` fails before `docfx build` on a
   name that has no summary and is not in `tools/docs-site/undocumented-baseline.txt`. The baseline names nothing (it had
   4,777 names at dev.24): write the doc comment, do not add the name. `KILN_DOCS_STRICT=0` makes the gate a warning, only
-  for looking at a tree that has gaps. That build runs in the preflight ("The preflight" above): a gap stops the release in
-  its first minutes, not after an hour (`--preflight-only` runs the gate alone).
+  for looking at a tree that has gaps. That build runs in the preflight and beside the first compiles ("The preflight" above): a gap
+  stops the release early, not after an hour (`--preflight-only` runs the gate alone).
 - Not gaps (left out by `undocumented.py`, as the compiler leaves them out): a record's `Equals`, `GetHashCode`,
   `ToString`, `==`, `Deconstruct` and copy constructor, a delegate's constructor and `Invoke`/`BeginInvoke`/`EndInvoke`, the
   generated `Kiln.Ecs` types. Experimental (`[KILNX...]`) members are checked like any other.
 - Tests: `python3 -I tools/docs-site/test_undocumented.py`, `test_record_params.py` and `test_build.py`; the release's side
-  (one build, a gap stops it, whose site the folder gets): `python3 -I tools/release/test_release_gates.py`.
+  (one build, beside the first compiles; a gap stops it; whose site the folder gets): `python3 -I tools/release/test_release_gates.py`.
 
 **The drift checks** (`tools/docs-site/drift.py`, `tools/check.sh` stage `drift`, a second or two, no build) hold the docs and
 the skill to the code:
