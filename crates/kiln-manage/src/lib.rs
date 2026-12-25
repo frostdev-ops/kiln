@@ -101,6 +101,7 @@ pub mod direct;
 pub mod start_progress;
 pub mod stopped_start;
 pub mod start_failures;
+pub mod crash_skips;
 pub mod paths;
 pub mod data_folder;
 pub mod data_folder_move;

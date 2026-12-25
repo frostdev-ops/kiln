@@ -9,6 +9,7 @@
 
 #include "emf/keys.hpp"
 #include "lua_host/lua_json.h"
+#include "lua_host/start_mark.h"
 
 namespace emf::lua {
 
@@ -928,6 +929,12 @@ bool Host::Impl::load(Script& s) {
             return false;
         }
         for (const auto& d : r.manifest->settings) s.setting_types[d.key] = d.type;
+    }
+    // Kiln's crash guard: written down until this load returns; a script it skips waits for a changed file
+    const ScriptStartMark mark(s.id.c_str(), s.folder.c_str());
+    if (const char* why = mark.skipped()) {
+        pause(s, why);
+        return false;
     }
     lua_State* L = luaL_newstate();  // its panic and warning functions; then the counting allocator (same heap)
     s.L = L;

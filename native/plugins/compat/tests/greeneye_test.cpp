@@ -173,6 +173,12 @@ GREENEYE_MOD_START {
 #endif
     check("host_has_hooks", greeneye::HostHasHooks(host));
     check("api_version", host->apiVersion == kGreeneyeApiVersion && host->size >= sizeof(GreeneyeHost));
+    // API 3: the loader says who it is (a mod reads it only through HostNamesLoader / LoaderName), and a later copy of
+    // Greeneye Loader reads it from the environment
+    check("loader_name", greeneye::HostNamesLoader(host) && std::strncmp(greeneye::LoaderName(host), "kiln-greeneye ", 14) == 0);
+    char loaderEnv[96] = "";
+    GetEnvironmentVariableA("GREENEYE_LOADER", loaderEnv, sizeof loaderEnv);
+    check("loader_env", std::strcmp(loaderEnv, "1.2.4 as kiln-greeneye") == 0);
     check("generation", host->generation >= 1);
     check("hot_reload_flag", host->generation == 1 || host->hotReload);
     check("mod_dir_slash", host->modDir && host->modDir[0] && host->modDir[wcslen(host->modDir) - 1] == L'\\');

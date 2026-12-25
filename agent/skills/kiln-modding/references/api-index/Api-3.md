@@ -464,3 +464,15 @@ enum: Error, Warn, Info, Debug, Trace
 
 ## LoopWaitKind — Which wait of the event loop.
 enum: Handles, Messages
+
+## Mod — Base class of a Kiln mod.
+- `Context { get; } -> ModContext` — The mod's view of Kiln.
+- `Log { get; } -> Logger` — Shortcut for `Context.Log`.
+- `virtual OnBoot(BootContext boot) -> void` `0.2.3` — The mod's boot phase (its kiln.mod.json says `"boot": true` or `"required"`): called once per process, on the boot...
+- `virtual OnGameTree(GameTreeContext context) -> void` `1.0.0` — Called once per process right after the game's base `SkillTreeResource` (including changes from ShroudForge, EML, or...
+- `virtual OnLoad() -> void` — Called once after the mod is loaded.
+- `virtual OnRegistry(RegistryContext context) -> void` `1.0.0` — Authors registry edits at the declared points (default: GameStart).
+- `virtual OnUnload() -> void` — Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).
+- `Text(string key, params object?[] args) -> string` — A text of the mod, in the game's language (`Game.Language`): `Text("shop.buy")`, `Text("shop.price", 12)` for `{0}`...
+- `TextIn(string language, string key, params object?[] args) -> string` — Like `Mod.Text` in another language (e.g. one a player chose in your own settings).
+- `WorldConfig<T>(string? name = null) -> WorldConfig<T>` — The mod's settings for the world that is open: `WorldConfig<MySettings>().Value.Difficulty`.

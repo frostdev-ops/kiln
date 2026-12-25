@@ -119,6 +119,7 @@ struct Link {
     std::vector<std::string> warned;         // dropped constraints already reported
     bool aliases_full = false;               // the kMaxAliases warning was written
     Link* anchor = nullptr;                  // dead: the live link it hung after when it died (null = chain start)
+    uint8_t own_prologue = 0;                // raw_detour_ex, under the mutex: 0 none, 1 the target runs them, 2 unused
     KilnHandle h() const { return handle.load(std::memory_order_relaxed); }
 };
 
@@ -155,6 +156,15 @@ struct Target {
     bool over_present = false;
     Dest over;
     std::atomic<bool> dirty{false};          // a link faulted and was disabled: take it out of the chain at the next sweep()
+    // A target made by raw_detour_ex has Kiln's own detour, not safetyhook's (`hook` stays empty). The block, near the
+    // target and kept for the process like a trampoline: the mod's instructions, `jmp target + replaced`, then
+    // `jmp entry stub`, which the patch's E9 lands on. brought_patch is empty for every other target.
+    safetyhook::Allocation brought;
+    std::vector<uint8_t> brought_prologue, brought_original, brought_patch;
+    std::string brought_by;  // the owner's name
+    bool is_brought() const { return !brought_patch.empty(); }
+    bool written = false;     // the detour is over the function's first bytes; take_off() puts the game's own back
+    uint64_t code_token = 0;  // code::registry()'s record of it, while written
 };
 
 // Per-thread record of the game's return address for each target slot.
@@ -535,7 +545,8 @@ Plan plan_chain(Target& t) {
 // trampoline). A new or revived link's own cell is filled by install() before this runs.
 void apply_plan(Target& t, Plan& p) {
     // The links changed: code_state's generation moves. Every caller holds the chain mutex and then code::registry()'s
-    // lock. The detour stays after its last link is revoked, so the bytes it wrote stay owned: nothing is removed here.
+    // lock. The detour stays after its last link is revoked, so the bytes it wrote stay owned: nothing is removed here
+    // (take_off does, for a detour that is taken off).
     code::registry().touch_locked();
     for (auto& [d, to] : p.dead)
         if (d->next->load(std::memory_order_relaxed) != to) d->next->store(to, std::memory_order_release);
@@ -743,6 +754,12 @@ struct PatchBytes {
 };
 
 bool make_patch(const Target& t, PatchBytes& out) {
+    if (t.is_brought()) {
+        if (t.brought_patch.size() > sizeof out.b) return false;
+        std::memcpy(out.b, t.brought_patch.data(), t.brought_patch.size());
+        out.len = t.brought_patch.size();
+        return true;
+    }
     const auto& orig = t.hook.original_bytes();
     const size_t L = orig.size();
     if (L < 5 || L > sizeof out.b) return false;
@@ -911,13 +928,9 @@ void read_stopped_positions(std::vector<Stopped>& th, FreezeReport& rep, QueryTh
     }
 }
 
-// Nothing in here may allocate, log, lock or throw: other threads are stopped.
-void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const PatchBytes& pb, const IpMap* map,
-                                uintptr_t tramp, FreezeReport& rep, uint32_t* unchecked = nullptr,
-                                QueryThreadFn query = nullptr) {
-    LARGE_INTEGER t0, t1, freq;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&t0);
+// Stops every listed thread but the calling one. `strict`: a thread whose id cannot be read counts as unchecked.
+// Nothing in here may allocate, log, lock or throw: threads are being stopped.
+void suspend_listed(std::vector<Stopped>& th, FreezeReport& rep, bool strict) {
     for (Stopped& s : th) {
         // Only a signalled thread object proves termination. An exit status alone is not a wait:
         // termination may be asynchronous, and 259 is also a legitimate final exit code.
@@ -927,7 +940,7 @@ void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const 
             const DWORD error = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
             if (wait == WAIT_OBJECT_0) { ++rep.exited; continue; }
             GetExitCodeThread(s.h, &code);  // diagnostic only
-            if (unchecked) { ++rep.no_context; rep.note(0, error, code, true); }
+            if (strict) { ++rep.no_context; rep.note(0, error, code, true); }
             continue;
         }
         if (s.skip) continue;  // the calling thread
@@ -939,6 +952,16 @@ void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const 
         ++rep.unstopped;
         rep.note(GetThreadId(s.h), error, code, false);
     }
+}
+
+// Nothing in here may allocate, log, lock or throw: other threads are stopped.
+void write_with_threads_stopped(std::vector<Stopped>& th, uintptr_t addr, const PatchBytes& pb, const IpMap* map,
+                                uintptr_t tramp, FreezeReport& rep, uint32_t* unchecked = nullptr,
+                                QueryThreadFn query = nullptr) {
+    LARGE_INTEGER t0, t1, freq;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+    suspend_listed(th, rep, unchecked != nullptr);
     read_stopped_positions(th, rep, query);
     alignas(16) CONTEXT ctx;
     if (unchecked) {
@@ -987,7 +1010,9 @@ bool enable_detour(Target& t, FreezeReport& rep, uint32_t* unchecked = nullptr) 
     PatchBytes pb;
     if (!make_patch(t, pb)) return false;
     IpMap map;
-    const bool have_map = build_ip_map(t.hook.original_bytes(), t.hook.trampoline().data(), t.hook.trampoline().size(), map);
+    // A brought target is always a checked write: no thread is in its bytes to move.
+    const bool have_map = !t.is_brought() &&
+        build_ip_map(t.hook.original_bytes(), t.hook.trampoline().data(), t.hook.trampoline().size(), map);
     const QueryThreadFn query = query_thread_fn();  // before the freeze
     std::vector<Stopped> th;
     th.reserve(512);  // the freeze must not allocate
@@ -1001,6 +1026,45 @@ bool enable_detour(Target& t, FreezeReport& rep, uint32_t* unchecked = nullptr) 
     write_with_threads_stopped(th, t.addr, pb, have_map ? &map : nullptr, t.trampoline, rep, unchecked, query);
     for (Stopped& s : th) CloseHandle(s.h);
     return rep.written;
+}
+
+// A patch group's write (write_spans_stopped). `old` has room for one protection per span. Nothing in here may
+// allocate, log, lock or throw: other threads are stopped.
+void write_spans_frozen(std::vector<Stopped>& th, const CodeSpan* spans, size_t count, DWORD* old, bool even_unchecked,
+                        FreezeReport& rep, SpanWrite& out, QueryThreadFn query) {
+    suspend_listed(th, rep, true);
+    read_stopped_positions(th, rep, query);
+    for (const Stopped& s : th) {
+        if (!s.has_rip) continue;
+        for (size_t i = 0; i < count; ++i)
+            if (s.rip > spans[i].address && s.rip < spans[i].address + spans[i].size) {
+                ++out.inside;
+                break;
+            }
+    }
+    out.unchecked = static_cast<uint32_t>(rep.unopened + rep.unstopped + rep.no_context);
+    if (!out.inside && (!out.unchecked || even_unchecked)) {
+        size_t open = 0;
+        while (open < count && VirtualProtect(reinterpret_cast<void*>(spans[open].address), spans[open].size,
+                                              PAGE_EXECUTE_READWRITE, &old[open]))
+            ++open;
+        if (open == count) {
+            for (size_t i = 0; i < count; ++i) {
+                std::memcpy(reinterpret_cast<void*>(spans[i].address), spans[i].bytes, spans[i].size);
+                FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(spans[i].address), spans[i].size);
+            }
+            out.written = true;
+        } else {
+            out.protect_failed = true;
+        }
+        // Newest first: two spans on one page get back the protection the page had before the first of them.
+        while (open--) {
+            DWORD tmp = 0;
+            VirtualProtect(reinterpret_cast<void*>(spans[open].address), spans[open].size, old[open], &tmp);
+        }
+    }
+    for (Stopped& s : th)
+        if (s.suspended) ResumeThread(s.h);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1024,17 +1088,267 @@ bool protected_refusal(uintptr_t addr, size_t n, const Place& where, Kind kind, 
     return true;
 }
 
+static_assert(KILN_HOOKS_PROLOGUE_REPLACED_MAX <= sizeof(PatchBytes::b), "a brought detour's patch fits PatchBytes");
+
+// g_mutex held. Makes the block of a raw_detour_ex detour and the patch that goes over the target (Target::brought).
+// `original` holds b.replaced bytes. False: no memory near enough the target.
+bool make_brought(Target& t, const Brought& b, const uint8_t* original) {
+    constexpr size_t kJmpAbs = 14;  // FF 25 00000000 <address>
+    const size_t size = b.prologue.size() + 2 * kJmpAbs;
+    auto block = safetyhook::Allocator::global()->allocate_near({reinterpret_cast<uint8_t*>(t.addr)}, size);
+    if (!block) return false;
+    uint8_t* const p = block->data();
+    const auto jmp_abs = [](uint8_t* at, uintptr_t to) {
+        at[0] = 0xFF, at[1] = 0x25;
+        std::memset(at + 2, 0, 4);
+        std::memcpy(at + 6, &to, 8);
+    };
+    uint8_t* const back = p + b.prologue.size();
+    uint8_t* const in = back + kJmpAbs;
+    std::memcpy(p, b.prologue.data(), b.prologue.size());
+    jmp_abs(back, t.addr + b.replaced);
+    jmp_abs(in, reinterpret_cast<uintptr_t>(t.entry_stub));
+    flush(p, size);
+    const int64_t rel = reinterpret_cast<intptr_t>(in) - static_cast<intptr_t>(t.addr + 5);
+    if (rel < INT32_MIN || rel > INT32_MAX) return false;
+    const auto r32 = static_cast<int32_t>(rel);
+    t.brought_patch.assign(b.replaced, 0x90);
+    t.brought_patch[0] = 0xE9;
+    std::memcpy(t.brought_patch.data() + 1, &r32, 4);
+    t.brought_original.assign(original, original + b.replaced);
+    t.brought_prologue = b.prologue;
+    t.brought = std::move(*block);
+    return true;
+}
+
+// g_mutex held. The raw_detour_ex target whose replaced bytes hold `addr` past its start, or null.
+Target* brought_over(uintptr_t addr) {
+    for (Target* t : S().targets)
+        if (t->written && t->is_brought() && addr > t->addr && addr - t->addr < t->brought_patch.size()) return t;
+    return nullptr;
+}
+
+// g_mutex and the code lock held. Writes the detour of `t` over the function's first bytes, after the last checks of what it
+// replaces, and records it. `unchecked`: a checked installation (null: an ordinary one). False: nothing was written;
+// *remember is set when the bytes decide it, so the address need not be tried again while they stay the same.
+bool put_detour(Target& t, uint32_t* unchecked, bool no_world, Kind kind, KilnOwner owner, const std::string& who,
+                std::string* why, bool* remember) {
+    State& s = S();
+    const uintptr_t addr = t.addr;
+    const Place& where = t.where;
+    const auto because = [&](const std::string& text) {
+        if (why) *why = text;
+    };
+    // What the detour writes for code_state: exactly the instructions it overwrites, nop padding included (not the 5 or
+    // 14 bytes the map's foreign check reads).
+    PatchBytes physical;
+    const bool physical_known = make_patch(t, physical);
+    const std::vector<uint8_t>& saved = t.is_brought() ? t.brought_original : t.hook.original_bytes();
+    // The detour writes exactly these bytes (enable_detour's patch and safetyhook's enable() alike): refused when they
+    // overlap protected code. Not remembered as a refused address: the protection may go with its owner.
+    if (protected_refusal(addr, saved.empty() ? kFootprint : saved.size(), where, kind, owner, who)) {
+        because("the replaced bytes reach code a Kiln service protects for an engine call");
+        return false;
+    }
+    // A patch group holds its places while it exists, on or off: no detour goes over them. Not remembered either: the
+    // group may be removed.
+    if (const auto* held = code::registry().reserved_overlap_locked(addr, saved.empty() ? kFootprint : saved.size())) {
+        const std::string text = "a patch group of " + held->holder + " holds some of the bytes it would replace";
+        because(text);
+        static std::set<uintptr_t> logged;
+        if (logged.size() < kMaxTargets && logged.insert(addr).second)
+            KLOG_W("hooks: %s hook on %s by %s refused, nothing written: %s", kind_name(kind), where.text.c_str(),
+                   who.c_str(), text.c_str());
+        return false;
+    }
+    const std::vector<uint8_t> expected = physical_known
+        ? std::vector<uint8_t>(physical.b, physical.b + physical.len) : std::vector<uint8_t>(saved.size());
+    const auto code_token = code::registry().add_locked(addr, saved, expected, physical_known && t.trampoline);
+    // An install that writes nothing (refused, or a checked install that could not check every thread) owns nothing:
+    // the record goes again unless the detour was written.
+    struct CodeAdmission {
+        uint64_t token;
+        bool committed = false;
+        ~CodeAdmission() { if (!committed) code::registry().remove_locked(token); }
+    } admission{code_token};
+    FreezeReport rep;
+    uint32_t attempts = 1;
+    // A checked installation that a thread refused is tried again within a few milliseconds (hooks_patch_policy.h): each
+    // attempt lists and stops the threads anew, and nothing is stopped or written between two of them. This thread keeps
+    // the mutex and the code registry's lock meanwhile. The thread it waits for needs neither: once Windows refuses to stop
+    // a thread, that thread has left user code for good, and one inside the replaced bytes runs the game's code.
+    bool patched_meanwhile = false;  // by another module, during a wait: its jump would be lost under this one
+    const auto attempt = [&] {
+        rep = FreezeReport{};
+        *unchecked = 0;
+        uint8_t now[sizeof(PatchBytes::b)];
+        if (attempts > 1 && saved.size() <= sizeof now &&
+            (!read_guarded(addr, now, saved.size()) || std::memcmp(now, saved.data(), saved.size()) != 0)) {
+            patched_meanwhile = true;
+            *unchecked = 1;  // worth a later attempt: that one sees the other module's hook first
+            return false;
+        }
+        return enable_detour(t, rep, unchecked);
+    };
+    const bool written = unchecked
+        ? checked_install(checked_retry_waits(no_world, s.waited_in_vain), attempt,
+                          [&] { return rep.unopened + rep.unstopped + rep.no_context + rep.in_range; },
+                          [](uint32_t ms) { Sleep(ms); }, attempts)
+        : enable_detour(t, rep);
+    if (unchecked) s.waited_in_vain = rep.unopened + rep.unstopped + rep.no_context != 0;
+    if (written) {
+        if (attempts > 1)
+            KLOG_I("hooks: %s: checked installation written at attempt %u: before, a thread that was just ending or stood in "
+                   "the bytes to replace refused it", where.text.c_str(), attempts);
+        KLOG_D("hooks: detour on %s written with %zu other thread(s) stopped (of %zu listed) for %.2f ms, %.2f ms to "
+               "list and open them (%zu not openable, %zu moved out of the replaced bytes, %zu without a context, %zu "
+               "ended, %zu not started yet)",
+               where.text.c_str(), rep.stopped, rep.threads, rep.stopped_ms, rep.list_ms, rep.unopened, rep.moved,
+               rep.no_context, rep.exited, rep.unstarted);
+        if (rep.stopped_ms > 50)
+            KLOG_W("hooks: the other threads stood still for %.1f ms while the detour on %s was written",
+                   rep.stopped_ms, where.text.c_str());
+        if (rep.moved)
+            KLOG_I("hooks: %zu thread(s) were paused inside the first bytes of %s and were moved to the trampoline",
+                   rep.moved, where.text.c_str());
+        if (rep.unopened || rep.unstopped || rep.no_context)
+            KLOG_W("hooks: %s: %zu thread(s) could not be opened or stopped and %zu stopped one(s) gave no context "
+                   "while the detour was written; they were not checked for the replaced bytes",
+                   where.text.c_str(), rep.unopened + rep.unstopped, rep.no_context);
+        if (rep.moved != rep.in_range)
+            KLOG_E("hooks: %zu thread(s) paused inside the first bytes of %s could not be moved; they may crash when they "
+                   "run on", rep.in_range - rep.moved, where.text.c_str());
+    } else {
+        if (unchecked) {  // a checked installation never falls back to an unchecked patch
+            if (rep.why_n)
+                KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) could not be checked "
+                       "(%zu not opened, %zu not stopped, %zu without an id or a context; %zu ended ones not counted); the "
+                       "first: thread %lu, stop error %lu, exit code %lu%s; %u attempts",
+                       where.text.c_str(), rep.unopened + rep.unstopped + rep.no_context, rep.unopened, rep.unstopped,
+                       rep.no_context, rep.exited, static_cast<unsigned long>(rep.why[0].tid),
+                       static_cast<unsigned long>(rep.why[0].error), static_cast<unsigned long>(rep.why[0].exit_code),
+                       rep.why[0].no_id ? " (its id could not be read)" : "", attempts);
+            else if (rep.in_range || rep.no_context || rep.unopened)
+                KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) paused inside the bytes "
+                       "to replace, %zu stopped one(s) without a context, %zu not opened; %u attempts",
+                       where.text.c_str(), rep.in_range, rep.no_context, rep.unopened, attempts);
+            else
+                KLOG_W("hooks: %s: checked installation refused, nothing written: %s", where.text.c_str(),
+                       patched_meanwhile ? "another module changed its first bytes while Kiln waited for a thread"
+                       : *unchecked      ? "the process's threads could not be listed"
+                                         : "the detour's bytes could not be prepared");
+            return false;
+        }
+        // No thread list, or a trampoline of a shape we don't know: safetyhook's own way (page trap, no thread stops).
+        KLOG_W("hooks: %s: could not stop the other threads; using safetyhook's enable", where.text.c_str());
+        if (!t.hook.enable()) {
+            KLOG_E("hooks: safetyhook could not enable the detour on %s", where.text.c_str());
+            *remember = true;
+            return false;
+        }
+    }
+    read_guarded(addr, t.own, sizeof t.own);
+    t.own_len = t.is_brought() ? std::min<size_t>(t.brought_patch.size(), kFootprint) : t.own[0] == 0xE9 ? 5 : 14;
+    t.written = true;
+    t.code_token = code_token;
+    admission.committed = true;
+    if (t.is_brought())
+        KLOG_I("hooks: %s: detour with %s's own first instructions (%zu byte(s) for the %zu replaced)", where.text.c_str(),
+               who.c_str(), t.brought_prologue.size(), t.brought_patch.size());
+    return true;
+}
+
+// g_mutex and the code lock held. Takes the detour of a target nobody hooks any more off the function: the exe file's bytes
+// go back, and the next hook on it writes the detour again (target_for). Its stubs, its trampoline or brought instructions
+// and its links stay, for the calls still inside them. A thread is never strictly inside these bytes (they are one jump and
+// the nops after it), so one that cannot be read does not hold this up. False, and nothing written: a link is live, the
+// bytes at the target are not exactly Kiln's jump over the exe file's (another module's change is under or over it), the
+// target is in another module, or the threads could not be listed.
+bool take_off(Target& t) {
+    State& s = S();
+    if (!t.written) return true;
+    PatchBytes pb;
+    uint8_t now[sizeof(PatchBytes::b)] = {}, file[sizeof(PatchBytes::b)] = {};
+    const std::vector<uint8_t>& original = t.is_brought() ? t.brought_original : t.hook.original_bytes();
+    if (!t.order.empty() || outside_exe(t.addr) || !make_patch(t, pb) || pb.len != original.size() || !s.env.file_bytes ||
+        !s.env.file_bytes(t.addr, file, pb.len) || std::memcmp(file, original.data(), pb.len) != 0 ||
+        !read_guarded(t.addr, now, pb.len) || std::memcmp(now, pb.b, pb.len) != 0)
+        return false;
+    const std::vector<uint8_t> installed(pb.b, pb.b + pb.len);
+    const CodeSpan span{t.addr, original.data(), original.size()};
+    code::registry().remove_locked(t.code_token);  // before the bytes go back (hooks_code.h add_locked)
+    const SpanWrite w = write_spans_stopped(&span, 1, true);
+    if (!w.written) {
+        t.code_token = code::registry().add_locked(t.addr, original, installed, true);
+        return false;
+    }
+    t.written = false;
+    t.code_token = 0;
+    t.over_present = false;
+    t.over = {};
+    KLOG_D("hooks: nobody hooks %s any more: the game's own bytes are back (the other threads stood still for %.2f ms)",
+           t.where.text.c_str(), w.stopped_ms);
+    return true;
+}
+
+// g_mutex and the code lock held, after a rebuild. A mod's own first instructions (raw_detour_ex) run only while somebody
+// hooks the function: they are not Kiln's, and the mod that knew them may be gone. An ordinary detour stays, as ever.
+void let_go(Target& t) {
+    if (!t.is_brought() || !t.written || !t.order.empty() || take_off(t)) return;
+    KLOG_W("hooks: %s: nobody hooks it any more, but the detour with %s's own first instructions stays: another module "
+           "changed the same bytes, or the threads could not be listed", t.where.text.c_str(), t.brought_by.c_str());
+}
+
+// g_mutex and the code lock held. Whether the detour take_off() took off can go back as it was: the request brings the same
+// instructions (or none, for a detour Kiln made itself), and the function holds the bytes it was made from.
+bool can_put_back(const Target& t, const Brought* brought) {
+    const std::vector<uint8_t>& original = t.is_brought() ? t.brought_original : t.hook.original_bytes();
+    uint8_t now[sizeof(PatchBytes::b)] = {};
+    if (t.is_brought() ? !brought || t.brought_prologue != brought->prologue || t.brought_patch.size() != brought->replaced
+                       : brought != nullptr)
+        return false;
+    return !original.empty() && original.size() <= sizeof now && read_guarded(t.addr, now, original.size()) &&
+           std::memcmp(now, original.data(), original.size()) == 0;
+}
+
 // g_mutex held. Finds or creates the target: entry stub, head cell, the one safetyhook inline detour. *refused_quietly
 // is set when the address was refused before with the same bytes (nothing allocated, nothing logged). A new target over
 // protected code is refused (`kind`, `owner` and its name `who` are the request's).
 Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, uint32_t* unchecked, bool no_world,
-                   Kind kind, KilnOwner owner, const std::string& who) {
+                   Kind kind, KilnOwner owner, const std::string& who, const Brought* brought = nullptr,
+                   std::string* why = nullptr) {
     State& s = S();
-    if (auto it = s.by_addr.find(addr); it != s.by_addr.end()) return it->second;
+    if (auto it = s.by_addr.find(addr); it != s.by_addr.end()) {
+        Target* const t = it->second;
+        if (t->written) return t;
+        if (can_put_back(*t, brought)) {
+            if (t->is_brought()) t->brought_by = who;
+            bool remember = false;
+            return put_detour(*t, unchecked, no_world, kind, owner, who, why, &remember) ? t : nullptr;
+        }
+        s.by_addr.erase(it);  // a new target below; this one keeps its slot, for the calls still inside its links
+    }
+    const auto because = [&](const std::string& text) {
+        if (why) *why = text;
+    };
     // Its first byte protected: refused before anything is allocated (the detour's whole extent is checked below, once
     // safetyhook knows how many bytes it replaces).
-    if (protected_refusal(addr, 1, where, kind, owner, who)) return nullptr;
-    if (auto it = s.refused.find(addr); it != s.refused.end()) {
+    if (protected_refusal(addr, 1, where, kind, owner, who)) {
+        because("the target is code a Kiln service protects for an engine call");
+        return nullptr;
+    }
+    if (Target* t = brought_over(addr)) {
+        const std::string text = "it is inside the first " + std::to_string(t->brought_patch.size()) + " bytes of " +
+                                 t->where.text + ", which " + t->brought_by + "'s hook replaced";
+        because(text);
+        static std::set<uintptr_t> logged;
+        if (logged.size() < kMaxTargets && logged.insert(addr).second)
+            KLOG_W("hooks: %s hook on %s by %s refused, nothing written: %s", kind_name(kind), where.text.c_str(),
+                   who.c_str(), text.c_str());
+        return nullptr;
+    }
+    // A brought prologue is the way round what safetyhook cannot move, so its refusals of an address do not stop one.
+    if (auto it = s.refused.find(addr); !brought && it != s.refused.end()) {
         uint8_t now[kFootprint] = {};
         const bool readable = read_guarded(addr, now, sizeof now);
         if (readable == it->second.readable && (!readable || !std::memcmp(now, it->second.bytes, sizeof now))) {
@@ -1045,6 +1359,7 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     }
     if (s.targets.size() >= kMaxTargets) {
         KLOG_W("hooks: no free target slot (%zu in use)", kMaxTargets);
+        because("all target slots are used");
         return nullptr;
     }
     auto t = std::make_unique<Target>();
@@ -1062,6 +1377,7 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     }
     if (!t->head || !t->entry_stub) {
         KLOG_E("hooks: out of stub memory");
+        because("out of stub memory");
         return nullptr;
     }
     // From here a failure gives the cell and the stub back for the next target, and (when the bytes decide it)
@@ -1126,121 +1442,36 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     }
 
     // The one physical detour. Created disabled so the head cell can name the trampoline before a thread can arrive.
-    auto hook = safetyhook::InlineHook::create(reinterpret_cast<void*>(addr), t->entry_stub,
-                                               safetyhook::InlineHook::StartDisabled);
-    if (!hook) {
-        KLOG_E("hooks: safetyhook could not detour %s (error %d); later requests for it are refused while its bytes "
-               "stay the same", where.text.c_str(), static_cast<int>(hook.error().type));
-        // An allocation failure (no memory near the target) is not the bytes' fault: not remembered.
-        return fail(hook.error().type != safetyhook::InlineHook::Error::BAD_ALLOCATION);
-    }
-    t->hook = std::move(*hook);
-    t->trampoline = t->hook.target_address() ? t->hook.trampoline().address() : 0;
-    t->head->store(t->trampoline, std::memory_order_release);
-    // What the detour writes for code_state: exactly the instructions it overwrites, nop padding included (not the 5 or
-    // 14 bytes the map's foreign check reads).
-    PatchBytes physical;
-    const bool physical_known = make_patch(*t, physical);
-    const auto& saved = t->hook.original_bytes();
-    // The detour writes exactly these bytes (enable_detour's patch and safetyhook's enable() alike): refused when they
-    // overlap protected code. Not remembered as a refused address: the protection may go with its owner.
-    if (protected_refusal(addr, saved.empty() ? kFootprint : saved.size(), where, kind, owner, who)) {
-        t->hook = {};  // frees the trampoline; nothing was written
-        return fail(false);
-    }
-    const std::vector<uint8_t> expected = physical_known
-        ? std::vector<uint8_t>(physical.b, physical.b + physical.len) : std::vector<uint8_t>(saved.size());
-    const auto code_token = code::registry().add_locked(addr, saved, expected, physical_known && t->trampoline);
-    // An install that writes nothing (refused, or a checked install that could not check every thread) owns nothing:
-    // the record goes again unless the detour was written.
-    struct CodeAdmission {
-        uint64_t token;
-        bool committed = false;
-        ~CodeAdmission() { if (!committed) code::registry().remove_locked(token); }
-    } admission{code_token};
-    FreezeReport rep;
-    uint32_t attempts = 1;
-    // A checked installation that a thread refused is tried again within a few milliseconds (hooks_patch_policy.h): each
-    // attempt lists and stops the threads anew, and nothing is stopped or written between two of them. This thread keeps
-    // the mutex and the code registry's lock meanwhile. The thread it waits for needs neither: once Windows refuses to stop
-    // a thread, that thread has left user code for good, and one inside the replaced bytes runs the game's code.
-    bool patched_meanwhile = false;  // by another module, during a wait: its jump would be lost under this one
-    const auto attempt = [&] {
-        rep = FreezeReport{};
-        *unchecked = 0;
-        uint8_t now[sizeof(PatchBytes::b)];
-        if (attempts > 1 && saved.size() <= sizeof now &&
-            (!read_guarded(addr, now, saved.size()) || std::memcmp(now, saved.data(), saved.size()) != 0)) {
-            patched_meanwhile = true;
-            *unchecked = 1;  // worth a later attempt: that one sees the other module's hook first
-            return false;
-        }
-        return enable_detour(*t, rep, unchecked);
-    };
-    const bool written = unchecked
-        ? checked_install(checked_retry_waits(no_world, s.waited_in_vain), attempt,
-                          [&] { return rep.unopened + rep.unstopped + rep.no_context + rep.in_range; },
-                          [](uint32_t ms) { Sleep(ms); }, attempts)
-        : enable_detour(*t, rep);
-    if (unchecked) s.waited_in_vain = rep.unopened + rep.unstopped + rep.no_context != 0;
-    if (written) {
-        if (attempts > 1)
-            KLOG_I("hooks: %s: checked installation written at attempt %u: before, a thread that was just ending or stood in "
-                   "the bytes to replace refused it", where.text.c_str(), attempts);
-        KLOG_D("hooks: detour on %s written with %zu other thread(s) stopped (of %zu listed) for %.2f ms, %.2f ms to "
-               "list and open them (%zu not openable, %zu moved out of the replaced bytes, %zu without a context, %zu "
-               "ended, %zu not started yet)",
-               where.text.c_str(), rep.stopped, rep.threads, rep.stopped_ms, rep.list_ms, rep.unopened, rep.moved,
-               rep.no_context, rep.exited, rep.unstarted);
-        if (rep.stopped_ms > 50)
-            KLOG_W("hooks: the other threads stood still for %.1f ms while the detour on %s was written",
-                   rep.stopped_ms, where.text.c_str());
-        if (rep.moved)
-            KLOG_I("hooks: %zu thread(s) were paused inside the first bytes of %s and were moved to the trampoline",
-                   rep.moved, where.text.c_str());
-        if (rep.unopened || rep.unstopped || rep.no_context)
-            KLOG_W("hooks: %s: %zu thread(s) could not be opened or stopped and %zu stopped one(s) gave no context "
-                   "while the detour was written; they were not checked for the replaced bytes",
-                   where.text.c_str(), rep.unopened + rep.unstopped, rep.no_context);
-        if (rep.moved != rep.in_range)
-            KLOG_E("hooks: %zu thread(s) paused inside the first bytes of %s could not be moved; they may crash when they "
-                   "run on", rep.in_range - rep.moved, where.text.c_str());
-    } else {
-        if (unchecked) {  // a checked installation never falls back to an unchecked patch
-            if (rep.why_n)
-                KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) could not be checked "
-                       "(%zu not opened, %zu not stopped, %zu without an id or a context; %zu ended ones not counted); the "
-                       "first: thread %lu, stop error %lu, exit code %lu%s; %u attempts",
-                       where.text.c_str(), rep.unopened + rep.unstopped + rep.no_context, rep.unopened, rep.unstopped,
-                       rep.no_context, rep.exited, static_cast<unsigned long>(rep.why[0].tid),
-                       static_cast<unsigned long>(rep.why[0].error), static_cast<unsigned long>(rep.why[0].exit_code),
-                       rep.why[0].no_id ? " (its id could not be read)" : "", attempts);
-            else if (rep.in_range || rep.no_context || rep.unopened)
-                KLOG_W("hooks: %s: checked installation refused, nothing written: %zu thread(s) paused inside the bytes "
-                       "to replace, %zu stopped one(s) without a context, %zu not opened; %u attempts",
-                       where.text.c_str(), rep.in_range, rep.no_context, rep.unopened, attempts);
-            else
-                KLOG_W("hooks: %s: checked installation refused, nothing written: %s", where.text.c_str(),
-                       patched_meanwhile ? "another module changed its first bytes while Kiln waited for a thread"
-                       : *unchecked      ? "the process's threads could not be listed"
-                                         : "the detour's bytes could not be prepared");
+    if (brought) {  // raw_detour_ex: the mod's instructions are the trampoline
+        uint8_t original[KILN_HOOKS_PROLOGUE_REPLACED_MAX] = {};
+        if (!s.env.file_bytes || !s.env.file_bytes(addr, original, brought->replaced) ||
+            !make_brought(*t, *brought, original)) {
+            KLOG_E("hooks: no memory near %s for the brought instructions", where.text.c_str());
+            because("no memory near the target for the brought instructions");
             return fail(false);
         }
-        // No thread list, or a trampoline of a shape we don't know: safetyhook's own way (page trap, no thread stops).
-        KLOG_W("hooks: %s: could not stop the other threads; using safetyhook's enable", where.text.c_str());
-        if (!t->hook.enable()) {
-            KLOG_E("hooks: safetyhook could not enable the detour on %s", where.text.c_str());
-            t->hook = {};  // frees the trampoline; nothing was written
-            return fail(true);
+        t->brought_by = who;
+        t->trampoline = t->brought.address();
+    } else {
+        auto hook = safetyhook::InlineHook::create(reinterpret_cast<void*>(addr), t->entry_stub,
+                                                   safetyhook::InlineHook::StartDisabled);
+        if (!hook) {
+            KLOG_E("hooks: safetyhook could not detour %s (error %d); later requests for it are refused while its bytes "
+                   "stay the same", where.text.c_str(), static_cast<int>(hook.error().type));
+            because("Kiln could not move this function's first instructions");
+            // An allocation failure (no memory near the target) is not the bytes' fault: not remembered.
+            return fail(hook.error().type != safetyhook::InlineHook::Error::BAD_ALLOCATION);
         }
+        t->hook = std::move(*hook);
+        t->trampoline = t->hook.target_address() ? t->hook.trampoline().address() : 0;
     }
-    read_guarded(addr, t->own, sizeof t->own);
-    t->own_len = t->own[0] == 0xE9 ? 5 : 14;
+    t->head->store(t->trampoline, std::memory_order_release);
+    // A failure below frees the trampoline or the brought instructions with the target: nothing was written.
+    if (bool remember = false; !put_detour(*t, unchecked, no_world, kind, owner, who, why, &remember)) return fail(remember);
 
     Target* raw = t.release();
     s.targets.push_back(raw);
     s.by_addr[addr] = raw;
-    admission.committed = true;
     return raw;
 }
 
@@ -1323,9 +1554,41 @@ bool entry_allowed(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     return false;
 }
 
+// g_mutex and the code lock held. The bytes a new raw_detour_ex detour replaces, before anything changes: they must be the
+// exe file's, not what another mod or loader left there. (A target with a Kiln detour is not asked: nothing is written
+// there and the brought bytes are not run.)
+bool brought_bytes_fit(uintptr_t addr, size_t n, std::string* why) {
+    State& s = S();
+    uint8_t live[KILN_HOOKS_PROLOGUE_REPLACED_MAX] = {}, file[KILN_HOOKS_PROLOGUE_REPLACED_MAX] = {};
+    std::string text;
+    size_t first = n;
+    if (n > sizeof live || !s.env.file_bytes || !s.env.file_bytes(addr, file, n))
+        text = "the exe file's bytes are not available";
+    else if (!read_guarded(addr, live, n))
+        text = "the memory at the target cannot be read";
+    else if (std::memcmp(live, file, n) == 0 && !code::registry().recorded_over_locked(addr, n))
+        return true;
+    else if ((first = code::registry().first_foreign_locked(addr, file, live, n)) < n) {
+        char b[160];
+        std::snprintf(b, sizeof b,
+                      "the bytes at the target are not the game's: another mod or loader changed them (at +%zu the file "
+                      "has %02x, the memory %02x)", first, file[first], live[first]);
+        text = b;
+    } else {
+        text = "a Kiln patch or detour already holds some of the bytes to replace";
+    }
+    if (why) *why = text;
+    static std::set<uintptr_t> logged;
+    if (logged.size() < kMaxTargets && logged.insert(addr).second)
+        KLOG_W("hooks: raw_detour_ex on rva 0x%llx refused, nothing written: %s",
+               static_cast<unsigned long long>(addr - s.env.image_lo), text.c_str());
+    return false;
+}
+
 KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& order, void* fn, void* user,
                    uint32_t arg_count, void** original, KilnHandle* out, uint32_t* unchecked = nullptr,
-                   uint32_t sret_size = 0, bool multiplexed = false, bool gpr_only = false) {
+                   uint32_t sret_size = 0, bool multiplexed = false, bool gpr_only = false,
+                   const Brought* brought = nullptr, std::string* why = nullptr) {
     State& s = S();
     entry_refusal_text().clear();
     if (!fn || !addr) return KILN_ERR_INVALID_ARGUMENT;
@@ -1334,18 +1597,24 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     // refusal says why, and again under the mutex below, where it decides.
     const auto alive = [&] { return !s.env.owner_alive || s.env.owner_alive(owner); };
     if (!alive()) return KILN_ERR_REVOKED;
-    if (!entry_allowed(kind, owner, addr, order)) return KILN_ERR_UNAVAILABLE;  // before the mutex: the host takes locks
+    if (!entry_allowed(kind, owner, addr, order)) {  // before the mutex: the host takes locks
+        if (why) *why = entry_refusal_text();
+        return KILN_ERR_UNAVAILABLE;
+    }
     const Place where = place_of(addr);  // before the mutex (see Place)
     const bool no_world = unchecked && s.env.no_world && s.env.no_world();
     std::lock_guard lock(s.mutex);
     if (!alive()) return KILN_ERR_REVOKED;  // under the mutex revoke_owner takes: no link outlives its owner's revoke
     auto code_guard = code::registry().lock();
-    const bool had_target = s.by_addr.count(addr) != 0;
+    const auto known = s.by_addr.find(addr);
+    const bool had_target = known != s.by_addr.end() && known->second->written;
     if (!had_target && s.next_link >= kMaxLinks) return KILN_ERR_UNAVAILABLE;  // a new target has nothing to revive
+    if (brought && !had_target && !brought_bytes_fit(addr, brought->replaced, why))
+        return static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE);
     const std::string owner_name =
         s.env.owner_name ? s.env.owner_name(owner) : std::string("owner ") + std::to_string(owner);
     bool quiet = false;
-    Target* t = target_for(addr, where, &quiet, unchecked, no_world, kind, owner, owner_name);
+    Target* t = target_for(addr, where, &quiet, unchecked, no_world, kind, owner, owner_name, brought, why);
     if (!t) return KILN_ERR_UNAVAILABLE;
     normalize(*t);
     std::string label = order.label;
@@ -1379,12 +1648,14 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     std::unique_ptr<Link> made;
     if (fresh) {
         if (s.next_link >= kMaxLinks) {
+            let_go(*t);
             KLOG_D("hooks: no free link slot for \"%s\"", label.c_str());
             return KILN_ERR_UNAVAILABLE;
         }
         cells = alloc_cells(2);  // [0] = next, [1] = self (the mid stub pushes it)
         stub = alloc_code(48);
         if (!cells || !stub) {
+            let_go(*t);
             KLOG_E("hooks: out of stub memory");
             return KILN_ERR_UNAVAILABLE;
         }
@@ -1477,6 +1748,9 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
         link->priority = order.priority;
         link->newest_first = order.newest_first;
     }
+    // raw_detour_ex: the target's detour runs these bytes only when it was made from them (the first hook decides).
+    link->own_prologue = !brought ? 0
+        : t->is_brought() && t->brought_prologue == brought->prologue && t->brought_patch.size() == brought->replaced ? 1 : 2;
     t->label_cache.clear();
     // Place the link on paper first. `*original` is the continuation of the handler and may be shared with a link this
     // install replaced or revived (RawHook installed again in place, or after a revoke): a thread still inside that
@@ -1498,16 +1772,17 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
     }
     apply_plan(*t, plan);
     if (out) *out = link->h();
-    const char* how = fresh ? "" : kept ? ", kept in place" : ", revived";
+    const std::string how = std::string(fresh ? "" : kept ? ", kept in place" : ", revived") +
+        (link->own_prologue == 2 ? ", its own first instructions are not used: the target has a detour already" : "");
     if (old_handle)
         KLOG_I("hooks: %s link \"%s\" on %s prio %d (handle %llu, owner %s, %zu on target%s, replaces handle %llu)",
                kind_name(kind), link->label.c_str(), t->where.text.c_str(), link->priority,
-               static_cast<unsigned long long>(link->h()), link->owner_name.c_str(), t->order.size(), how,
+               static_cast<unsigned long long>(link->h()), link->owner_name.c_str(), t->order.size(), how.c_str(),
                static_cast<unsigned long long>(old_handle));
     else
         KLOG_I("hooks: %s link \"%s\" on %s prio %d (handle %llu, owner %s, %zu on target%s%s)", kind_name(kind),
                link->label.c_str(), t->where.text.c_str(), link->priority, static_cast<unsigned long long>(link->h()),
-               link->owner_name.c_str(), t->order.size(), had_target ? "" : ", new detour", how);
+               link->owner_name.c_str(), t->order.size(), had_target ? "" : ", new detour", how.c_str());
     if (!had_target && t->before_present) {
         if (!t->before.module.empty() || t->before.address)
             KLOG_I("hooks: %s chained over %s", links_text(*t).c_str(), dest_text(t->before).c_str());
@@ -1660,6 +1935,49 @@ timing::WindowHooks window_handlers(timing::Snapshot& before) {
 KilnResult install_raw(KilnOwner owner, uintptr_t target, const Order& order, void* fn, void** original,
                        KilnHandle* out) {
     return install(Kind::Raw, owner, target, order, fn, nullptr, 0, original, out);
+}
+KilnResult install_raw_ex(KilnOwner owner, uintptr_t target, const Order& order, void* fn, const Brought& brought,
+                          void** original, KilnHandle* out, std::string* why) {
+    State& s = S();
+    const auto refuse = [&](KilnResult rc, const std::string& text) {
+        if (why) *why = text;
+        return rc;
+    };
+    const auto bad = static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE);
+    const size_t n = brought.replaced;
+    if (!fn) return refuse(KILN_ERR_INVALID_ARGUMENT, "no handler");
+    if (!s.ready) return refuse(KILN_ERR_UNAVAILABLE, "kiln.hooks is not running");
+    if (target < s.env.image_lo || target >= s.env.image_hi || n > s.env.image_hi - target)
+        return refuse(KILN_ERR_INVALID_ARGUMENT, "only a function of the game's exe can take brought instructions");
+    if (n < 5 || n > KILN_HOOKS_PROLOGUE_REPLACED_MAX)
+        return refuse(bad, "replaced_len is " + std::to_string(n) + ": it must be 5 to " +
+                               std::to_string(KILN_HOOKS_PROLOGUE_REPLACED_MAX));
+    if (brought.prologue.empty() || brought.prologue.size() > KILN_HOOKS_PROLOGUE_MAX)
+        return refuse(bad, "prologue_len is " + std::to_string(brought.prologue.size()) + ": it must be 1 to " +
+                               std::to_string(KILN_HOOKS_PROLOGUE_MAX));
+    // Whole instructions of the game's code (the file's, whatever the memory holds now).
+    uint8_t file[KILN_HOOKS_PROLOGUE_REPLACED_MAX] = {};
+    if (!s.env.file_bytes || !s.env.file_bytes(target, file, n))
+        return refuse(KILN_ERR_UNAVAILABLE, "the exe file's bytes are not available");
+    size_t at = 0;
+    while (at < n) {
+        const size_t len = insn_len(file + at, n - at);
+        if (!len) break;
+        at += len;
+    }
+    if (at != n)
+        return refuse(bad, "replaced_len " + std::to_string(n) + " ends inside the instruction at +" + std::to_string(at) +
+                               " of the game's code");
+    uint32_t unchecked = 0;
+    const KilnResult rc = install(Kind::Raw, owner, target, order, fn, nullptr, 0, original, out, &unchecked, 0, false,
+                                  false, &brought, why);
+    const KilnResult result = checked_install_result(rc, unchecked);
+    if (result == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED))
+        return refuse(result, "a thread could not be checked or stood inside the bytes to replace; nothing was written, "
+                              "try again");
+    if (result == KILN_ERR_REVOKED) return refuse(result, "the owner is gone");
+    if (result != KILN_OK && why && why->empty()) *why = "no hook slot or stub memory is free";
+    return result;
 }
 KilnResult install_structured(KilnOwner owner, uintptr_t target, const Order& order, uint32_t arg_count,
                               KilnDetourFn2 fn, void* user, KilnHandle* out) {
@@ -2024,6 +2342,54 @@ bool continuation_has_links(KilnHandle link) {
     return l->next->load(std::memory_order_acquire) != l->target->trampoline;  // trampoline: fixed once the target exists
 }
 
+SpanWrite write_spans_stopped(const CodeSpan* spans, size_t count, bool even_unchecked) {
+    SpanWrite out;
+    const QueryThreadFn query = query_thread_fn();  // before the freeze
+    std::vector<Stopped> th;
+    th.reserve(512);  // the freeze must not allocate
+    std::vector<DWORD> old(count);
+    FreezeReport rep;
+    if (!open_threads_nt(th) && !open_threads_toolhelp(th, rep.unopened, true)) {
+        out.unchecked = 1;
+        return out;
+    }
+    LARGE_INTEGER t0, t1, freq;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+    write_spans_frozen(th, spans, count, old.data(), even_unchecked, rep, out, query);
+    QueryPerformanceCounter(&t1);
+    out.stopped_ms = 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) / static_cast<double>(freq.QuadPart);
+    for (Stopped& s : th) CloseHandle(s.h);
+    return out;
+}
+
+std::string take_off_idle(uintptr_t address, size_t size) {
+    State& s = S();
+    std::lock_guard lock(s.mutex);
+    auto code_guard = code::registry().lock();
+    for (Target* t : s.targets) {
+        if (!t->written) continue;
+        PatchBytes pb;
+        const size_t len = make_patch(*t, pb) ? pb.len : kFootprint;
+        if (address >= t->addr + len || t->addr >= address + size) continue;
+        if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t);  // a link that faulted hooks nothing
+        if (t->order.empty()) {
+            if (take_off(*t)) continue;
+            return t->where.text + " (no mod's any more, but it cannot be taken off: another module changed the same bytes, "
+                                   "or the threads could not be listed)";
+        }
+        std::vector<std::string> seen;
+        std::string owners;
+        for (const Link* l : t->order) {
+            if (std::find(seen.begin(), seen.end(), l->owner_name) != seen.end()) continue;
+            seen.push_back(l->owner_name);
+            owners += (owners.empty() ? "" : ", ") + l->owner_name;
+        }
+        return t->where.text + " (" + owners + ")";
+    }
+    return {};
+}
+
 bool is_link_handle(KilnHandle h) { return lookup(h) != nullptr; }
 
 KilnResult revoke(KilnHandle h) {
@@ -2035,6 +2401,7 @@ KilnResult revoke(KilnHandle h) {
     if (l->h() != h) return KILN_ERR_NOT_FOUND;  // revived meanwhile under a new handle
     if (!l->live.exchange(false, std::memory_order_acq_rel)) return KILN_ERR_NOT_FOUND;
     rebuild(*l->target);
+    let_go(*l->target);
     KLOG_D("hooks: revoked %s link \"%s\" on %s (handle %llu)", kind_name(l->kind), l->label.c_str(),
            l->target->where.text.c_str(), static_cast<unsigned long long>(h));
     notify_changed();
@@ -2050,7 +2417,7 @@ size_t revoke_owner(KilnOwner owner) {
         bool any = false;
         for (Link* l : t->order)  // live links only (a faulted one is retired by the rebuild either way)
             if (l->owner == owner && l->live.exchange(false, std::memory_order_acq_rel)) any = true, ++removed;
-        if (any) rebuild(*t);
+        if (any) rebuild(*t), let_go(*t);
     }
     if (removed) notify_changed();
     return removed;
@@ -2133,7 +2500,7 @@ void sweep() {
     std::lock_guard lock(s.mutex);
     auto code_guard = code::registry().lock();
     for (Target* t : s.targets)
-        if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t);
+        if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t), let_go(*t);
 }
 
 size_t check_foreign() {
@@ -2142,6 +2509,7 @@ size_t check_foreign() {
     size_t over = 0;
     bool changed = false;
     for (Target* t : s.targets) {
+        if (!t->written) continue;
         uint8_t now[kFootprint] = {};
         if (!read_guarded(t->addr, now, sizeof now)) continue;
         const bool differs = std::memcmp(now, t->own, t->own_len) != 0;
@@ -2186,6 +2554,7 @@ std::vector<TargetInfo> targets() {
     std::vector<TargetInfo> out;
     std::lock_guard lock(s.mutex);
     for (Target* t : s.targets) {
+        if (!t->written) continue;  // the game's own bytes again (take_off)
         TargetInfo ti;
         ti.address = t->addr;
         ti.rva = t->where.module.empty() ? rva_of(t->addr) : 0;
@@ -2196,7 +2565,13 @@ std::vector<TargetInfo> targets() {
         ti.label = target_label(*t);
         for (Link* l : t->order)
             if (l->live.load(std::memory_order_acquire))
-                ti.links.push_back({l->owner_name, l->label, l->kind, l->priority, l->aliases});
+                ti.links.push_back({l->owner_name, l->label, l->kind, l->priority, l->aliases,
+                                    l->own_prologue == 1 ? "used" : l->own_prologue == 2 ? "unused" : ""});
+        if (t->is_brought()) {
+            ti.prologue_owner = t->brought_by;
+            ti.prologue_len = t->brought_prologue.size();
+            ti.replaced_len = t->brought_patch.size();
+        }
         ti.has_before = t->before_present;
         ti.before = t->before;
         ti.has_over = t->over_present;
@@ -2242,9 +2617,12 @@ std::string map_text(const std::vector<ForeignSym>& foreign, const char* phase) 
             jl["priority"] = l.priority;
             jl["label"] = l.label;
             if (!l.aliases.empty()) jl["aliases"] = l.aliases;
+            if (!l.own_prologue.empty()) jl["ownPrologue"] = l.own_prologue;  // raw_detour_ex
             links.push_back(std::move(jl));
         }
         jt["links"] = std::move(links);
+        if (t.prologue_len)  // the detour runs a mod's own first instructions, not ones Kiln moved
+            jt["prologue"] = {{"owner", t.prologue_owner}, {"bytes", t.prologue_len}, {"replaced", t.replaced_len}};
         jt["foreignBefore"] = t.has_before ? dest_json(t.before) : json(nullptr);
         jt["foreignOver"] = t.has_over ? dest_json(t.over) : json(nullptr);
         jts.push_back(std::move(jt));

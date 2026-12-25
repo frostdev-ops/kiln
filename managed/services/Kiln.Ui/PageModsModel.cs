@@ -523,7 +523,9 @@ internal sealed class ModsLibrary
             var about = facts.About(m);
             if (!ModsRules.Matches(m, about, Search)) continue;
             var dns = facts.DoNotSave(m);
-            var (badge, tone) = ModsRules.Badge(state, dns);
+            // (a mod the crash guard skips says so on its row; a do-not-save warning stays first)
+            var (badge, tone) = m.CrashSkipped && dns is null
+                ? (KilnText.T("modspage.state.skipped"), UiTone.Warn) : ModsRules.Badge(state, dns);
             var subtitle = ModsRules.Subtitle(m, about);
             // a pair's copies are those of either part
             List<CatalogMod> copies = [];
@@ -586,6 +588,8 @@ internal enum ModPrimaryAction
     Enable = 2,
     /// <summary>ShroudForge's switch, or an EMF mod's, off.</summary>
     Disable = 3,
+    /// <summary>The crash guard's: take a skipped mod off the list (<see cref="Mods.TryAgain"/>).</summary>
+    TryAgain = 4,
 }
 
 /// <summary>The facts of the selected mod's detail beyond its row.</summary>
@@ -678,6 +682,11 @@ internal sealed record ModDetail
             problem = m.Reason;
             problemTone = UiTone.Warn;
         }
+        else if (m.CrashSkipped && m.Reason is not null)
+        {
+            problem = m.Reason;
+            problemTone = UiTone.Warn;
+        }
         else if (m.Reason is not null) problem = m.Reason;  // (a restart the badge says: no box, plate 01)
         if (problem is null && help is not null) problem = "";
 
@@ -718,7 +727,12 @@ internal sealed record ModDetail
         var primaryLabel = installLabel;
         GameMenuRow? entry = null;
         IReadOnlyList<GameMenuRow> more = [];
-        if (f.Entries.Count > 0)
+        if (m.CrashSkipped)
+        {
+            primary = ModPrimaryAction.TryAgain;
+            primaryLabel = KilnText.T("modspage.detail.try_again");
+        }
+        else if (f.Entries.Count > 0)
         {
             primary = ModPrimaryAction.MenuEntry;
             entry = f.Entries[0];

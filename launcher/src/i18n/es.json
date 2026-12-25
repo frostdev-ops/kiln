@@ -11727,5 +11727,23 @@
       "unknownFit": "Kiln no puede saber si {name} {version} sirve para este servidor."
     },
     "whereHint": "Kiln busca ahí versiones más nuevas y descarga desde ahí cuando actualiza el mod."
+  },
+  "crashSkip": {
+    "title": {
+      "one": "Kiln omite {count} mod",
+      "other": "Kiln omite {count} mods"
+    },
+    "why": "Kiln vuelve a probar un mod cuando cambian sus archivos.",
+    "crashed": "El juego se bloqueó mientras se iniciaba.",
+    "cutOff": "Su inicio se cortó dos veces: el juego se bloqueó, se cerró o se terminó.",
+    "label": "Mods que Kiln omite",
+    "tryAgain": "Reintentar",
+    "nextStart": "{mod} volverá a iniciarse la próxima vez que se inicie el juego.",
+    "gone": "{mod} ya no está en la lista de mods omitidos.",
+    "keptTitle": {
+      "one": "{count} mod corta el inicio del juego, pero un mundo lo necesita",
+      "other": "{count} mods cortan el inicio del juego, pero un mundo los necesita"
+    },
+    "kept": "Sin él, un mundo podría perder cosas: {world}. Actualiza el mod o desactívalo; Kiln copia antes el mundo."
   }
 }

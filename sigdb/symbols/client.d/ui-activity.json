@@ -1,4 +1,5 @@
 {
+  "format": 1,
   "side": "client",
   "comment": "kiln.ui.activity (native/services/ui/activity.cpp, 1.0): what the screen snapshot does not say. The reads are the ones GreeneyeDS's mods do (MIT, Copyright (c) 2026 Greeneye0): the UI root's text field flag and tabbed-menu tab byte (Deshrouded) and the game client's ready-for-gameplay latch (Hollow Halls Progression). Read only, nothing is hooked. Client 27410447; the older builds where a pattern is not found keep that one read unknown.",
   "symbols": {

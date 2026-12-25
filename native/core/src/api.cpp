@@ -29,12 +29,14 @@
 #include "progress_state.h"
 #include "registry.h"
 #include "sigdb.h"
+#include "start_guard.h"
 #include "config.h"
 #include "compat.h"
 #include "tick.h"
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_start_guard.h"
 #include "services/service.h"
 #include "tasks_host.h"
 #include "boot_internal.h"
@@ -326,6 +328,8 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // kiln.launch too (launch.h): the loaders read the frozen ShroudForge backend in their early phase, and in safe idle
     // it says why there is none. Only the core's own table: nobody publishes the name (register_published).
     if (sv(name) == KILN_LAUNCH_SERVICE) return min_version <= KILN_LAUNCH_VERSION ? launch::table() : nullptr;
+    // kiln.start_guard too: early native mods and plugins write their mods' starts down, before hooks are decided.
+    if (sv(name) == KILN_START_GUARD_SERVICE) return min_version <= KILN_START_GUARD_VERSION ? start_guard::table() : nullptr;
     // kiln.hooks is the one service early plugins may use before hooks are decided (hooks::serve_early; its `available`
     // flag says whether it is on, and boot clears it again in safe idle).
     // Only the core's own table, never a published one of the same name.
@@ -367,7 +371,7 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     // kiln.internal.client.aim and kiln.internal.gate (the Gate's binder table, an in-core service:
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
-        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
+        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE || sv(name) == KILN_START_GUARD_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
         sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {
@@ -479,6 +483,9 @@ constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 // kiln-visuals says in words why a creature's changed model isn't showing, for Kiln.Visuals' log line
 // (abi/services/kiln_creature_model.h, since 0.2.0-dev.33.31).
 constexpr std::string_view kCreatureModelService = "kiln.internal.creature_model";
+// kiln-players tells Kiln.Network what the server holds in a player's step, for that player's own game
+// (services/players/step_holds_link.h, since 1.0): without it a joined player's game never hears of those holds.
+constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_link";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -495,7 +502,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kCreatureVisualsHostService || sv(name) == kPetsStateHostService || sv(name) == kBodyPhysicsService ||
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
-        sv(name) == kRulesInternalService || sv(name) == kCreatureModelService)
+        sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

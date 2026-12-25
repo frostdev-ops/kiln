@@ -99,6 +99,8 @@ class Game:
                 self.log = f.read()
         except OSError:
             self.log = ""
+        if r.returncode:  # a crash beside a hook: what the installer said about the threads it stopped
+            self.failures += ["log: " + line for line in self.log.splitlines() if "hooks:" in line][-6:]
         self.has("RESULT done")
         self.checks_pass("compat", 21)
         return self
@@ -176,7 +178,7 @@ def greeneye_legacy_client():
     greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll")
     greeneye_mod(g, "greeneye/gbad", "gbad", "gbad.dll")
     greeneye_mod(g, "greeneye/gserver", "gserver", "greeneye_test.dll", side="server")
-    greeneye_mod(g, "greeneye/gnewer", "gnewer", "greeneye_test.dll", api=3)
+    greeneye_mod(g, "greeneye/gnewer", "gnewer", "greeneye_test.dll", api=4)
     greeneye_mod(g, "greeneye/goff", "goff", "greeneye_test.dll", enabled=False)
     greeneye_mod(g, "greeneye/gnoexp", "gnoexp", "dummy.dll")
     g.run(g.plugin("kiln-greeneye.dll"), 300)
@@ -185,7 +187,7 @@ def greeneye_legacy_client():
     g.has("GTEST 1.0 (folder): started (active generation 1")
     g.has("GBAD 1.0 (folder): a hook could not be installed")
     g.has("GSERVER 1.0: server only")
-    g.has("GNEWER 1.0: needs a newer Greeneye Loader (API 3, this is 2)")
+    g.has("GNEWER 1.0: needs a newer Greeneye Loader (API 4, this is 3)")
     g.has("GOFF 1.0: disabled in mod.json")
     g.has("no GreeneyeModStart in")
     g.has("side=1 hotReload=0")
@@ -207,6 +209,31 @@ def greeneye_legacy_client():
     # the start it is of, as boot.json names it (the support report compares the two; the times say nothing)
     g.expect(isinstance(st.get("pid"), int) and st.get("pid") > 0, f"state: pid: {st.get('pid')}")
     g.expect(os.path.isfile(g.p("kiln", "logs", "greeneye-loader.log")), "logs/greeneye-loader.log written")
+    return g
+
+
+def greeneye_hooks_txt(g):
+    with open(g.p("greeneye", "hooks.txt"), encoding="utf-8") as f:
+        return f.read()
+
+
+def greeneye_api_3():
+    """Loader 1.2.4: a mod that asks for API 3 starts and is told the loader's name; greeneye\\hooks.txt lists what was
+    patched and for whom."""
+    g = Game("greeneye-api-3")
+    greeneye_mod(g, "greeneye/gtest", "gtest", "greeneye_test.dll", api=3)
+    g.run(g.plugin("kiln-greeneye.dll"), 300)
+    g.checks_pass("greeneye:gtest", 20)
+    g.has("GTEST 1.0 (folder): started")
+    g.has("[greeneye:gtest] CHECK loader_name ok")
+    g.has("[greeneye:gtest] CHECK loader_env ok")
+    hooks = greeneye_hooks_txt(g)
+    g.expect("patched for a Greeneye mod at game start" in hooks, f"hooks.txt: header: {hooks}")
+    lines = [l for l in hooks.splitlines() if l.startswith("exe+0x")]
+    g.expect(len(lines) == 2 and re.match(r"exe\+0x[0-9a-f]{6}  hook 12 bytes  GTEST$", lines[0]) is not None
+             and re.match(r"exe\+0x[0-9a-f]{6}  call +\d+ bytes  GTEST$", lines[1]) is not None,
+             f"hooks.txt: the entry hook and the redirected call, nothing before them: {lines}")
+    g.has("hooks.txt: 2 places patched, none patched by anything else first")
     return g
 
 
@@ -979,6 +1006,9 @@ def greeneye_chaining():
         greeneye_in_chain(g, "b", 1)  # the newest runs first: both are links on the one function
         if prehook:
             g.expect(g.result("prehook") == "ok", "host safetyhook installed")
+        hooks = greeneye_hooks_txt(g)
+        g.expect("(also hooked by a mod listed above)" in hooks, f"hooks.txt: the second mod's hook of a place: {hooks}")
+        g.expect(("<< patched before us" in hooks) == prehook, f"hooks.txt: the host's hook is named as there before: {hooks}")
         if combined is None:
             combined = g
         else:
@@ -1521,7 +1551,7 @@ def wine_builtin_not_a_loader():
 
 
 SCENARIOS = {f.__name__.replace("_", "-"): f for f in [
-    greeneye_legacy_client, greeneye_profile_server, greeneye_hot_reload_server, greeneye_hooks_unavailable, greeneye_aside,
+    greeneye_legacy_client, greeneye_api_3, greeneye_profile_server, greeneye_hot_reload_server, greeneye_hooks_unavailable, greeneye_aside,
     greeneye_native_host, greeneye_native_host_state_preserved, greeneye_old_core_api_size, greeneye_nomods,
     flame_legacy, flame_profile, flame_reads_from, flame_manifest_id_differs, flame_aside,
     shroudtopia_legacy_server, shroudtopia_hooks_full, shroudtopia_hooks_refused, shroudtopia_profile_client, shroudtopia_with_an_eml_part, shroudtopia_eml_entry_with_a_module, shroudtopia_aside, idle_without_mods,

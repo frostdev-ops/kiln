@@ -511,6 +511,11 @@ auto root=std::filesystem::path(argv[1])/"mods";std::filesystem::remove_all(root
  const std::filesystem::path unicodeDir=root/std::filesystem::path(u8"Мод 日本語");std::filesystem::create_directories(unicodeDir);
  std::ofstream(unicodeDir/"init.lua")<<"local f=assert(io.open('данные.txt','w'));f:write('ok');f:close();local g=assert(io.open('данные.txt'));assert(g:read('a')=='ok');g:close();assert(require('util')==7)";
  std::ofstream(unicodeDir/"util.lua")<<"return 7";
+ // the crash guard: a mod it skips is reported with its reason and not run; each other init.lua is written down
+ std::filesystem::create_directories(root/"skipme");std::ofstream(root/"skipme"/"init.lua")<<"print('ran skipme')";
+ static std::vector<std::string> marked;marked.clear();
+ rt::setStartMark([](const std::string& name,const std::filesystem::path& folder,std::string* skipped)->std::shared_ptr<void>{
+  assert(std::filesystem::exists(folder/"init.lua"));if(name=="skipme")*skipped="skipped, a reason";else marked.push_back(name);return nullptr;});
  rt::frame();assert(rt::modsLoaded());
  // what kiln-set writes into state/set.json: each folder's result, with mod.json's name and version
  {auto r=rt::modReports();assert(reported==1);
@@ -519,8 +524,11 @@ auto root=std::filesystem::path(argv[1])/"mods";std::filesystem::remove_all(root
   assert(one.status=="failed"&&one.reason.find("bad init")!=std::string::npos);
   assert(two.status=="loaded"&&two.title=="Two Good"&&two.version=="1.2.0"&&two.reason.empty()&&two.folder.find("two")!=std::string::npos);
   auto unicode=find(reinterpret_cast<const char*>(u8"Мод 日本語"));assert(unicode.status=="loaded"&&unicode.reason.empty());}
+ {auto r=rt::modReports();bool seen=false;
+  for(auto& m:r)if(m.name=="skipme"){seen=true;assert(m.status=="skipped"&&m.reason=="skipped, a reason");}
+  assert(seen&&!logged("ran skipme")&&marked.size()>=3);}
  assert(logged("Mod Failed: one")&&logged("Mod Loaded: two")&&!logged("Mod loaded")&&logged("Mods: 2 loaded, 1 failed"));  // SET 0.2.0's wording
- rt::requestReload();rt::frame();assert(reported==2);rt::onModsReported(nullptr);rt::gameClosing();
+ rt::requestReload();rt::frame();assert(reported==2);rt::onModsReported(nullptr);rt::gameClosing();rt::setStartMark(nullptr);
  unsigned numeric=0;for(auto& l:logs){char* end=nullptr;strtod(l.c_str(),&end);if(end!=l.c_str()&&*end==0)++numeric;}assert(numeric==2);
  unsigned good=0,bad=0,shutdown=0;for(auto& l:logs){if(l=="good tick")++good;if(l=="bad callback")++bad;if(l=="good shutdown")++shutdown;}assert(good>=2&&bad==0&&shutdown==2&&!released.empty()&&disabled.empty());
  std::filesystem::remove_all(root);

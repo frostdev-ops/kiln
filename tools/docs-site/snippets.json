@@ -55,7 +55,7 @@
             "Voxel[] wallCells",
             "CellBox roof",
             "Voxel[] roofCells",
-            "void Warn(string why) { }"
+            "void Warn(string? why) { }"
           ]
         },
         "11": {
@@ -86,7 +86,7 @@
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "members" }, "7": { "wrap": "file" } } },
+    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "members" }, "8": { "wrap": "file" } } },
     "docs/kiln/modding/client-reads.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void ShowMyHud() { }", "void HideMyHud() { }"] },
       "2": { "wrap": "method", "stubs": ["void Show(EntityId chest, InventoryContents? items, string? name) { }", "void HideStorage() { }"] },
@@ -116,6 +116,7 @@
       "4": { "wrap": "method", "stubs": ["bool InTheAir() => false"] }
     } },
     "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
+    "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
       "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }

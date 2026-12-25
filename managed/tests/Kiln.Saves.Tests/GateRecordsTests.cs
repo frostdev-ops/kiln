@@ -385,12 +385,14 @@ public sealed class GateKeysTests
                      Entry("loaded", ModState.Loaded), Entry("failed", ModState.Failed, "bad manifest"), Entry("pending", ModState.Pending),
                      Entry("faulted", ModState.Disabled), Entry("unloaded", ModState.Unloaded),
                      Entry("hosted-off", ModState.Skipped, HostedReasons.Off), Entry("hosted-waiting", ModState.Skipped, HostedReasons.Waiting),
+                     Entry("crashed", ModState.Skipped, StartGuardReasons.Crashed), Entry("cut-off", ModState.Skipped, StartGuardReasons.CutOff),
+                     Entry("behind-crashed", ModState.Skipped, $"its dependency crashed is {StartGuardReasons.Crashed}"),
                      Entry("disabled-file", ModState.Skipped, "switched off with a .disabled file"),
                  })
             world.ModList[e.Id] = e;
         var keys = new GateKeys(world);
         Assert.Equal(GateKeys.OwnerLoaded, keys.OwnerState("loaded"));
-        foreach (var id in new[] { "failed", "pending", "faulted", "unloaded", "hosted-off", "hosted-waiting" })
+        foreach (var id in new[] { "failed", "pending", "faulted", "unloaded", "hosted-off", "hosted-waiting", "crashed", "cut-off", "behind-crashed" })
             Assert.Equal(GateKeys.OwnerInstalled, keys.OwnerState(id));  // Q2: set aside, never reverted
         Assert.Equal(GateKeys.OwnerAbsent, keys.OwnerState("disabled-file"));
         Assert.Equal(GateKeys.OwnerUnknown, keys.OwnerState("in-no-list"));  // uninstalled, or the core's to say
@@ -398,8 +400,10 @@ public sealed class GateKeysTests
         world.Native["native-ok"] = "loaded";
         world.Native["native-broken"] = "failed";
         world.Native["native-off"] = "disabled";
+        world.Native["native-crashed"] = "crash-skipped";
         Assert.Equal(GateKeys.OwnerLoaded, keys.OwnerState("native-ok"));
         Assert.Equal(GateKeys.OwnerInstalled, keys.OwnerState("native-broken"));  // Q2: set aside, never reverted
+        Assert.Equal(GateKeys.OwnerInstalled, keys.OwnerState("native-crashed"));  // the crash guard's: it comes back
         Assert.Equal(GateKeys.OwnerAbsent, keys.OwnerState("native-off"));
     }
 }

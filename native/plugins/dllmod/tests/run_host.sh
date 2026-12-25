@@ -15,7 +15,7 @@ unset DISPLAY
 mkdir -p "$work"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 scenarios=("$@")
-((${#scenarios[@]})) || scenarios=(start fail fault rejected missing-lib already-loaded no-world settings-invalid no-export none)
+((${#scenarios[@]})) || scenarios=(start fail fault rejected missing-lib already-loaded no-world settings-invalid no-export crash-skipped none)
 failed=0
 for s in "${scenarios[@]}"; do
     if ! wine "$bin/dllmod_host_test.exe" "Z:$bin" "Z:$work/run-$s" "$s"; then

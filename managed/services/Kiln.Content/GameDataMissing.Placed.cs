@@ -48,6 +48,10 @@ internal static unsafe partial class GameDataMissing
         /// <summary>Its mod defined it only after the game had read a world (a WorldLoadedEvent handler, a timer): with the mod there it
         /// is not missing at a load, only not here yet. Since 1.0.</summary>
         public bool Late { get; set; }
+        /// <summary>Its placed things are still there when its mod is not: a stand-in is made of it, or it is one of the game's own
+        /// (an altar, a tombstone). False, or not noted: the game drops them. kiln-core's crash guard reads it
+        /// (native/core/src/save_backup.cpp, would_lose): a mod with such things in a world is not skipped. Since 1.0.</summary>
+        public bool CanStandIn { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -277,6 +281,7 @@ internal static unsafe partial class GameDataMissing
         s.Family = info?.Family ?? "";
         s.StoodIn = false;  // the mod's own is in the game
         NoteShape(s, d, defs);
+        s.CanStandIn = s.Family is "Altar" or "Tombstone" || NoStandIn(s) is null;
         s.LastSeen = now;
         return added;
     }

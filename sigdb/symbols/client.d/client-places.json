@@ -1,4 +1,5 @@
 {
+  "format": 1,
   "side": "client",
   "comment": "kiln.places.client (kiln-items, 1.0): the player's graves and the flame altars, from the lists the game's map reads in the client world's G38UiPlayData. Patterns of GreeneyeDS's Embervale Teleport and Town Portals (MIT, Copyright (c) 2026 Greeneye0). Read only, nothing is hooked.",
   "symbols": {

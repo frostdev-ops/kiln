@@ -520,7 +520,8 @@
       "restart": "Requer reinício",
       "not_loaded": "Não carregado",
       "do_not_save": "Não salve",
-      "off_this_start": "Pulado desta vez"
+      "off_this_start": "Pulado desta vez",
+      "skipped": "Pulado"
     },
     "list": {
       "range": "{first}–{last} de {count}",
@@ -595,7 +596,10 @@
       "metadata_reason_changing": "o arquivo estava sendo gravado",
       "metadata_reason_missing": "o arquivo está ausente",
       "metadata_reason_archive": "o arquivo do pacote é inválido",
-      "metadata_reason_unreadable": "não foi possível ler o arquivo"
+      "metadata_reason_unreadable": "não foi possível ler o arquivo",
+      "try_again": "Tentar de novo",
+      "try_again_next_start": "{mod} será iniciado de novo na próxima vez que o jogo iniciar.",
+      "try_again_gone": "{mod} não está mais na lista de mods pulados."
     },
     "safety": {
       "do_not_save": "Não salve o jogo",
@@ -612,6 +616,11 @@
       "failed": "Falhou",
       "not_loaded": "Não carregado",
       "missing": "Faltando"
+    },
+    "crash_skipped": {
+      "reason": "Pulado: o jogo travou enquanto o mod iniciava.",
+      "reason_cut_off": "Pulado: o início dele foi interrompido duas vezes. O jogo travou, foi fechado ou encerrado.",
+      "help": "O Kiln tenta de novo quando os arquivos dele mudam. Ou aperte Tentar de novo."
     },
     "engine": {
       "native": "Mods DLL nativos",

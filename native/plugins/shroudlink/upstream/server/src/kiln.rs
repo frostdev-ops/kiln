@@ -160,6 +160,99 @@ struct KilnItemsApi {
     container_name: Option<unsafe extern "C" fn(u32, *mut u8, u32, *mut u32) -> i32>,
 }
 pub(crate) const KILN_ERR_NOT_FOUND: i32 = 2;
+
+/// kiln.start_guard v1 (native/core/abi/services/kiln_start_guard.h): what is about to start, and the table up to `end`.
+#[repr(C)]
+struct KilnStartMod {
+    size: u32,
+    flags: u32,
+    kind: KilnStr,
+    id: KilnStr,
+    name: KilnStr,
+    files: *const KilnStr,
+    file_count: u32,
+    reserved: u32,
+    fingerprint: KilnStr,
+    needed_by: *const KilnStr,
+    needed_by_count: u32,
+    reserved2: u32,
+}
+#[repr(C)]
+struct KilnStartGuardApi {
+    header: KilnServiceHeader,
+    begin: Option<unsafe extern "C" fn(*const KilnStartMod, *mut u64, *mut u32) -> i32>,
+    end: Option<unsafe extern "C" fn(u64) -> i32>,
+}
+
+/// begin's skip 2 (KILN_START_SKIPPED_CUT_OFF); anything else but 0 is a crash.
+const SKIPPED_CUT_OFF: u32 = 2; // kiln-game-value: not a game value: a number of Kiln's own interface
+
+/// One mod DLL's start, written down for Kiln's crash guard while this lives. `skipped`: why it must not be loaded.
+/// Without the service (an older kiln-core) every DLL simply loads.
+pub(crate) struct StartMark {
+    end: Option<unsafe extern "C" fn(u64) -> i32>,
+    ticket: u64,
+    pub(crate) skipped: Option<&'static str>,
+}
+
+/// The id a mod DLL's start is written down under: its file stem, with the folder's name before it when another of the mod
+/// DLLs (`all`) has the same stem, so that a crash of one is not taken for the other's.
+fn start_id(dll: &Path, all: &[PathBuf]) -> String {
+    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let own = stem(dll);
+    let twin = all.iter().any(|p| p.as_path() != dll && stem(p.as_path()).eq_ignore_ascii_case(&own));
+    match dll.parent().and_then(Path::file_name) {
+        Some(folder) if twin => format!("{}/{own}", folder.to_string_lossy()),
+        _ => own,
+    }
+}
+
+impl StartMark {
+    pub(crate) fn new(dll: &Path, all: &[PathBuf]) -> Self {
+        let mut mark = StartMark { end: None, ticket: 0, skipped: None };
+        let Some(service) = api().and_then(|a| a.service) else { return mark };
+        let table = unsafe { service(KilnStr::lit("kiln.start_guard"), 1) }.cast::<KilnStartGuardApi>();
+        if !unsafe { service_usable(table.cast(), std::mem::size_of::<KilnStartGuardApi>()) } { return mark; }
+        let Some(KilnStartGuardApi { begin: Some(begin), end: Some(end), .. }) = (unsafe { table.as_ref() }) else { return mark };
+        let id = start_id(dll, all);
+        let path = dll.display().to_string();
+        let files = [KilnStr::of(&path)];
+        let what = KilnStartMod {
+            size: std::mem::size_of::<KilnStartMod>() as u32,
+            flags: 0,
+            kind: KilnStr::lit("shroudlink"),
+            id: KilnStr::of(&id),
+            name: KilnStr::of(&id),
+            files: files.as_ptr(),
+            file_count: 1,
+            reserved: 0,
+            fingerprint: KilnStr::lit(""),
+            needed_by: std::ptr::null(),
+            needed_by_count: 0,
+            reserved2: 0,
+        };
+        let mut skip = 0u32;
+        if unsafe { begin(&what, &mut mark.ticket, &mut skip) } != 0 {
+            mark.ticket = 0;
+            skip = 0;
+        }
+        mark.skipped = match skip {
+            0 => None,
+            SKIPPED_CUT_OFF => Some("skipped, its start was cut off twice (the game crashed, was closed or was ended)"),
+            _ => Some("skipped, the game crashed while it was starting"),
+        };
+        mark.end = Some(*end);
+        mark
+    }
+}
+
+impl Drop for StartMark {
+    fn drop(&mut self) {
+        if let Some(end) = self.end.filter(|_| self.ticket != 0) {
+            unsafe { end(self.ticket) };
+        }
+    }
+}
 static ITEMS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static NAMES_SAID: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 

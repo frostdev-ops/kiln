@@ -442,7 +442,8 @@
       "restart": "Wymaga restartu",
       "not_loaded": "Niewczytany",
       "do_not_save": "Nie zapisuj!",
-      "off_this_start": "Wył. tym razem"
+      "off_this_start": "Wył. tym razem",
+      "skipped": "Pominięty"
     },
     "list": {
       "range": "{first}–{last} z {count}",
@@ -517,7 +518,10 @@
       "metadata_reason_changing": "plik był właśnie zapisywany",
       "metadata_reason_missing": "brak pliku",
       "metadata_reason_archive": "archiwum pakietu jest nieprawidłowe",
-      "metadata_reason_unreadable": "nie udało się odczytać pliku"
+      "metadata_reason_unreadable": "nie udało się odczytać pliku",
+      "try_again": "Spróbuj ponownie",
+      "try_again_next_start": "{mod} uruchomi się ponownie przy następnym starcie gry.",
+      "try_again_gone": "{mod} nie jest już na liście pominiętych modów."
     },
     "safety": {
       "do_not_save": "Nie zapisuj!",
@@ -534,6 +538,11 @@
       "failed": "Błąd",
       "not_loaded": "Niewczytany",
       "missing": "Brak"
+    },
+    "crash_skipped": {
+      "reason": "Pominięty: gra uległa awarii podczas uruchamiania tego moda.",
+      "reason_cut_off": "Pominięty: jego start przerwano dwa razy. Gra uległa awarii albo została zamknięta.",
+      "help": "Kiln spróbuje ponownie, gdy zmienią się jego pliki. Możesz też nacisnąć Spróbuj ponownie."
     },
     "engine": {
       "native": "Mody natywne DLL",

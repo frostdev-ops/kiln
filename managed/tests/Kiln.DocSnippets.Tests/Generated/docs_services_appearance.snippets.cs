@@ -33,7 +33,7 @@ namespace DocSnippets.docs_services_appearance_2
     {
         public async Task Run()
         {
-#line 48 "docs/kiln/services/appearance.md"
+#line 52 "docs/kiln/services/appearance.md"
 var hero = CharacterCatalog.FindPreset("Preset 07")!;
 Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(hero.Id));
 #line default
@@ -45,7 +45,7 @@ namespace DocSnippets.docs_services_appearance_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 100 "docs/kiln/services/appearance.md"
+#line 104 "docs/kiln/services/appearance.md"
 [Subscribe]
 void OnLook(CharacterLookChangingEvent e)
 {
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_appearance_4
     {
         public async Task Run()
         {
-#line 126 "docs/kiln/services/appearance.md"
+#line 130 "docs/kiln/services/appearance.md"
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
 CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
@@ -87,7 +87,7 @@ namespace DocSnippets.docs_services_appearance_5
     {
         public async Task Run()
         {
-#line 208 "docs/kiln/services/appearance.md"
+#line 212 "docs/kiln/services/appearance.md"
 var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
 {

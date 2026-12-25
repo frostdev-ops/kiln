@@ -24,16 +24,16 @@
         {
           "symbol": "clientitems/UiCommandLoop",
           "mode": "observe",
-          "at": "native/services/items/client_bases.cpp:54"
+          "at": "native/services/items/client_bases.cpp:55"
         }
       ],
       "api": [
         "Kiln.ClientBases"
       ],
       "evidence": [
-        "native/services/items/client_bases.cpp:54",
+        "native/services/items/client_bases.cpp:55",
         "native/services/items/client_bases_core.h:49",
-        "sigdb/symbols/client.d/client-bases.json:4"
+        "sigdb/symbols/client.d/client-bases.json:5"
       ],
       "confidence": "checked",
       "note": "Reads only, once a mod asks: the client's base list, the chests each base lists and the player's position. The record layout is GreeneyeDS's Find's (fixed values in sigdb). Not tried in a running game yet."
@@ -56,7 +56,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_client_bases.h:1",
-        "native/services/items/client_bases.cpp:139"
+        "native/services/items/client_bases.cpp:140"
       ],
       "confidence": "checked",
       "note": "The bases a game client knows. Registered on both sides; a dedicated server's table answers unavailable."
@@ -81,7 +81,7 @@
       "evidence": [
         "native/services/items/client_places_core.h:72",
         "native/services/items/client_places_core.h:93",
-        "sigdb/symbols/client.d/client-places.json:4"
+        "sigdb/symbols/client.d/client-places.json:5"
       ],
       "confidence": "checked",
       "note": "Reads only, once a mod asks: the graves and flame altars in the client's G38UiPlayData. The layouts are GreeneyeDS's Embervale Teleport's and Town Portals' (fixed values in sigdb). Not tried in a running game yet."
@@ -99,8 +99,8 @@
         "ClientPlaces.TryGetTrackedQuest"
       ],
       "evidence": [
-        "native/services/items/client_places.cpp:79",
-        "sigdb/symbols/client.d/client-places.json:19"
+        "native/services/items/client_places.cpp:80",
+        "sigdb/symbols/client.d/client-places.json:20"
       ],
       "confidence": "checked",
       "note": "Reads only, once a mod asks: the tracked quest's id in the client's G38UiPlayData, found by GreeneyeDS's Worst Map's patterns. Not tried in a running game yet."
@@ -124,7 +124,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_client_places.h:1",
-        "native/services/items/client_places.cpp:102"
+        "native/services/items/client_places.cpp:103"
       ],
       "confidence": "checked",
       "note": "A game client's graves and flame altars. Registered on both sides; a dedicated server's table answers unavailable."
@@ -4288,7 +4288,7 @@
         {
           "symbol": "gameplay/DeliverEvents",
           "mode": "steer",
-          "at": "native/services/players/playerstate.cpp:1523"
+          "at": "native/services/players/playerstate.cpp:1535"
         }
       ],
       "writes": [
@@ -4298,14 +4298,14 @@
             "gameplay/DeliverEvents",
             "players/InputApply"
           ],
-          "at": "native/services/players/playerstate.cpp:1521-1526"
+          "at": "native/services/players/playerstate.cpp:1533-1538"
         }
       ],
       "api": [
         "PlayerStates.HoldClientActions"
       ],
       "evidence": [
-        "native/services/players/playerstate.cpp:1521-1526"
+        "native/services/players/playerstate.cpp:1533-1538"
       ],
       "confidence": "checked"
     },

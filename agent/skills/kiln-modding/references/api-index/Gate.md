@@ -21,6 +21,8 @@
 - `static Lock(GateKey key, long node, bool? force = null) -> GateAction` — Locks a skill node (or one level of it).
 - `const Name = "playerState" -> string` — The registry's name: `playerState`.
 - `static readonly Nodes -> GateField<string>` — The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level).
+- `static readonly OutsideCountdown -> GateField<double>` — Seconds left before the game takes a character who is outside the world's bounds back.
+- `static readonly PendingFallDamage -> GateField<double>` — What a fall that is about to hurt would take, as a fraction of the character's health (1 = all of it).
 - `static Respec(GateKey key) -> GateAction` — Every skill node back, free, as the game's own reset at login.
 - `static RevokeKnowledge(GateKey key, long id) -> GateAction` — Takes a knowledge entry back.
 - `static readonly SkillPoints -> GateField<int>` — Skill points available: the total less what the unlocked nodes cost (negative: over budget, the next join gives back...
@@ -32,6 +34,11 @@
 - `static readonly Mana -> GateField<double>` — The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).
 - `static readonly Oxygen -> GateField<double>` — The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by...
 - `static readonly Stamina -> GateField<double>` — The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by...
+
+## CharacterState.RootMotionScale `1.0.0` — The `rootMotionScale` fields.
+- `static readonly X -> GateField<double>` — How far the character's own animations move it sideways, seen from the character, as a multiple: 1 = as the...
+- `static readonly Y -> GateField<double>` — How far the character's own animations move it up and down, as a multiple: 1 = as the animation was made, 0 = not at...
+- `static readonly Z -> GateField<double>` — How far the character's own animations move it ahead and back, seen from the character, as a multiple: 1 = as the...
 
 ## CharacterState.Rules `1.0.0` — The `rules` fields.
 - `static readonly BuildCost -> GateField<double>` — x what placing takes (1 = the game's; 0 = free).
@@ -57,6 +64,11 @@
 - `static readonly Noclip -> GateField<bool>` — The character moves through terrain, blocks and props (NOCLIP).
 - `static readonly NoGlider -> GateField<bool>` — The glider cannot be opened (NO_GLIDER).
 - `static readonly ShroudFreeze -> GateField<bool>` — The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE).
+
+## CharacterState.Velocity `1.0.0` — The `velocity` fields.
+- `static readonly X -> GateField<double>` — The character's velocity along x (across the ground), in metres a second.
+- `static readonly Y -> GateField<double>` — The character's velocity up (negative: falling), in metres a second.
+- `static readonly Z -> GateField<double>` — The character's velocity along z (across the ground), in metres a second.
 
 ## ClientSkillCache `1.0.0` — A joined client's read-only copy of the local player's skill tree as the game client holds it (kiln.skills.client): a view of server-owned data.
 - `const Name = "clientSkills" -> string` — The registry's name: `clientSkills`.
@@ -160,6 +172,9 @@
 ## Gate `1.0.0` — The Gate: every game value a mod reads or changes, by registry field and key.
 - `static Act(GateAction action) -> GateTicket` — An action at the Gate's next turn: a call into the game's own code (give, take, damage, spawn, teleport, ...).
 - `static Begin() -> GateTransaction` — Several writes in one turn, all or nothing.
+- `static CanHoldInStep<T>(GateField<T> field, GateKey key) -> bool` — Whether a hold of this field can apply inside the game's own step (`GateCadence.Inline`), so the game never reads...
+- `static DeclareInPlace(string reference) -> GateDeclaration` — Says once that the calling mod's own code writes a field inside the game's own step (a hook of its own, a native...
+- `static DeclareInPlace<T>(GateField<T> field) -> GateDeclaration` — `Gate.DeclareInPlace` for one field of every key: the calling mod's own code writes it inside the game's step...
 - `static Frame(WorldKind world = WorldKind.Server) -> GateFrame` — A read lease on one world's live per-frame state (positions, velocities, poses), with no copies.
 - `static Hold<T>(GateField<T> field, GateKey key, GateHoldKind kind, T value, T? max = default(T?), GateRemoval removal = GateRemoval.Default, GateCadence cadence = GateCadence.Default) -> GateHold` — Holds one field of one key: `GateHoldKind.Pin` at `value`, `GateHoldKind.Min` or `GateHoldKind.Max` at it, or...
 - `static HoldRange<T>(GateField<T> field, GateKey key, T min, T max, GateRemoval removal = GateRemoval.Default, GateCadence cadence = GateCadence.Default) -> GateHold` — Holds one number of one key between `min` and `max`, both included: a `GateHoldKind.Range` hold as `Gate.Hold` makes...
@@ -232,6 +247,12 @@ enum: Number, Int, Bool, String, Id, Key, Vec3, Enum, Json
 
 ## GateCadence `1.0.0` — How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*).
 enum: Default, Step, Change, Inline
+
+## GateDeclaration `1.0.0` — What became of `Gate.DeclareInPlace`.
+- `GateDeclaration()`
+- `GateDeclaration(bool Ok, string? Reason)`
+- `Ok { get; init; } -> bool` — The Gate knows the calling mod's code writes the field.
+- `Reason { get; init; } -> string?` — Why not (a stable `gate:` token first); null when `Ok`.
 
 ## `GateField<T>` `1.0.0` — One named value of a registry, typed: `CreatureState.Health` (generated by tools/registrygen for every instance registry), or one a mod makes for a registry it names.
 - `GateField(string registry, string name, GateSpace space = GateSpace.Instance)` — A field of a registry: `new GateField<int>("creatureState", "health")`.
@@ -312,6 +333,7 @@ enum: Default, Revert, Keep
 - `GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, GateValue Before, GateValue After, string Reason)`
 - `After { get; init; } -> GateValue` — The field's value after the turn.
 - `Before { get; init; } -> GateValue` — The field's value before the turn.
+- `InPlace { get; init; } -> bool` — Another mod declared (`Gate.DeclareInPlace`) that its own code writes this field inside the game's step, so the...
 - `Ok { get; } -> bool` — Applied (as asked, or clamped by a hold).
 - `Outcome { get; init; } -> GateOutcome` — What happened to it.
 - `Reason { get; init; } -> string` — Why, starting with a stable `gate:` token; empty when applied as asked.

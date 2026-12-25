@@ -881,6 +881,33 @@ pub async fn launch_health_log(game_id: String) -> Result<Option<HealthLog>, Err
     .await
 }
 
+/// The folder of a target whose crash-skip list is on this PC: None for a remote or rented server.
+fn crash_skip_dir(target: &crate::commands::logs::LogTarget) -> Result<Option<std::path::PathBuf>, Error> {
+    use crate::commands::logs::LogTarget;
+    Ok(match target {
+        LogTarget::Game(id) => Some(crate::state::game(id)?.path),
+        LogTarget::Server(id) => kiln_manage::server::instance::get(id)?.dir,
+    })
+}
+
+/// `launch_crash_skips` (1.0): the mods Kiln's crash guard leaves out of this game's or server's starts, because the
+/// game stopped while their start code was running (`kiln_manage::crash_skips`).
+#[tauri::command]
+pub async fn launch_crash_skips(target: crate::commands::logs::LogTarget) -> Result<Vec<kiln_manage::crash_skips::CrashSkip>, Error> {
+    blocking(move || Ok(crash_skip_dir(&target)?.map(|dir| kiln_manage::crash_skips::list(&dir)).unwrap_or_default())).await
+}
+
+/// `launch_try_again` (1.0): takes one mod off that list, so the next start of the game starts it. False when it is not
+/// on it (any more).
+#[tauri::command]
+pub async fn launch_try_again(target: crate::commands::logs::LogTarget, side: String, kind: String, id: String) -> Result<bool, Error> {
+    blocking(move || match crash_skip_dir(&target)? {
+        Some(dir) => kiln_manage::crash_skips::try_again(&dir, &side, &kind, &id),
+        None => Ok(false),
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

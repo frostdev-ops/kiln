@@ -520,7 +520,8 @@
       "restart": "Neustart nötig",
       "not_loaded": "Nicht geladen",
       "do_not_save": "Nicht speichern!",
-      "off_this_start": "Diesmal aus"
+      "off_this_start": "Diesmal aus",
+      "skipped": "Übersprungen"
     },
     "list": {
       "range": "{first}–{last} von {count}",
@@ -595,7 +596,10 @@
       "metadata_reason_changing": "Datei wurde gerade geschrieben",
       "metadata_reason_missing": "Datei fehlt",
       "metadata_reason_archive": "Paketarchiv ist ungültig",
-      "metadata_reason_unreadable": "Datei konnte nicht gelesen werden"
+      "metadata_reason_unreadable": "Datei konnte nicht gelesen werden",
+      "try_again": "Erneut versuchen",
+      "try_again_next_start": "{mod} startet beim nächsten Spielstart wieder.",
+      "try_again_gone": "{mod} steht nicht mehr auf der Liste der übersprungenen Mods."
     },
     "safety": {
       "do_not_save": "Nicht speichern!",
@@ -612,6 +616,11 @@
       "failed": "Fehlgeschlagen",
       "not_loaded": "Nicht geladen",
       "missing": "Fehlt"
+    },
+    "crash_skipped": {
+      "reason": "Übersprungen: Das Spiel ist abgestürzt, während die Mod startete.",
+      "reason_cut_off": "Übersprungen: Der Start der Mod brach zweimal ab. Das Spiel ist abgestürzt oder wurde beendet.",
+      "help": "Kiln versucht es wieder, wenn sich ihre Dateien ändern. Oder drücke „Erneut versuchen“."
     },
     "engine": {
       "native": "Native DLL-Mods",
