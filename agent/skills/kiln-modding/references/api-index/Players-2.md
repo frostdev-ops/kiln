@@ -1,10 +1,5 @@
 # Players (Kiln.Players): part 2 of 2
 
-## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
-- `Player { get; } -> Player` — The player who left, as they were last seen in game.
-- `Sequence { get; } -> ulong` — kiln.players' running event number.
-- `Step { get; } -> ulong` — The server-world step of the leave.
-
 ## PlayerLevelChangedEvent — A player's level changed: a natural level-up (the game's player_level), a Kiln change (`PlayerLevelChangedEvent.Request` is its id) or anything else the game did.
 - `Entity { get; } -> EntityId` — The player's entity.
 - `NewLevel { get; } -> int` — The level after the change.
@@ -83,10 +78,12 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static OnJumpSelecting(JumpSelectingHandler handler) -> IDisposable` `0.2.35` — Changes a candidate jump type before the caller consumes it.
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
 - `static PreferredRespawnAltar() -> RespawnAltar?` `0.2.61` — The world's preferred spawn altar (since 0.2.0-dev.33.3): the Flame Altar the altar menu's "Set as preferred spawn...
+- `static ResendWorld(EntityId player) -> bool` `1.0.0` — Sends `player` everything near them again.
 - `static RespawnPointOf(EntityId player) -> RespawnPoint?` `0.2.56` — Where `player` respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the character (a Flame Altar...
 - `static Revive(EntityId player, float healthShare, EntityId reviver = default(EntityId)) -> Task<PlayerReviveResult>` `0.2.71` — Revives a downed player: the game's own revive outcome, as when a friend has finished holding revive, with no hold...
 - `const ReviveCapability = "players.revive" -> string` `0.2.71` — The row of `Players.Revive`: Kiln's revive program can run (reported by Kiln.Abilities).
 - `static ReviveTargetOf(EntityId reviver) -> EntityId` `0.2.71` — The downed player `reviver` is holding revive on now (since 0.2.0-dev.33.23): `EntityId.None` when they are reviving...
+- `static SendRangeOf(EntityId player) -> SendRange?` `1.0.0` — How far the game sends `player` things now, and whether it has cut that range.
 - `static SetInvisible(EntityId player, bool invisible) -> void` `0.2.56` — Makes `player` invisible to everyone, or visible again (since 0.2.0-dev.32.37): the game's own invisibility, so...
 - `static SetRespawnAltar(EntityId player, EntityId altar) -> Task<RespawnChoiceResult>` `0.2.61` — Makes `altar` the world's preferred spawn altar on behalf of `player`, as the altar menu's "Set as preferred spawn...
 - `static Source { get; } -> PlayerSource` — Where the data comes from on this build.
@@ -388,6 +385,15 @@ enum: StartLocation, SavePoint, Base, NoRespawn
 - `Position { get; init; } -> WorldPosition` — Where the spawn point stands.
 - `SceneId { get; init; } -> uint` — The respawn point's scene id as the player record holds it (0: none set, the start location).
 - `SpawnPoint { get; init; } -> EntityId` — The spawn point entity (it has the game's `PlayerSpawnPoint`): `Teleport.ToSpawnPoint` lands on its pads as a...
+
+## SendRange `1.0.0` — How far the game sends a player things now (`Players.SendRangeOf`).
+- `SendRange()`
+- `SendRange(float Factor, bool Resending, float NearMetres, float FarMetres)`
+- `Cut { get; } -> bool` — The game has cut the range: their game was not keeping up, and things further off are missing for them.
+- `Factor { get; init; } -> float` — The game's send factor for the player, 0.1 to 1: it scales how far from them things are sent.
+- `FarMetres { get; init; } -> float` — The same for the things the game sends from further off.
+- `NearMetres { get; init; } -> float` — Metres from the player within which near things are sent now; 0 when the game's distance is not known on this build.
+- `Resending { get; init; } -> bool` — A `Players.ResendWorld` runs for the player; `SendRange.Factor` is the one from before it.
 
 ## SkillBuildCheck `0.2.39` — What `Progression.CheckBuild` found: the build can be restored (`SkillBuildCheck.Ok`, with an `SkillBuildCheck.Order`), or the first reason it cannot.
 - `SkillBuildCheck(EntityId Player, SkillBuildProblem Problem, uint Node, int Level, int CurrentLevel, int MaxLevel, int PointsNeeded, int PointsHave, IReadOnlyList<uint> Order, string Reason)`

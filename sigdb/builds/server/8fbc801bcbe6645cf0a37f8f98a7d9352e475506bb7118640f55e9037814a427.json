@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1548,
-    "constants": 1583,
-    "features": 354
+    "symbols": 1573,
+    "constants": 1596,
+    "features": 362
   },
   "features": {
     "abilities.attributes": true,
@@ -295,6 +295,7 @@
     "routines.rest_worker": true,
     "rules.active_altar_placement": true,
     "rules.active_altar_removal": true,
+    "rules.air_jumps": true,
     "rules.base_count": true,
     "rules.consume": true,
     "rules.consume_buff": true,
@@ -315,12 +316,14 @@
     "rules.glide_stick": true,
     "rules.glide_view": true,
     "rules.landing": true,
+    "rules.landing_roll": true,
     "rules.mine_any": true,
     "rules.no_glider": true,
     "rules.noclip": true,
     "rules.shroud": true,
     "rules.storage": true,
     "rules.tool_radius": true,
+    "rules.updrafts": true,
     "rules.zone": true,
     "saves.buffer": true,
     "saves.load": true,
@@ -391,6 +394,7 @@
     "world.queue": true,
     "world.read_other": true,
     "world.relevance_range": true,
+    "world.resend": true,
     "world.rider_fall_guard": true,
     "world.rider_mount_ids": true,
     "world.rider_mount_push": true,
@@ -401,7 +405,11 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
+    "world.teleport_wait": true,
     "world.template_values": true,
+    "world.travel_casts": true,
+    "world.travel_rules": true,
+    "world.travel_rules.glide": true,
     "world.write": true
   },
   "symbols": {
@@ -1085,6 +1093,14 @@
     "routines/UpdateImportantLocations": "0x1fdeb0",
     "routines/VillagerWorker": "0x1fb350",
     "rules/ActorStateTest": "0x3c620",
+    "rules/AirJumpCommit": "0x1c5969",
+    "rules/AirJumpGlideOffer": "0x1c53cd",
+    "rules/AirJumpImpulse": "0x1c56f5",
+    "rules/AirJumpOffer": "0x1c81ef",
+    "rules/AirJumpSkill": "0x1c6bba",
+    "rules/AirJumpStamp": "0x1c56c6",
+    "rules/AirJumpState": "0x1c5304",
+    "rules/AirJumpTime": "0x1c6b3f",
     "rules/AltarCursorMain": "0x9fce0",
     "rules/AltarCursorMainReturn": "0xa0f1d",
     "rules/AltarPlacementCapture": "0xa0346",
@@ -1122,6 +1138,8 @@
     "rules/GliderAllowed": "0xc93e5",
     "rules/InputStickRead": "0xcf279",
     "rules/InventoryPay": "0x19d040",
+    "rules/LandingRoll": "0xcf746",
+    "rules/LandingRollOther": "0xd04a9",
     "rules/LocoNextState": "0x1c8370",
     "rules/LocoStateWrite": "0x1e31ff",
     "rules/QuatRotate": "0x3c900",
@@ -1132,6 +1150,8 @@
     "rules/ShroudDrain": "0xc3a35",
     "rules/StepDelta": "0x6649f0",
     "rules/TerrainDamage": "0x230360",
+    "rules/UpdraftSpent": "0xcd5c0",
+    "rules/UpdraftStart": "0xcd8a6",
     "rules/UpgradeStoragePaid": "0x1aa852",
     "rules/ZoneFlag": "0x9e44e",
     "saves/CapturesDone": "0x721640",
@@ -1368,8 +1388,19 @@
     "world/SliceTaskFn": "0x68edf0",
     "world/SpatialQuery": "0x67e500",
     "world/StepPrograms": "0x64db20",
+    "world/TeleportApply": "0x92880",
+    "world/TeleportApplyHold": "0x92b8c",
+    "world/TeleportApplyNext": "0x93031",
+    "world/TeleportApplyTarget": "0x92b17",
+    "world/TravelAsk": "0xcb6f6",
+    "world/TravelGateRet": "0xcb8bd",
+    "world/TravelPassEnd": "0xcb9b2",
+    "world/TravelStarted": "0xcb972",
+    "world/TravelStateTest": "0xcb7a1",
     "world/WaterDispenserAdd": "0x8e46c0",
-    "world/WaterDispenserToggle": "0x905460"
+    "world/WaterDispenserToggle": "0x905460",
+    "world/send.radius_far": "0xbee794",
+    "world/send.radius_near": "0xbee78c"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -2244,6 +2275,7 @@
     "players/info.stride": "0xa0",
     "players/input_applied.packet_clock": "0x4",
     "players/input_applied.stack_destination": "0x30",
+    "players/jump.impulseY": "0x3c",
     "players/know.block_capacity": "0x10",
     "players/know.block_stride": "0x90",
     "players/know.block_valid": "0x8a",
@@ -2256,6 +2288,12 @@
     "players/know.single": "0xd2",
     "players/know.skill_points": "0x38",
     "players/know.system": "0x8",
+    "players/motion.airJumpFrom": "0xb0",
+    "players/motion.flags": "0xf8",
+    "players/motion.jumpCount": "0x155",
+    "players/motion.jumpTime": "0xb8",
+    "players/motion.jumpType": "0x154",
+    "players/motion.state": "0x59",
     "players/outsideZone.countdown": "0x20",
     "players/outsideZone.flags": "0x34",
     "players/outsideZone.outsideBit": "0x20000",
@@ -2952,7 +2990,13 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/teleport_wait.component": "0x90",
+    "world/teleport_wait.x": "0x30",
+    "world/teleport_wait.z": "0x40",
     "world/track.flags": "0xd",
+    "world/travel.actor": "0xa8",
+    "world/travel.ctx": "0xa50",
+    "world/travel.mask": "0xa60",
     "world/world.may_finalize": "0xe19558"
   },
   "services": {
@@ -6524,6 +6568,32 @@
         "rules.zone": "static"
       }
     },
+    "rules-air": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/AirJumpCommit": "static",
+        "rules/AirJumpGlideOffer": "static",
+        "rules/AirJumpImpulse": "static",
+        "rules/AirJumpOffer": "static",
+        "rules/AirJumpSkill": "static",
+        "rules/AirJumpStamp": "static",
+        "rules/AirJumpState": "static",
+        "rules/AirJumpTime": "static"
+      },
+      "constants": {
+        "players/jump.impulseY": "static",
+        "players/motion.airJumpFrom": "static",
+        "players/motion.jumpCount": "static",
+        "players/motion.jumpTime": "static",
+        "players/motion.jumpType": "static",
+        "players/motion.state": "static"
+      },
+      "features": {
+        "rules.air_jumps": "static"
+      }
+    },
     "rules-base-count": {
       "level": "static",
       "date": "2026-12-15",
@@ -6547,6 +6617,34 @@
       },
       "features": {
         "rules.base_count": "static"
+      }
+    },
+    "rules-roll": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/LandingRoll": "static",
+        "rules/LandingRollOther": "static"
+      },
+      "constants": {},
+      "features": {
+        "rules.landing_roll": "static"
+      }
+    },
+    "rules-updraft": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "rules/UpdraftSpent": "static",
+        "rules/UpdraftStart": "static"
+      },
+      "constants": {
+        "players/motion.flags": "static"
+      },
+      "features": {
+        "rules.updrafts": "static"
       }
     },
     "saves": {
@@ -7541,6 +7639,7 @@
         "@world/DespawnGather.entry": "static",
         "@world/DespawnGather.list": "static",
         "@world/ObserverList.hot": "static",
+        "@world/ObserverList.radius": "static",
         "@world/ObserverList.send": "static",
         "@world/SceneCellColumns": "static",
         "@world/SceneCellUnload.cell": "static",
@@ -7548,7 +7647,9 @@
         "world/DespawnGather": "static",
         "world/DespawnGatherReturn": "static",
         "world/ObserverList": "static",
-        "world/SceneCellUnload": "static"
+        "world/SceneCellUnload": "static",
+        "world/send.radius_far": "static",
+        "world/send.radius_near": "static"
       },
       "constants": {
         "world/cell.index": "static",
@@ -7575,7 +7676,8 @@
       "features": {
         "world.keep_area.cells": "static",
         "world.keep_area.creatures": "static",
-        "world.keep_area.relevance": "static"
+        "world.keep_area.relevance": "static",
+        "world.resend": "static"
       }
     },
     "world-calls": {
@@ -7646,6 +7748,48 @@
       },
       "features": {
         "world.relevance_range": "static"
+      }
+    },
+    "world-teleport-wait": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "world/TeleportApply": "static",
+        "world/TeleportApplyHold": "static",
+        "world/TeleportApplyNext": "static",
+        "world/TeleportApplyTarget": "static"
+      },
+      "constants": {
+        "world/teleport_wait.component": "static",
+        "world/teleport_wait.x": "static",
+        "world/teleport_wait.z": "static"
+      },
+      "features": {
+        "world.teleport_wait": "static"
+      }
+    },
+    "world-travel": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/TravelGateRet.ctx": "static",
+        "world/TravelAsk": "static",
+        "world/TravelGateRet": "static",
+        "world/TravelPassEnd": "static",
+        "world/TravelStarted": "static",
+        "world/TravelStateTest": "static"
+      },
+      "constants": {
+        "world/travel.actor": "static",
+        "world/travel.ctx": "static",
+        "world/travel.mask": "static"
+      },
+      "features": {
+        "world.travel_casts": "static",
+        "world.travel_rules": "static",
+        "world.travel_rules.glide": "static"
       }
     }
   }

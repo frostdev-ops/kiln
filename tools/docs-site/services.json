@@ -1413,7 +1413,7 @@
         },
         {
           "name": "kiln.players",
-          "members": 13
+          "members": 15
         },
         {
           "name": "kiln.progression",
@@ -1474,6 +1474,10 @@
         {
           "name": "queries.voxel_ray",
           "members": 2
+        },
+        {
+          "name": "world.resend",
+          "members": 1
         }
       ],
       "samples": [

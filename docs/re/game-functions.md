@@ -903,6 +903,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.savedWorldInspector` | Saved World Inspector | client | clientMain | internal | taps only | `-` | `ui/SavedWorldInspector` | - |
 | `ui.textInputDialog` | Text Input Dialog | client | clientMain | internal | taps only | `-` | `ui/TextInputDialog` | - |
 | `players.localTravelRefusal` | Local Travel Refusal | client | clientMain | internal | taps only | `-` | `players/LocalTravelRefusal` | - |
+| `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
+| `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
+| `world.teleportLanding` | World: Teleport Landing | both | jobWorker | internal | taps only | `world.teleport_wait` | `world/TeleportApply` | hold |
 
 ## Signatures and taps
 
@@ -10758,4 +10761,49 @@ Whether the player at this machine may fast travel now. Listed for the named cal
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `players.localTravelRefusal#travelCheck` | Local Travel Refusal: Travel Check | `players.travelRefusal` | client | `players/LocalTravelRefusal.TravelCheckCall` | Whether the player may fast travel now. |
+
+### `world.travelChecks`
+
+Scope anchor for the two places in the player system where a travel request is judged. Kiln's own way: PlayerRules.TravelFromShroud and the other travel rules.
+
+- Stable id: `0x00360384`
+- Symbol: `world/TravelGateRet` (both, jobWorker, win64)
+- Stability: internal; capability: `world.travel_rules`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `gate` | `world/TravelGateRet` | observe (mutates memory) | yes | `world.travel_rules` | frameBase:opaquePtr (rbp), programCtx:opaquePtr (rsi) | - |
+| `stateTest` | `world/TravelStateTest` | modify | yes | `world.travel_rules.glide` | mayStart:u8 (al), frameBase:opaquePtr (rbp), programCtx:opaquePtr (rsi) | mayStart:u8 (al) |
+
+### `world.travelCasts`
+
+Scope anchor for the three places in the player system where a travel request is read, started and left. Kiln's own way: Teleport.Cast and TeleportCastEvent.
+
+- Stable id: `0x00360385`
+- Symbol: `world/TravelAsk` (both, jobWorker, win64)
+- Stability: internal; capability: `world.travel_casts`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `ask` | `world/TravelAsk` | observe (mutates memory) | yes | `world.travel_casts` | input:opaquePtr (rdi), control:opaquePtr (r13), programCtx:opaquePtr (rsi) | - |
+| `started` | `world/TravelStarted` | observe | yes | `world.travel_casts` | input:opaquePtr (rdi), programCtx:opaquePtr (rsi) | - |
+| `passEnd` | `world/TravelPassEnd` | observe (mutates memory) | yes | `world.travel_casts` | frameBase:opaquePtr (rbp) | - |
+
+### `world.teleportLanding`
+
+Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.
+
+- Stable id: `0x00360386`
+- Symbol: `world/TeleportApply` (both, jobWorker, win64)
+- Stability: internal; capability: `world.teleport_wait`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
 

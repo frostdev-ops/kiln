@@ -159,6 +159,11 @@ enum: Jump, FlightKey
 - `RakeRadius { get; init; } -> double` `0.2.44` — The multiplier on the radius of the player's flattening (`PlayerRules.RakeRadius`).
 - `SameAs(EffectiveRules o) -> bool` — The same values, ignoring `EffectiveRules.From`.
 - `SkillCost { get; init; } -> double` `0.2.30` — The factor of the game's price that unlocking a skill node costs, 0 to 1 (`PlayerRules.SkillCost`); 1 when no rule...
+- `TravelFromShroud { get; init; } -> bool` `1.0.0` — Fast travel may start in the Shroud (`PlayerRules.TravelFromShroud`).
+- `TravelUnderWater { get; init; } -> bool` `1.0.0` — Fast travel may start under water (`PlayerRules.TravelUnderWater`).
+- `TravelWaitForGround { get; init; } -> bool` `1.0.0` — The game's own fast travels wait until the destination is loaded (`PlayerRules.TravelWaitForGround`).
+- `TravelWhileFalling { get; init; } -> bool` `1.0.0` — Fast travel may start while falling (`PlayerRules.TravelWhileFalling`).
+- `TravelWhileGliding { get; init; } -> bool` `1.0.0` — Fast travel may start while gliding (`PlayerRules.TravelWhileGliding`).
 - `UnlimitedGliding { get; init; } -> bool` — The glider never forces the player down for a gameplay reason (`PlayerRules.UnlimitedGliding`).
 - `UpdraftsPerFlight { get; init; } -> int?` `1.0.0` — The updrafts per flight in force (`PlayerRules.UpdraftsPerFlight`); null is the game's one.
 - `Water { get; init; } -> WaterRule?` — The water refill in force (`PlayerRules.Water`); null when no rule set asks for one.
@@ -276,6 +281,11 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `ToJson() -> string` — These rules as indented JSON with camelCase members; members that are not set are left out.
 - `const ToolRadiusLimit = 4 -> double` `0.2.44` — The largest tool radius factor any rule may give (`PlayerRules.DigRadius`, `PlayerRules.RakeRadius`...
 - `const ToolRadiusMinimum = 0.25 -> double` `0.2.44` — The smallest tool radius factor any rule may give: a quarter of the game's radius.
+- `TravelFromShroud { get; init; } -> bool?` `1.0.0` — The game's fast travel (the map's, an altar's) may start in the Shroud.
+- `TravelUnderWater { get; init; } -> bool?` `1.0.0` — The game's fast travel may start under water; as `PlayerRules.TravelFromShroud` (`allowTravelUnderWater`).
+- `TravelWaitForGround { get; init; } -> bool?` `1.0.0` — The game's own fast travels (the map's, an altar's) move this player only once the destination is loaded on the...
+- `TravelWhileFalling { get; init; } -> bool?` `1.0.0` — The game's fast travel may start while the player is falling; as `PlayerRules.TravelFromShroud`...
+- `TravelWhileGliding { get; init; } -> bool?` `1.0.0` — The game's fast travel may start while the glider is open; as `PlayerRules.TravelFromShroud`...
 - `UnlimitedGliding { get; init; } -> bool?` — The glider never forces the player down for a gameplay reason: gliding costs no stamina and does not end when...
 - `UpdraftsPerFlight { get; init; } -> int?` `1.0.0` — How many updrafts the glider gives in one flight, from leaving the ground to standing on it again: 1 is the game's...
 - `Water { get; init; } -> WaterRule?` — The player's water containers get water back (Kiln.Items' refill policies).
@@ -422,6 +432,10 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `AllowMineAnyMaterial { get; set; } -> bool` `0.2.44` — A player's tools may break any material (`PlayerRules.MineAnyMaterial`).
 - `AllowNoClip { get; set; } -> bool` `0.2.2` — A player may move through terrain, blocks and props (`PlayerRules.NoClip`, also `/noclip`).
 - `AllowNoFallDamage { get; set; } -> bool` — Falls may do no damage for a player (`PlayerRules.NoFallDamage`).
+- `AllowTravelFromShroud { get; set; } -> bool` `1.0.0` — Players may fast travel out of the Shroud where a rule asks (`PlayerRules.TravelFromShroud`).
+- `AllowTravelUnderWater { get; set; } -> bool` `1.0.0` — Players may fast travel under water where a rule asks (`PlayerRules.TravelUnderWater`).
+- `AllowTravelWhileFalling { get; set; } -> bool` `1.0.0` — Players may fast travel while falling where a rule asks (`PlayerRules.TravelWhileFalling`).
+- `AllowTravelWhileGliding { get; set; } -> bool` `1.0.0` — Players may fast travel while gliding where a rule asks (`PlayerRules.TravelWhileGliding`).
 - `AllowUnlimitedGliding { get; set; } -> bool` — Gliding may cost no stamina for a player (`PlayerRules.UnlimitedGliding`).
 - `AllowWater { get; set; } -> bool` — Water containers may get water back (`PlayerRules.Water`).
 - `MaxDigDamage { get; set; } -> double` — The highest dig damage multiplier any rule may give, 1 to 1000000 (1000 breaks anything breakable in one hit).

@@ -244,7 +244,7 @@
     "native/services/rules/rules.cpp:2423": "g_hooks |= KILN_RULES_HOOK_GLIDE",
     "native/services/rules/rules.cpp:2485-2497": {"text": "// The creative hooks", "offset": 2},
     "native/services/rules/rules.cpp:2509": "pay && sym(\"rules/UpgradeStoragePaid",
-    "native/services/rules/rules_sigdb_test.py:892-958": "def check_landing(side",
+    "native/services/rules/rules_sigdb_test.py:893-959": "def check_landing(side",
     "native/services/rules/steer.cpp:106-128": "void steer_body(SteerTap",
     "native/services/rules/steer.cpp:123": "ev.pitchStep = step;",
     "native/services/rules/steer.cpp:148-174": "uint64_t faults() { return",
