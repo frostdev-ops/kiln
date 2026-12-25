@@ -11958,12 +11958,10 @@
             "glide_lift": 40,
             "glide_max_speed": 36,
             "glide_min_speed": 112,
-            "glide_options": 132,
             "glide_pull_up": 124,
             "glide_sink": 28,
             "glide_steer_limit": 52,
             "glide_thrust": 32,
-            "glide_turn": 128,
             "overgrowth_radius": 84,
             "player_compass_distance": 56,
             "player_nameplate_distance": 60,
@@ -11974,7 +11972,7 @@
             "size": 0,
             "updrafts": 108
           },
-          "size": 136
+          "size": 128
         },
         "KilnRulesStatus": {
           "align": 8,
@@ -12003,7 +12001,7 @@
           "size": 288
         }
       },
-      "sha256": "5bf4be95fd7e1b73bbf36144095e7736232148c98bee7a6e2cd653afb9f2ee5b"
+      "sha256": "0cc43843354287a4227288bf97f295f71b83811270e18545a7aa43614e5745c2"
     },
     "native/core/abi/services/kiln_saves.h": {
       "function_macros": [],
@@ -17449,11 +17447,11 @@
             "callback": 48,
             "entity": 4,
             "flags": 40,
-            "reserved": 44,
             "size": 0,
             "spawn_point": 36,
             "target": 8,
             "user": 56,
+            "wait_ms": 44,
             "yaw_deg": 32
           },
           "size": 64
@@ -17691,7 +17689,7 @@
           "size": 72
         }
       },
-      "sha256": "a92d4e9e972383221c8fe6ca96107b21944971c71d8a903f517f34d82e66da2c"
+      "sha256": "f4ccd1410f39b815d28864b71a34e236ba16b26406de2a6fe01bf260187a3c36"
     },
     "native/core/abi/services/kiln_world_area.h": {
       "function_macros": [],
@@ -17706,9 +17704,11 @@
             "parts": 8,
             "release": 32,
             "renew": 24,
+            "resend": 56,
+            "send_range": 64,
             "status": 48
           },
-          "size": 56
+          "size": 72
         },
         "KilnWorldAreaInfo": {
           "align": 8,
@@ -17762,9 +17762,21 @@
             "size": 0
           },
           "size": 64
+        },
+        "KilnWorldSendRange": {
+          "align": 4,
+          "fields": {
+            "factor": 8,
+            "far_metres": 16,
+            "flags": 4,
+            "near_metres": 12,
+            "reserved": 20,
+            "size": 0
+          },
+          "size": 24
         }
       },
-      "sha256": "19afd8a0a494934653c82b5deb04ac208e46475c256a699858cacf00c5b14594"
+      "sha256": "ced1dee145894817871b63828a55fd736779d7b2fbb45f011036859550e5b362"
     },
     "native/core/abi/services/kiln_world_budget.h": {
       "function_macros": [],
@@ -17874,6 +17886,70 @@
         }
       },
       "sha256": "299611420b60efd4d9cc0f0659a65d12d596edf59b0d2688b22b2911d58c05a4"
+    },
+    "native/core/abi/services/kiln_world_travel.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnTravelCast": {
+          "align": 8,
+          "fields": {
+            "end": 24,
+            "flags": 20,
+            "from": 56,
+            "id": 8,
+            "player": 16,
+            "refusal": 28,
+            "size": 0,
+            "state": 4,
+            "target": 32
+          },
+          "size": 80
+        },
+        "KilnTravelCastRequest": {
+          "align": 8,
+          "fields": {
+            "flags": 4,
+            "player": 8,
+            "reserved": 44,
+            "size": 0,
+            "target": 16,
+            "wait_ms": 40,
+            "yaw_deg": 12
+          },
+          "size": 48
+        },
+        "KilnWorldTravelApi": {
+          "align": 8,
+          "fields": {
+            "cast": 40,
+            "cast_cancel": 72,
+            "cast_of": 56,
+            "cast_read": 48,
+            "cast_set_target": 64,
+            "cast_watch": 80,
+            "check": 32,
+            "header": 0,
+            "parts": 8,
+            "set": 16,
+            "set_local": 24
+          },
+          "size": 88
+        },
+        "KilnWorldTravelCheck": {
+          "align": 4,
+          "fields": {
+            "game_refused": 12,
+            "grants": 16,
+            "known": 4,
+            "mounted": 20,
+            "refused": 8,
+            "size": 0
+          },
+          "size": 24
+        }
+      },
+      "sha256": "a81687585ddb1e848b8cade090785d933a5d5b6e4f84b9686e28fd94f0f579bc"
     },
     "native/core/abi/services/kiln_worldtables.h": {
       "function_macros": [],
@@ -18249,7 +18325,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "3c87bd816f8862d98d2803d0bd492ecd27e30651af1c1bd087675e4b2471c5db",
+    "src/layout.rs": "6d1197ea5ea78404db2f32f382cf93d292100ca2e548c4ceb79fc1edf9a82cfe",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18349,7 +18425,7 @@
     "src/services/kiln_render.rs": "c6c498daa9d99f9f2aaab709c34a87f06a9a3df709879ba076aa361e64ff2e12",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",
-    "src/services/kiln_rules.rs": "00bbaccc04694eab3c26e1e9f90c117b1b39080c3b4947411a8ce85ff611ba6b",
+    "src/services/kiln_rules.rs": "9977fc836ccc791f022bcc4a1d115f233b239a1785451e1abba85f140be15506",
     "src/services/kiln_saves.rs": "2c0c1cc27b8cce1280c41b30913a9450605decbcfe5d02e7e14a2ade07d08f03",
     "src/services/kiln_screen.rs": "f6290027fb9a59cd16b219685ba2496110c2a5e6f65e1d7257e64144cd54e69b",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",
@@ -18398,12 +18474,13 @@
     "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_visuals.rs": "505809b1b85194617742c6956d8aa7ca58218e75c946591a9e903a25eb7b1c5d",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
-    "src/services/kiln_world.rs": "69cc35c31212b9919b823c0a7322c5966601540b89f49099a94bfdbb07ed99d3",
-    "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
+    "src/services/kiln_world.rs": "5600a7b14832e2857960616b63f2b471fd401a99a2678d69871233d73aa23b97",
+    "src/services/kiln_world_area.rs": "0dd9b45500e5608a056f87bcd84c1457ac35020a79a8ebf0cdf5e605b2ac8573",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
+    "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "c2a11b7b04be5e675c5a0074e4540cd145804a853991a4d0ccc816a65cba8c35"
+    "src/services/mod.rs": "eab4e709fef963d06b6441b394e42517778fa9ff88e738da1ef1844418ec1278"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

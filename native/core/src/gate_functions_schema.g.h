@@ -5338,6 +5338,21 @@ inline constexpr CallDesc kCalls_Players_LocalTravelRefusal[] = {
     {"travelCheck", "Local Travel Refusal: Travel Check", "players/LocalTravelRefusal.TravelCheckCall", "", 0x00360307u, KILN_GF_SIDE_CLIENT},
 };
 
+inline constexpr TapDesc kTaps_World_TravelChecks[] = {
+    {"gate", "world/TravelGateRet", "world.travel_rules", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP | KILN_GF_REG_RSI, 0ull},
+    {"stateTest", "world/TravelStateTest", "world.travel_rules.glide", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RAX | KILN_GF_REG_RBP | KILN_GF_REG_RSI, KILN_GF_REG_RAX},
+};
+
+inline constexpr TapDesc kTaps_World_TravelCasts[] = {
+    {"ask", "world/TravelAsk", "world.travel_casts", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RDI | KILN_GF_REG_R13 | KILN_GF_REG_RSI, 0ull},
+    {"started", "world/TravelStarted", "world.travel_casts", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RDI | KILN_GF_REG_RSI, 0ull},
+    {"passEnd", "world/TravelPassEnd", "world.travel_casts", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP, 0ull},
+};
+
+inline constexpr TapDesc kTaps_World_TeleportLanding[] = {
+    {"hold", "world/TeleportApplyHold", "world.teleport_wait", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RSI | KILN_GF_REG_RBP | KILN_GF_REG_RSP, KILN_GF_REG_RIP},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -6228,6 +6243,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.savedWorldInspector", "Saved World Inspector", "ui/SavedWorldInspector", "", 0x0036043eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_SavedWorldInspector, 1u},
     {"ui.textInputDialog", "Text Input Dialog", "ui/TextInputDialog", "", 0x0036043fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_TextInputDialog, 6u},
     {"players.localTravelRefusal", "Local Travel Refusal", "players/LocalTravelRefusal", "", 0x00360440u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Players_LocalTravelRefusal, 1u},
+    {"world.travelChecks", "World: Travel Checks", "world/TravelGateRet", "world.travel_rules", 0x00360384u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TravelChecks, 2u},
+    {"world.travelCasts", "World: Travel Casts", "world/TravelAsk", "world.travel_casts", 0x00360385u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TravelCasts, 3u},
+    {"world.teleportLanding", "World: Teleport Landing", "world/TeleportApply", "world.teleport_wait", 0x00360386u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_TeleportLanding, 1u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7089,6 +7107,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Vfx_EffectTick, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

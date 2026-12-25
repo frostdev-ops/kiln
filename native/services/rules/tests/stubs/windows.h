@@ -17,6 +17,7 @@ inline void* GetProcAddress(HMODULE module, const char* name) {
 }
 // kiln.items' pide.cpp (built here by pide_test) seeds its per-thread roll from these
 inline uint32_t GetCurrentThreadId() { return 1; }
-inline uint64_t GetTickCount64() { return 0; }
+inline uint64_t fake_tick_count = 0;  // a test that needs time to pass sets it
+inline uint64_t GetTickCount64() { return fake_tick_count; }
 inline thread_local uintptr_t test_return_address = 0;
 #define _ReturnAddress() reinterpret_cast<void*>(test_return_address)

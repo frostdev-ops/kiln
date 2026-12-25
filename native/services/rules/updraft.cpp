@@ -65,7 +65,9 @@ constexpr uint32_t kLookEvery = 60;  // ticks between two looks for it
 std::atomic<uint32_t> g_sequence{0};
 uint32_t g_looked = 0;  // tick thread
 
-// The flights of a few characters. A job worker never waits for the lock: it leaves the game's own behaviour
+// The flights of a few characters. The lock is held for a few reads, so a job worker tries again for a moment: the
+// server's step and the player's game would part over a press only one of them allowed. It never waits longer than that;
+// then the game's own behaviour stands
 struct Slot {
     uint32_t entity = 0;
     uint64_t used = 0;
@@ -75,6 +77,12 @@ constexpr size_t kSlots = 64;
 Slot g_slots[kSlots];
 uint64_t g_clock = 0;
 std::atomic_flag g_lock = ATOMIC_FLAG_INIT;
+constexpr int kLockTries = 4096;  // kiln-game-value: not a game value: some microseconds
+bool take_lock() {
+    for (int i = 0; i < kLockTries; ++i)
+        if (!g_lock.test_and_set(std::memory_order_acquire)) return true;
+    return false;
+}
 
 Slot& slot_of(uint32_t entity) {  // under g_lock
     Slot* oldest = &g_slots[0];
@@ -123,7 +131,7 @@ void spent_body(KilnRegisters& r) {
     int64_t now = 0;
     if (!entity || !gf::gameplay::programTime::call(g_owner, ctx, &now).ok()) return;
     const uint8_t flags = motion[O.flags];
-    if (g_lock.test_and_set(std::memory_order_acquire)) return;
+    if (!take_lock()) return;
     kiln_updraft::Decision d =
         kiln_updraft::decide(slot_of(entity).flight, (flags & kiln_updraft::kSpentBit) != 0, now, rules.updrafts);
     g_lock.clear(std::memory_order_release);
@@ -152,7 +160,7 @@ void start_body(KilnRegisters& r) {
         *trigger = kiln_updraft::kTriggerExternal;
         S.repeats.fetch_add(1, std::memory_order_relaxed);
     }
-    if (!g_lock.test_and_set(std::memory_order_acquire)) {
+    if (take_lock()) {
         kiln_updraft::record(slot_of(p.entity).flight, p.now);
         g_lock.clear(std::memory_order_release);
     }

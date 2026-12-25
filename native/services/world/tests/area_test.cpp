@@ -338,6 +338,67 @@ void captured_layout() {
 
 }  // namespace
 
+// A player's send factor held at 0 for 300 ms and given back (Resends, send_factor_at).
+void resends() {
+    const kw_area::Layout L = fake_layout();
+    CHECK(kw_area::send_layout_ok(L));
+    uint8_t states[2 * 32] = {};
+    states[0] = 1, states[4] = 3;
+    CHECK(kw_area::send_factor_at(states, 2, 3, L) == states + 24);
+    CHECK(kw_area::send_factor_at(states, 2, 4, L) == nullptr);
+    CHECK(kw_area::send_factor_at(states, 65, 3, L) == nullptr);
+    CHECK(kw_area::send_factor_at(nullptr, 2, 3, L) == nullptr);
+
+    kw_area::Resends r;
+    CHECK(!r.any());
+    CHECK(std::isnan(r.step(3, 0.8f, 1000)));  // none runs: nothing is written
+    CHECK(!r.start(3, 7, 0.0f, 1000) && !r.start(3, 7, NAN, 1000) && !r.start(64, 7, 1.0f, 1000) && !r.any());
+    CHECK(r.start(3, 7, 0.8f, 1000) && r.any());
+    CHECK(r.start(3, 8, 0.0f, 1001));  // one runs already: a second adds nothing
+    CHECK(r.saved(3) == 0.8f && std::isnan(r.saved(4)));
+    CHECK(r.step(3, 0.8f, 1000) == 0.0f);
+    CHECK(r.step(3, 0.1f, 1299) == 0.0f);
+    CHECK(r.step(3, 0.1f, 1300) == 0.8f);  // what the game made of the 0: the old factor goes back
+    CHECK(!r.any() && std::isnan(r.step(3, 0.8f, 1301)));
+    // another factor was set meanwhile: it stays
+    CHECK(r.start(3, 7, 0.8f, 2000));
+    CHECK(r.step(3, 0.8f, 2000) == 0.0f);
+    CHECK(std::isnan(r.step(3, 0.5f, 2300)) && !r.any());
+    // the server stood still between the call and the next step: the 300 ms run from the first 0, else nothing is resent
+    CHECK(r.start(3, 7, 0.8f, 2400));
+    CHECK(r.step(3, 0.6f, 2900) == 0.0f);
+    CHECK(r.saved(3) == 0.6f);  // the game cut it before the first 0: that is what goes back
+    CHECK(r.step(3, 0.1f, 3199) == 0.0f);
+    CHECK(r.step(3, 0.1f, 3200) == 0.6f && !r.any());
+    // its owner goes before anything was written: nothing is
+    CHECK(r.start(3, 7, 0.1f, 2000));
+    r.retire(7);
+    CHECK(std::isnan(r.step(3, 0.1f, 2016)) && !r.any());
+    // the hook goes off after a fault: who is held at 0 gets the old factor back at once, nobody else is written to
+    CHECK(r.start(3, 7, 0.8f, 2100) && r.start(4, 7, 0.9f, 2100) && r.start(5, 7, 0.7f, 2100));
+    CHECK(r.step(3, 0.8f, 2100) == 0.0f && r.step(4, 0.9f, 2100) == 0.0f);
+    CHECK(r.give_up(3, 0.1f) == 0.8f && std::isnan(r.give_up(3, 0.1f)));
+    CHECK(std::isnan(r.give_up(4, 0.5f)));  // the game set another meanwhile
+    CHECK(std::isnan(r.give_up(5, 0.7f)));  // no 0 was written yet
+    CHECK(std::isnan(r.give_up(6, 0.1f)) && std::isnan(r.give_up(64, 0.1f)) && !r.any());
+    // the owner retires: back at the next step, before the time is up; another owner's goes on
+    CHECK(r.start(3, 7, 1.0f, 3000) && r.start(4, 9, 1.0f, 3000));
+    CHECK(r.step(3, 1.0f, 3000) == 0.0f);
+    r.retire(7);
+    CHECK(r.step(3, 0.1f, 3016) == 1.0f);
+    CHECK(r.step(4, 1.0f, 3016) == 0.0f && r.any());
+    // the player leaves: nothing is written
+    CHECK(std::isnan(r.step(4, NAN, 3032)) && !r.any());
+    CHECK(r.start(5, 7, 1.0f, 4000));
+    r.clear();
+    CHECK(!r.any() && std::isnan(r.step(5, 1.0f, 4000)));
+    // the game's send distances as read: nothing, and what is no distance, is "not known"
+    const float good = 100.0f, zero = 0.0f, odd = NAN, huge = 1e9f;
+    CHECK(kw_area::send_metres(&good) == 100.0f);
+    CHECK(kw_area::send_metres(nullptr) == 0 && kw_area::send_metres(&zero) == 0);
+    CHECK(kw_area::send_metres(&odd) == 0 && kw_area::send_metres(&huge) == 0);
+}
+
 int main() {
     requests();
     budgets();
@@ -347,6 +408,7 @@ int main() {
     relevance();
     creatures();
     captured_layout();
+    resends();
     if (g_fail) {
         std::fprintf(stderr, "area_test: %d failed\n", g_fail);
         return 1;

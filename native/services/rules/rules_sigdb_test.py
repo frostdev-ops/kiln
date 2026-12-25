@@ -430,7 +430,7 @@ def check_glide_input(side, image, doc, symbols, baseline):
 
 
 def check_air_jumps(side, image, doc, symbols, constants, baseline):
-    # AirJumps and AirJumpSpeed (air.cpp; rules-air.json): four mid hooks on the game's double jump. The offsets are
+    # AirJumps and AirJumpSpeed (air.cpp; rules-air.json): five mid hooks on the game's double jump and glider press. The offsets are
     # DynamicLocomotion's on both builds; a changed pattern or an anchor that moved turns only rules.air_jumps off.
     feature = "rules.air_jumps"
     check(baseline.get(feature) is True, side + " " + feature + " resolves")
@@ -443,7 +443,8 @@ def check_air_jumps(side, image, doc, symbols, constants, baseline):
 
     decoder = Cs(CS_ARCH_X86, CS_MODE_64)
     wanted = {"rules/AirJumpOffer": ("mov", "qword ptr [rsp + 0x20], rax"), "rules/AirJumpGlideOffer": ("cmp", "byte ptr [rdi + 0x155], 0"),
-              "rules/AirJumpSkill": ("test", "al, al"), "rules/AirJumpCommit": ("inc", "byte ptr [rdi + 0x155]")}
+              "rules/AirJumpSkill": ("test", "al, al"), "rules/AirJumpCommit": ("inc", "byte ptr [rdi + 0x155]"),
+              "rules/AirJumpGlidePress": ("test", "al, al")}
     for name, (mnemonic, operands) in wanted.items():
         site = symbols[name]["rva"]
         _, start, _ = strategy(image, doc, symbols, name)
@@ -455,6 +456,15 @@ def check_air_jumps(side, image, doc, symbols, constants, baseline):
     target = call + 5 + int.from_bytes(image.img[call + 1:call + 5], "little", signed=True)
     check(image.img[call] == 0xE8 and target == symbols["players/JumpStep"]["rva"],
           side + " the offer site is right before the call to players/JumpStep")
+    # The glider press: after the glider's button and its ability test, before the step reads whether the glider may open.
+    # The step's updraft branch, in the same function, names the frame slot the hook reads the motion from.
+    press, button = symbols["rules/AirJumpGlidePress"]["rva"], symbols["world/PlayerSystem.GlidePressedCall"]["rva"]
+    system, slot = symbols["world/PlayerSystem"]["rva"], constants["rules/action.motion"]
+    ability = press + int.from_bytes(image.img[press - 4:press], "little", signed=True)
+    check(button < press < button + 128 and image.img[button - 5:button] == bytes.fromhex("b225498bcd") and
+          ability == symbols["abilities/AbilityTest"]["rva"], side + " the press site follows the glider button's test (in r13) and its ability test")
+    check(slot["ok"] and slot["value"] == 0x228 and 0 < symbols["rules/AirJumpActionMotion"]["rva"] - system < 17466 and
+          0 < press - system < 17466, side + " the motion's frame slot is the same step's")
 
     def only_off(edits, why):
         _, _, features = Resolver(changed(image, edits), doc).run()
@@ -462,7 +472,8 @@ def check_air_jumps(side, image, doc, symbols, constants, baseline):
               side + " " + why + " turns only " + feature + " off")
 
     for name in ("rules/AirJumpOffer", "rules/AirJumpGlideOffer", "rules/AirJumpSkill", "rules/AirJumpCommit",
-                 "rules/AirJumpImpulse", "rules/AirJumpTime", "rules/AirJumpStamp", "rules/AirJumpState"):
+                 "rules/AirJumpImpulse", "rules/AirJumpTime", "rules/AirJumpStamp", "rules/AirJumpState",
+                 "rules/AirJumpGlidePress", "rules/AirJumpActionMotion"):
         only_off(missing(image, doc, symbols, name), "a missing " + name)
 
 

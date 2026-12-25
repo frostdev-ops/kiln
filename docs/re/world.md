@@ -1634,3 +1634,93 @@ depending on where the creature stands in its cell): **no, not on its own**.
   (and if so adding a narrow airborne-only readiness override for Kiln-controlled flying bodies high above terrain) plus
   an opt-in open-air cruise flag in `flight.cpp` that suspends the 30 s `kReadyPatience` drop when ceiling is infinite
   and no landing is active.
+
+## When travel is allowed (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Air Time, Deshrouded and Embervale Teleport
+(Greeneye0, MIT) showed the places.
+
+The game asks one function whether a travel may start: `players.travelRefusal(maskOut, fogType, stateBits)` (client
+`0xeb1360`, server `0x948e50`). The answer byte says why not: 1 in the Shroud (`EnvironmentSensor.fogType` 2 or 3, or fog
+level >= 2), 2 falling (`keen::actor::StateFlag.Falling`), 4 under water (`UnderWater`). `InSaveZone` lets a travel pass
+anyway. The server has one call site (the player system), the client six (the player system and the map's five places),
+so a map and its server must be told the same.
+
+The player system (`world.PlayerSystem`) judges a travel request (the input's action count at +0x17c differs from the
+control's at +0x54) like this: it refuses a dead character; while another action overrides the state it asks
+`actorStateTest(actor, Sleeping)` and refuses everyone else (a glide and a long fall are such states); then it calls the
+check and compares the answer with 0. Kiln has two places there:
+
+- `world/TravelGateRet`, the instruction after the check's call (`cmp byte [rbp + world/travel.mask], 0`): the player's
+  grants are taken out of the answer byte, in that frame only.
+- `world/TravelStateTest`, `test al, al` after the state test: al is set for a falling or gliding character whose grants
+  allow it. The Actor is at `[rbp + world/travel.actor]`.
+
+Both read the ProgramContext in `rsi`. The server world is told from a client's by the job storage's kind (0 = server);
+there the grants are the entity's, none for a rider, and in a client's world the local player's. The map's calls are
+covered by an after-hook on the check itself, which applies only the local player's grants; the player system's place
+restores what that hook took out before it applies the player's own, so a hosting game's grants never reach a guest.
+
+## The travel action (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport and Town Portals
+(Greeneye0, MIT) showed that a travel starts when a request is written into the player system's input.
+
+One player's pass of the player system (`world.PlayerSystem`, `ProgramContext` in `rsi`): the input component in `rdi`,
+the control in `r13`. A travel request is the input's action count (+0x17c) differing from the control's consumed one
+(+0x54), with the target entity at +0x174 and the teleporter type at +0x178 (`keen::ecs::TeleporterType`, `Normal`).
+`Teleport.Cast` writes all three at `world/TravelAsk` (the compare), with the player's own entity as the target, and
+puts the input and the consumed count back at `world/TravelPassEnd`, where every way through a player's pass meets. So a
+request is never there between two steps: not when the game refuses it, when the player leaves or dies, or when two
+mods ask at once. A request the player made in the same step is left alone.
+
+- `world/TravelStarted` (`movzx ecx, byte [rdi + 0x178]`, after the action was started) tells that the game took it. A
+  start with no request of Kiln's is the game's own travel.
+- At `world/TravelGateRet` the answer byte of a mod's cast is cleared, or read as the reason when the cast keeps the
+  game's rules.
+- The action adds `keen::ecs::Teleport` when it is done. Kiln looks on the tick after the step, before the game's
+  `teleport` program moves anybody: it writes the target (position, target entity 0, and for its own casts the ground
+  search) or sets `applied`, which makes the game drop the component. `TeleportCount` changing means the player arrived.
+- The game gives no word when it breaks an action off, so a cast with no component 7 s after it started is over.
+
+## Landing where the ground is loaded (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport, Town Portals and Hollow
+Halls Progression (Greeneye0, MIT) showed that a pending teleport can be left for a later step.
+
+The game's apply step for `keen::ecs::Teleport` (`world/TeleportApply`: client `0x282120`, server `0x92880`) takes one
+pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
+the target (with the target entity, if any) and, for a player's entity (ids 1 to 1023), makes the destination that
+player's second streaming point, so the server starts to load it. Then it looks at the ground-search flag. While its own
+ground search has no answer it goes straight on to the next traveller and comes back the next step.
+
+Kiln holds a traveller in the same way, at the test of the ground-search flag (`world/TeleportApplyHold`), after the
+streaming point is set:
+
+- The component is at `[rbp + world/teleport_wait.component]`, the target at `[rsp + world/teleport_wait.x]` and the two
+  values after it (32.32 fixed point; the z slot is `world/teleport_wait.z`), the ProgramContext in `rsi`.
+- A held traveller's next instruction is the step's own "next traveller" code (`world/TeleportApplyNext`).
+- When a wait ran out and the caller chose to stay, `applied` is set first, so the game drops the teleport next step
+  without moving anybody.
+
+`kiln.queries` says whether the destination is loaded (two steps in a row before it is let through). Only the server's
+world is held. Nothing is hooked until a travel asks to wait.
+
+The game uses the same component for more than travels: the respawn after a death, bringing a player back when their
+time outside the world is over, and getting one out of rock. A travel rule therefore holds only a teleport that comes
+within 7 s of that player's `world/TravelStarted`, that `kiln.world` did not push, and not once the player has died. A
+traveller who dies while waiting (or, for a travel, gets on a creature) stays: Kiln sets `applied` between two steps, so
+the seat of a rider does not take it for a move (`rider_departures.h` looks for the flag to change during the step).
+
+## Sending a player everything near again (since 1.0)
+Client 27410447 and server 27410843 [static, not yet seen in the game]. Town Portals (GreeneyeDS / Greeneye0, MIT)
+found it: a player's game keeps the server's messages in a short store, and a long stall loses some of them after the
+server counted them as delivered, so what they created never arrives.
+
+The server keeps a send factor per player (`world/storage.send_states`, one state each: in use at +0, the player at
+`world/send_state.player`, the factor at `world/send_state.factor`), from 0.1 to 1, which scales the distances things
+are sent within. The game lowers it for a player whose game reports it is not keeping up, and raises it again later.
+The observer list (`world/ObserverList`) reads it once a step, and multiplies it into two distances it loads before its
+loop over the players: `world/send.radius_near` and `world/send.radius_far` (constants of the image, 100 and 200 m).
+`Players.SendRangeOf` reads them from there; a build that loses them reports 0 metres.
+
+Kiln writes 0 there before the observer list runs, every step for 300 ms (the game raises a 0 back to 0.1 each step),
+then puts the factor it found back, unless something above 0.15 is there by then. With nothing sent from further than
+0 m, everything that is not always sent is taken away from that player and sent anew afterwards.

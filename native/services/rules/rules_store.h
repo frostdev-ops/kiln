@@ -178,10 +178,20 @@ inline bool same_field_value(uint32_t field, double a, double b) {
     return static_cast<float>(a) == static_cast<float>(b);
 }
 
-inline void fill_glide_defaults(KilnRulesPlayer& r) {
+// Two steering layers' pull-up factors: the larger one. 0 stands for the game's own rate, 1, so a slower factor beside a
+// layer that names none stays at 1, as Kiln.Rules combines them for the player's game (PlayerRules.cs, OverlayExternal).
+inline float larger_pull_up(float a, float b) {
+    const float most = std::max(a > 0.0f ? a : 1.0f, b > 0.0f ? b : 1.0f);
+    return most == 1.0f ? 0.0f : most;
+}
+
+// A boost or a steering that a native mod or a Gate write turned on without saying its values gets GlideBoostRule's and
+// GlideSteerRule's defaults. `managed_flags` are the managed layer's: a rule set names every value, so its zeros are
+// meant (no thrust but a lowest speed; level at most), and its player's game flies them as they are.
+inline void fill_glide_defaults(KilnRulesPlayer& r, uint32_t managed_flags) {
     if (r.flags & KILN_RULES_GLIDE_BOOST) {
-        if (r.glide_thrust == 0.0f && r.glide_max_speed == 0.0f && r.glide_lift == 0.0f &&
-            r.glide_coast == 0.0f && r.glide_climb == 0.0f) {
+        if (!(managed_flags & KILN_RULES_GLIDE_BOOST) && r.glide_thrust == 0.0f && r.glide_max_speed == 0.0f &&
+            r.glide_lift == 0.0f && r.glide_coast == 0.0f && r.glide_climb == 0.0f) {
             r.glide_thrust = kDefaultGlideThrust;
             r.glide_max_speed = kDefaultGlideMaxSpeed;
             r.glide_lift = kDefaultGlideLift;
@@ -194,15 +204,16 @@ inline void fill_glide_defaults(KilnRulesPlayer& r) {
         r.glide_min_speed = r.glide_dive_thrust = r.glide_dive_max = 0.0f;
     }
     if (r.flags & KILN_RULES_GLIDE_STEER) {
-        if (r.glide_steer_limit == 0.0f) r.glide_steer_limit = kDefaultGlideSteerLimit;
+        if (!(managed_flags & KILN_RULES_GLIDE_STEER) && r.glide_steer_limit == 0.0f) r.glide_steer_limit = kDefaultGlideSteerLimit;
     } else {
         r.glide_steer_limit = r.glide_pull_up = r.glide_turn = 0.0f;
         r.glide_options = 0;
     }
 }
 
-inline void apply_policy_and_hooks(KilnRulesPlayer& r, const KilnRulesPolicyNative& policy, uint32_t hooks, bool enforce_hooks) {
-    fill_glide_defaults(r);
+inline void apply_policy_and_hooks(KilnRulesPlayer& r, const KilnRulesPolicyNative& policy, uint32_t hooks, bool enforce_hooks,
+                                   uint32_t managed_flags = 0) {
+    fill_glide_defaults(r, managed_flags);
     // Allowed bools from policy (only the 20 Gate-controlled bits are gated by policy.allow_flags).
     const uint32_t denied_flags = kAllGateBoolFlags & ~policy.allow_flags;
     r.flags &= ~denied_flags;
@@ -701,7 +712,7 @@ public:
             return true;
         }
         KilnRulesPlayer r = compose_raw_with_gate(it->second);
-        apply_policy_and_hooks(r, policy_, hooks, true);
+        apply_policy_and_hooks(r, policy_, hooks, true, managed_flags(it->second));
         *out = r;
         return true;
     }
@@ -724,7 +735,7 @@ public:
         auto it = entries_.find(entity);
         if (it == entries_.end()) return kDefault;
         KilnRulesPlayer r = compose_raw_below_gate(it->second);
-        apply_policy_and_hooks(r, policy_, hooks, enforce_hooks_);
+        apply_policy_and_hooks(r, policy_, hooks, enforce_hooks_, managed_flags(it->second));
         return r;
     }
 
@@ -780,9 +791,9 @@ public:
                 out.native_extra_mask |= KILN_RULES_EXT_GLIDE_STEER_LIMIT;
                 out.values.glide_steer_limit = std::max(out.values.glide_steer_limit, v.glide_steer_limit);
             }
-            if (v.flags & KILN_RULES_GLIDE_STEER) {
-                out.values.glide_pull_up = std::max(out.values.glide_pull_up, v.glide_pull_up);
-                // the largest factor set wins (0 = none set); an option any layer asks for is on
+            if (v.flags & KILN_RULES_GLIDE_STEER) {  // pull-up 0 only while no native layer steers
+                out.values.glide_pull_up = std::max(out.values.glide_pull_up, v.glide_pull_up > 0.0f ? v.glide_pull_up : 1.0f);
+                // the largest turn factor set wins (0 = none set); an option any layer asks for is on
                 out.values.glide_turn = std::max(out.values.glide_turn, v.glide_turn);
                 out.values.glide_options |= v.glide_options;
             }
@@ -900,6 +911,8 @@ public:
     }
 
 private:
+    static uint32_t managed_flags(const EntityEntry& ent) { return ent.has_managed ? ent.managed.flags : 0u; }
+
     static KilnRulesPlayer compose_raw_below_gate(const EntityEntry& ent) {
         KilnRulesPlayer r = ent.has_managed ? ent.managed : kDefault;
         for (const NativeLayer& nl : ent.native) {
@@ -910,6 +923,12 @@ private:
             r.air_jump_speed = std::max(r.air_jump_speed, v.air_jump_speed);
             if (v.flags & KILN_RULES_UPDRAFTS)
                 r.updrafts = (r.flags & KILN_RULES_UPDRAFTS) ? std::max(r.updrafts, v.updrafts) : v.updrafts;
+            if (v.flags & KILN_RULES_GLIDE_STEER) {
+                r.glide_pull_up = (r.flags & KILN_RULES_GLIDE_STEER) ? larger_pull_up(r.glide_pull_up, v.glide_pull_up) : v.glide_pull_up;
+                // the largest turn factor set wins (0 = none set); an option any layer asks for is on
+                r.glide_turn = std::max(r.glide_turn, v.glide_turn);
+                r.glide_options |= v.glide_options;
+            }
             r.flags |= v.flags & ~KILN_RULES_FLIGHT_POSE_MASK;
             if (v.flags & KILN_RULES_FLIGHT_POSE_MASK)
                 r.flags = (r.flags & ~KILN_RULES_FLIGHT_POSE_MASK) | (v.flags & KILN_RULES_FLIGHT_POSE_MASK);
@@ -930,11 +949,6 @@ private:
             }
             if ((v.flags & KILN_RULES_GLIDE_STEER) && v.glide_steer_limit > 0.0f)
                 r.glide_steer_limit = std::max(r.glide_steer_limit, v.glide_steer_limit);
-            if (v.flags & KILN_RULES_GLIDE_STEER) {
-                r.glide_pull_up = std::max(r.glide_pull_up, v.glide_pull_up);
-                r.glide_turn = std::max(r.glide_turn, v.glide_turn);
-                r.glide_options |= v.glide_options;
-            }
             if (v.player_compass_distance > 0.0f) r.player_compass_distance = v.player_compass_distance;
             if (v.player_nameplate_distance > 0.0f) r.player_nameplate_distance = v.player_nameplate_distance;
             if (v.player_near_distance > 0.0f) r.player_near_distance = v.player_near_distance;
@@ -983,7 +997,7 @@ private:
     bool invalidate_stale_gate_holds(EntityEntry& ent, uint32_t hooks) const {
         if (ent.gate.hold_mask == 0) return false;
         KilnRulesPlayer below = compose_raw_below_gate(ent);
-        apply_policy_and_hooks(below, policy_, hooks, enforce_hooks_);
+        apply_policy_and_hooks(below, policy_, hooks, enforce_hooks_, managed_flags(ent));
         bool changed = false;
         for (uint32_t i = 0; i < KILN_RULES_FIELD_COUNT; ++i) {
             const uint32_t fbit = 1u << i;
@@ -1003,7 +1017,7 @@ private:
 
     void recompute(EntityEntry& ent, uint32_t hooks) const {
         KilnRulesPlayer eff = compose_raw_with_gate(ent);
-        apply_policy_and_hooks(eff, policy_, hooks, enforce_hooks_);
+        apply_policy_and_hooks(eff, policy_, hooks, enforce_hooks_, managed_flags(ent));
         ent.effective = eff;
         const uint32_t cmask = ent.has_client_mask ? ent.client_mask : 0u;
         ent.hook_snapshot = apply_client_mask(eff, cmask, managed_connected_);

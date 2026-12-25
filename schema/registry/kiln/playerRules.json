@@ -382,6 +382,36 @@
       "ops": "number",
       "doc": "The viewer's three-axis near-player UI flag threshold (not inventory transfers), in metres; unset keeps vanilla (50 m). The smallest explicit request wins. Since 0.2.0-dev.32.2.",
       "joinedClient": "now"
+    },
+    "travelFromShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start in the Shroud. For a player on foot: seated on a creature, the game's answer stays. Denied where the server's rules.json sets allowTravelFromShroud to false (travelFromShroud) or its build has no travel hook (travelUnavailable). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileFalling": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWhileGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start while the glider is open; otherwise as travelFromShroud (allowTravelWhileGliding; travelWhileGlidingUnavailable where the build has no hook for a travel that starts while another action runs). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelUnderWater": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's fast travel may start under water; otherwise as travelFromShroud (allowTravelUnderWater). Since 1.0.",
+      "joinedClient": "now"
+    },
+    "travelWaitForGround": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The game's own fast travels move the player only once the destination is loaded on the server; after 10 s without that the player stays. The server's alone, so a player without Kiln gets it too. Since 1.0.",
+      "joinedClient": "now"
     }
   }
 }

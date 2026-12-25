@@ -406,17 +406,65 @@ enum: Ok, Absent, Stale, Unreadable, Unavailable, Busy, Unsupported, Changed, To
 
 ## Teleport — Moves entities the way the game's own fast travel does (the engine's Teleport component): players, villagers, animals and creatures.
 - `static Available { get; } -> bool` — True when teleport works on this build and the server world is running.
+- `static CanCast { get; } -> bool` `1.0.0` — True when `Teleport.Cast` and `TeleportCastEvent` work on this game build.
+- `static CanTravel(EntityId player) -> TravelCheck` `1.0.0` — Whether `player` may fast travel now, and if not why: what the game's check and Kiln's travel rules...
+- `static CanWaitForGround { get; } -> bool` `1.0.0` — True when `TeleportOptions.WaitForGround`, `TeleportCastOptions.WaitForGround` and `PlayerRules.TravelWaitForGround`...
+- `static Cast(EntityId player, WorldPosition target, TeleportCastOptions? options = null) -> TeleportCast` `1.0.0` — Makes `player` do the game's own travel action toward `target`: the character casts for a few seconds as after...
+- `static CurrentCast(EntityId player) -> TeleportCast?` `1.0.0` — The travel action `player` runs now, or null.
 - `static To(EntityId entity, WorldPosition target, TeleportOptions? options = null) -> Task<TeleportResult>` — Teleports `entity` to `target` (metres).
 - `static ToEntity(EntityId entity, EntityId target, double offset = 1.5, TeleportOptions? options = null) -> Task<TeleportResult>` — Teleports `entity` next to `target` (e.g. a player to another player): `offset` metres beside it along +X, with the...
 - `static ToSpawnPoint(EntityId entity, EntityId spawnPoint, TeleportOptions? options = null) -> Task<TeleportResult>` — Teleports `entity` onto a landing pad of a spawn point (an entity with PlayerSpawnPoint: flame altar, spire), as...
 
+## TeleportCast `1.0.0` — One travel action of one player: what the game does when a player travels from the map or an altar.
+- `Cancel() -> bool` — Stops the travel: the player is not moved.
+- `Completion { get; } -> Task<TeleportCast>` — Completes with this cast when the player arrived or it was canceled.
+- `End { get; } -> TeleportCastEnd` — Why it ended without a move.
+- `From { get; } -> WorldPosition` — Where the player stood when it started (0 while `TeleportCastState.Waiting`).
+- `FromGame { get; } -> bool` — True for the game's own travel (the map, an altar), false for one asked for with `Teleport.Cast`.
+- `Player { get; } -> EntityId` — The player who travels.
+- `Reason { get; } -> string` — For a cast that never started: why, in words.
+- `Refused { get; } -> TravelRefusals` — With `TeleportCastEnd.Refused`: what refused it, a travel rule of the game or the glide or fall the character was in...
+- `Running { get; } -> bool` — True until the player arrived or it was canceled.
+- `SetTarget(WorldPosition target) -> bool` — Sends the travel somewhere else, the game's own too.
+- `State { get; } -> TeleportCastState` — Where it is now.
+- `Target { get; } -> WorldPosition?` — Where it goes.
+
+## TeleportCastEnd `1.0.0` — Why a travel action ended without a move.
+enum: None, Refused, ByMod, Hit, Moved, Interrupted, Died, Left, Mounted, Stopped, Busy, NotLoaded
+
+## TeleportCastEvent `1.0.0` — A player's travel action changed: it started, reached its landing, arrived or was canceled.
+- `Cast { get; } -> TeleportCast` — The travel action.
+- `Involves(EntityId entity) -> bool` — True when `entity` is `TeleportCastEvent.Player`.
+- `Player { get; } -> EntityId` — The player who travels.
+- `State { get; } -> TeleportCastState` — What this event reports (`TeleportCast.State` is where it is now).
+
+## TeleportCastOptions `1.0.0` — Options for `Teleport.Cast`.
+- `static readonly Default -> TeleportCastOptions` — The defaults: a running cast is left alone, the game's travel rules don't apply, the player lands at the target and...
+- `FindGround { get; init; } -> bool` — The game's ground search near the target.
+- `GroundWait { get; init; } -> TimeSpan?` — With `TeleportCastOptions.WaitForGround`: the longest wait, as `TeleportOptions.GroundWait`.
+- `OnGroundTimeout { get; init; } -> TeleportGroundTimeout` — With `TeleportCastOptions.WaitForGround`: what happens when the destination has not loaded in time.
+- `Replace { get; init; } -> bool` — A travel action the player already has goes to this cast's target instead.
+- `RespectTravelRules { get; init; } -> bool` — The game may refuse the cast as it refuses a travel from the map (in the Shroud, falling, under water).
+- `WaitForGround { get; init; } -> bool` — After the travel action the player is moved only once the destination is loaded on the server.
+- `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the one the game gives.
+
+## TeleportCastState `1.0.0` — Where a travel action (`TeleportCast`) is.
+enum: Waiting, Casting, Landing, Arrived, Canceled
+
 ## TeleportFlags — What was different about how a teleport ended; combine with the bitwise or.
-enum: None, OffTarget, RawTarget, TimedOut
+enum: None, OffTarget, RawTarget, TimedOut, NotLoaded `1.0.0`
+
+## TeleportGroundTimeout `1.0.0` — What happens to a waiting traveller whose destination has not loaded in time.
+enum: Stay, Land
 
 ## TeleportOptions — Options for `Teleport`.
 - `Checkpoint { get; init; } -> bool` — Players: also set a replication checkpoint, as the game's fast travel does (for long moves).
 - `static readonly Default -> TeleportOptions` — The defaults: no ground search, the orientation is kept, no replication checkpoint.
+- `Exact { get; init; } -> bool` `1.0.0` — Land exactly on the target: no ground search (`TeleportOptions.FindGround` is ignored), nothing beside the target...
 - `FindGround { get; init; } -> bool` — The game's ground search: the nearest walkable spot within about 10 m (up or down) of the target.
+- `GroundWait { get; init; } -> TimeSpan?` `1.0.0` — With `TeleportOptions.WaitForGround`: the longest wait, from 1 ms.
+- `OnGroundTimeout { get; init; } -> TeleportGroundTimeout` `1.0.0` — With `TeleportOptions.WaitForGround`: what happens when the destination has not loaded in time.
+- `WaitForGround { get; init; } -> bool` `1.0.0` — The entity is moved only once the destination is loaded on the server, so that it is never put into unloaded ground.
 - `YawDegrees { get; init; } -> double?` — Face this heading (degrees about +Y) on arrival; null keeps the current orientation.
 
 ## TeleportResult — Outcome of one teleport.
@@ -434,6 +482,17 @@ enum: None, OffTarget, RawTarget, TimedOut
 
 ## TeleportStatus — How a teleport ended.
 enum: Failed, Moved
+
+## TravelCheck `1.0.0` — What a fast travel of one player would get now (`Teleport.CanTravel`).
+- `TravelCheck(bool Known, TravelRefusals Refused, TravelRefusals GameRefused, bool Mounted)`
+- `Allowed { get; } -> bool` — A travel may start now.
+- `GameRefused { get; init; } -> TravelRefusals` — What the game alone would say.
+- `Known { get; init; } -> bool` — True when the player and their state could be read.
+- `Mounted { get; init; } -> bool` — True when the player sits on a creature: the travel rules are for a player on foot, so `Refused` is then the game's...
+- `Refused { get; init; } -> TravelRefusals` — Why a travel would be refused now, with the travel rules taken into account (`TravelRefusals.None`: it may start).
+
+## TravelRefusals `1.0.0` — Why the game would refuse a player's fast travel; combine with the bitwise or.
+enum: None, InShroud, Falling, UnderWater, Gliding, Dead
 
 ## VisibilityRangeSource `1.0.0` — What decides a live entity's effective replication visibility range (`CreatureVisibilityRange.Source`).
 enum: Normal, FarCulling, AlwaysRelevant, Custom

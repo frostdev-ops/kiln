@@ -74,6 +74,13 @@ public sealed class RulesJsonCommentTests
         Assert.Equal(["  // Default: false", "  \"allowCharacterFlight\": true,"], lines[(flight + 1)..(flight + 3)]);
         expected[flight] = CommentOf(nameof(RulesPolicy.AllowCharacterFlight));
         expected[flight + 1] = "  // Default: true";
+        // 1.0's fast travel keys are written where RulesPolicy declares them, after minSkillCost, with their defaults
+        var after = Array.IndexOf(expected, "  \"minSkillCost\": 0.5,") + 1;
+        Assert.True(after > 0);
+        string[] travel = [.. new[] { nameof(RulesPolicy.AllowTravelFromShroud), nameof(RulesPolicy.AllowTravelWhileFalling),
+                nameof(RulesPolicy.AllowTravelWhileGliding), nameof(RulesPolicy.AllowTravelUnderWater) }
+            .SelectMany(p => new[] { "", CommentOf(p), "  // Default: true", $"  \"{char.ToLowerInvariant(p[0])}{p[1..]}\": true," })];
+        expected = [.. expected[..after], .. travel, .. expected[after..]];
 
         var (once, values) = Start(fixture);
         Assert.Equal(string.Join('\n', expected), Encoding.UTF8.GetString(once));  // readable first

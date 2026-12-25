@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // gate: binder playerState (rules.airJumps, rules.airJumpSpeed: the character's jumps in the air)
-// gate: raw-function rules/AirJump* are places inside the jump chooser, the glider's check, the double jump and the jump's bookkeeping, not functions: four mid hooks
+// gate: raw-function rules/AirJump* are places inside the jump chooser, the glider's check and its press, the double jump and the jump's bookkeeping, not functions: five mid hooks
 // kiln.rules' AirJumps and AirJumpSpeed (feature rules.air_jumps; docs/kiln/services/rules.md "Jumps in the air").
 // The method is Greeneye0's Air Time's (MIT, Copyright (c) 2026 Greeneye0).
 //
 // The game has one jump in the air, its double jump (players/JumpStep): it wants the skill, at most one jump behind the
 // character and 0.2 to 0.85 s since it. Two places ask it: the jump-type chooser, and the glider's may-I-open check,
 // which keeps the glider shut while a jump is possible. For a player with AirJumps both are shown a copy of the
-// character's DynamicLocomotion saying what the rule says (air_math.h offer): rules/AirJumpOffer and
-// rules/AirJumpGlideOffer swap the pointer, rules/AirJumpSkill answers "learned" for that copy and only for it, and
-// rules/AirJumpCommit makes a jump out of a fall count as one in the air (and holds AirJumpSpeed). The game's own
+// character's DynamicLocomotion: rules/AirJumpOffer swaps the chooser's pointer for one that says what the rule says
+// (air_math.h offer), rules/AirJumpSkill answers "learned" for that copy and only for it, and rules/AirJumpCommit makes a
+// jump out of a fall count as one in the air (and holds AirJumpSpeed). The glider's check (rules/AirJumpGlideOffer) is
+// shown no jump left, so the glider may open while jumps remain, and rules/AirJumpGlidePress decides at the press: with
+// jump and glider on one key and a jump to take, the press is the jump's; the glider alone (a key of its own, or a long
+// press, GameInput.TapOrHold) opens it. Otherwise a rule that never runs out would keep the glider shut for good. The game's own
 // component is written by the game's own code. Both the server world and the player's prediction run these, on the same
 // replicated state and the same rule, so they answer alike.
 //
@@ -29,6 +32,7 @@
 
 #include "air_math.h"
 #include "creative.h"
+#include "game_functions/gameplay.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_hook.hpp"
 
@@ -59,6 +63,7 @@ bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(na
 struct Offsets {
     int64_t count = 0, type = 0, from = 0, time = 0, state = 0;  // DynamicLocomotion
     int64_t impulse_y = 0;                                       // rsp + this at the bookkeeping
+    int64_t action_motion = 0;                                   // rbp + this: the DynamicLocomotion in the action step
 } O;
 // Bytes of the component the double jump reads: up to and including its count
 // kiln-game-value: not a game value: Kiln's own copy size; the install check refuses a build with a field past it
@@ -73,8 +78,9 @@ struct Grant {
 };
 thread_local Grant t_grant;
 
-enum Site { kSkill, kCommit, kOffer, kGlide, kSites };
-const char* const kSiteName[kSites] = {"rules/AirJumpSkill", "rules/AirJumpCommit", "rules/AirJumpOffer", "rules/AirJumpGlideOffer"};
+enum Site { kSkill, kCommit, kOffer, kGlide, kPress, kSites };
+const char* const kSiteName[kSites] = {"rules/AirJumpSkill", "rules/AirJumpCommit", "rules/AirJumpOffer", "rules/AirJumpGlideOffer",
+                                       "rules/AirJumpGlidePress"};
 uintptr_t g_site[kSites]{};
 kiln::MidHook2 g_hook[kSites];
 std::atomic<bool> g_ready{false}, g_world{false}, g_placed{false}, g_failed{false};
@@ -97,14 +103,18 @@ bool air_rules(void* ctx, KilnRulesPlayer* out) {
            ((out->flags & KILN_RULES_AIR_JUMPS) || out->air_jump_speed > 0.0f);
 }
 
+// The time of the last jump: the game measures from the take-off, which a double jump does not write; lastJumpTime is
+// written by every jump
+int64_t last_jump(const uint8_t* motion) {
+    const auto at = reinterpret_cast<uintptr_t>(motion);
+    return std::max(load<int64_t>(at + O.from), load<int64_t>(at + O.time));
+}
+
 // What the double jump is shown instead of `motion`, per the rule's count
 const uint8_t* copy_offer(const uint8_t* motion, int64_t now, uint32_t jumps) {
     std::memset(t_motion, 0, sizeof t_motion);
     std::memcpy(t_motion, motion, static_cast<size_t>(O.count) + 1);
-    // the game measures from the take-off, which a double jump does not write; lastJumpTime is written by every jump
-    const auto at = reinterpret_cast<uintptr_t>(motion);
-    const int64_t last = std::max(load<int64_t>(at + O.from), load<int64_t>(at + O.time));
-    const auto o = kiln_air::offer(motion[O.count], last, now, jumps);
+    const auto o = kiln_air::offer(motion[O.count], last_jump(motion), now, jumps);
     t_motion[O.count] = o.count;
     std::memcpy(t_motion + O.from, &o.from, sizeof o.from);
     if (o.allowed) S.offered.fetch_add(1, std::memory_order_relaxed);
@@ -128,14 +138,33 @@ void offer_body(KilnRegisters& r) {
 }
 
 // The glider's check, about to read the jump count (the character falls): rdi = the motion, r14 = the ProgramContext,
-// rsi = now. A jump the rule allows keeps the glider shut, as the game's double jump does
+// rsi = now. It is shown no jump left: whether a press is the jump's or the glider's is press_body's to say
 void glide_body(KilnRegisters& r) {
     if (!kiln_rules_bridge::any_air()) return;
     const auto* motion = reinterpret_cast<const uint8_t*>(r.rdi);
     if (!motion) return;
     KilnRulesPlayer rules;
     if (!air_rules(reinterpret_cast<void*>(r.r14), &rules) || !(rules.flags & KILN_RULES_AIR_JUMPS)) return;
-    r.rdi = reinterpret_cast<uintptr_t>(copy_offer(motion, static_cast<int64_t>(r.rsi), rules.air_jumps));
+    r.rdi = reinterpret_cast<uintptr_t>(copy_offer(motion, static_cast<int64_t>(r.rsi), 0));
+}
+
+// Whether the jump button went down in this step, as players/ButtonHeld answers it for button 32
+bool jump_pressed(uintptr_t input) {
+    // kiln-game-value: sigdb players/ButtonHeld: the input's masks at 0 and 8, button 32 is the jump
+    return (load<uint64_t>(input + 8) & ~load<uint64_t>(input) & (uint64_t{1} << 32)) != 0;
+}
+
+// The glider button went down and the character may use its glider: al = 1, r13 = the input, rsi = the ProgramContext,
+// rbp + O.action_motion = the pointer to the motion. al = 0 leaves the press to the jump (the glider would use it up)
+void press_body(KilnRegisters& r) {
+    if (!kiln_rules_bridge::any_air() || !(r.rax & 0xff) || !r.r13 || !r.rsi || !jump_pressed(r.r13)) return;
+    const auto* motion = load<const uint8_t*>(r.rbp + static_cast<uintptr_t>(O.action_motion));
+    if (!motion || motion[O.state] != kiln_air::kStateFalling) return;
+    auto* ctx = reinterpret_cast<void*>(r.rsi);
+    KilnRulesPlayer rules;
+    int64_t now = 0;
+    if (!air_rules(ctx, &rules) || !(rules.flags & KILN_RULES_AIR_JUMPS) || !gf::gameplay::programTime::call(g_owner, ctx, &now).ok()) return;
+    if (kiln_air::jump_first(motion[O.count], last_jump(motion), now, rules.air_jumps)) r.rax &= ~uintptr_t{0xff};
 }
 
 // After the double jump's skill test: al = learned. rsi = the motion it was given: our copy, so the rule asked
@@ -171,7 +200,7 @@ void guarded(KilnRegisters& r) {
     }
 }
 void (*const kBody[kSites])(KilnRegisters&) = {&guarded<skill_body>, &guarded<commit_body>, &guarded<offer_body>,
-                                                &guarded<glide_body>};
+                                                &guarded<glide_body>, &guarded<press_body>};
 
 void revoke() {
     for (auto& h : g_hook) h.revoke();
@@ -191,14 +220,15 @@ uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off) {
     g_ready.store(false);
     g_placed.store(false);
     g_failed.store(false);
-    bool ok = feat("rules.air_jumps") && gf::world::currentEntityId::is_resolved() && cst("players/motion.jumpCount", &O.count) &&
+    bool ok = feat("rules.air_jumps") && gf::world::currentEntityId::is_resolved() && gf::gameplay::programTime::is_resolved() &&
+              cst("rules/action.motion", &O.action_motion) && cst("players/motion.jumpCount", &O.count) &&
               cst("players/motion.jumpType", &O.type) && cst("players/motion.airJumpFrom", &O.from) &&
               cst("players/motion.jumpTime", &O.time) && cst("players/motion.state", &O.state) &&
               cst("players/jump.impulseY", &O.impulse_y);
     // the copy the double jump is shown ends at the count: every byte it reads is before it
     ok = ok && O.count >= 0x100 && O.count < static_cast<int64_t>(kCopy) && O.type >= 0 && O.type < O.count && O.state >= 0 &&
          O.state < O.count && O.from >= 0 && O.from + 8 <= O.count && O.time >= 0 && O.time + 8 <= O.count &&
-         O.impulse_y >= 0 && O.impulse_y < 0x80;
+         O.impulse_y >= 0 && O.impulse_y < 0x80 && O.action_motion > 0 && O.action_motion < 0x2000;
     for (int i = 0; i < kSites; ++i) ok = ok && sym(kSiteName[i], &g_site[i]);
     if (!ok) {
         off += off.empty() ? "jumps in the air (rules.air_jumps)" : ", jumps in the air (rules.air_jumps)";
@@ -231,7 +261,7 @@ int tick() {
         return -1;
     }
     g_placed.store(true);
-    logf(KILN_LOG_INFO, "jumps in the air: the jump's four places hooked (a rule set has them)");
+    logf(KILN_LOG_INFO, "jumps in the air: the jump's five places hooked (a rule set has them)");
     return 1;
 }
 

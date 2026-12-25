@@ -28,7 +28,8 @@ public class GlideTurnDiveTests
     {
         Assert.Null(new GlideSteerRule().TurnFactor);
         Assert.False(new GlideSteerRule().DiveOnHeldForward);
-        foreach (var rules in new[] { PlayerRules.Creative, Steer(), Steer(1), new PlayerRules { FallSpeed = 0.5 } })
+        // (a set 1 does go out, as a value: ANativeOwnersValuesJoinTheManagedOnes; natively it asks for no hook)
+        foreach (var rules in new[] { PlayerRules.Creative, Steer(), new PlayerRules { FallSpeed = 0.5 } })
         {
             var part = Combine(rules).Native;
             Assert.False(part.HasGlideTurn);
@@ -184,6 +185,11 @@ public class GlideTurnDiveTests
         ext.Values = new RulesNative.Player { Size = 136 };  // an owner that only steers says nothing of either
         joined = (EffectiveRules)overlay.Invoke(null, [rules, new List<(RuleSet?, PlayerRules)>(), ext])!;
         Assert.Equal((0.5, false), (joined.GlideSteer!.TurnFactor!.Value, joined.GlideSteer.DiveOnHeldForward));
+        // a set 1 is a value: it beats a native mod's 0.5, and the player's game is told, or it would turn at 0.5 there
+        ext.Values = new RulesNative.Player { Size = 136, GlideTurn = 0.5f };
+        joined = (EffectiveRules)overlay.Invoke(null, [Combine(Steer(1)), new List<(RuleSet?, PlayerRules)>(), ext])!;
+        Assert.Equal(1d, joined.GlideSteer!.TurnFactor!.Value);
+        Assert.Equal(1f, RulesNative.Of(Combine(Steer(1)).Native).GlideTurn);
     }
 
     private static byte[] Body(RulesNativePart part)

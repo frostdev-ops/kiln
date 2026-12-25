@@ -35,6 +35,7 @@ internal static unsafe class RulesRuntime
         public uint Handle;           // the player's connection (Player.Handle): another one with this entity id is another player
         public string? ReturnKey;     // NoClipReturns' key of this player (their character), once known
         public bool ReturnChecked;    // this session was looked up in the book of players who left in NoClip
+        public uint TravelSet, TravelTold;  // the travel grants kiln.world.travel holds, and their game was told
     }
 
     private static readonly object Gate = new();
@@ -406,6 +407,7 @@ internal static unsafe class RulesRuntime
         ReturnStore.WorldClosing();  // the book of a memory-kept world goes with it (the world's data keeps its own)
         _seenExternalRevision = ExternalBridge?.ExternalRevision ?? 0;
         RulesNet.SetLocal(RulesNativePart.Default);
+        RulesTravel.SetLocal(0);  // the server world's own grants end with it (kiln.world)
         Log(LogLevel.Info, $"world closing: {theirs.Count} player rule set(s) ended");
     }
 
@@ -506,7 +508,7 @@ internal static unsafe class RulesRuntime
     private static EffectiveRules FinalizeEffective(EffectiveRules held, EntityId player, WorldPosition? at,
         RulesNet.FlightInput input, bool key)
     {
-        var rules = WithFlightKey(RulesCrafting.Supported(held), input, key);
+        var rules = WithFlightKey(RulesTravel.Supported(RulesCrafting.Supported(held)), input, key);
         rules = WithFlightSpeeds(rules, CanPredictFlightSpeeds(player));
         rules = WithFlightPose(rules, CanPredictLevitate(player));
         if (rules.CharacterFlight != CharacterFlightMode.BuildingArea) return rules;
@@ -520,7 +522,7 @@ internal static unsafe class RulesRuntime
         }
     }
 
-    private static EffectiveRules OverlayExternal(EffectiveRules r, List<(RuleSet?, PlayerRules)> matching,
+    internal static EffectiveRules OverlayExternal(EffectiveRules r, List<(RuleSet?, PlayerRules)> matching,
         in RulesInternalNative.External ext)
     {
         var present = ext.PresentFlags;
@@ -548,7 +550,13 @@ internal static unsafe class RulesRuntime
         {
             if ((values & RulesNative.GlideBoost) != 0)
             {
-                boost ??= GlideBoostRule.Default;
+                // no rule set boosts: the values are the native mod's own, as kiln.rules' store takes them for the server's
+                // step (rules_store.h fill_glide_defaults); all five zero, or a Gate write, are the defaults
+                var v = ext.Values;
+                boost ??= (ext.NativeExtraMask & RulesInternalNative.ExtGlideBoostParams) != 0 &&
+                          (v.GlideThrust > 0 || v.GlideMaxSpeed > 0 || v.GlideLift > 0 || v.GlideCoast > 0 || v.GlideClimb > 0)
+                    ? new GlideBoostRule { Thrust = 0, MaxSpeed = 0, Lift = 0, Coast = 0, Climb = 0 }
+                    : GlideBoostRule.Default;
                 if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideBoostParams) != 0)
                 {
                     boost = boost with
@@ -575,13 +583,17 @@ internal static unsafe class RulesRuntime
         {
             if ((values & RulesNative.GlideSteer) != 0)
             {
-                var angle = steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
-                if ((ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0)
-                    angle = Math.Max(angle, ext.Values.GlideSteerLimit);
+                // with no rule set that steers, the native mod's own numbers, as the server's step has them
+                var angle = (ext.NativeExtraMask & RulesInternalNative.ExtGlideSteerLimit) != 0
+                    ? Math.Max(steer?.MaxClimbAngle ?? 0, ext.Values.GlideSteerLimit)
+                    : steer?.MaxClimbAngle ?? GlideSteerRule.AngleLimit;
+                var pullUp = ext.Values.GlidePullUp > 0  // 0: no native mod steers
+                    ? Math.Max(steer?.PullUpFactor ?? 0, ext.Values.GlidePullUp)
+                    : steer?.PullUpFactor ?? 1;
                 steer = new GlideSteerRule
                 {
                     MaxClimbAngle = Math.Clamp(angle, 0, GlideSteerRule.AngleLimit),
-                    PullUpFactor = Math.Max(steer?.PullUpFactor ?? 1, ext.Values.GlidePullUp),
+                    PullUpFactor = pullUp,
                     TurnFactor = ext.Values.GlideTurn > 0f ? Math.Max(steer?.TurnFactor ?? 0, ext.Values.GlideTurn) : steer?.TurnFactor,
                     DiveOnHeldForward = (steer?.DiveOnHeldForward ?? false) || (ext.Values.GlideOptions & RulesNative.GlideDiveOnHeld) != 0,
                 };
@@ -785,6 +797,7 @@ internal static unsafe class RulesRuntime
                 Flight(s);
                 if (s.Effective.Native.HasPredicted) PushNative(s);  // a client that becomes ready gets its glide and flight rules
                 SyncClient(s);
+                RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
             }
             catch (Exception e)
             {
@@ -886,6 +899,8 @@ internal static unsafe class RulesRuntime
         else if (before.NoClip && !eff.NoClip) NoClipLeaving(s);
         // the native hooks
         PushNative(s);
+        // when the player may fast travel (kiln.world.travel, and their game's map)
+        RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
         // invulnerability (Kiln.Combat holds it for Kiln; a landing grace keeps it on)
         SetInvulnerable(s, eff.Invulnerable || s.GraceUntil is not null);
         // water
@@ -1055,6 +1070,7 @@ internal static unsafe class RulesRuntime
         if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced, incomingHandle: incomingHandle);
         else if (RulesNative.T is var t && t != null) t->Set(s.Entity.Value, null);
         lock (Gate) Spent.Remove(s.Entity);
+        RulesTravel.Forget(s.Entity, ref s.TravelSet, ref s.TravelTold);
         foreach (var k in s.Water) k.Dispose();
         s.Water.Clear();
         SetInvulnerable(s, false);

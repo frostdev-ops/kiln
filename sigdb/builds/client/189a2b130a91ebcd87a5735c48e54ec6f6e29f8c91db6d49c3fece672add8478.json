@@ -89,9 +89,9 @@
     }
   },
   "declared": {
-    "symbols": 3029,
-    "constants": 3016,
-    "features": 593
+    "symbols": 3039,
+    "constants": 3021,
+    "features": 596
   },
   "features": {
     "abilities.attributes": true,
@@ -467,10 +467,8 @@
     "rules.flight_ranged": true,
     "rules.fly": true,
     "rules.glide": true,
-    "rules.glide_dive": true,
     "rules.glide_steer": true,
     "rules.glide_stick": true,
-    "rules.glide_turn": true,
     "rules.glide_view": true,
     "rules.healthbar_guard": true,
     "rules.landing": true,
@@ -674,6 +672,7 @@
     "world.queue": true,
     "world.read_other": true,
     "world.relevance_range": true,
+    "world.resend": true,
     "world.rider_fall_guard": true,
     "world.rider_mount_ids": true,
     "world.rider_mount_push": true,
@@ -684,7 +683,11 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
+    "world.teleport_wait": true,
     "world.template_values": true,
+    "world.travel_casts": true,
+    "world.travel_rules": true,
+    "world.travel_rules.glide": true,
     "world.write": true,
     "worldtables.preview_layout": true
   },
@@ -1750,8 +1753,10 @@
     "routines/UpdateImportantLocations": "0x465e90",
     "routines/VillagerWorker": "0x462bf0",
     "rules/ActorStateTest": "0x220ae0",
+    "rules/AirJumpActionMotion": "0x2e31b6",
     "rules/AirJumpCommit": "0x428349",
     "rules/AirJumpGlideOffer": "0x427dad",
+    "rules/AirJumpGlidePress": "0x2e32df",
     "rules/AirJumpImpulse": "0x4280d5",
     "rules/AirJumpOffer": "0x42abcf",
     "rules/AirJumpSkill": "0x42959a",
@@ -1786,15 +1791,12 @@
     "rules/FlightPoseState": "0x43d6cf",
     "rules/FlightRangedGate": "0x47adb1",
     "rules/FlyGate": "0x2e090e",
-    "rules/GlideDiveArm": "0x2e493d",
-    "rules/GlideDiveEntityId": "0x9c6710",
     "rules/GlideGravity": "0x2a5f43",
     "rules/GlideStamina": "0x2f438a",
     "rules/GlideSteer": "0x271cc1",
     "rules/GlideSteerEntityId": "0x9c6710",
     "rules/GlideSteerInput": "0x271976",
     "rules/GlideStep": "0x437e30",
-    "rules/GlideTurnStep": "0x271c6e",
     "rules/GliderAllowed": "0x2dea45",
     "rules/InputStickRead": "0x2e48d9",
     "rules/InventoryPay": "0x3fdf50",
@@ -2649,8 +2651,19 @@
     "world/SliceTaskFn": "0x9f5ce0",
     "world/SpatialQuery": "0x9e55f0",
     "world/StepPrograms": "0x9b4d20",
+    "world/TeleportApply": "0x282120",
+    "world/TeleportApplyHold": "0x28242c",
+    "world/TeleportApplyNext": "0x2828d1",
+    "world/TeleportApplyTarget": "0x2823b7",
+    "world/TravelAsk": "0x2e0d56",
+    "world/TravelGateRet": "0x2e0f1d",
+    "world/TravelPassEnd": "0x2e1012",
+    "world/TravelStarted": "0x2e0fd2",
+    "world/TravelStateTest": "0x2e0e01",
     "world/WaterDispenserAdd": "0x117c5e0",
     "world/WaterDispenserToggle": "0x119c720",
+    "world/send.radius_far": "0x155a500",
+    "world/send.radius_near": "0x1548280",
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
@@ -4426,6 +4439,7 @@
     "routines/phase.exit": "0x2",
     "routines/state.count": "0x12",
     "routines/time.now": "0x48",
+    "rules/action.motion": "0x228",
     "rules/altar.bounds": "0x50",
     "rules/altar.bounds_end": "0x68",
     "rules/altar.helper_frame": "-0x158",
@@ -4493,7 +4507,6 @@
     "rules/glide.hits": "0x1d8",
     "rules/glide.velocity": "0x158",
     "rules/glide.xform": "0x20",
-    "rules/glide_dive.motion": "0x58",
     "rules/glider.pitch_speed": "0x4d8",
     "rules/glider.roll_speed": "0x4dc",
     "rules/glider.yaw_speed": "0x4d4",
@@ -4509,7 +4522,6 @@
     "rules/loco.dynloco": "0x90",
     "rules/loco.player_input": "0x50",
     "rules/loco.state": "0x59",
-    "rules/motion.glide_dive_ready": "0xe0",
     "rules/ranged.dynloco": "0x20",
     "rules/resolve.collider": "0xc0",
     "rules/resolve.dynloco": "0x90",
@@ -5655,7 +5667,13 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/teleport_wait.component": "0x90",
+    "world/teleport_wait.x": "0x30",
+    "world/teleport_wait.z": "0x40",
     "world/track.flags": "0xd",
+    "world/travel.actor": "0xa8",
+    "world/travel.ctx": "0xa50",
+    "world/travel.mask": "0xa60",
     "world/world.may_finalize": "0xe19558",
     "worldtables/alloc.alloc": "0x8",
     "worldtables/alloc.free": "0x10",
@@ -11649,8 +11667,10 @@
       "date": "2026-12-25",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "rules/AirJumpActionMotion": "static",
         "rules/AirJumpCommit": "static",
         "rules/AirJumpGlideOffer": "static",
+        "rules/AirJumpGlidePress": "static",
         "rules/AirJumpImpulse": "static",
         "rules/AirJumpOffer": "static",
         "rules/AirJumpSkill": "static",
@@ -11664,7 +11684,8 @@
         "players/motion.jumpCount": "static",
         "players/motion.jumpTime": "static",
         "players/motion.jumpType": "static",
-        "players/motion.state": "static"
+        "players/motion.state": "static",
+        "rules/action.motion": "static"
       },
       "features": {
         "rules.air_jumps": "static"
@@ -11693,26 +11714,6 @@
       },
       "features": {
         "rules.base_count": "static"
-      }
-    },
-    "rules-glide-input": {
-      "level": "static",
-      "date": "2026-12-25",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@rules/GlideDive.ctx": "static",
-        "@rules/GlideDive.flag": "static",
-        "rules/GlideDiveArm": "static",
-        "rules/GlideDiveEntityId": "static",
-        "rules/GlideTurnStep": "static"
-      },
-      "constants": {
-        "rules/glide_dive.motion": "static",
-        "rules/motion.glide_dive_ready": "static"
-      },
-      "features": {
-        "rules.glide_dive": "static",
-        "rules.glide_turn": "static"
       }
     },
     "rules-roll": {
@@ -14372,6 +14373,7 @@
         "@world/DespawnGather.entry": "static",
         "@world/DespawnGather.list": "static",
         "@world/ObserverList.hot": "static",
+        "@world/ObserverList.radius": "static",
         "@world/ObserverList.send": "static",
         "@world/SceneCellColumns": "static",
         "@world/SceneCellUnload.cell": "static",
@@ -14379,7 +14381,9 @@
         "world/DespawnGather": "static",
         "world/DespawnGatherReturn": "static",
         "world/ObserverList": "static",
-        "world/SceneCellUnload": "static"
+        "world/SceneCellUnload": "static",
+        "world/send.radius_far": "static",
+        "world/send.radius_near": "static"
       },
       "constants": {
         "world/cell.index": "static",
@@ -14406,7 +14410,8 @@
       "features": {
         "world.keep_area.cells": "static",
         "world.keep_area.creatures": "static",
-        "world.keep_area.relevance": "static"
+        "world.keep_area.relevance": "static",
+        "world.resend": "static"
       }
     },
     "world-calls": {
@@ -14516,6 +14521,48 @@
       },
       "features": {
         "world.relevance_range": "static"
+      }
+    },
+    "world-teleport-wait": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "world/TeleportApply": "static",
+        "world/TeleportApplyHold": "static",
+        "world/TeleportApplyNext": "static",
+        "world/TeleportApplyTarget": "static"
+      },
+      "constants": {
+        "world/teleport_wait.component": "static",
+        "world/teleport_wait.x": "static",
+        "world/teleport_wait.z": "static"
+      },
+      "features": {
+        "world.teleport_wait": "static"
+      }
+    },
+    "world-travel": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/TravelGateRet.ctx": "static",
+        "world/TravelAsk": "static",
+        "world/TravelGateRet": "static",
+        "world/TravelPassEnd": "static",
+        "world/TravelStarted": "static",
+        "world/TravelStateTest": "static"
+      },
+      "constants": {
+        "world/travel.actor": "static",
+        "world/travel.ctx": "static",
+        "world/travel.mask": "static"
+      },
+      "features": {
+        "world.travel_casts": "static",
+        "world.travel_rules": "static",
+        "world.travel_rules.glide": "static"
       }
     }
   }

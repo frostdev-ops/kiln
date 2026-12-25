@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Execute the production jump hooks (air.cpp, air_math.h) on fake frames of the game's four places, with the real rule
+// Execute the production jump hooks (air.cpp, air_math.h) on fake frames of the game's five places, with the real rule
 // snapshots (rules.cpp's store and counters). First of all: no rule, no hook.
 #define KILN_RULES_HOST_TEST
 #include "rules.cpp"
@@ -16,7 +16,8 @@ void check(bool ok, const char* why) { std::printf("%s %s\n", ok ? "PASS" : "FAI
 uint32_t local = 0;
 bool feature_on = true;
 kiln_rules_test::GfHost g_gf;
-int entity_fn = 0;  // stands in for CurrentEntityId's address
+int entity_fn = 0, time_fn = 0;  // stand in for the addresses of CurrentEntityId and ProgramTime
+int64_t g_now = 0;
 
 bool KILN_CALL feature(KilnStr n) { return feature_on && std::string(n.ptr, n.len) == "rules.air_jumps"; }
 KilnResult KILN_CALL symbol(KilnStr n, uintptr_t* out) {
@@ -25,6 +26,8 @@ KilnResult KILN_CALL symbol(KilnStr n, uintptr_t* out) {
     else if (s == "rules/AirJumpCommit") *out = 0x2000;
     else if (s == "rules/AirJumpOffer") *out = 0x3000;
     else if (s == "rules/AirJumpGlideOffer") *out = 0x4000;
+    else if (s == "rules/AirJumpGlidePress") *out = 0x5000;
+    else if (s == "gameplay/ProgramTime") *out = reinterpret_cast<uintptr_t>(&time_fn);
     else if (s == "world/CurrentEntityId") *out = reinterpret_cast<uintptr_t>(&entity_fn);
     else return KILN_ERR_NOT_FOUND;
     return KILN_OK;
@@ -40,6 +43,7 @@ KilnResult KILN_CALL constant(KilnStr n, int64_t* out) {
     else if (s == "players/motion.jumpTime") *out = 0xb8;
     else if (s == "players/motion.state") *out = 0x59;
     else if (s == "players/jump.impulseY") *out = 0x3c;
+    else if (s == "rules/action.motion") *out = 0x228;
     else return KILN_ERR_NOT_FOUND;
     return KILN_OK;
 }
@@ -104,8 +108,8 @@ struct Character {
         motion[0x154] = 2;
         return true;
     }
-    // The glider's check: it opens only when no jump is there to take
-    bool glider_opens(bool learned = false) {
+    // The glider's check, every step: it may open only when no jump is there to take
+    bool glider_may(bool learned = false) {
         KilnRegisters r{};
         r.rdi = reinterpret_cast<uintptr_t>(motion);
         r.r14 = reinterpret_cast<uintptr_t>(&entity);
@@ -113,6 +117,22 @@ struct Character {
         kiln_rules_air::kBody[kiln_rules_air::kGlide](r);
         const auto* m = reinterpret_cast<const uint8_t*>(r.rdi);
         return m[0x155] == 0 || !double_jump(m, learned);
+    }
+    // The glider's button in the action step, `with_jump` when the same key is the jump: the ability test's answer, the
+    // hook, then what the check said. True: the glider opens, and the press is used up
+    bool glider_opens(bool with_jump = true, bool learned = false) {
+        const uint64_t masks[2] = {0, (uint64_t{1} << 37) | (with_jump ? uint64_t{1} << 32 : 0)};
+        alignas(16) uint8_t frame[0x240]{};
+        const uint8_t* at = motion;
+        std::memcpy(frame + 0x228, &at, sizeof at);
+        g_now = now;
+        KilnRegisters r{};
+        r.rax = 1;
+        r.r13 = reinterpret_cast<uintptr_t>(masks);
+        r.rsi = reinterpret_cast<uintptr_t>(&entity);
+        r.rbp = reinterpret_cast<uintptr_t>(frame);
+        kiln_rules_air::kBody[kiln_rules_air::kPress](r);
+        return (r.rax & 0xff) != 0 && glider_may(learned);
     }
 };
 }  // namespace
@@ -138,6 +158,12 @@ int main() {
         return symbol(KilnStr{name.data(), name.size()}, out) == KILN_OK;
     };
     g_gf.custom_feature = [](std::string_view name) { return feature(KilnStr{name.data(), name.size()}); };
+    g_gf.custom_call_with_frame = [](uintptr_t target, KilnCallFrame* f, uint32_t) -> bool {
+        if (target != reinterpret_cast<uintptr_t>(&time_fn)) return false;
+        std::memcpy(reinterpret_cast<void*>(f->gpr[1]), &g_now, sizeof g_now);
+        f->rax = f->gpr[1];
+        return true;
+    };
     g_gf.rebuild();
 
     // ---- nobody uses the rule: nothing in the game ----
@@ -170,10 +196,10 @@ int main() {
     // ---- placed while some rule set has it, out again with the last ----
     auto two = jumps_rule(2);
     set_rule(3, &two);
-    check(air::tick() == 1 && air::placed() && kiln::test::installs == installs + 4, "the first rule with AirJumps: four hooks");
-    check(air::tick() == 0 && kiln::test::installs == installs + 4, "placed once");
+    check(air::tick() == 1 && air::placed() && kiln::test::installs == installs + 5, "the first rule with AirJumps: five hooks");
+    check(air::tick() == 0 && kiln::test::installs == installs + 5, "placed once");
     set_rule(3, nullptr);
-    check(air::tick() == 1 && !air::placed() && kiln::test::revokes == revokes + 4, "the last rule gone: the four come out");
+    check(air::tick() == 1 && !air::placed() && kiln::test::revokes == revokes + 5, "the last rule gone: the five come out");
     auto fast = kDefault;
     fast.air_jump_speed = 10.0f;
     set_rule(3, &fast);
@@ -187,20 +213,21 @@ int main() {
         c.motion[0x155] = 1;  // jumped from the ground
         c.set_time(0xb8, c.now - 3000 * kMs);
         c.set_time(0xb0, c.now - 3000 * kMs);
-        check(!c.glider_opens(), "a jump left: the glider stays shut, the press is a jump");
+        check(!c.glider_opens(), "a jump left, one key for both: the press is the jump's");
+        check(c.glider_opens(false), "the glider's own key, or a long press: it opens with a jump left");
         check(c.press() && c.motion[0x155] == 2, "a jump in the air without the skill, long after the last");
         c.now += 100 * kMs;
         check(!c.press(), "0.1 s later: too soon");
         c.now += 400 * kMs;
         check(c.press() && c.motion[0x155] == 3, "the second");
         c.now += 1000 * kMs;
-        check(!c.press() && !c.press(true) && c.glider_opens(true), "a third is refused, learned or not, and the glider opens");
+        check(!c.press() && !c.press(true) && c.glider_opens(true, true), "a third is refused, learned or not, and the glider opens");
         check(c.motion[0x155] == 3, "a refused jump changes no count");
     }
     {
         Character c;  // walked off a ledge
         c.set_time(0xb0, 0);
-        check(c.glider_opens() == false, "falling without a jump: the press is a jump, not the glider");
+        check(!c.glider_opens() && c.glider_opens(false), "falling without a jump: the press of both is a jump, the glider's alone the glider");
         check(c.press() && c.motion[0x155] == 2, "a jump out of a fall counts as one in the air");
         c.now += 500 * kMs;
         check(c.press() && c.motion[0x155] == 3, "and one more");
@@ -214,7 +241,23 @@ int main() {
         c.motion[0x155] = 1;
         c.set_time(0xb0, c.now - 500 * kMs);
         c.set_time(0xb8, c.now - 500 * kMs);
-        check(!c.press(true) && c.glider_opens(true), "AirJumps 0: the learned double jump is off and the glider opens");
+        check(!c.press(true) && c.glider_opens(true, true), "AirJumps 0: the learned double jump is off and the glider opens");
+    }
+    {
+        auto endless = jumps_rule(250);
+        set_rule(3, &endless);
+        Character c;
+        for (int i = 0; i < 400; ++i) c.now += 300 * kMs, c.press();
+        c.now += 300 * kMs;
+        check(c.motion[0x155] == 250 && !c.glider_opens() && c.glider_opens(false), "jumps that never run out leave the glider its own press");
+        check(c.press() && !c.glider_opens(), "the step that took the jump does not open the glider with the same press");
+        c.now += 100 * kMs;
+        check(c.glider_opens(), "0.1 s after a jump, too soon for the next: the glider, as in the game");
+        throw_lookup = true;
+        c.now += 300 * kMs;
+        check(c.glider_opens(false), "a fault in the lookup leaves the press to the game");
+        throw_lookup = false;
+        set_rule(3, &two);
     }
 
     // ---- the speed of a jump out of a fall ----
@@ -250,6 +293,7 @@ int main() {
         other.set_time(0xb0, other.now - 3000 * kMs);
         check(!other.press(false) && !other.press(true), "a player without the rule: the game's window and skill");
         other.set_time(0xb0, other.now - 500 * kMs);
+        check(!other.glider_opens(true, true) && !other.glider_opens(false, true), "their glider waits for it, on either key");
         check(!other.press(false) && other.press(true) && other.motion[0x155] == 2 && !other.press(true),
               "and their one learned double jump");
     }

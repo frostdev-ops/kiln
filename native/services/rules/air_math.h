@@ -39,6 +39,15 @@ constexpr Offer offer(uint8_t count, int64_t last_jump, int64_t now, uint32_t ju
     return {static_cast<uint8_t>(allowed ? 1 : 2), last_jump > back ? last_jump : back, allowed};
 }
 
+// The game takes its double jump this long after the last jump at the soonest
+inline constexpr int64_t kSoonest = 200'000'000;  // kiln-game-value: sigdb players/JumpStep: its own 0.2 s, checked by air_math_test
+// One press of the jump and the glider together (one key bound to both): the jump's while one is left and the game would
+// take it now, and the jump's too when this very step took it. A press of the glider alone never asks.
+constexpr bool jump_first(uint8_t count, int64_t last_jump, int64_t now, uint32_t jumps) {
+    if (last_jump == now) return true;
+    return offer(count, last_jump, now, jumps).allowed && (now <= INT64_MIN + kSoonest || last_jump <= now - kSoonest);
+}
+
 // The jumpCount before the game adds one for a jump in the air: a jump out of a fall that had none before it counts as
 // one in the air, and the byte never wraps
 constexpr uint8_t count_before(uint8_t count) {

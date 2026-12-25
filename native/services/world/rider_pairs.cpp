@@ -32,4 +32,9 @@ std::span<const Pair> riders_of(KilnEntity mount) {
     return {range.begin(), range.end()};
 }
 
+bool is_rider(KilnEntity rider) {
+    const std::span<const Pair> all(table.data(), seats.load(std::memory_order_acquire));
+    return std::ranges::any_of(all, [rider](const Pair& p) { return p.rider == rider; });
+}
+
 }  // namespace kw::pairs

@@ -78,6 +78,10 @@ public class AirJumpsTests
         foreach (var fine in new[] { 0, 0.5, 6, 1000, 1e300, double.PositiveInfinity })
             Assert.Empty(new PlayerRules { AirJumpSpeed = fine }.Problems());
         Assert.Empty(new PlayerRules { AirJumps = int.MaxValue }.Problems());
+        // taken as asked, with one line for the log from 100 m/s up
+        foreach (var quiet in new double?[] { null, 0, 8, 100 }) Assert.Empty(new PlayerRules { AirJumpSpeed = quiet }.Warnings());
+        foreach (var loud in new[] { 101, 1e300, double.PositiveInfinity })
+            Assert.StartsWith("airJumpSpeed: ", Assert.Single(new PlayerRules { AirJumpSpeed = loud }.Warnings()));
         var huge = Combine(new PlayerRules { AirJumps = int.MaxValue, AirJumpSpeed = 1e300 });
         Assert.Equal(int.MaxValue, huge.AirJumps);
         Assert.Equal(float.MaxValue, huge.Native.AirJumpSpeed);

@@ -343,6 +343,12 @@ int main() {
         snap = st.set_managed(1, &managed, 0u, all_hooks);
         check(snap.glide_turn == 0 && snap.glide_options == 0 && !(snap.flags & KILN_RULES_GLIDE_STEER),
               "a player without Kiln has neither");
+        // a rule set's 1 is a value: it beats an owner's slower factor, here as in the player's game
+        kiln_rules_store::Store st2;
+        managed.glide_turn = 1.0f, one.glide_turn = 0.5f;
+        st2.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
+        st2.set_native(10, 1, &one, all_hooks, &before, &after);
+        check(after.glide_turn == 1.0f, "layers: a set factor of 1 wins over an owner's 0.5");
     }
     {  // since 1.0: the glide boost's shape (124 bytes): lowest speed and extra speed in a dive
         KilnRulesPlayer older = kDefault;
@@ -405,6 +411,31 @@ int main() {
         snap = st3.set_managed(1, &steered, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_SHAPE, all_hooks);
         check((snap.flags & KILN_RULES_GLIDE_STEER) && snap.glide_pull_up == 0,
               "a player whose game can't predict it steers at the game's rate");
+        // 0 stands for the game's rate, 1: a slower factor counts only where no other layer steers at 1, on the server as
+        // in the player's game (GlideShapeTests.ANativeModsGlideValuesAreTheSameInThePlayersGame has the same cases)
+        KilnRulesPlayer plain = kDefault, slow = kDefault;
+        plain.flags = KILN_RULES_GLIDE_STEER, plain.glide_steer_limit = 85;
+        slow.flags = KILN_RULES_GLIDE_STEER, slow.glide_steer_limit = 30, slow.glide_pull_up = 0.5f;
+        kiln_rules_store::Store st4;
+        st4.set_native(10, 1, &slow, all_hooks, &before, &after);
+        check(after.glide_pull_up == 0.5f && after.glide_steer_limit == 30 && st4.get_external(1).values.glide_pull_up == 0.5f,
+              "layers: a native mod's slower pull-up counts alone");
+        st4.set_managed(1, &plain, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(st4.get_effective(1, all_hooks).glide_pull_up == 0, "layers: beside a rule set that steers at the game's rate, that rate wins");
+        st4.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, all_hooks);
+        st4.set_native(20, 1, &plain, all_hooks, &before, &after);
+        check(after.glide_pull_up == 0 && st4.get_external(1).values.glide_pull_up == 1, "layers: and beside another native mod that does");
+        // a rule set names every value: its zeros are no gaps for the defaults
+        KilnRulesPlayer level = kDefault;
+        level.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_BOOST, level.glide_min_speed = 14;
+        kiln_rules_store::Store st5;
+        snap = st5.set_managed(1, &level, KILN_RULES_CLIENT_ALL, all_hooks);
+        check(snap.glide_steer_limit == 0 && snap.glide_thrust == 0 && snap.glide_max_speed == 0 && snap.glide_min_speed == 14,
+              "a rule set's level-at-most steering and its boost of a lowest speed alone stay as they are");
+        st5.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, all_hooks);
+        st5.set_native(10, 1, &level, all_hooks, &before, &after);
+        check(after.glide_steer_limit == 85 && after.glide_thrust == 15 && after.glide_max_speed == 35 && after.glide_min_speed == 14,
+              "a native mod that names none of the values gets the defaults");
         KilnRulesPlayer bare = kDefault;
         bare.glide_min_speed = 9, bare.glide_dive_thrust = 9;
         kiln_rules_store::Store st2;
