@@ -899,7 +899,8 @@ void write_state() {
     // every mod of any kind this side skips because its last start never returned (kiln.start_guard)
     json skipped = json::array();
     for (const auto& x : start_guard::skipped())
-        skipped.push_back({{"kind", x.kind}, {"id", x.id}, {"name", x.name}, {"since", x.since}});
+        skipped.push_back({{"kind", x.kind}, {"id", x.id}, {"name", x.name}, {"since", x.since},
+                           {"why", x.why == start_guard::Why::Crashed ? "crashed" : "cut-off"}});
     if (!skipped.empty()) doc["startSkipped"] = std::move(skipped);
     if (g_last_phase) doc["phase"] = g_last_phase;
     if (!g_late.empty()) {  // chain.ini [late]: what the core did with the DLLs the proxy left to it
@@ -924,7 +925,7 @@ std::string unsupported_reason(std::string_view init_fn) {
 }
 
 // What the crash guard writes down for a native mod's start: every DLL of its package, so a changed one lets it start
-// again. A host (native.json "hosts") runs other mods' starts from inside its own.
+// again. A host (native.json "hosts") runs other mods' starts from inside its own. Under g_mutex.
 start_guard::Subject start_subject(const Mod& m) {
     start_guard::Subject s;
     s.kind = "native";
@@ -936,6 +937,18 @@ start_guard::Subject start_subject(const Mod& m) {
         s.files.push_back(fs::path(to_wide(m.folder)) / to_wide(f));
     }
     s.hosts = !m.hosts.empty();
+    // the native mods that need it, and those that need them: none of them loads while it is skipped
+    std::set<std::string> with{m.id};
+    for (bool more = true; more;) {
+        more = false;
+        for (const Mod& x : g_mods) {
+            if (x.id.empty() || with.count(x.id) || std::none_of(x.needs.begin(), x.needs.end(), [&](const std::string& n) { return with.count(n) != 0; }))
+                continue;
+            with.insert(x.id);
+            s.needed_by.push_back(x.id);
+            more = true;
+        }
+    }
     return s;
 }
 
@@ -968,7 +981,7 @@ void load_mod(Mod& m, uint32_t phase) {
     lock.lock();
     if (start.skip()) {
         m.crash_skipped = true;
-        fail(m, St::Skipped, start_guard::kReason);
+        fail(m, St::Skipped, start.reason());
         KLOG_W("native mod %s %s: %s", m.id.c_str(), m.version.c_str(), m.reason.c_str());
         return;
     }
@@ -1370,7 +1383,7 @@ void run_late() {
         if (start && start->skip()) {
             l.crash_skipped = true;
             l.row.status = "skipped";
-            l.row.note = start_guard::kReason;
+            l.row.note = start->reason();
             KLOG_W("late: %s is not loaded: %s", l.row.path.c_str(), l.row.note.c_str());
             continue;
         }
@@ -1396,7 +1409,8 @@ void run_late() {
     // A dllmain native mod whose DLL was late finishes here.
     for (Mod& m : g_mods) {
         if (m.state != St::Pending || m.phase != KILN_NATIVE_PHASE_DLLMAIN) continue;
-        bool any = false, crashed = false;
+        bool any = false;
+        std::string skipped;  // the crash guard's words
         std::string bad;
         for (Dll& d : m.dlls) {
             if (d.late_canon.empty()) continue;
@@ -1407,7 +1421,7 @@ void run_late() {
                 if (bad.empty()) bad = d.file + ": not handed to the late phase";
                 continue;
             }
-            crashed |= it->crash_skipped;
+            if (it->crash_skipped) skipped = it->row.note;
             const bool already = it->row.status == kLateAlreadyLoaded;
             d.status = already ? "duplicate" : it->row.status;
             d.error = it->row.error;
@@ -1419,9 +1433,9 @@ void run_late() {
         }
         if (!any) continue;
         m.reason.clear();
-        if (crashed) {
+        if (!skipped.empty()) {
             m.crash_skipped = true;
-            fail(m, St::Skipped, start_guard::kReason);
+            fail(m, St::Skipped, skipped);
         } else if (!bad.empty()) {
             fail(m, St::Failed, "the late phase did not load it: " + bad);
             KLOG_E("native mod %s %s failed: %s", m.id.c_str(), m.version.c_str(), m.reason.c_str());

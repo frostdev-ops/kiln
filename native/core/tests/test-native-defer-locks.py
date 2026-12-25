@@ -46,12 +46,12 @@ void state_reader(const char* label){
 void fail(Mod& m,St s,std::string reason){m.state=s;m.reason=std::move(reason);}
 namespace start_guard { // the crash guard: written down while the mod's code runs (start_guard.h)
 struct Subject {};
-constexpr const char* kReason="skipped, the game may have crashed while it was starting";
 bool skip_next=false;int open=0;
 struct Start {
  explicit Start(const Subject&){state_reader("state readers can run while the crash guard reads the mod's DLLs");++open;}
  ~Start(){--open;}
  bool skip() const {return skip_next;}
+ const char* reason() const {return "skipped, the game crashed while it was starting";}
 };
 }
 start_guard::Subject start_subject(const Mod&){return {};}
@@ -102,7 +102,8 @@ int main(int,char** argv){
  check(loads==before,"an in-progress native cannot load twice");
  fail_load=fail_init=unsupported=false;start_guard::skip_next=true;
  {Mod m;m.folder=game.string();int loaded=loads,inited=inits;load_mod(m,1);
-  check(m.state==St::Skipped && m.crash_skipped && !m.loading,"a mod whose last start never returned is skipped");
+  check(m.state==St::Skipped && m.crash_skipped && !m.loading,"a mod the crash guard skips is skipped");
+  check(m.reason=="skipped, the game crashed while it was starting","and says why in the guard's words");
   check(loads==loaded && inits==inited,"and none of its code runs");}
  check(start_guard::open==0,"no start stays written down");
  std::cout<<checks-failures<<"/"<<checks<<" checks passed\n";return failures?1:0;

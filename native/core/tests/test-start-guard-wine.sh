@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # The crash guard on Windows under headless Wine (start_guard_win.cpp with the core's own start_guard.cpp and common.cpp;
-# no game): a process that dies while a mod is starting, the next ones that skip it, a changed file, Try again. The rules
-# themselves are test-start-guard.sh.
+# no game): a process that crashes or is ended while a mod is starting, the next ones that skip it or start it once more, a
+# changed file, Try again. The rules themselves are test-start-guard.sh.
 #   KILN_OUT=<dir> native/core/tests/test-start-guard-wine.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +15,7 @@ export WINEPREFIX=$work/pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;wi
 unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 wine wineboot -i >/dev/null 2>&1
 failed=0
-# run <mode> <line it must print>...: one process. "crash" ends itself in the middle of the start.
+# run <mode> <line it must print>...: one process. crash, thread, managed and kill end in the middle of the start.
 run() {
     local mode=$1 out line
     shift
@@ -30,11 +30,24 @@ run() {
         fi
     done
 }
+crashed="RESULT skipped 1 listed 1: skipped, the game crashed while it was starting"
+cut_off="RESULT skipped 1 listed 1: skipped, its start was cut off twice (the game crashed, was closed or was ended)"
+fine="RESULT skipped 0 listed 0: "
+# Kiln saw the crash: skipped at the next start, and at every one after it, until the file changes
 run crash "RESULT started 1"
-run after "RESULT skipped 1 listed 1"
-run after "RESULT skipped 1 listed 1"
-run changed "RESULT skipped 0 listed 0"
-run crash "RESULT started 1"
-run again "RESULT skipped 1 listed 1" "RESULT cleared 1 retried 1 listed 0"
-run after "RESULT skipped 0 listed 0"
+run after "$crashed"
+run after "$crashed"
+run changed "$fine"
+# the same for a crash on another thread, and for an unhandled .NET exception
+run thread "RESULT started 1"
+run again "$crashed" "RESULT cleared 1 retried 1 listed 0"
+run managed "RESULT started 1"
+run again "$crashed" "RESULT cleared 1 retried 1 listed 0"
+# ended without a crash: started once more; a start that goes through ends the watch, a second cut-off skips the mod
+run kill "RESULT started 1"
+run after "$fine"
+run kill "RESULT started 1"
+run kill "RESULT started 1"
+run again "$cut_off" "RESULT cleared 1 retried 1 listed 0"
+run after "$fine"
 exit "$failed"

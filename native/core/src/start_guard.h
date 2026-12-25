@@ -6,8 +6,12 @@
 
 namespace kiln::start_guard {
 
-// At boot, once the side is known and before any mod's code runs: looks at what the last run left.
-void init(bool server);
+// A world that would lose things of these mods without them ("" for none): Env::kept_by.
+using KeptBy = std::function<std::string(const std::string& kind, const std::vector<std::string>& ids)>;
+
+// At boot, once the side is known and before any mod's code runs: looks at what the last run left, and from here on notes a
+// crash of this process that nobody handles.
+void init(bool server, KeptBy kept_by);
 
 // kiln.start_guard.
 const void* table();
@@ -25,11 +29,12 @@ public:
     ~Start();
     Start(const Start&) = delete;
     Start& operator=(const Start&) = delete;
-    bool skip() const { return skip_; }
+    bool skip() const { return why_ != Why::None; }
+    const char* reason() const { return reason_of(why_); }  // when it is skipped
 
 private:
     uint64_t ticket_ = 0;
-    bool skip_ = false;
+    Why why_ = Why::None;
 };
 
 }  // namespace kiln::start_guard

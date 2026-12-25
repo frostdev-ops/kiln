@@ -122,6 +122,20 @@ inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep
                                               // counts as one of its own; a start without mods as one more) and its first
                                               // marked unknown, which always stay
 
+// ---- what a start without a mod would cost (since 1.0, the crash guard: start_guard.h) ----
+// A world file whose last save Kiln made, and the placed things in it that the game would drop if their mods were not there:
+// those the record gives no stand-in ("CanStandIn", GameDataMissing.Placed.cs; a record from before 1.0 has none of it, so
+// each counts). Items, perks and buffs are kept as placeholders and are no loss.
+struct WorldLoss {
+    std::string world;                // the file's name ("3ad85aea")
+    std::vector<std::string> things;  // as players know them
+};
+// Of the mods `mods` (ids of .NET mods). `unnamed`: also the things whose mod the record does not name (a native mod's). A
+// world whose record cannot be read is left out: it is copied before its first save without them. Never throws.
+std::vector<WorldLoss> would_lose(const Env& env, const std::vector<std::string>& mods, bool unnamed);
+// The same in words: "3ad85aea: Big Forge, Rain Barrel; and in 1 more world"; empty for none.
+std::string loss_text(const std::vector<WorldLoss>& worlds);
+
 // The folders of a dedicated server in `game` (kiln-manage server_backup_dirs): its savegame folder (enshrouded_server.json
 // "saveDirectory", relative to `game`, else <game>/savegame; label savegame, recursive) and Kiln's world records under
 // <game>/kiln/data (kiln-worlds, kiln-worldtables, kiln-build-regions, kiln-terrain).

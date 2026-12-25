@@ -830,6 +830,12 @@ nlohmann::json save_backup_facts(const save_backup::Result& r) {
             {"reason", r.why.empty() ? nlohmann::json(nullptr) : nlohmann::json(r.why)}};
 }
 
+// A world of this side that would lose things without these mods (save_backup.h would_lose), for the crash guard. Kiln
+// records a thing with the id of its .NET mod; one of a native mod has none.
+std::string kept_by_a_world(uint32_t side, const std::string& kind, const std::vector<std::string>& ids) {
+    return save_backup::loss_text(save_backup::would_lose(save_backup_env(side), ids, kind != "kiln"));
+}
+
 // The first start of a game build with no verified record, on any side and from any start (launcher, Steam's Play
 // button, a server's own start), whatever the answer to the unverified-build question: the save folders this game uses
 // and Kiln's world records are copied before Kiln's proxy chain, any native mod or any hook (save_backup::run). Once
@@ -1039,7 +1045,9 @@ void boot() {
     early_plugins::settle_prepass();
     // the crash guard for mods' starts: what the last run left, before any mod's code (a chain DLL, a native mod, a
     // plugin's mods, .NET)
-    start_guard::init(side == KILN_SIDE_SERVER);
+    start_guard::init(side == KILN_SIDE_SERVER, [side](const std::string& kind, const std::vector<std::string>& ids) {
+        return kept_by_a_world(side, kind, ids);
+    });
     gates::configure(side, config().preview_all, config().preview);  // before early plugins or any service init
     // after apply_side: kiln.json's side section may switch .NET (clr) off or on, and the plan follows what applies
     progress_state::begin(kiln_build, side_name(side), f.started_ms, started_utc, start_plan());
