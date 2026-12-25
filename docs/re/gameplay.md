@@ -124,10 +124,10 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   within 1.25 m of the entity's collision shape (2.5 m round the building spark in build mode): S `0xa4720`, `0xa50f0`,
   distance S `0xa44a0`; C `0x2a8410`. So the margin shows no prompt 2 to 6 m outside the range. The other limit is the
   body: the game measures to the nearest collision shape, `Offers` to the entity's position.
-- **The offered mark stays [static]** (server 27410843, S `0xa8c90` read whole). `interaction_offer` runs only on entities
-  with `PlayerInRange` and writes `isOffered` there (+0x2d, and `ClientInteractionOffer` +8). Nothing clears them when the
-  component goes off, so a prompt, once lit, ends only by the candidate's own geometry above. There is no distance at
-  which Kiln could take a prompt off the screen for one player: the mark is the entity's.
+- **The offered mark stays [static]** (server 27410843, S `0xa8c90` read whole; the program lists of sigdb). `interaction_offer`
+  is the only program that writes `ClientInteractionOffer` (its `isOffered` at +8 is what a client's query reads) and it runs
+  only on entities with `PlayerInRange`. So the component going off puts nothing out: a prompt, once lit, ends by the
+  candidate's own geometry above. The mark is the entity's, not a player's.
 - **`Offers` takes a press up to `d + 2` whole metres** (since 0.2.0-dev.33.33): the same measure and number at which the
   game lets the component go, so a lit prompt is never one that does nothing. Before, it asked for the range in true
   metres. A press is sure to be taken up to a true distance of range + 4.2 m (whole metres read at most 1.73 m too far),

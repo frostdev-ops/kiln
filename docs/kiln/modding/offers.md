@@ -65,8 +65,8 @@ All calls run on the tick thread, on a server.
 - The game shows a prompt only to a player within about 1.25 m of the entity's body (2.5 m in build mode), so `RangeMeters`
   never widens the game's own reach. It is measured to the entity's position: only on a body that reaches more than
   about `RangeMeters` + 3 m from that position can a player still see a prompt that the server declines. Give such a
-  creature a larger `RangeMeters`. The game does not clear its "offered" mark when players leave, so there is no way to
-  take such a prompt off the screen.
+  creature a larger `RangeMeters`. The game does not clear its "offered" mark when players leave, and the mark is the
+  entity's, not a player's, so Kiln does not try to hide such a prompt.
 - If the entity already had a `CheckPlayerInRange`, that distance decides from where the game offers it; `RangeMeters`
   still decides how far a press is taken. kiln.log says it once for a prompt, when that distance lights it farther out
   than the press reaches.
