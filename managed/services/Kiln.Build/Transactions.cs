@@ -26,6 +26,8 @@ public sealed class BuildTransaction : IDisposable
     // meanwhile keeps what it leaves once it ends.
     private bool _rollingBack, _disposed;
     internal bool IsOpen => !_closed;
+    // The server world it was written in is gone: its cells and entity ids mean nothing in the next one.
+    private bool WorldEnded => Lifecycle.ServerSession != _session;
     internal bool PendingWater => _pendingWater != 0;
     internal IDisposable HoldWater()
     {
@@ -71,9 +73,11 @@ public sealed class BuildTransaction : IDisposable
         if (!options.Journal) throw new ArgumentException("transactions require journaling", nameof(options));
     }
     private BuildOptions Joined(BuildOptions options) => new() { Actor = options.Actor, Flags = options.Flags, Label = options.Label,
-        LoadTimeout = options.LoadTimeout, KeepFilledContainers = options.KeepFilledContainers, Transaction = this };
-    /// <summary>Options carrying this transaction and the original actor, flags, label, timeout and
-    /// <see cref="BuildOptions.KeepFilledContainers"/> (since 0.2.0-dev.32.18).</summary>
+        LoadTimeout = options.LoadTimeout, KeepFilledContainers = options.KeepFilledContainers, Loot = options.Loot,
+        LootNode = options.LootNode, Transaction = this };
+    /// <summary>Options carrying this transaction and the original actor, flags, label, timeout,
+    /// <see cref="BuildOptions.KeepFilledContainers"/> (since 0.2.0-dev.32.18), <see cref="BuildOptions.Loot"/> and
+    /// <see cref="BuildOptions.LootNode"/> (since 1.0). Set a scale on the call that places the prop.</summary>
     public BuildOptions Options { get; }
     /// <summary>The journal owner.</summary>
     public string Owner => _entry.Owner;
@@ -86,6 +90,7 @@ public sealed class BuildTransaction : IDisposable
     {
         if (_inert) return;
         if (_closed) throw new InvalidOperationException("the build transaction has already committed or was rolled back");
+        if (WorldEnded) throw new InvalidOperationException("the server world of the build transaction has ended");
         // (a rollback that stopped partway has its progress with the entry: a part added now would not be in it)
         if (_rollingBack || _entry.Reversal is not null)
             throw new InvalidOperationException("the build transaction is rolling back; no more edits can join it");
@@ -104,7 +109,8 @@ public sealed class BuildTransaction : IDisposable
         if (_closed) throw new InvalidOperationException("the build transaction has already committed");
         _entry.Append(entry);
     }
-    /// <summary>Closes the group and records one history entry; idempotent. Tick thread.</summary>
+    /// <summary>Closes the group and records one history entry; idempotent. Tick thread. In a later server world (a game
+    /// client that hosts one world after another) it records nothing and answers 0 (since 1.0).</summary>
     [TickThreadOnly]
     public long Commit()
     {
@@ -112,6 +118,7 @@ public sealed class BuildTransaction : IDisposable
         Services.RequireTickThread("BuildTransaction.Commit");
         if (_closed) return JournalId;
         if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; await its Completed task instead");
+        if (WorldEnded && !_rollingBack) { Abandon(); return 0; }
         if (PendingWater) throw new InvalidOperationException("await the transaction's water edits before committing it");
         if (_rollingBack) throw new InvalidOperationException("await the transaction's Rollback before committing it");
         CheckOwner(Options);
@@ -122,8 +129,9 @@ public sealed class BuildTransaction : IDisposable
     /// no history kept (<see cref="BuildHistoryDepth.Entries"/> 0). It takes back as an undo does
     /// (<see cref="Build.Undo(string?, TimeSpan?)"/>): at the job pace, in turn with undos and redos, cells, props, water
     /// and recorded state. What someone else changed since is left alone and counted in <see cref="UndoResult.CellsKept"/>
-    /// and <see cref="UndoResult.Reason"/>. It works after a write that failed partway. An empty group answers complete
-    /// with nothing restored.
+    /// and <see cref="UndoResult.Reason"/>. What could not be put back is said there too, and the group is closed all the
+    /// same. It works after a write that failed partway. An empty group answers complete with nothing restored; one whose
+    /// server world has ended answers not complete and writes nothing.
     /// <para><paramref name="options"/> ask protected zones and player bases first and can cancel, as
     /// <see cref="Build.UndoWith"/> does; null asks nothing. A run that is refused, canceled or fails leaves the group
     /// open with what is left of it: call Rollback again to go on, or <see cref="Commit"/> (or dispose) to keep the rest
@@ -146,6 +154,12 @@ public sealed class BuildTransaction : IDisposable
         if (_jobOwned) throw new InvalidOperationException("the build job controls this transaction; cancel the job instead");
         if (_closed) throw new InvalidOperationException("the build transaction has already committed; undo it with Build.UndoEntry(JournalId)");
         if (_rollingBack) throw new InvalidOperationException("the build transaction is already rolling back");
+        if (WorldEnded)
+        {
+            Abandon();
+            return Task.FromResult<UndoResult?>(new UndoResult(0, _entry.Label, 0, 0, 0, 0, false)
+                { Reason = "the server world the group was written in has ended" });
+        }
         if (PendingWater) throw new InvalidOperationException("await the transaction's water edits before rolling it back");
         CheckOwner(Options);
         if (_entry.HasContent) return Build.RollBack(this, timeout, caller, gate);
@@ -159,6 +173,8 @@ public sealed class BuildTransaction : IDisposable
     internal void RollbackEnded()
     {
         _rollingBack = false;
+        // A run that ended before it wrote anything left nothing to go on with: the group takes parts as before.
+        if (!_closed && _entry.Reversal?.Partial() is null) _entry.Reversal = null;
         if (!_closed && (_disposed || _retiring) && !PendingWater) CloseIfLive();
     }
     private long Close()

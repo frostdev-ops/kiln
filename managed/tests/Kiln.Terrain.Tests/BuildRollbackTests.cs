@@ -140,6 +140,59 @@ public sealed class BuildRollbackTests
         Assert.Equal((true, 0L), (empty.Complete, empty.CellsRestored));
     }
 
+    // A game client can host one world after another in one process: a group left open from the first writes nothing into
+    // the second.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_group_of_a_world_that_has_ended_is_closed_and_writes_nothing(bool rollback)
+    {
+        using var kiln = Start();
+        var group = kiln.Run(() =>
+        {
+            var t = Build.BeginTransaction(Mine);
+            Build.Write(Box, Row(7, 7, 0, 0), t.Options);
+            Lifecycle.Phase = ServerPhase.Booting;
+            Lifecycle.Phase = ServerPhase.Running;
+            Assert.Throws<InvalidOperationException>(() => Build.Write(Box, Row(1, 1, 1, 1), t.Options));
+            return t;
+        });
+        if (rollback)
+        {
+            var result = await Done(kiln, kiln.Run(() => group.Rollback()));
+            Assert.Equal((false, 0L), (result.Complete, result.CellsRestored));
+            Assert.Contains("world", result.Reason);
+        }
+        else kiln.Run(() => Assert.Equal(0, group.Commit()));
+        Assert.Equal(Row(7, 7, 0, 0), World());
+        kiln.Run(() => Assert.Empty(Build.History(Owner)));
+    }
+
+    // Canceled at the first step, after every check before it: nothing was written, so the group still takes parts.
+    [Fact]
+    public async Task A_rollback_that_stops_before_it_writes_leaves_the_group_open_for_more()
+    {
+        using var kiln = Start();
+        using var cancel = new CancellationTokenSource();
+        var (result, id) = await kiln.Run(async () =>
+        {
+            var t = Build.BeginTransaction(Mine);
+            Build.Write(Box, Row(7, 7, 0, 0), t.Options);
+            FakeBuildTable.WaterBases = [new(new(777), new(33, 52, 32), new(20, 20, 20), false)];
+            var r = await t.Rollback(new BuildHistoryOptions
+            {
+                CancellationToken = cancel.Token,
+                BasePermission = _ => { cancel.Cancel(); return true; },
+            });
+            FakeBuildTable.WaterBases = [];
+            Build.Write(Box, Row(7, 7, 8, 0), t.Options);
+            return (r, t.Commit());
+        });
+        Assert.NotNull(result);
+        Assert.Equal((false, 0L), (result.Complete, result.CellsRestored));
+        Assert.NotEqual(0, id);
+    }
+
     // A paste that clears props: the engine destroys the prop and answers an error, so the paste throws with its cells
     // written. All of it is the group's.
     [Fact]
