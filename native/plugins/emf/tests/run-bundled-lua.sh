@@ -18,6 +18,9 @@ else
   mkdir -p "$work/payload"
   cp "$lua_dir/lua.dll" "$lua_dir/mod.json" "$work/payload/"
 fi
+# The bundled host's own version: a separate copy with it is neither older nor newer (unknown-separate).
+KILN_TEST_LUA_VERSION=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$work/payload/mod.json")
+export KILN_TEST_LUA_VERSION
 
 # Build realistic test DLLs from the real compiled lua.dll:
 # - old-lua.dll: kTypes[PlayerState].size patched 104 -> 96 (pre-update EMF 0.6.22)
@@ -114,7 +117,7 @@ fixture() { # name mode expected [script API min] [host range] [script side]
     unknown-separate)
       mkdir -p "$root/lib-lua"
       cp "$work/unknown-lua.dll" "$root/lib-lua/lua.dll"
-      printf '{"id":"lua","name":"Custom Lua","version":"1.43.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+      printf '{"id":"lua","name":"Custom Lua","version":"%s","emf":20}\n' "$KILN_TEST_LUA_VERSION" > "$root/lib-lua/mod.json" ;;
     mismatched-profile-and-dropin)
       mkdir -p "$root/lib-lua" "$root/emf/mods/lua"
       printf '{"id":"other","name":"Other","version":"1.0.0","emf":20,"dll":"missing.dll"}\n' > "$root/lib-lua/mod.json"

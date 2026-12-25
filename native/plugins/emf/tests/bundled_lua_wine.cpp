@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Headless boot of the production kiln-emf plugin with fake core services. No game, world, or engine hooks.
 #include <windows.h>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -68,7 +69,9 @@ KilnProfileApi profile{
         if (is_profile_mode()) {
             if (index == 0) {
                 const uint32_t en = mode == "profile-off-separate" ? 0u : 1u;
+                static const char* const same = std::getenv("KILN_TEST_LUA_VERSION");  // the bundled host's
                 const char* ver = mode == "profile-newer-separate" ? "1.99.0"
+                                : mode == "profile-unknown-separate" && same ? same
                                 : mode == "profile-older-separate" ? "1.33.0"
                                                                    : "1.43.0";
                 *row = {sizeof(KilnProfileMod), kind, kstr("lua"), kstr(ver), kstr(sep_lua), en, 0};
