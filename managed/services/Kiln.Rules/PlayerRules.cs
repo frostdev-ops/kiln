@@ -4,16 +4,20 @@ using System.Text.Json.Serialization;
 
 namespace Kiln;
 
-/// <summary>How far a player collects (<see cref="PlayerRules.LootReach"/>), in metres above 0 and at most
-/// <see cref="MaxMetres"/>; a null number is the game's. Since 1.0.</summary>
+/// <summary>How far a player collects (<see cref="PlayerRules.LootReach"/>), in metres above 0; a null number is the game's.
+/// Any distance is taken as asked. Above 50 metres, the farthest Auto Loot offers its players, a line in the log says so: every
+/// step searches that much of the world. Since 1.0.</summary>
 /// <param name="Loose">Items lying loose: the pickup radius of the game's own loot pass.</param>
 /// <param name="Corpses">Corpses of creatures: Kiln collects them by itself within this distance.</param>
 /// <param name="Chests">Chests with the world's loot: Kiln opens and collects them by itself within this distance.</param>
 /// <param name="Plants">Ripe wild plants: Kiln gathers them by itself within this distance.</param>
 public sealed record LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)
 {
-    /// <summary>The farthest reach: 200 metres.</summary>
-    public const double MaxMetres = 200;
+    // Greeneye0's Auto Loot, where the methods come from, goes up to 50 metres: beyond that nobody has tried them
+    internal const double TriedMetres = 50;
+
+    internal IEnumerable<(string Name, double? Metres)> Each() =>
+        [("loose", Loose), ("corpses", Corpses), ("chests", Chests), ("plants", Plants)];
 
     /// <summary>Whether Kiln collects anything by itself (corpses, chests or plants).</summary>
     internal bool Collects => Corpses is not null || Chests is not null || Plants is not null;
@@ -596,6 +600,9 @@ public sealed record PlayerRules
             yield return turn;
         if (AirJumpSpeed is > AirJumpSpeedNoted)
             yield return $"airJumpSpeed: {AirJumpSpeed} m/s is taken as asked; a character thrown up that fast can leave the world";
+        foreach (var (name, metres) in LootReach?.Each() ?? [])
+            if (metres is > LootReachRule.TriedMetres)
+                yield return $"lootReach.{name}: {metres} m is taken as asked; nobody has tried more than {LootReachRule.TriedMetres} m, and every step searches that far";
         if (GlideBoost is not { } g) yield break;
         if (g.MinSpeed > GlideBoostRule.SpeedLimit)
             yield return $"glideBoost.minSpeed: {g.MinSpeed} m/s flies as {GlideBoostRule.SpeedLimit} m/s";
@@ -642,9 +649,9 @@ public sealed record PlayerRules
         if (AirJumpSpeed is { } js && !(double.IsFinite(js) && js >= 0) && !double.IsPositiveInfinity(js))
             p.Add($"airJumpSpeed: {js} is not a speed (0 or more m/s)");
         if (LootReach is { } reach)
-            foreach (var (name, v) in new[] { ("loose", reach.Loose), ("corpses", reach.Corpses), ("chests", reach.Chests), ("plants", reach.Plants) })
-                if (v is { } m && !(m > 0 && m <= LootReachRule.MaxMetres))
-                    p.Add($"lootReach.{name}: {m} is not a distance (above 0, at most {LootReachRule.MaxMetres} metres)");
+            foreach (var (name, v) in reach.Each())
+                if (v is { } m && !(m > 0 && float.IsFinite((float)m)))
+                    p.Add($"lootReach.{name}: {m} is not a distance (metres above 0)");
         if (FlightPose is { } pose && !Enum.IsDefined(pose)) p.Add($"flightPose: {(int)pose} is not a flight pose");
         if (FlightVerticalSpeed is { } vs && !(double.IsFinite(vs) && vs >= 0))
             p.Add($"flightVerticalSpeed: {vs} is not a speed (0 or more m/s)");

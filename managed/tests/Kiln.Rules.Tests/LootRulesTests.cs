@@ -138,11 +138,17 @@ public sealed class LootRulesTests : IDisposable
     }
 
     [Fact]
-    public void A_reach_is_a_distance_up_to_200_metres()
+    public void A_reach_is_any_distance_and_a_far_one_gets_a_line_in_the_log()
     {
-        foreach (var bad in new[] { 0, -1, 200.5, double.NaN, double.PositiveInfinity })
+        foreach (var bad in new[] { 0, -1, double.NaN, double.PositiveInfinity })
             Assert.Contains(new PlayerRules { LootReach = new(Chests: bad) }.Problems(), p => p.StartsWith("lootReach.chests: "));
-        Assert.Empty(new PlayerRules { LootReach = new(1, 2, 3, LootReachRule.MaxMetres) }.Problems());
+        var usual = new PlayerRules { LootReach = new(1, 2, 3, 50) };
+        Assert.Empty(usual.Problems());
+        Assert.Empty(usual.Warnings());
+        var far = new PlayerRules { LootReach = new(Loose: 10, Corpses: 5000) };
+        Assert.Empty(far.Problems());
+        Assert.StartsWith("lootReach.corpses: 5000 m is taken as asked", Assert.Single(far.Warnings()));
+        Assert.Equal(5000, Combine(far).LootReach!.Corpses);
     }
 
     [Fact]
