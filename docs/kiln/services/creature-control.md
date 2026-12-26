@@ -46,6 +46,8 @@ Pets, mounts and vehicles share the broker's AI and steering transitions.
   for a creature whose features (`Move`, `Rotate`) allow it. The game's wildlife has another brain, which takes turning
   away while the animal stands: it gets `CanRotate`. A body the broker took no brain from keeps its mask as it is.
   While an action runs (a stun too) the game goes by the action's own mask, and that is left alone.
+  An AI that the game itself switches on in the middle of a lease (an animal that turns into an enemy when it is hit)
+  writes the mask again; once it is off, the two come back again.
 
 ## Bodies and keys
 A body is bound before it is leased: `bind_body(owner, entity, baseline_kind, retire_on_fatal = 1)` gives the key

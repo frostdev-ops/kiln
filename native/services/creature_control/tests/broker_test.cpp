@@ -37,6 +37,7 @@ struct FakeBody {
     std::vector<uint8_t> steering_bytes;
     int ai_off = 0;           // layers held off by the broker
     bool other_ai_off = false;
+    bool game_ai_on = false;  // the game itself switched the AI on, whatever the layers say (its wildlife that turns into an enemy)
     int zeroed = 0;           // ZeroInput ops applied
     std::vector<int> zero_steps;  // the steps they were applied in
     bool refuse_remove = false, refuse_add = false, refuse_ai = false, refuse_snapshot = false;
@@ -107,7 +108,7 @@ public:
     int ai_enabled(KilnEntity e) override {
         auto it = bodies.find(e);
         if (it == bodies.end() || !it->second.enemy_ai) return -1;
-        return it->second.ai_off == 0 && !it->second.other_ai_off ? 1 : 0;
+        return it->second.game_ai_on || (it->second.ai_off == 0 && !it->second.other_ai_off) ? 1 : 0;
     }
     bool destroy(KilnEntity e) override {
         ++destroyed;
@@ -1829,6 +1830,25 @@ void test_body_without_a_brain_keeps_its_mask() {
     CHECK(body.abilities == 0x200 && body.movement_writes == 0);
 }
 
+// The game switches the AI on by itself in the middle of a lease (every step, for an animal that was hit and turned into an
+// enemy). What a strike took then stays when the game switches it off again: it comes back a second time.
+void test_ai_that_ran_in_the_lease() {
+    World w;
+    FakeBody& body = w.add(2000);
+    const KilnControlState p = w.acquire(w.bind(2000));
+    w.step(5);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE && body.movement_writes == 1);
+    body.game_ai_on = true;
+    body.abilities = kStrike;
+    w.step(3);
+    CHECK(body.abilities == kStrike && body.movement_writes == 1);  // its AI writes the mask now, not the broker
+    body.game_ai_on = false;
+    w.step();
+    CHECK(body.abilities == 0x1fffffff && body.movement_writes == 2);
+    w.step(5);
+    CHECK(body.movement_writes == 2);
+}
+
 void test_failed_takeover_writes_nothing() {
     World w;
     FakeBody& body = w.add(2000);
@@ -1891,6 +1911,7 @@ int main() {
     test_fight_called_off_gives_turn_back();
     test_wildlife_turns_after_takeover();
     test_body_without_a_brain_keeps_its_mask();
+    test_ai_that_ran_in_the_lease();
     test_failed_takeover_writes_nothing();
     test_quarantine();
     test_tombstone_ceiling();

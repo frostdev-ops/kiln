@@ -618,7 +618,12 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
         if (body.mover_owner && body.leases.empty()) return reject_mover();
         // The creature's AI may have left CanMove or CanRotate taken (a strike that was running when it was switched
         // off). While an action runs the game reads the action's own mask (a stun keeps its hold), so wait for its end.
-        if (body.movement_due && body.winner != kNone && r.readable && !r.dead && !r.action_active) {
+        // The game can switch the AI on by itself in the middle of a lease (its wildlife that turns into an enemy when
+        // hit): that AI writes the mask again, so what it leaves is due again.
+        if (body.winner != kNone && !ai_role(leases_[body.winner].role) && body.ai_layer && r.enemy_ai &&
+            game_->ai_enabled(body.key.entity) == 1) {
+            body.movement_due = true;
+        } else if (body.movement_due && body.winner != kNone && r.readable && !r.dead && !r.action_active) {
             body.movement_due = false;
             if (const uint32_t added = game_->give_movement(body.key.entity))
                 log(KILN_LOG_INFO, "body %u#%llu: may %s again (its AI was switched off and had taken that away)", body.key.entity,
