@@ -39,9 +39,9 @@ internal interface ILootCollectWorld
     bool Wants(EntityId player, EntityId entity, LootSources source, bool take);
     /// <summary>The game has given its loot out already and it is about to go.</summary>
     bool Taken(EntityId entity);
-    /// <summary>Asks <paramref name="refuse"/> about every loot request (of what, for whom, in which step) before the game
-    /// sees it, the players' own included. Null: this build cannot.</summary>
-    IDisposable? OnLoot(Func<EntityId, EntityId, ulong, bool> refuse);
+    /// <summary>Asks <see cref="LootCollector.Refuse"/> about every loot request before the game sees it, the players' own
+    /// included, until disposed. Null: this build cannot.</summary>
+    IDisposable? AskAboutLoot();
     /// <summary>What the player carries as a number that changes when it changes.</summary>
     ulong Carries(EntityId player);
     /// <summary>A number that changes when a filter is set or taken away.</summary>
@@ -109,7 +109,7 @@ internal static class LootCollector
             _tick = null;
             Attempts.Clear();
         }
-        if (Reaches.Values.Any(static r => r.Plants is not null)) _loots ??= World.OnLoot(Refuse);
+        if (Reaches.Values.Any(static r => r.Plants is not null)) _loots ??= World.AskAboutLoot();
         else
         {
             _loots?.Dispose();
@@ -525,7 +525,7 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
     // taken already and waiting to despawn: asking again would hand its loot out a second time
     public bool Taken(EntityId e) => Read(e, "DestroyOnLoot", TakenShape, 0) is > 0;
 
-    public IDisposable? OnLoot(Func<EntityId, EntityId, ulong, bool> refuse)
+    public IDisposable? AskAboutLoot()
     {
         IDisposable? on = null;
         RuleZoneRuntime.Neutral(() =>
@@ -533,9 +533,9 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
             try
             {
                 // Lowest: what another mod refused is no request the game sees
-                on = Events.On<LootEvent>(e =>
+                on = Events.On<LootEvent>(static e =>
                 {
-                    if (refuse(e.Host, e.Guest, e.Step)) e.Cancel();
+                    if (LootCollector.Refuse(e.Host, e.Guest, e.Step)) e.Cancel();
                 }, EventPriority.Lowest);
             }
             catch (KilnUnavailableException x)

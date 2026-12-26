@@ -69,9 +69,9 @@ public sealed class LootRulesTests : IDisposable
         public Func<EntityId, EntityId, ulong, bool>? Refuse;  // asked about every loot request
         public readonly HashSet<EntityId> Gone = [];           // given out, about to go
         public bool Taken(EntityId entity) => Gone.Contains(entity);
-        public IDisposable? OnLoot(Func<EntityId, EntityId, ulong, bool> refuse)
+        public IDisposable? AskAboutLoot()
         {
-            Refuse = refuse;
+            Refuse = LootCollector.Refuse;
             return new Tick(() => Refuse = null);
         }
         public void Loot(EntityId player, EntityId entity, uint offerId)
