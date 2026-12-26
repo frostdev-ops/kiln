@@ -9,7 +9,7 @@ the game's folder and reads each entry as 8 bytes, as 64-bit DLLs have them. A .
 4 bytes: the walk runs past the table's end into the start stub behind it, FF 25 and the address 0x10002000, and takes what it finds
 for the addresses of names. Whether such an address lies in the hole between the DLL's header and its first section, where reading
 ends the loader, depends on where the table lies, and that on the length of the PDB path in the DLL (managed/Directory.Build.props).
-Windows can put another number into the upper half of the stub's address when it loads the DLL elsewhere, so every one is tried.
+Windows 10 and 11 leave the stub of a .NET-only DLL as it is in the file, Wine changes the upper half of its address: every one is tried.
 The walk ends at 8 zero bytes: when the stub is the last thing in its page and no section has the next one, it ends the loader too.
 
 This is that walk. Exit 1 and a line per DLL that is not safe. .NET's own DLLs are not looked at: 30 small ones of .NET 10 are unsafe
@@ -49,7 +49,7 @@ def unsafe(data):
         part = data[where:where + min(raw, pages(used) * PAGE)][:len(memory) - at]
         memory[at:at + len(part)] = part
         there.update(range(at // PAGE, pages(at + used)))
-    # the upper half of the address in the start stub, which is another one wherever Windows loads the DLL
+    # the upper half of the address in the start stub: another one wherever Wine loads the DLL
     moves = (start + 4, start + 5) if pe32 and memory[start:start + 2] == b"\xff\x25" else ()
     while imports and imports + 20 <= size:
         names, _, _, dll, slots = struct.unpack_from("<IIIII", memory, imports)
