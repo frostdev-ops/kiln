@@ -58,6 +58,41 @@ public sealed unsafe class CameraFakeTests
     }
 
     [Fact]
+    public void ClipIsLocalAndTheLeaseReadRespectsThePreviousHeader()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Step(2);
+        var mem = (byte*)NativeMemory.AllocZeroed(2048);
+        try
+        {
+            var req = (CameraAbi.Request*)mem;
+            var lease = (ulong*)(mem + 512);
+            var info = (CameraAbi.LeaseInfo*)(mem + 1024);
+            *req = new CameraAbi.Request
+            {
+                Size = (uint)sizeof(CameraAbi.Request), Parts = CameraAbi.PartClip, Endpoint = CameraAbi.Remote,
+                Player = 7, DurationMs = 2000, NearPlane = 0.02f, FarPlane = 500,
+            };
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            req->Endpoint = CameraAbi.Local;
+            req->Size = 440;
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            req->Size = (uint)sizeof(CameraAbi.Request);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(3, req, lease, null, null)));
+            kiln.Step();
+            info->Size = 496;
+            info->Request.NearPlane = -1;
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
+            Assert.Equal((440u, -1f), (info->Request.Size, info->Request.NearPlane));
+            info->Size = (uint)sizeof(CameraAbi.LeaseInfo);
+            Assert.Equal(FakeTables.Ok, T->LeaseInfo(*lease, info, null, 0));
+            Assert.Equal((0.02f, 500f), (info->Request.NearPlane, info->Request.FarPlane));
+        }
+        finally { NativeMemory.Free(mem); }
+    }
+
+    [Fact]
     public void TheLeaseReadAnswersAsTheServices()
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions { WallDeltaMs = 50 });
