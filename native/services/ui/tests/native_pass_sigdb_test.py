@@ -71,6 +71,9 @@ def build_minimal_doc() -> dict:
                 need_syms.add(node)
                 changed = True
         elif isinstance(node, dict):
+            if "symbol" in node and isinstance(node["symbol"], str) and node["symbol"] not in need_syms:
+                need_syms.add(node["symbol"])
+                changed = True
             for v in node.values():
                 walk_refs(v)
         elif isinstance(node, list):
