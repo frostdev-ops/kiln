@@ -420,7 +420,7 @@ static void loading() {
         last = at;
     }
     CHECK_CALLS(bad.game, "");
-    CHECK((tries == std::vector<uint64_t>{60, 120, 240, 480, 960, 1920, 3840, 3840}));
+    CHECK((tries == std::vector<uint64_t>{60, 120, 240, 480, 960, 1920, 3840, 3840, 3840}));
     bad.game.broken.clear();
     for (uint64_t i = 0; i < kMaxRetrySteps && bad.state(1) != kDrawn; ++i) bad.run({c});
     CHECK_CALLS(bad.game, "create:1 bind:1:7 place:1 " + own_colors(1) + " show:1");
