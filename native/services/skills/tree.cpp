@@ -26,6 +26,7 @@
 #include <unordered_map>
 
 #include "look_logic.h"  // kiln#283: a node's "color"
+#include "services/kiln_assets.h"
 #include "tooltip_values.h"
 
 namespace kiln::skills {
@@ -83,6 +84,13 @@ uint32_t text_tag(const uint8_t guid[16], int slot) {
     g[15] ^= static_cast<uint8_t>(0x51 + slot);
     uint32_t id = fnv1a(g, 16);
     return id ? id : 1;
+}
+
+void NodeIcon::check_cache(int32_t state) {
+    // A game texture has no Kiln registration. Once the cache has identified a mod's key,
+    // it needs to serve that key even on a later build where the mod withdrew its picture.
+    if (state != KILN_ICON_NONE) registered = true;
+    if (registered) ready = state == KILN_ICON_SERVED;
 }
 
 void icon_guid(const uint8_t guid[16], uint8_t out[16], bool inactive) {

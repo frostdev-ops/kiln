@@ -52,6 +52,7 @@ struct NodeIcon {
     bool given = false;  // a missing inactive PNG still requests the donor's inactive picture
     bool ready = false;
     bool registered = false;
+    void check_cache(int32_t state);
 };
 
 struct NodeDef {

@@ -789,7 +789,7 @@ void register_texts(tooltip::Descriptions& descriptions) {
 void guard_icons(const std::vector<Def*>& defs, const std::vector<EditDef*>& edits) {
     if (!A) return;
     auto guard = [](NodeIcon& icon) {
-        if (icon.registered) icon.ready = A->icon_state(icon.guid) == KILN_ICON_SERVED;
+        if (icon.registered || icon.ready) icon.check_cache(A->icon_state(icon.guid));
     };
     for (auto* d : defs) guard(d->node.icon), guard(d->node.icon_inactive);
     for (auto* e : edits) guard(e->icon), guard(e->icon_inactive);

@@ -88,8 +88,9 @@ Set `IconInactive` or `IconInactiveFile` on a `GameNodeDefinition` or `GameNodeE
 both paths start at the mod folder. In a direct call to `GameTree.Define` or `GameTree.Edit`, use absolute paths
 or paths from the Kiln folder. Supply a valid game or registered texture when using a GUID.
 
-If the client cache cannot serve one PNG when the tree is built, that slot keeps the corresponding picture from
-`like` (or the original node for an edit). With no donor that slot stays empty. `GameTree.ReadBase()` reports the
+If the client cache cannot serve a PNG or a registered GUID when the tree is built, that slot keeps the corresponding
+picture from `like` (or the original node for an edit). With no donor that slot stays empty. Kiln passes through game
+textures. It cannot tell a mistyped, unregistered GUID from a game's own texture. `GameTree.ReadBase()` reports the
 original `Icon` and `IconInactive` GUIDs. On a server, `GameTree.Dump()` includes both GUIDs in the loaded tree.
 PNGs are served locally on clients, so the server's pictures can differ. The two slots have been tested on a
 sample tree. Their appearance on the game's SKILLS page still needs a client check.

@@ -16,6 +16,7 @@
 
 #include "canvas_logic.h"
 #include "save_repair.h"
+#include "services/kiln_assets.h"
 #include "tree.h"
 #include "tooltip_values.h"
 #include "game_functions/skills.g.h"
@@ -305,6 +306,15 @@ int main() {
         EditDef both = edit(json{{"node","0x20"}, {"icon",active}, {"iconInactive",grey}}.dump(), "one");
         b = edited({&both});
         check(pictures(b, A, 0x33, 0x44), "edit uses two pictures");
+        both.icon.check_cache(KILN_ICON_NONE);
+        both.icon_inactive.check_cache(KILN_ICON_PENDING);
+        check(pictures(edited({&both}), A, 0x33, 0x22), "a game's GUID passes but a pending registered GUID falls back");
+        both.icon_inactive.check_cache(KILN_ICON_FAILED);
+        check(pictures(edited({&both}), A, 0x33, 0x22), "a failed registered GUID falls back");
+        both.icon_inactive.check_cache(KILN_ICON_SERVED);
+        check(pictures(edited({&both}), A, 0x33, 0x44), "a served registered GUID can be used");
+        both.icon_inactive.check_cache(KILN_ICON_NONE);
+        check(pictures(edited({&both}), A, 0x33, 0x22), "a withdrawn registration does not become a game GUID");
         if (!b.bytes.empty()) {
             const auto row = base_tree_snapshot(b.bytes.data(), b.bytes.size())["nodes"][1];
             check(row.value("icon", "") == active && row.value("iconInactive", "") == grey, "snapshot reads both GUIDs");
