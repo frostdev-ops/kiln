@@ -1152,10 +1152,10 @@ inline constexpr KilnGateFieldDesc kLocalCameraFields[] = {
      0.0, 65536.0, {"", 0}, {"", 0}},
     {{"near", 4}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162694u,
-     0.0, 10000000.0, {"", 0}, {"", 0}},
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
     {{"far", 3}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162695u,
-     0.0, 10000000.0, {"", 0}, {"", 0}},
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
     {{"apply", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -1188,8 +1188,8 @@ inline constexpr KilnGateActionArg kLocalCameraEndArgs[] = {
 inline constexpr uint32_t kLocalCameraFieldClip = 9;
 inline constexpr uint32_t kLocalCameraActClip = 2;
 inline constexpr KilnGateActionArg kLocalCameraClipArgs[] = {
-    {{"near", 4}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 10000000.0, {nullptr, 0}, {"Near plane in metres. Must be positive.", 39}},
-    {{"far", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 10000000.0, {nullptr, 0}, {"Far plane in metres. Must exceed the near distance.", 51}},
+    {{"near", 4}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Near plane in metres. Must be positive.", 39}},
+    {{"far", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Far plane in metres. Must exceed the near distance.", 51}},
     {{"durationMs", 10}, KILN_GATE_ARG_INT, KILN_GATE_ARG_REQUIRED, 1.0, 120000.0, {nullptr, 0}, {"How long the lease lasts, in milliseconds.", 42}},
     {{"fov", 3}, KILN_GATE_ARG_NUMBER, 0u, 1.0, 179.0, {nullptr, 0}, {"Optional vertical field of view in degrees.", 43}},
     {{"priority", 8}, KILN_GATE_ARG_INT, 0u, -1000.0, 1000.0, {nullptr, 0}, {"A competing lease must have a higher priority to take over.", 59}},
@@ -1343,10 +1343,10 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"lights.reach.min", 16}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2359299u,
-     0.0, 10000000.0, {"", 0}, {"", 0}},
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
     {{"lights.reach.max", 16}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2359300u,
-     0.0, 10000000.0, {"", 0}, {"", 0}},
+     0.0, 3.4028234663852886e+38, {"", 0}, {"", 0}},
     {{"outline", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
@@ -1380,8 +1380,8 @@ inline constexpr uint32_t kLocalRenderActGameUi = 2;
 inline constexpr uint32_t kLocalRenderFieldSetLightReach = 7;
 inline constexpr uint32_t kLocalRenderActSetLightReach = 3;
 inline constexpr KilnGateActionArg kLocalRenderSetLightReachArgs[] = {
-    {{"min", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 10000000.0, {nullptr, 0}, {"Start fading here, in metres.", 29}},
-    {{"max", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 10000000.0, {nullptr, 0}, {"Stop drawing here, in metres. At least min.", 43}},
+    {{"min", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Start fading here, in metres.", 29}},
+    {{"max", 3}, KILN_GATE_ARG_NUMBER, KILN_GATE_ARG_REQUIRED, 0.0, 3.4028234663852886e+38, {nullptr, 0}, {"Stop drawing here, in metres. At least min.", 43}},
 };
 inline constexpr uint32_t kLocalRenderFieldClearLightReach = 8;
 inline constexpr uint32_t kLocalRenderActClearLightReach = 4;
