@@ -766,7 +766,7 @@
       "menu_line": "{owner} · Padrão: {default}. No controle, o menu do Kiln abre pelo menu de pausa.",
       "emf_line": "{owner} · Padrão: {default}. Uma tecla do teclado, guardada nas configurações do mod.",
       "shared": "Atribuições compartilhadas",
-      "shared_text": "Ações que compartilham uma tecla disparam juntas. Para mudar uma, selecione-a na lista e troque a tecla dela ali.",
+      "shared_text": "Ações que compartilham uma tecla disparam juntas. Para mudar uma tecla, selecione-a na lista.",
       "conflict": "Conflito"
     },
     "no_clash": "Sem conflitos",

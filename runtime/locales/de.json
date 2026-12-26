@@ -768,7 +768,7 @@
       "menu_line": "{owner} · Standard: {default}. Mit einem Controller öffnet sich das Kiln-Menü über das Pausenmenü.",
       "emf_line": "{owner} · Standard: {default}. Eine Tastaturtaste, gespeichert in den Einstellungen der Mod.",
       "shared": "Geteilte Belegungen",
-      "shared_text": "Aktionen mit derselben Taste lösen zusammen aus. Um eine davon zu ändern, wähle sie in der Liste aus und ändere dort ihre Taste.",
+      "shared_text": "Aktionen mit derselben Taste lösen zusammen aus. Um eine Taste zu ändern, wähle sie in der Liste aus.",
       "conflict": "Konflikt"
     },
     "no_clash": "Keine Überschneidungen",

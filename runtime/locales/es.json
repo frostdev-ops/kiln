@@ -768,7 +768,7 @@
       "menu_line": "{owner} · Predeterminado: {default}. Con un mando, el menú de Kiln se abre desde el menú de pausa.",
       "emf_line": "{owner} · Predeterminada: {default}. Una tecla del teclado, guardada en los ajustes del mod.",
       "shared": "Asignaciones compartidas",
-      "shared_text": "Las acciones que comparten una tecla se activan juntas. Para cambiar una, selecciónala en la lista y cambia allí su tecla.",
+      "shared_text": "Las acciones que comparten una tecla se activan juntas. Para cambiar una tecla, selecciónala en la lista.",
       "conflict": "Conflicto"
     },
     "no_clash": "Sin conflictos",
