@@ -100,7 +100,7 @@ class TheCatalogue(Catalogue):
             if why not in lines:
                 lines.append(why)
         old = self.old_lines()
-        self.assertEqual(30, len(old))
+        self.assertEqual(31, len(old))
         self.assertEqual(old + NEW, lines)
 
     def test_the_scan_sees_every_file_once(self):
