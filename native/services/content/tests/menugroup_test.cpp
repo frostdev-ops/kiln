@@ -1004,7 +1004,7 @@ void craft_tabs() {
     check(said("[owner 9] kiln.craftmenu: subcategory 'Late' for tab 7 of workshop 0xc86873f9 not shown: that menu has 4 tab(s)") == 1,
           "the rebuild says the refusal once, under the mod's name, naming the subcategory and the tab");
 
-    // the menu as written: the game's two tabs, then Spells (four headings, no unnamed list) and Extra (its own list)
+    // the menu as written: the game's two tabs, then Spells (its unnamed list, empty, and four headings) and Extra (its own list, two headings)
     const auto groups = kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1]));
     check(groups.count == 4, "four tabs: the game's two, then Kiln's two");
     // the tabs as the header shows them now (each rebuild writes a new copy: never the first one's)
@@ -1050,6 +1050,14 @@ void craft_tabs() {
           "Extra: its own unnamed list first, then its headings in add order");
     check(kc::g_cm_recipes == std::set<uint32_t>{1, 2, 3, 4, 5, 9, 11, 12, 13} && !kc::g_cm_recipes.count(70),
           "Kiln lists those recipes, and not the refused one's (no other tab took it)");
+    {
+        std::string d(8192, '\0');
+        size_t n = 0;
+        const bool read = kc::cm_describe(kAlch, d.data(), d.size(), &n) == KILN_OK;
+        const kc::json dj = read ? kc::json::parse(d.c_str()) : kc::json::object();
+        check(read && dj["kilnSubcategories"] == 8 && dj["kilnTabs"] == 2,
+              "describe: eight lists (Old, Spells' four, Extra's own and its two), as before; Spells' empty one is not counted");
+    }
     // a rebuild says nothing again; removing a tab tells the owner of another mod's heading in it, once, and nobody else
     check(kc::cm_remove(extra) == KILN_OK, "Extra removed");
     check(said("[owner 7] kiln.craftmenu: subcategory 'ExtraGuest' of workshop 0xc86873f9 removed: it was in tab 'Extra'") == 1 &&

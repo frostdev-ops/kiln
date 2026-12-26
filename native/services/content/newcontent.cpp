@@ -3844,8 +3844,8 @@ void menu_sync(const WorldState& ws) {
 // recipes (g_menu) are put back so that they are redone on the new layout. UI thread (the lookup hook).
 // Since 0.2.0-dev.33.23 (kiln.craftmenu v2): a subcategory's tab is an index into the menu as it shows, the game's tabs
 // and then Kiln's placed tabs in add order, or a Kiln tab by its handle (set_add_to, and -1 when the workshop has a Kiln
-// tab at the call: its last); a Kiln tab gets as many lists as it has subcategories (its own unnamed list only when it has
-// recipes of its own or no others).
+// tab at the call: its last); a Kiln tab gets its own unnamed list, then one per subcategory (a mod sees the unnamed one only when it
+// has recipes of its own or there are no others; the game always gets it, cm_build).
 // Before, an index past the game's tabs (and -1 after a Kiln tab) landed in the game's last tab without a word.
 // A target that is not there is refused: at the call when the menu's configuration is up, else once in kiln.log (under
 // the adding mod's name) when the menu rebuilds; nothing lands elsewhere.
@@ -4313,6 +4313,7 @@ void cm_build(uintptr_t cfg) {
             }
             const uintptr_t S = reinterpret_cast<uintptr_t>(sets);
             ok = kiln_set(sets, S, 0, a, true);
+            if (!plan.own[j]) kh.erase(S + N.sub_recipes);  // no list a mod sees (cm_describe's count); menu_sync skips the whole tab (kg)
             for (size_t k = 0; k < mine.size() && ok; ++k) {
                 ok = kiln_set(sets, S, 1 + static_cast<uint32_t>(k), mine[k], false);
                 if (ok) ++placed_sets;
