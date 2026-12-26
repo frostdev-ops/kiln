@@ -24,7 +24,8 @@ KILN = os.path.dirname(os.path.dirname(PIPE))
 RELEASE = f"{KILN}/tools/release"
 V = "1.2.3-dev.4"
 NEW = ["every Rust program is built with the Rust that its own part pins (Enshwick's DLL: Enshwick's own)",
-       "ShroudForge's source is public: the fork's branch holds the pinned commit; version.json, source archive and notices name it"]
+       "ShroudForge's source is public: the fork's branch holds the pinned commit; version.json, source archive and notices name it",
+       "another loader's walk through the import tables of Kiln's .NET DLLs ends in the DLL, at any load address"]
 FILES = f"""README.txt THIRD-PARTY-NOTICES.txt linux/kiln-launcher_{V}_amd64.AppImage linux/kiln-launcher_{V}_amd64.AppImage.sig
  linux/kiln-launcher_{V}_amd64.deb windows/kiln-launcher_{V}_x64-setup.exe windows/kiln-launcher_{V}_x64-setup.exe.sig
  nexus/linux/kiln-launcher_{V}_amd64.AppImage nexus/linux/kiln-launcher_{V}_amd64.deb nexus/windows/kiln-launcher_{V}_x64-setup.exe
@@ -93,7 +94,7 @@ class TheCatalogue(Catalogue):
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout.splitlines()
 
-    def test_the_same_lines_in_the_same_order_as_checks_sh_and_two_new_ones(self):
+    def test_the_same_lines_in_the_same_order_as_checks_sh_and_three_new_ones(self):
         lines = []
         for s in self.graph._names("release-checks"):
             why = self.graph.steps[s].why
