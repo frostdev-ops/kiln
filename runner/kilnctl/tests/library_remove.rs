@@ -149,6 +149,21 @@ fn profile_enable_disable_list_and_delete() {
     assert_eq!(run(&["profile", "list"]).1.trim(), "");
 }
 
+/// A client game this data folder knows, with `profile` active in it.
+fn game_with(root: &Path, dirs: &DataDirs, profile: &str) -> PathBuf {
+    let dir = root.join("client");
+    std::fs::create_dir_all(dir.join("kiln")).unwrap();
+    std::fs::write(dir.join("enshrouded.exe"), b"MZ fixture").unwrap();
+    let install: kiln_manage::game::GameInstall = serde_json::from_value(serde_json::json!({
+        "id": "g-client", "kind": "client", "path": dir, "exe": "enshrouded.exe", "appId": kiln_manage::CLIENT_APP_ID,
+        "library": null, "platform": if cfg!(windows) { "windows" } else { "wine" }, "prefix": null, "buildId": null,
+        "exeSha256": null, "steamFlavor": null, "pathMode": "copy", "source": "manual"
+    })).unwrap();
+    kiln_manage::game::write_record(dirs, &install, None).unwrap();
+    std::fs::write(dir.join("kiln/profile.json"), serde_json::json!({ "format": 1, "id": profile, "generation": 1, "mods": {} }).to_string()).unwrap();
+    dir
+}
+
 /// Two builds of one version are two entries: which one goes has to be said, as `library list` names their folders.
 #[test]
 fn library_remove_asks_which_of_two_builds_of_one_version() {
@@ -231,4 +246,33 @@ fn library_remove_settings_go_with_the_last_version_only() {
 
     assert_eq!(run(&["library", "remove", "native:emberwick"]).0, 0);
     assert!(others.is_file(), "without --settings they stay");
+}
+
+/// A running game refuses the removal whole, whatever `--force` says, with `--settings` and without.
+#[cfg(target_os = "linux")]
+#[test]
+fn library_remove_refuses_while_the_game_runs() {
+    let Some(sleep) = ["/usr/bin/sleep", "/bin/sleep"].into_iter().map(PathBuf::from).find(|p| p.is_file()) else { return };
+    let t = scratch("remove-running");
+    let root = &t.0.canonicalize().unwrap();
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "pathlight", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "pathlight"]).0, 0);
+    let game = game_with(root, &dirs, "none");
+    std::fs::copy(sleep, game.join("enshrouded.exe")).unwrap();
+    let mut child = Command::new(game.join("enshrouded.exe")).arg("60").current_dir(&game).spawn().unwrap();
+    for _ in 0..100 {
+        if kiln_manage::proc::find_exe(&game, "enshrouded.exe").unwrap().is_some() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    let tries = [&["library", "remove", "native:pathlight", "--force"][..], &["library", "remove", "native:pathlight", "--force", "--settings"]]
+        .map(&run);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    for (code, said) in tries {
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("Close Enshrouded first") && !said.contains("removed  "), "{said}");
+    }
+    assert_eq!(run(&["library", "remove", "native:pathlight"]).0, 0, "the game is closed");
 }
