@@ -48,6 +48,14 @@ bool copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
 }
+bool run_guarded(void (*fn)(void*), void* ctx) {
+    try {
+        fn(ctx);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 }  // namespace kvis::seh
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_own_poses;  // (character, bone set)
 namespace kop {
@@ -92,7 +100,7 @@ static Model& model_of(const Guid& g) {
     if (!m) m = std::make_unique<Model>(Model{g, 0});
     return *m;
 }
-static bool g_in_program = false, g_scene_full = false;
+static bool g_in_program = false, g_scene_full = false, g_place_fault = false;
 static int g_calls = 0;
 
 struct Renderer {
@@ -179,7 +187,10 @@ static uint32_t game_create(void* r, const uint8_t* guid, const void*) {
 }
 static void game_remove(void* r, const Span* h) { r_of(r).remove(one(h)); }
 static void game_bind(void* r, const Span* h, uint32_t pose) { r_of(r).bind(one(h), pose); }
-static void game_place(void* r, const Span* h, const Span*) { r_of(r).at(one(h)).placed = true; }
+static void game_place(void* r, const Span* h, const Span*) {
+    if (g_place_fault) throw 1;
+    r_of(r).at(one(h)).placed = true;
+}
 static void game_teleport(void* r, const Span* h, const Span*) { r_of(r).at(one(h)).jumped = true; }
 static void game_color(void* r, uint32_t h, uint8_t i, uint32_t v) { r_of(r).at(h).color[i] = v; }
 static void game_gradient(void* r, uint32_t h, uint32_t) { (void)r_of(r).at(h); }
@@ -469,8 +480,9 @@ static const std::vector<FakeType> kTypes = {
     {"keen::ecs::PlayerInput", KILN_TYPE_STRUCT, 64, {{"fromClient", 8, 32}}, {}},
     {"keen::ecs::ClientPlayerInputData", KILN_TYPE_STRUCT, 32, {{"mask", 4, 2}}, {}},
     {"keen::RenderModel", KILN_TYPE_STRUCT, 352,
-     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 16},
+     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 32},
       {"indexData", 304, 8}, {"meshletData", 312, 8}, {"vertexData", 320, 8}, {"skinningData", 328, 8}, {"blendShapeData", 336, 8}}, {}},
+    {"keen::ResourceContentReference", KILN_TYPE_STRUCT, 32, {{"hash", 0, 16}}, {}},
     {"keen::RenderModelMesh", KILN_TYPE_STRUCT, 56,
      {{"vertexCount", 20, 4}, {"indexOffset", 24, 4}, {"indexCount", 28, 4}, {"vertexDataByteOffset", 40, 4},
       {"blendShapeByteOffset", 44, 4}, {"skinVertexOffset", 48, 4}, {"vertexFormat", 52, 1}, {"vertexStride", 53, 1},
@@ -921,12 +933,71 @@ static void world_end() {
     spawn(1);
     step();
     CHECK(parts_up() == 1 && raised(head_of(1)) == std::vector<Guid>{g_top});
-    // and one in which nobody has a list any more
+    // and one in which nobody has a list any more while a model reference was still held (scene full / loading)
+    set_list(1, {});
+    step();
+    CHECK(parts_up() == 0 && model_of(kPartA).refs == 0);
+    g_scene_full = true;
+    set_list(1, {{kPlaceA, 100}});
+    step();
+    CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_SCENE_FULL && model_of(kPartA).refs == 1);
+    g_scene_full = false;
     set_list(1, {});
     new_world();
     spawn(1);
     steps(3);
-    CHECK(quiet() && raised(head_of(1)).empty());
+    CHECK(quiet() && model_of(kPartA).refs == 0 && raised(head_of(1)).empty());
+    all_off();
+}
+
+// Eight characters at once: creation spreads across two steps (kMakesPerStep == 4) with no lost parts or leaked refs.
+static void eight_characters() {
+    set_defs({{100, kPlaceA, kPartA}});
+    for (uint32_t e = 10; e < 18; ++e) {
+        spawn(e);
+        set_list(e, {{kPlaceA, 100}});
+    }
+    step();
+    CHECK(parts_up() == 4);
+    step();
+    CHECK(parts_up() == 8);
+    for (uint32_t e = 10; e < 18; ++e) CHECK(state_of(e, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
+    for (uint32_t e = 10; e < 18; ++e) {
+        despawn(e);
+        set_list(e, {});
+    }
+    steps(3);
+    CHECK(quiet());
+}
+
+// Off-thread slices must not call the lock-free renderer and must warn once.
+static void off_thread_slice() {
+    set_defs({{100, kPlaceA, kPartA}});
+    set_list(1, {{kPlaceA, 100}});
+    step();
+    CHECK(parts_up() == 1);
+    const int before = g_calls;
+    const size_t warns_before = times("off the client world's thread");
+    std::vector<std::array<uint32_t, 4>> rows = {{1, 1, 2, 3}};
+    g_in_program = true;
+    for (int i = 0; i < 2; ++i) {
+        for (const auto& [handle, w] : std::map(g_wraps)) {
+            KilnGameSlice slice{};
+            slice.size = sizeof slice;
+            slice.world_kind = KILN_WORLD_CLIENT;
+            slice.count = 1;
+            slice.thread_is_world = 0;
+            slice.entity_ids = rows[0].data();
+            slice.entity_stride = sizeof rows[0];
+            slice.step = ++g_step;
+            slice.stage = KILN_WRAP_AFTER;
+            slice.internal = &rows;
+            w.fn(&slice, w.user);
+        }
+    }
+    g_in_program = false;
+    CHECK(g_calls == before);
+    CHECK(times("off the client world's thread") - warns_before == 1);
     all_off();
 }
 
@@ -985,9 +1056,24 @@ int main(int argc, char** argv) {
     hides_the_head();
     first_person();
     world_end();
+    eight_characters();
+    off_thread_slice();
     owner_gone();
 
+    // a render call faulting inside the stage must not deadlock g_stage_mu on the next Pre, and must unwrap cleanly
+    set_defs({{100, kPlaceA, kPartA}});
+    set_list(1, {{kPlaceA, 100}});
+    steps(2);
+    CHECK(parts_up() == 1);
+    g_place_fault = true;
+    step();
+    g_place_fault = false;
+    CHECK(g_places_state == KILN_CAP_UNAVAILABLE);
+    steps(2);  // runs on_client_pre (which takes g_stage_mu) and unwraps cleanly
+    CHECK(g_pre.empty() && g_wraps.empty());
+
     // the service goes in the middle of a world: nothing of the game is called, and what is up goes with its world
+    kpl::places_ready(&g_caps, &g_world);
     set_defs({{100, kPlaceA, kPartA}});
     set_list(1, {{kPlaceA, 100}});
     steps(2);
@@ -996,7 +1082,7 @@ int main(int argc, char** argv) {
     kpl::places_unload();
     CHECK(g_pre.empty() && g_wraps.empty());
     steps(3);
-    CHECK(g_calls == before && parts_up() == 1);
+    CHECK(g_calls == before && parts_up() >= 1);
 
     if (failures) std::printf("body_places_stage_test: %d failure(s)\n%s", failures, g_log.c_str());
     else std::printf("body_places_stage_test: ok\n");

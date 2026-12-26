@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace kvis::seh {
 
@@ -46,6 +47,12 @@ static_assert(offsetof(CreateEntitySpec, flag_2c) == 0x2c, "flag_2c at +0x2c");
 
 bool copy_in(uintptr_t addr, void* dst, size_t n);
 bool copy_out(uintptr_t addr, const void* src, size_t n);
+bool run_guarded(void (*fn)(void*), void* ctx);
+
+template <class F>
+inline bool guarded(F&& f) {
+    return run_guarded([](void* ctx) { (*static_cast<std::remove_reference_t<F>*>(ctx))(); }, &f);
+}
 
 } // namespace kvis::seh
 

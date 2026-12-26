@@ -334,7 +334,7 @@ public:
     // and what the plan no longer asks for. `step` counts only steps in which the stage ran.
     template <class Game>
     void begin(uint64_t step, const Plan* plan, Game& game) {
-        if (step == step_) return;
+        if (begun(step)) return;
         step_ = step;
         ++count_;
         for (auto e = entities_.begin(); e != entities_.end();) {
@@ -419,7 +419,7 @@ public:
     }
 
     // Whether begin() already ran for this step.
-    bool begun(uint64_t step) const { return step == step_; }
+    bool begun(uint64_t step) const { return count_ > 0 && step == step_; }
 
     size_t instances() const {
         size_t n = 0;
@@ -554,12 +554,12 @@ private:
             game.color(d.handle, i, color);
             d.color[i] = color;
         }
-        if (def->flags & (kHairGradient | kBeardGradient)) {
-            const uint32_t gradient = (def->flags & kHairGradient) ? c.hair_gradient : c.beard_gradient;
-            if (gradient != d.gradient) {
-                game.gradient(d.handle, gradient);
-                d.gradient = gradient;
-            }
+        const uint32_t gradient = (def->flags & kHairGradient)  ? c.hair_gradient
+                                : (def->flags & kBeardGradient) ? c.beard_gradient
+                                                                : 0u;
+        if (gradient != d.gradient) {
+            game.gradient(d.handle, gradient);
+            d.gradient = gradient;
         }
         row.there = !covered(*def, c, others);
         const bool shown = !hidden(*def, c, others);

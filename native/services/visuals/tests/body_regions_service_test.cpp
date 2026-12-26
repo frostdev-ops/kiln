@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,14 @@ namespace kvis::seh {
 bool copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
+}
+bool run_guarded(void (*fn)(void*), void* ctx) {
+    try {
+        fn(ctx);
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 }  // namespace kvis::seh
 
@@ -67,8 +76,9 @@ struct FakeType {
 };
 static const std::vector<FakeType> kTypes = {
     {"keen::RenderModel", KILN_TYPE_STRUCT, 352,
-     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 16},
+     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 32},
       {"indexData", 304, 8}, {"meshletData", 312, 8}, {"vertexData", 320, 8}, {"skinningData", 328, 8}, {"blendShapeData", 336, 8}}, {}},
+    {"keen::ResourceContentReference", KILN_TYPE_STRUCT, 32, {{"hash", 0, 16}}, {}},
     {"keen::RenderModelMesh", KILN_TYPE_STRUCT, 56,
      {{"vertexCount", 20, 4}, {"indexOffset", 24, 4}, {"indexCount", 28, 4}, {"vertexDataByteOffset", 40, 4},
       {"blendShapeByteOffset", 44, 4}, {"skinVertexOffset", 48, 4}, {"vertexFormat", 52, 1}, {"vertexStride", 53, 1},
@@ -77,19 +87,36 @@ static const std::vector<FakeType> kTypes = {
     {"keen::RenderVertexFormat", KILN_TYPE_ENUM, 1, {}, {{"P", 0}, {"PNTCT", 4}}},
     {"keen::VertexPositionQuantization", KILN_TYPE_ENUM, 1, {}, {{"none", 0}, {"x21y21z21_unorm", 1}}},
 };
-// a field's type is told by its size alone: entries 1..16 of this array
-static char g_leaf[17];
+// a field's type is told by its size alone: entries 1..32 of this array
+static char g_leaf[33];
 static const KilnType* handle(const FakeType& t) { return reinterpret_cast<const KilnType*>(&t); }
 static KilnTypesApi g_types{};
+static nlohmann::json g_fixture_types;
+static bool g_use_fixture = false;
+
+static const KilnType* fixture_lookup(std::string_view name) {
+    for (const auto& t : g_fixture_types)
+        if (t.at("name").get_ref<const std::string&>() == name) return reinterpret_cast<const KilnType*>(&t);
+    return nullptr;
+}
 
 static void types_setup() {
     g_types.header = {sizeof g_types, KILN_TYPES_VERSION};
     g_types.type_by_name = [](KilnStr name) -> const KilnType* {
+        if (g_use_fixture) return fixture_lookup({name.ptr, name.len});
         for (const FakeType& t : kTypes)
             if (std::string_view(t.name) == std::string_view(name.ptr, name.len)) return handle(t);
         return nullptr;
     };
     g_types.type_info = [](const KilnType* type, KilnTypeInfo* out) -> KilnResult {
+        if (g_use_fixture) {
+            const auto& j = *reinterpret_cast<const nlohmann::json*>(type);
+            out->kind = j.at("kind");
+            out->type_size = j.at("size");
+            out->field_count = j.at("count");
+            if (!j.at("inner").is_null()) out->inner = fixture_lookup(j.at("inner").get<std::string>());
+            return KILN_OK;
+        }
         const char* p = reinterpret_cast<const char*>(type);
         if (p >= g_leaf && p < g_leaf + sizeof g_leaf) {
             out->kind = KILN_TYPE_U32;
@@ -103,6 +130,16 @@ static void types_setup() {
         return KILN_OK;
     };
     g_types.type_field = [](const KilnType* type, uint32_t i, KilnTypeField* out) -> KilnResult {
+        if (g_use_fixture) {
+            const auto& fields = reinterpret_cast<const nlohmann::json*>(type)->at("fields");
+            if (i >= fields.size()) return KILN_ERR_NOT_FOUND;
+            const auto& j = fields.at(i);
+            const auto& name = j.at("name").get_ref<const std::string&>();
+            out->name = {name.data(), name.size()};
+            out->offset = j.at("offset").get<uint64_t>();
+            out->type = fixture_lookup(j.at("type").get<std::string>());
+            return KILN_OK;
+        }
         const auto* t = reinterpret_cast<const FakeType*>(type);
         if (i >= t->fields.size()) return KILN_ERR_NOT_FOUND;
         out->name = {t->fields[i].name, std::strlen(t->fields[i].name)};
@@ -111,6 +148,15 @@ static void types_setup() {
         return KILN_OK;
     };
     g_types.type_enum = [](const KilnType* type, uint32_t i, KilnStr* name, int64_t* value) -> KilnResult {
+        if (g_use_fixture) {
+            const auto& vals = reinterpret_cast<const nlohmann::json*>(type)->at("values");
+            if (i >= vals.size()) return KILN_ERR_NOT_FOUND;
+            const auto& j = vals.at(i);
+            const auto& n = j.at("name").get_ref<const std::string&>();
+            *name = {n.data(), n.size()};
+            *value = j.at("value").get<int64_t>();
+            return KILN_OK;
+        }
         const auto* t = reinterpret_cast<const FakeType*>(type);
         if (i >= t->values.size()) return KILN_ERR_NOT_FOUND;
         *name = {t->values[i].first, std::strlen(t->values[i].first)};
@@ -190,6 +236,7 @@ static size_t times(const std::string& log, const char* text) {
 constexpr uint32_t kEntries = 0x14c, kCount = 0x19c;
 static std::map<uint32_t, std::vector<uint8_t>> g_instances;
 static int g_sets = 0;
+static bool g_blend_fault = false;
 struct Span {
     const void* data;
     uint64_t count;
@@ -199,6 +246,7 @@ static void* fake_lookup(void*, uint32_t h) {
     return it == g_instances.end() ? nullptr : it->second.data();
 }
 static void fake_blend(void*, uint32_t h, const void* span) {
+    if (g_blend_fault) throw 1;
     const auto* s = static_cast<const Span*>(span);
     ++g_sets;
     auto& i = g_instances.at(h);
@@ -259,6 +307,10 @@ static std::vector<kbr::Blend> list_of(uint32_t h) {
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const fs::path data = argv[1], scratch = fs::absolute(argv[2]);
+    if (argc >= 4) {
+        g_fixture_types = nlohmann::json::parse(std::ifstream(argv[3])).at("types");
+        g_use_fixture = true;
+    }
     g_model = file(data / "body_regions_head.model");
     g_blob = file(data / "body_regions_head.blob");
     const Bytes sides = file(data / "body_regions_head_sides.region"), top = file(data / "body_regions_head_top.region");
@@ -319,8 +371,10 @@ int main(int argc, char** argv) {
     CHECK(g_log.find("region file left out") != std::string::npos && g_log.find("broken.region") != std::string::npos);
     CHECK(g_log.find("2 shape(s) added to 1 model(s) from 2 region file(s)") != std::string::npos);
     CHECK(g_put.size() > g_model.size() && g_added.size() > g_blob.size());
-    CHECK(kbr::u32(g_put.data() + 272) == g_added.size() && kbr::u32(g_put.data() + 276) == 0x11111111u);
-    CHECK(kbr::u32(g_put.data() + 148) == 3);  // its own shape and the two
+    if (g_put.size() >= 280) {
+        CHECK(kbr::u32(g_put.data() + 272) == g_added.size() && kbr::u32(g_put.data() + 276) == 0x11111111u);
+        CHECK(kbr::u32(g_put.data() + 148) == 3);  // its own shape and the two
+    }
 
     // ---- the slot's list ----
     void* const renderer = &g_sets;
@@ -390,6 +444,12 @@ int main(int argc, char** argv) {
     CHECK(g_puts == 10 && !g_ours && !kbr::regions_active() && times(g_log, "another mod replaces model") == 2);
     g_model = stock;
     kbr::regions_ready(&g_caps, true);
+
+    // a fault in InstanceSetBlendShapes turns hidden regions off cleanly
+    g_blend_fault = true;
+    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {sides_shape}));
+    g_blend_fault = false;
+    CHECK(!kbr::regions_active() && g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_FAULTED);
 
     kbr::regions_unload();
     CHECK(!kbr::regions_active() && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));

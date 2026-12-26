@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (parts in mods' places: one client stage after render_equipment_models_ag2 that reads the character it just wrote, and makes, moves and removes Kiln's own render instances)
-// gate: raw-function visuals/CreateInstance, RemoveInstances, AcquireModel, ReleaseModel, SelectEquipmentModel and body/Instance* (the stage runs on a program worker; the Gate's rows of these are for the client's main thread)
+// gate: raw-function visuals/CreateInstance, RemoveInstances, AcquireModel, ReleaseModel, SelectEquipmentModel and body/Instance* (called from the render_equipment_models_ag2 AFTER stage on the client world's thread, where RenderScene is exclusively writable)
 // Parts in mods' places (KilnVisualsApi.placed_part_defs / placed_parts / placed_part_state; the rules are in
 // body_places_core.h). The game draws a character from 24 slots; Kiln draws up to one more model per mod's place beside
 // them, with the same calls the game's equipment worker makes for its own (docs/re/character-editor-body.md):
@@ -114,8 +114,9 @@ bool g_note_said = false;           // Pre only
 
 Table& g_table = *new Table();  // never destroyed: the program's threads may outlive the plugin's statics
 
-// Everything the stage keeps, under g_stage_mu (the program's slices can run on several workers).
+// Everything the stage keeps, under g_stage_mu (shared with the client Pre tick; stage slices must run on the client world thread).
 std::mutex g_stage_mu;
+std::atomic<bool> g_off_thread{false};
 Runner& g_runner = *new Runner();
 std::vector<std::pair<const void*, void*>> g_leftover;  // model references of a world that went, with their manager
 std::map<std::pair<uint32_t, uint32_t>, Guid> g_item_models;  // (item, fits) -> the item's own model (zero: none)
@@ -177,15 +178,22 @@ struct Live {
     void* models = nullptr;
     const void* gradients = nullptr;
     const void* items = nullptr;
+    bool faulted = false;
 
     const void* acquire(const Guid& g) {
-        if (!models) return nullptr;
+        if (!models || faulted) return nullptr;
         uint8_t bytes[16];
         g.put(bytes);
-        return g_calls.acquire(models, bytes);
+        void* out = nullptr;
+        if (!kvis::seh::guarded([&] { out = g_calls.acquire(models, bytes); })) {
+            faulted = true;
+            return nullptr;
+        }
+        return out;
     }
     void release(const void* model) {
-        if (models) g_calls.release(models, const_cast<void*>(model));
+        if (!models || !model || faulted) return;
+        if (!kvis::seh::guarded([&] { g_calls.release(models, const_cast<void*>(model)); })) faulted = true;
     }
     // The same tests the mesh loader's upload loop makes before it takes an entry (creature_model.cpp): no load running,
     // no error and not in its waiting set.
@@ -215,37 +223,53 @@ struct Live {
         if (!waiting || !read(waiting + (index >> 6) * sizeof word, &word)) return false;
         return !loads && !(word >> (index & 63) & 1);
     }
-    bool may_make() { return g_makes < kMakesPerStep; }
+    bool may_make() { return !faulted && g_makes < kMakesPerStep; }
     uint32_t create(const Guid& g, const void* transform) {
+        if (faulted) return 0;
         ++g_makes;
         uint8_t bytes[16];
         g.put(bytes);
-        return g_calls.create(renderer, bytes, transform);
+        uint32_t h = 0;
+        if (!kvis::seh::guarded([&] { h = g_calls.create(renderer, bytes, transform); })) {
+            faulted = true;
+            return 0;
+        }
+        return h;
     }
     void remove(uint32_t h) {
+        if (faulted) return;
         const Span one{&h, 1};
-        g_calls.remove(renderer, &one);
+        if (!kvis::seh::guarded([&] { g_calls.remove(renderer, &one); })) faulted = true;
     }
     void bind(uint32_t h, uint32_t pose) {
+        if (faulted) return;
         const Span one{&h, 1};
-        g_calls.bind(renderer, &one, pose);
+        if (!kvis::seh::guarded([&] { g_calls.bind(renderer, &one, pose); })) faulted = true;
     }
     void place(uint32_t h, const void* transform, bool teleport) {
+        if (faulted) return;
         const Span one{&h, 1}, at{transform, 1};
-        (teleport ? g_calls.teleport : g_calls.place)(renderer, &one, &at);
+        if (!kvis::seh::guarded([&] { (teleport ? g_calls.teleport : g_calls.place)(renderer, &one, &at); })) faulted = true;
     }
     void color(uint32_t h, uint32_t index, uint32_t value) {
-        g_calls.color(renderer, h, static_cast<uint8_t>(index), value);
+        if (faulted) return;
+        if (!kvis::seh::guarded([&] { g_calls.color(renderer, h, static_cast<uint8_t>(index), value); })) faulted = true;
     }
-    void gradient(uint32_t h, uint32_t texture) { g_calls.gradient(renderer, h, texture); }
+    void gradient(uint32_t h, uint32_t texture) {
+        if (faulted) return;
+        if (!kvis::seh::guarded([&] { g_calls.gradient(renderer, h, texture); })) faulted = true;
+    }
     void visible(uint32_t h, bool visible) {
+        if (faulted) return;
         const Span one{&h, 1};
-        g_calls.visible(renderer, &one, kAllHidden, visible);  // every view, as the game asks
+        if (!kvis::seh::guarded([&] { g_calls.visible(renderer, &one, kAllHidden, visible); }))  // every view, as the game asks
+            faulted = true;
     }
     uint32_t pose_for(uint32_t entity, uint32_t set) { return kop::pose_for(entity, set); }
     // The model the item names for a character with these fits. The game answers only for the item's own slot, which is
     // found by asking.
     bool item_model(uint32_t item, uint32_t blend, Guid* out) {
+        if (faulted) return false;
         const auto key = std::make_pair(item, blend);
         if (const auto known = g_item_models.find(key); known != g_item_models.end()) {
             *out = known->second;
@@ -257,7 +281,10 @@ struct Live {
         Guid model;
         for (uint8_t slot = 0; slot < kSlots; ++slot) {
             alignas(8) uint8_t result[kSelectResult]{};
-            g_calls.select(result, found.value, blend, slot);
+            if (!kvis::seh::guarded([&] { g_calls.select(result, found.value, blend, slot); })) {
+                faulted = true;
+                return false;
+            }
             if (!result[g_cst.select_ok]) continue;
             model = Guid::of(result);
             break;
@@ -325,8 +352,9 @@ bool character_of(Pass& p, const uint64_t* iter, const PlanEntity& planned, Char
     if (!transform || size < g_lay.transform + kTransformBytes) return false;
     c->entity = planned.entity;
     c->transform = transform + g_lay.transform;
-    const auto teleport = reinterpret_cast<const uint8_t*>(slot(p, iter, g_slots.teleport, &size));
-    c->teleport = teleport && size > g_lay.teleported && teleport[g_lay.teleported] != 0;
+    const auto teleport = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.teleport, &size));
+    uint8_t jumped = 0;
+    c->teleport = teleport && size > g_lay.teleported && read(teleport + g_lay.teleported, &jumped) && jumped != 0;
     if (!kvis::seh::copy_in(equipment + g_lay.handles, c->handles, sizeof c->handles) ||
         !read(equipment + g_lay.hide, &c->hide) || !read(equipment + g_lay.raw_hide, &c->raw_hide) ||
         !read(equipment + g_lay.blend, &c->blend) || !read(equipment + g_lay.pose, &c->pose))
@@ -413,12 +441,14 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         for (const auto& [model, manager] : g_leftover)
             if (manager == p.game.models) p.game.release(model);
         g_leftover.clear();
+        if (p.game.faulted) return 1;
         if (p.begin) {
             if (g_defs_changed.exchange(false)) {
                 g_item_models.clear();
                 g_runner.try_again();
             }
             g_runner.begin(p.slice->step, p.plan, p.game);
+            if (p.game.faulted) return 1;
             // a character that went away with its region hidden: its slots went with it
             ++g_steps;
             std::erase_if(g_raised, [](const auto& r) { return r.second + 1 < g_steps; });
@@ -431,30 +461,45 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         const std::vector<Seen>* rows = nullptr;
         if (planned && character_of(p, iter, *planned, &c)) {
             rows = &g_runner.step(*planned, c, p.game);
+            if (p.game.faulted) return 1;
             say_missing(entity, *rows);
         }
         if (kbr::regions_active()) hide_regions(p, iter, planned, rows, entity);
     }
-    return p.left == 0;
+    return p.game.faulted || p.left == 0;
 }
 
 void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
     if (!g_ready.load(std::memory_order_acquire) || !g_layout_ok.load(std::memory_order_acquire) || !slice ||
         slice->world_kind != KILN_WORLD_CLIENT || !slice->count || !slice->entity_ids)
         return;
-    std::lock_guard lock(g_stage_mu);
-    const std::shared_ptr<const Plan> plan = g_table.plan();
-    if (!plan && !g_runner.instances() && g_raised.empty()) return;
-    Pass pass{slice, plan.get(), 0, !g_runner.begun(slice->step), {}};
-    // most slices hold no character with a list: the ids are looked at before the program's iterator is set up
-    const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
-    for (uint32_t i = 0; (plan || !g_raised.empty()) && i < slice->count; ++i) {
-        const uint32_t id = *reinterpret_cast<const uint32_t*>(ids + size_t{i} * slice->entity_stride);
-        pass.left += (plan && plan->find(id)) || g_raised.count(id);
+    // render_equipment_models_ag2 is pinned (flags 0x601, sys_write RenderScene, sys_write_parallel 0); the 10
+    // renderer/model calls are lock-free and must only run on the client world's thread.
+    if (!slice->thread_is_world) {
+        if (!g_off_thread.exchange(true))
+            logf(KILN_LOG_WARN, "visuals: render_equipment_models_ag2 ran off the client world's thread here; "
+                                "parts in mods' places stay off");
+        return;
     }
-    if (!pass.left && !pass.begin) return;
-    if (pass.begin) g_makes = 0;
-    (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
+    bool faulted = false;
+    {
+        std::lock_guard lock(g_stage_mu);
+        const std::shared_ptr<const Plan> plan = g_table.plan();
+        if (!plan && !g_runner.instances() && g_raised.empty() && g_leftover.empty()) return;
+        Pass pass{slice, plan.get(), 0, !g_runner.begun(slice->step), {}};
+        // most slices hold no character with a list: the ids are looked at before the program's iterator is set up
+        const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+        for (uint32_t i = 0; (plan || !g_raised.empty()) && i < slice->count; ++i) {
+            uint32_t id = 0;
+            std::memcpy(&id, ids + size_t{i} * slice->entity_stride, sizeof id);
+            pass.left += (plan && plan->find(id)) || g_raised.count(id);
+        }
+        if (!pass.left && !pass.begin && g_leftover.empty()) return;
+        if (pass.begin) g_makes = 0;
+        (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
+        faulted = pass.game.faulted;
+    }
+    if (faulted) fail("a render call faulted in the parts stage");
 }
 
 // ---- the client world's Pre (main thread) ----
@@ -625,6 +670,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (!g_layout_ok.load(std::memory_order_relaxed)) return sync_soon();
     const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
     size_t drawn = 0;
+    bool has_leftover = false;
     {
         std::lock_guard lock(g_stage_mu);
         if (session != g_session) {  // another world: the old one's renderer took the instances with it
@@ -636,8 +682,9 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             g_added.clear();
         }
         drawn = g_runner.instances() + g_raised.size();
+        has_leftover = !g_leftover.empty();
     }
-    if (g_table.wanted() || drawn) {
+    if (g_table.wanted() || drawn || has_leftover) {
         watch_first_person();
         if (!g_wrap) wrap();
     } else {

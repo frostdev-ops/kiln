@@ -33,4 +33,14 @@ __declspec(noinline) bool copy_out(uintptr_t addr, const void* src, size_t n) {
     }
 }
 
+__declspec(noinline) bool run_guarded(void (*fn)(void*), void* ctx) {
+    if (!fn) return false;
+    __try {
+        fn(ctx);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 } // namespace kvis::seh
