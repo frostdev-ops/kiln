@@ -233,7 +233,9 @@ test.describe("visual review screenshots", () => {
     for (const lang of ["en", "de"] as const) {
       test(`page file panel and scroll cue · ${scheme} · ${lang}`, async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.emulateMedia({ colorScheme: scheme });
+        // Both Hearth layouts normally use dark colors. Exercise the system's light
+        // contrast palette too, so the second capture really has a light background.
+        await page.emulateMedia({ colorScheme: scheme, forcedColors: scheme === "light" ? "active" : "none" });
         await openFresh(page, "/?look=new&memoryNotice=commit#/");
         await setLang(page, lang);
         const note = page.getByTestId("play-memory-note");
