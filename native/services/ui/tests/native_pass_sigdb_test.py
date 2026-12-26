@@ -41,6 +41,23 @@ def check(ok: bool, msg: str) -> None:
 
 
 def check_shape(doc: dict) -> None:
+    backend = (ROOT / "native/services/ui/native_pass.cpp").read_text()
+    # Publication lies between entry and the screen switch. Teardown precedes return.
+    # Neither function boundary has a live frame for game widget calls.
+    check("gameUiFrame::tap_screenBegin::observe" in backend and
+          "gameUiFrame::tap_confirmInsert::observe" in backend,
+          "menu and loading draw only inside the live UI frame")
+    check("offset_out" not in backend and "stateIsNew::call" in backend,
+          "scroll offset read back during begin, never via a saved caller pointer")
+    check("kDialogMaxLength" in backend and "kDialogPassword" in backend,
+          "modal field publishes its buffer limit and masking flag")
+    check("gf::skills::uiLayerEnd::is_resolved" in backend,
+          "layer close resolved before opening")
+    check("scale_now(" in backend, "pass uses the game's canvas snapshot")
+    check("&g_orig_dialog_row_end" in backend and "&g_orig_airborne_cancel" in backend,
+          "named calls publish the next link before the game can reach a wrapper")
+    check("drawing_own_dialog" in backend and "forget_edit" in backend,
+          "editor capture limited to a mod field and its callback")
     check("ui.native_pass" in doc.get("features", {}), "ui-native-pass.json defines feature ui.native_pass")
     check("ui.native_pass.option" in doc.get("features", {}), "ui-native-pass.json defines feature ui.native_pass.option")
     feat = doc["features"]["ui.native_pass"]

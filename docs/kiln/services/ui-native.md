@@ -1,15 +1,15 @@
 # Native game-UI drawing (`kiln.ui.native` / `Ui.NativePanel`)
 
 `kiln.ui.native` (`Ui.NativePanel` in `Kiln.Ui`, client only, capability `ui.native_pass`, since Kiln 1.0) lets mods
-draw inside Enshrouded's own immediate-mode UI passes rather than over the game in the Vulkan overlay.
+draw inside Enshrouded's own UI. This is local to the client. A 1.0 client can use it on a 33.x server.
+A 33.x client sees its usual UI even when the server has 1.0. No messages cross the network.
 
 **Zero cost when unused.** Registering `kiln.ui.native` installs no game hooks, reads no game memory and copies
 nothing per frame. Each UI part's hook goes in lazily on the first `AddPass` or `AddList` for that part, and comes
 back out when the last registration on that part is disposed or its owner unloads.
 
-**Not yet tried in a real game.** Every native pass engine rule, unwind guard, 16-entry key-hint guard, text-field
-keyboard release, self-retiring owner path, sigdb pattern check and managed interop path is covered by offline host
-and unit tests, but drawing into live Enshrouded UI frames is an end-phase client check (see [End-phase checks](#end-phase-checks)).
+**Live rendering is still to be checked.** Host tests exercise the pass engine and managed bindings with fake
+widgets. See [End-phase checks](#end-phase-checks) for what needs a live game.
 
 ## Threading
 
@@ -53,7 +53,6 @@ public sealed class NativePanelExample
     private float _radius = 8f;
     private int _sliderState;
     private bool _enabled = true;
-    private string _filter = "";
     private float _scrollOffset;
 
     public void Start()
@@ -146,8 +145,13 @@ public static class RecordedBadgeExample
 
 Measured over 20,000 frames of an identical 8-command panel (layer + box + fancy box + rect + text + image + closes):
 
-- **Native C++ (`native_pass_test`, 20,000 frames):** measured numbers recorded after remote run.
-- **Managed C# (`NativePanelTests.MeasureManagedCallbackVsRecordedList`, 20,000 frames):** measured numbers recorded after remote run.
+| Host fixture | Callback (ns/frame) | Recorded list (ns/frame) |
+|---|---:|---:|
+| C++ pass engine under ASan/UBSan, fake widgets | 2,015.5 | 2,256.9 |
+| C# callback through the ABI and managed replay simulation | 1,746.3 | 535.5 |
+
+Each row comes from a separate run with a different harness. Only the first runs the native replay engine.
+The second measures the managed transitions that a recorded list avoids. Neither measures game or GPU time.
 
 ## Clean-up and fault safety ("the game's own frame wins")
 
@@ -158,11 +162,11 @@ game's own UI frame or other mods:
    unwind stack (max depth 64). Anything left open when a callback returns, throws, faults or unloads is closed in
    exact LIFO order and counted in `Ui.NativePanel.Status.AutoClosed`.
 2. **16-entry key-hint guard:** Hovering Settings rows appends entries to the UI owner's 16-entry `SmallDynamicArray`,
-   which asserts and crashes if filled on a screen without a hint bar. Before every pass Kiln snapshots the UI owner's
-   hint count (dropping stale entries once `>= 8`), caps `KeyHint` before 16, and restores the pre-pass count on exit
-   (`Ui.NativePanel.Status.HintsRestored`).
+   which stops the game on overflow. Kiln preserves existing hints, checks space before each addition and
+   removes any hints added by a settings row before running the next row. A full bar returns false from
+   `KeyHint`, `Slider` or `Toggle`. The final cleanup removes remaining additions (`Status.HintsRestored`).
 3. **Fault isolation:** Managed exceptions are caught under mod attribution and native faults under SEH. A faulting
-   native callback is disabled (`Ui.NativePanel.Status.Faults`); every remaining owner in the same part and the game's
+   managed pass is removed and a faulting native callback is disabled (`Ui.NativePanel.Status.Faults`); every remaining owner in the same part and the game's
    own frame continue untouched.
 4. **Owner lifetime:** Disposing a handle or unloading a mod — even from inside its own callback — never deadlocks,
    unwinds what the running callback opened, releases held text-input focus, skips any further passes belonging to

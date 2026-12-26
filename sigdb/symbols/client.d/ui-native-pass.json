@@ -3,6 +3,15 @@
   "side": "client",
   "comment": "kiln.ui.native v1 (native/services/ui/native_pass.{h,cpp}, Kiln 1.0): drawing inside the game's own UI passes with automatic widget/layer/draw-order unwind and UI owner key-hint cleanup. After Greeneye's MIT mods (Copyright (c) 2026 Greeneye0: Air Time 1.0.3, Radiance 1.3.2, Deshrouded 1.0.7, Find 1.2.27, Auto Loot 1.3.0, Worst Map 1.4.7). Settings rows add entries to the UI owner's 16-entry key-hint array (ui/hint.list, stride ui/hint.entry, count byte at ui/hint.count = ui/hint.list + 16 * ui/hint.entry); Kiln snapshots and restores that count byte around every pass so the game never asserts SmallDynamicArray overflow. Draw order writes ctx + ui/ctx.draw_key (0x6ce8), drawList + ui/dl.draw_key (0x35214) and resets drawList + ui/dl.xform_flag (0x352d2) to start a fresh batch; named-layer lookup reads the context's pass counter at ctx + ui/ctx.pass (0x6cec). ui/SettingOptionBool is doSettingOptionWidget<bool>, captured from a settings screen's call site.",
   "symbols": {
+    "ui/NativeScreenBegin": {
+      "comment": "GameUiFrame's UiState switch, the same load as @ui/GameUiFrame.fields. Inside the live frame, before the selected screen runs.",
+      "find": [
+        {
+          "scope": { "symbol": "ui/GameUiFrame", "size": 4096 },
+          "pattern": "41 0F B6 47 {ui/state.ui_state:d8} FF C8 83 F8 06 0F 87"
+        }
+      ]
+    },
     "@ui/HintList.entry": {
       "comment": "Stride of one entry in the UI owner's settings key-hint list (16 entries before ui/hint.count).",
       "find": [
@@ -76,6 +85,8 @@
         "@ui/HintList.entry",
         "@ui/HintList.base",
         "@ui/HintList.count",
+        "ui/NativeScreenBegin",
+        "ui/ConfirmFrameInsert",
         "ui/UiChildFrame",
         "ui/UiFrameEnd",
         "ui/FrameSetSize",
@@ -91,7 +102,7 @@
         "ui/hint.list",
         "ui/hint.count",
         "ui/hint.max",
-        "ui/hint.drop_at",
+        "ui/state.ui_state",
         "ui/root.owner",
         "ui/scope.node",
         "ui/node.pos",

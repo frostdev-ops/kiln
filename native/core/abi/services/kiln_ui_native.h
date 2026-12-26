@@ -21,7 +21,7 @@
  *    1. Every open scroll area, box, layer and draw-order override is tracked on an unwind stack and closed in LIFO
  *       order when the callback returns, throws, faults or retires its own owner.
  *    2. Before each pass, the UI owner's settings key-hint list count (capacity 16; overflow asserts
- *       SmallDynamicArray) is read, stale leftovers (>= 8) dropped, and the count before the pass restored when the
+ *       SmallDynamicArray) is read, implicit additions removed after each row, and the count restored when the
  *       pass ends so mod widgets never fill the game's hint array.
  *    3. Text-field keyboard focus (edit flag +0x1988, on-screen keyboard +0x1989 via ui.closeKeyboard, and the UI
  *       owner's text-input byte ui/owner.text_input) is released cleanly on close, fault or owner retirement.
@@ -298,6 +298,7 @@ typedef struct KilnUiNativeApi {
                                            size_t* in_out_len, uint32_t* out_event);
     KilnResult(KILN_CALL* set_text_field_value)(KilnStr text);
     KilnResult(KILN_CALL* release_text_input)(void);
+    /* in_out_offset seeds new state and receives the current offset before this call returns. */
     KilnResult(KILN_CALL* begin_scroll)(uint64_t state_key, float x, float y, float width, float height,
                                         float scroll_speed, float* in_out_offset);
     KilnResult(KILN_CALL* end_scroll)(void);

@@ -14,7 +14,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 
 | Id | Display name | Side | Thread | Stability | Modes | Capability | Symbol | Taps |
 |---|---|---|---|---|---|---|---|---|
-| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | `ui/GameUiFrame` | slotLoaded, confirmInsert |
+| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | `ui/GameUiFrame` | slotLoaded, confirmInsert, screenBegin |
 | `ui.recordFrame` | Render Frame Recording | client | render | internal | taps only | `-` | `preview/RecordFrame` | entry, recordHook |
 | `ui.dispatchCommand` | UI Command Dispatch | client | clientMain | service | call, observe, before, after | `-` | `clientitems/UiDispatch` | - |
 | `ui.commandLoop` | UI Command Loop | client | clientMain | internal | observe, before, after | `-` | `clientitems/UiCommandLoop` | - |
@@ -924,6 +924,7 @@ Client per-frame game UI update pass (native/services/ui/game.cpp). Runs on the 
 |---|---|---|---|---|---|---|
 | `slotLoaded` | `preview/UiSlotHook` | observe | no | `ui.character_preview_backend` | uiSlot:opaquePtr (rcx) | - |
 | `confirmInsert` | `ui/ConfirmFrameInsert` | observe | no | `-` | - | - |
+| `screenBegin` | `ui/NativeScreenBegin` | observe | no | `-` | - | - |
 
 ### `ui.recordFrame`
 

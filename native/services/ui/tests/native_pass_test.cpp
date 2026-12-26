@@ -124,6 +124,7 @@ struct FakeBackend final : Backend {
 
     bool begin_scroll(void* buf, uint64_t, float, float, float, float, float, float* in_out_offset) override {
         ++open_scrolls;
+        if (in_out_offset) *in_out_offset += 12.5f;
         std::memcpy(buf, &in_out_offset, sizeof(in_out_offset));
         emit("begin_scroll");
         return true;
@@ -133,7 +134,7 @@ struct FakeBackend final : Backend {
         --open_scrolls;
         float* off = nullptr;
         std::memcpy(&off, buf, sizeof(off));
-        if (off) *off += 12.5f;
+        if (off) *off += 1; // only owned scratch remains writable after begin
         emit("end_scroll");
     }
 
@@ -196,7 +197,10 @@ struct FakeBackend final : Backend {
         val += 1.0f;
         st = 2;
         changed = 1;
-        if (simulate_slider_hint && hint_count < 16) ++hint_count;
+        if (simulate_slider_hint) {
+            if (hint_count >= 16) ++hint_overflows;
+            else ++hint_count;
+        }
         emit("slider:" + std::string(label));
         return KILN_OK;
     }
@@ -506,7 +510,7 @@ void test_unclosed_box_auto_closed() {
     std::printf("PASS test_unclosed_box_auto_closed\n");
 }
 
-// ---- Test 6: 17 hints (SmallDynamicArray capacity 16 guard + restore + stale >= 8 drop) ----
+// ---- Test 6: 17 hints (SmallDynamicArray capacity 16 guard + restore with a nearly full game list) ----
 void test_seventeen_hints() {
     FakeBackend b;
     b.hint_count = 2;  // game has 2 hints already
@@ -538,13 +542,13 @@ void test_seventeen_hints() {
     CHECK(b.hint_overflows == 0);
     CHECK(b.hint_count == 2);  // game's original 2 hints preserved, mod's 14 removed!
 
-    // Stale leftover hints (>= 8) are dropped to 0 before the pass and kept at 0 after.
+    // A crowded bar still belongs to the game.
     b.hint_count = 10;
     st.ok_count = st.full_count = 0;
     c.dispatch(KILN_UI_NATIVE_PART_PLAY, KILN_UI_NATIVE_AFTER, FrameInfo{});
-    CHECK(st.ok_count == 16 && st.full_count == 1);
+    CHECK(st.ok_count == 6 && st.full_count == 11);
     CHECK(b.hint_overflows == 0);
-    CHECK(b.hint_count == 0);
+    CHECK(b.hint_count == 10);
 
     // Even when slider/toggle widgets implicitly add hints (like game's settings rows), they are cleaned up!
     CHECK(c.unsubscribe(h) == KILN_OK);
@@ -559,7 +563,7 @@ void test_seventeen_hints() {
     };
     CHECK(c.subscribe(9, KILN_UI_NATIVE_PART_PLAY, KILN_UI_NATIVE_AFTER, 0, sliders, &c, nullptr, &h) == KILN_OK);
     c.dispatch(KILN_UI_NATIVE_PART_PLAY, KILN_UI_NATIVE_AFTER, FrameInfo{});
-    CHECK(b.hint_count == 1);
+    CHECK(b.hint_count == 1 && !b.hint_overflows);
     std::printf("PASS test_seventeen_hints\n");
 }
 
@@ -852,7 +856,44 @@ void bench_callback_vs_recorded_list() {
 
 }  // namespace
 
+void test_dispatch_boundaries() {
+    FakeBackend b;
+    Core c(b);
+    struct State {
+        Core* core;
+        int runs = 0, releases = 0;
+        float offset = 4;
+    } s{&c};
+    const auto pass = [](const KilnUiNativePass*, void* user) {
+        auto& t = *static_cast<State*>(user);
+        if (++t.runs > 1) return;
+        CHECK(t.core->begin_scroll(1, 0, 0, 4, 4, 1, &t.offset) == KILN_OK);
+        t.offset = 91;  // storage no longer belongs to BeginScroll after the call
+        t.core->dispatch(KILN_UI_NATIVE_PART_PLAY, KILN_UI_NATIVE_AFTER, {});
+        for (int i = 0; i < 22; ++i) {
+            float v = 0;
+            (void)t.core->draw_slider(0, 0, 5, 5, ks("S"), 0, 1, &v, nullptr, 0, nullptr);
+        }
+    };
+    KilnHandle h = 0;
+    b.fail_hook_part = KILN_UI_NATIVE_PART_MAP;
+    CHECK(c.subscribe(1, b.fail_hook_part, 1, 0, pass, &s,
+                      [](void* p) { ++static_cast<State*>(p)->releases; }, &h) == KILN_ERR_UNAVAILABLE);
+    b.hint_count = 12;
+    b.simulate_slider_hint = true;
+    CHECK(c.subscribe(1, KILN_UI_NATIVE_PART_PLAY, 1, 0, pass, &s, nullptr, &h) == KILN_OK);
+    c.dispatch(KILN_UI_NATIVE_PART_PLAY, 1, {});
+    std::thread worker([&]{ c.dispatch(KILN_UI_NATIVE_PART_PLAY, 1, {}); });
+    worker.join();
+    std::printf("boundaries: failed-subscribe releases=%d runs=%d offset=%g hints=%d overflow=%d\n",
+                s.releases, s.runs, s.offset, b.hint_count, b.hint_overflows);
+    CHECK(s.releases == 0 && s.runs == 1 && s.offset == 91 && b.hint_count == 12 && !b.hint_overflows);
+    CHECK(!b.open_scrolls);
+    std::puts("PASS test_dispatch_boundaries");
+}
+
 int main() {
+    test_dispatch_boundaries();
     test_zero_cost_when_unused();
     test_ordering_and_two_owners();
     test_all_widgets();
@@ -863,6 +904,6 @@ int main() {
     test_thread_discipline();
     test_recorded_list_and_concurrency();
     bench_callback_vs_recorded_list();
-    std::printf("PASS native_pass_test: all 10 suites passed\n");
+    std::printf("PASS native_pass_test: all 11 suites passed\n");
     return 0;
 }

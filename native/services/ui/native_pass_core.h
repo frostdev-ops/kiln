@@ -32,7 +32,6 @@
 namespace kui::native_pass {
 
 inline constexpr uint8_t kHintCapacity = 16u;
-inline constexpr uint8_t kHintDropThreshold = 8u;
 inline constexpr size_t kMaxLayerScopes = 16u;
 inline constexpr size_t kMaxBoxScopes = 64u;
 inline constexpr size_t kMaxScrollScopes = 8u;
@@ -96,6 +95,7 @@ struct Backend {
     virtual int on_ui_thread() const { return -1; }
     virtual bool is_owner_gone(KilnOwner) const { return false; }
 
+    virtual void forget_edit() {}
     virtual bool hook_part(uint32_t part) = 0;
     virtual void unhook_part(uint32_t part) = 0;
 
@@ -173,8 +173,7 @@ public:
 
     KilnResult status(KilnUiNativeStatus* out) {
         if (!out || out->size < sizeof(KilnUiNativeStatus)) return KILN_ERR_INVALID_ARGUMENT;
-        const uint32_t sz = out->size;
-        std::memset(out, 0, sz);
+        std::memset(out, 0, sizeof(*out));
         out->size = sizeof(KilnUiNativeStatus);
 
         std::string reason;
@@ -225,9 +224,7 @@ public:
         entry->is_list = false;
         entry->fn = fn;
         entry->user = user;
-        entry->release = release;
-
-        return add_entry(std::move(entry), out_handle);
+        return add_entry(std::move(entry), out_handle, release);
     }
 
     KilnResult unsubscribe(KilnHandle handle) {
@@ -337,6 +334,7 @@ public:
                 if ((*it)->owner == owner) {
                     (*it)->active.store(false, std::memory_order_release);
                     decrement_part_locked((*it)->part, unhook_now);
+                    if ((*it)->uses_dialog) decrement_part_locked(KILN_UI_NATIVE_PART_TEXT_DIALOG, unhook_now);
                     removed.push_back(std::move(*it));
                     it = entries_.erase(it);
                 } else {
@@ -355,7 +353,11 @@ public:
         if (!valid_part(part) || !valid_phase(phase)) return;
 
         // Record the UI thread identity on first dispatch so off-thread calls always receive KILN_ERR_WRONG_THREAD.
+        // A mod's own text dialog can reach our hook synchronously. Never enter another
+        // owner with the outer callback's scopes, input or scratch still live.
+        if (tls_active() || backend_.on_ui_thread() == 0) return;
         record_ui_thread();
+        if (ui_thread_id_ != std::this_thread::get_id()) return;
 
         std::vector<std::pair<std::shared_ptr<Entry>, std::shared_ptr<const RecordedList>>> batch;
         {
@@ -526,10 +528,13 @@ public:
         if (!in_out_value || !finite_rect(x, y, w, h) || !std::isfinite(min_v) || !std::isfinite(max_v) ||
             !(max_v > min_v) || !std::isfinite(*in_out_value))
             return KILN_ERR_INVALID_ARGUMENT;
+        uint8_t before = 0;
+        if (const auto rc = hint_room(p, before); rc != KILN_OK) return rc;
         int32_t local_state = in_out_state ? *in_out_state : 0;
         uint8_t changed = 0;
         const KilnResult rc =
             backend_.draw_slider(x, y, w, h, sv(label), min_v, max_v, *in_out_value, local_state, flags, changed);
+        restore_hints(before);
         if (in_out_state) *in_out_state = local_state;
         if (out_changed) *out_changed = changed;
         return rc;
@@ -541,8 +546,11 @@ public:
         if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
         if (!in_out_value || !finite_rect(x, y, w, h)) return KILN_ERR_INVALID_ARGUMENT;
         uint8_t changed = 0;
+        uint8_t before = 0;
+        if (const auto rc = hint_room(p, before); rc != KILN_OK) return rc;
         const KilnResult rc = backend_.draw_toggle(x, y, w, h, sv(label), sv(off_label), sv(on_label), *in_out_value,
                                                    flags, changed);
+        restore_hints(before);
         if (out_changed) *out_changed = changed;
         return rc;
     }
@@ -553,10 +561,12 @@ public:
         if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
         if (!field || field->size < sizeof(KilnUiNativeTextField) || !buf || buf_cap == 0 || !in_out_len)
             return KILN_ERR_INVALID_ARGUMENT;
-        if (*in_out_len >= buf_cap) return KILN_ERR_INVALID_ARGUMENT;
+        if (*in_out_len >= buf_cap || (field->max_chars && *in_out_len > field->max_chars) || !std::isfinite(field->width)) return KILN_ERR_INVALID_ARGUMENT;
         if ((field->flags & KILN_UI_NATIVE_TEXT_INLINE) != 0 &&
             !finite_rect(field->x, field->y, field->width, field->height))
             return KILN_ERR_INVALID_ARGUMENT;
+        if (!(field->flags & KILN_UI_NATIVE_TEXT_INLINE) && !ensure_dialog(p->handle))
+            return KILN_ERR_UNAVAILABLE;
         p->touched_text_field = true;
         uint32_t ev = KILN_UI_NATIVE_TEXT_NONE;
         const KilnResult rc = backend_.draw_text_field(*field, buf, buf_cap, *in_out_len, ev);
@@ -592,8 +602,14 @@ public:
             return KILN_UI_NATIVE_ERR_NESTING;
         const size_t slot = p->scroll_used;
         void* scroll_buf = scratch_.scrolls[slot].data();
-        if (!backend_.begin_scroll(scroll_buf, state_key, x, y, w, h, scroll_speed, in_out_offset))
+        // The caller may pass a temporary or a pinned managed local. Only pass storage
+        // owned by the scope to the backend, even on automatic unwind.
+        float& offset = scratch_.offsets[slot];
+        offset = in_out_offset ? *in_out_offset : 0.0f;
+        if (!std::isfinite(offset)) return KILN_ERR_INVALID_ARGUMENT;
+        if (!backend_.begin_scroll(scroll_buf, state_key, x, y, w, h, scroll_speed, &offset))
             return KILN_ERR_UNAVAILABLE;
+        if (in_out_offset) *in_out_offset = offset;
         p->stack[p->depth++] = ScopeRef{ScopeKind::Scroll, slot};
         p->scroll_used = slot + 1;
         return KILN_OK;
@@ -632,10 +648,8 @@ public:
         ActivePass* p = nullptr;
         if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
         // Guard the game's 16-entry settings key-hint SmallDynamicArray before emitting another hint.
-        if (p->hints_guarded) {
-            uint8_t cur = 0;
-            if (backend_.hint_count_read(cur) && cur >= kHintCapacity) return KILN_UI_NATIVE_ERR_HINTS_FULL;
-        }
+        uint8_t before = 0;
+        if (const auto rc = hint_room(p, before); rc != KILN_OK) return rc;
         return backend_.draw_key_hint(vk, mods, sv(label), divider_before);
     }
 
@@ -655,6 +669,7 @@ private:
         int32_t order = 0;
         uint64_t seq = 0;
         bool is_list = false;
+        bool uses_dialog = false;
         KilnUiNativeDrawFn fn = nullptr;
         void* user = nullptr;
         KilnUiNativeReleaseFn release = nullptr;
@@ -664,7 +679,9 @@ private:
         std::atomic<bool> leak_logged{false};
 
         ~Entry() {
-            if (release) release(user);
+            if (release) {
+                try { release(user); } catch (...) { /* do not unwind through the game */ }
+            }
         }
     };
 
@@ -685,12 +702,25 @@ private:
     };
 
     struct PassScratch {
+        std::array<float, kMaxScrollScopes> offsets{};
         alignas(16) std::array<std::array<uint8_t, kLayerSlotBytes>, kMaxLayerScopes> layers{};
         alignas(16) std::array<std::array<uint8_t, kRootSlotBytes>, kMaxLayerScopes> roots{};
         alignas(16) std::array<std::array<uint8_t, kBoxSlotBytes>, kMaxBoxScopes> boxes{};
         alignas(16) std::array<std::array<uint8_t, kScrollSlotBytes>, kMaxScrollScopes> scrolls{};
         alignas(16) std::array<std::array<uint8_t, kOrderSlotBytes>, kMaxOrderScopes> orders{};
     };
+
+    KilnResult hint_room(const ActivePass* pass, uint8_t& count) {
+        if (!pass->hints_guarded || !backend_.hint_count_read(count)) return KILN_ERR_UNAVAILABLE;
+        return count < kHintCapacity ? KILN_OK : KILN_UI_NATIVE_ERR_HINTS_FULL;
+    }
+
+    void restore_hints(uint8_t before) {
+        uint8_t count = 0;
+        if (backend_.hint_count_read(count) && count > before && count <= kHintCapacity &&
+            backend_.hint_count_write(before))
+            hints_restored_.fetch_add(1, std::memory_order_relaxed);
+    }
 
     static ActivePass*& tls_active() noexcept {
         static thread_local ActivePass* cur = nullptr;
@@ -753,7 +783,7 @@ private:
         return out;
     }
 
-    KilnResult add_entry(std::shared_ptr<Entry> entry, KilnHandle* out_handle) {
+    KilnResult add_entry(std::shared_ptr<Entry> entry, KilnHandle* out_handle, KilnUiNativeReleaseFn release = nullptr) {
         const uint32_t part = entry->part;
         // Serialize hook installation with hook_mu_ (lock order: always hook_mu_ -> mu_; dispatch never holds hook_mu_).
         std::lock_guard hook_lk(hook_mu_);
@@ -771,25 +801,53 @@ private:
             if (!backend_.hook_part(part)) return KILN_ERR_UNAVAILABLE;
         }
         {
-            std::lock_guard lk(mu_);
+            std::unique_lock lk(mu_);
             if (entry->owner && (retired_owners_.count(entry->owner) > 0 || backend_.is_owner_gone(entry->owner))) {
                 if (need_hook && part_counts_[part] == 0 && (hooked_mask_ & (1u << part)) == 0) {
                     // Undo hook we just installed for a racingly-retired owner.
-                    mu_.unlock();
+                    lk.unlock();
                     backend_.unhook_part(part);
-                    mu_.lock();
                 }
                 return KILN_ERR_REVOKED;
             }
             if (need_hook) hooked_mask_ |= (1u << part);
             h = next_handle_++;
             entry->handle = h;
+            entry->release = release;  // ownership transfers only on success
             entry->seq = next_seq_++;
             entries_.push_back(entry);
             ++part_counts_[part];
         }
         *out_handle = h;
         return KILN_OK;
+    }
+
+    // A modal field can be drawn from any part. Its named field-state calls must
+    // remain captured until this particular pass leaves, including self-removal.
+    bool ensure_dialog(KilnHandle handle) {
+        constexpr uint32_t part = KILN_UI_NATIVE_PART_TEXT_DIALOG;
+        std::lock_guard hooks(hook_mu_);
+        std::unique_lock lk(mu_);
+        for (const auto& candidate : entries_) {
+            if (candidate->handle != handle) continue;
+            if (candidate->part == part || candidate->uses_dialog) return true;
+            auto entry = candidate;
+            if (!(hooked_mask_ & (1u << part))) {
+                lk.unlock();
+                if (!backend_.hook_part(part)) return false;
+                lk.lock();
+                hooked_mask_ |= 1u << part;
+            }
+            ++part_counts_[part];
+            if (!entry->active.load()) {
+                // We are inside dispatch, so teardown is deferred until after unwind.
+                decrement_part_locked(part, pending_unhooks_);
+                return false;
+            }
+            entry->uses_dialog = true;
+            return true;
+        }
+        return false;
     }
 
     void maybe_unhook_part(uint32_t part) {
@@ -826,6 +884,7 @@ private:
                 if (want_list >= 0 && ((*it)->is_list ? 1 : 0) != want_list) return KILN_ERR_INVALID_ARGUMENT;
                 (*it)->active.store(false, std::memory_order_release);
                 decrement_part_locked((*it)->part, unhook_now);
+                if ((*it)->uses_dialog) decrement_part_locked(KILN_UI_NATIVE_PART_TEXT_DIALOG, unhook_now);
                 removed = std::move(*it);
                 entries_.erase(it);
                 break;
@@ -877,17 +936,8 @@ private:
             pass.order_base = pass.order_used = pass.prev->order_used;
         }
 
-        // Snapshot UI owner settings key-hint count before this pass runs; clear stale entries once half full.
-        uint8_t hints_now = 0;
-        if (backend_.hint_count_read(hints_now) && hints_now <= kHintCapacity) {
-            if (hints_now >= kHintDropThreshold) {
-                backend_.hint_count_write(0);
-                hints_now = 0;
-            }
-            pass.hints_guarded = true;
-            pass.hints_before = hints_now;
-        }
-
+        // Even a full list may contain the game's live hints. Never overwrite its entries.
+        pass.hints_guarded = backend_.hint_count_read(pass.hints_before) && pass.hints_before <= kHintCapacity;
         tls_active() = &pass;
         in_pass_count_.fetch_add(1, std::memory_order_acq_rel);
 
@@ -936,19 +986,15 @@ private:
         }
 
         // 2. Restore UI owner key-hint count so mod widgets never fill the 16-entry SmallDynamicArray.
-        if (pass.hints_guarded) {
-            uint8_t after = 0;
-            if (!backend_.hint_count_read(after) || after != pass.hints_before) {
-                backend_.hint_count_write(pass.hints_before);
-                hints_restored_.fetch_add(1, std::memory_order_relaxed);
-            }
-        }
+        if (pass.hints_guarded) restore_hints(pass.hints_before);
 
         // 3. If the callback faulted or its owner retired mid-pass while holding text input, release keyboard focus.
         const bool retired_now = !entry->active.load(std::memory_order_acquire) || owner_is_retired(entry->owner);
         if (pass.touched_text_field && (!ok || retired_now)) {
             (void)backend_.release_text_input();
         }
+
+        backend_.forget_edit();
 
         // 4. Disable a faulting callback so the game's own frame keeps running smoothly.
         if (!ok) {
@@ -962,7 +1008,7 @@ private:
             backend_.log(KILN_LOG_ERROR, msg);
         }
 
-        in_pass_count_.fetch_sub(1, std::memory_order_acq_rel);
+        in_pass_count_.fetch_sub(1, std::memory_order_release);
         tls_active() = pass.prev;
     }
 

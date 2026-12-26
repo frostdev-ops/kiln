@@ -89,7 +89,7 @@
     }
   },
   "declared": {
-    "symbols": 3124,
+    "symbols": 3125,
     "constants": 3086,
     "features": 610
   },
@@ -2439,6 +2439,7 @@
     "ui/MenuWindow": "0xd63c70",
     "ui/MeshAllocate": "0x11cd690",
     "ui/MeshSubmit": "0x11d6d60",
+    "ui/NativeScreenBegin": "0xbdcbeb",
     "ui/NativeTextDraw": "0xb2bf80",
     "ui/NativeTextLine": "0xb244f0",
     "ui/NativeTextLineBody": "0xb2450c",
@@ -13875,6 +13876,7 @@
         "@ui/HintList.count": "static",
         "@ui/HintList.entry": "static",
         "@ui/SettingOptionBool.call": "static",
+        "ui/NativeScreenBegin": "static",
         "ui/SettingOptionBool": "static"
       },
       "constants": {

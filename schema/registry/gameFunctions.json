@@ -56,6 +56,13 @@
           "mode": "observe",
           "reads": [],
           "notes": "Mid-site at GameUiFrame+0x69b after UI pieces are built with the outer layout scope still open."
+        },
+        {
+          "name": "screenBegin",
+          "symbol": "ui/NativeScreenBegin",
+          "mode": "observe",
+          "reads": [],
+          "notes": "Before dispatch to the active screen, with the UI context published and the outer scope open."
         }
       ]
     },

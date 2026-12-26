@@ -28,6 +28,7 @@
 #include "native_pass.h"
 #include "native_pass_core.h"
 #include "ui.h"
+#include "theme.h"
 
 namespace kui::native_pass_impl {
 
@@ -114,6 +115,8 @@ enum : size_t {
     kDialogButtonsCapOff = 0x30,
     kDialogTitleOff = 0xa0,
     kDialogInitTextOff = 0xb8,
+    kDialogMaxLength = 0x158,
+    kDialogPassword = 0x160,
     kDialogWidthOff = 0x164,
 
     kInlineTextWidgetBytes = 0x200,
@@ -145,6 +148,7 @@ struct Layout {
     uintptr_t ui_global = 0;     // ui/UiGlobal
     uintptr_t ui_ctx_global = 0; // preview/UiContext
     uintptr_t ui_app = 0;        // ui/UiApp
+    int64_t screen_state = 0;
     int64_t root_owner = 0;      // ui/root.owner (0xd0)
     int64_t owner_ctx = 0;       // ui/owner.ctx (0x18)
     int64_t owner_text_input = 0;// ui/owner.text_input
@@ -193,7 +197,6 @@ struct ScrollSlot {
     alignas(16) uint8_t params[kScrollParamsBytes]{};
     alignas(16) uint8_t bar[kScrollBarBytes]{};
     void* state = nullptr;
-    float* offset_out = nullptr;
     bool outer_open = false;
     bool scroll_open = false;
     bool inner_open = false;
@@ -270,12 +273,9 @@ class FrameStrings {
 public:
     GameText make(std::string_view text) {
         auto& arena = slots_[slot_ & 1u];
-        if (arena.size() < 4096) {
-            arena.emplace_back(text.data(), text.size());
-            const std::string& stored = arena.back();
-            return GameText{stored.c_str(), stored.size(), fnv64_signed(stored)};
-        }
-        return GameText{"", 0, fnv64_signed("")};
+        arena.emplace_back(text);
+        const std::string& stored = arena.back();
+        return GameText{stored.c_str(), stored.size(), fnv64_signed(stored)};
     }
 
     void advance(uint64_t frame) {
@@ -300,7 +300,7 @@ struct RuntimeState {
     uint8_t* active_edit_state = nullptr;
     uintptr_t active_edit_owner = 0;
     uintptr_t active_text_input_owner = 0;
-    uint32_t active_text_dialog_depth = 0;
+    bool drawing_own_dialog = false;
     // Subscriptions per part (index 1..KILN_UI_NATIVE_PART_COUNT).
     struct PartHooks {
         gf::Subscription before;
@@ -313,7 +313,7 @@ struct RuntimeState {
     // Shared ui.gameUiFrame subscription used by MAIN_MENU and LOADING parts.
     gf::Subscription frame_before;
     gf::Subscription frame_after;
-    uint32_t frame_part_mask = 0;
+    std::atomic<uint32_t> frame_part_mask{0};
     uint64_t frame_counter = 0;
 };
 
@@ -327,9 +327,10 @@ using ScopeCloseFn = void (*)(void* scope);
 using FieldStateFn = void* (*)(void* field, uint64_t id, uint32_t create);
 using HintRowFn = void (*)(uint8_t action, void* style);
 
-std::atomic<void*> g_orig_dialog_row_end{nullptr};
-std::atomic<void*> g_orig_field_state[5]{};
-std::atomic<void*> g_orig_airborne_cancel{nullptr};
+// wrap_call publishes to this slot before installing the link, not on return.
+void* g_orig_dialog_row_end = nullptr;
+void* g_orig_field_state[5]{};
+void* g_orig_airborne_cancel = nullptr;
 
 class GameBackend;
 Core& core();
@@ -357,6 +358,7 @@ void resolve_layout_once() {
     sym("preview/UiContext", &L.ui_ctx_global);
     sym("ui/UiApp", &L.ui_app);
     cst("ui/root.owner", &L.root_owner);
+    cst("ui/state.ui_state", &L.screen_state);
     cst("ui/owner.ctx", &L.owner_ctx);
     cst("ui/owner.text_input", &L.owner_text_input);
     cst("preview/ui.bundle", &L.ui_bundle);
@@ -386,7 +388,7 @@ void resolve_layout_once() {
     }
 
     // Verify hint-count invariant: ui/hint.count == ui/hint.list + ui/hint.max * ui/hint.entry.
-    L.hint_guard_ok = L.root && L.root_owner > 0 && L.hint_list > 0 && L.hint_entry > 0 && L.hint_max > 0 &&
+    L.hint_guard_ok = L.root && L.root_owner > 0 && L.hint_list > 0 && L.hint_entry > 0 && L.hint_max == kui::native_pass::kHintCapacity &&
                       L.hint_count == L.hint_list + L.hint_max * L.hint_entry;
     L.draw_order_ok = L.ui_global && L.owner_ctx > 0 && L.ctx_kind > 0 && L.ctx_draw_list > 0 &&
                       L.ctx_draw_key > 0 && L.dl_draw_key > 0 && L.dl_batch_flag > 0;
@@ -427,7 +429,7 @@ uint8_t* read_ui_bundle() noexcept {
 bool is_drawing_pass() noexcept {
     const Layout& L = rt().L;
     void* ctx = read_ui_context();
-    if (!ctx || !L.ctx_kind) return true;
+    if (!ctx || !L.ctx_kind) return false;
     uint32_t kind = 0;
     return peek(reinterpret_cast<uintptr_t>(ctx) + static_cast<uintptr_t>(L.ctx_kind), kind) &&
            kind == static_cast<uint32_t>(L.ctx_kind_draw);
@@ -443,7 +445,11 @@ FrameInfo capture_frame_info(bool in_dialog = false) noexcept {
         fi.frame = ++rt().frame_counter;
     }
     if (is_drawing_pass()) fi.flags |= KILN_UI_NATIVE_PASS_DRAWING;
-    if (in_dialog || rt().active_text_dialog_depth > 0) fi.flags |= KILN_UI_NATIVE_PASS_TEXT_DIALOG;
+    const auto scale = kui::scale_now(0, 0, 1);
+    fi.canvas_width = scale.canvas_width;
+    fi.canvas_height = scale.canvas_height;
+    fi.pixels_per_unit = scale.pixels_per_unit;
+    if (in_dialog || rt().drawing_own_dialog) fi.flags |= KILN_UI_NATIVE_PASS_TEXT_DIALOG;
     rt().strings.advance(fi.frame);
     return fi;
 }
@@ -496,16 +502,16 @@ uint16_t find_layer_draw_key(void* ctx, std::string_view name, uint32_t window) 
 
 // Named call wrappers installed via kiln.gate.functions::wrap_call.
 void KILN_CALL wrap_dialog_button_row_end(void* scope) {
-    auto orig = reinterpret_cast<ScopeCloseFn>(g_orig_dialog_row_end.load(std::memory_order_acquire));
+    auto orig = reinterpret_cast<ScopeCloseFn>(std::atomic_ref(g_orig_dialog_row_end).load(std::memory_order_acquire));
     if (orig) orig(scope);
     core().dispatch(KILN_UI_NATIVE_PART_TEXT_DIALOG, KILN_UI_NATIVE_AFTER, capture_frame_info(true));
 }
 
 template <size_t Index>
 void* KILN_CALL wrap_dialog_field_state(void* field, uint64_t id, uint32_t create) {
-    auto orig = reinterpret_cast<FieldStateFn>(g_orig_field_state[Index].load(std::memory_order_acquire));
+    auto orig = reinterpret_cast<FieldStateFn>(std::atomic_ref(g_orig_field_state[Index]).load(std::memory_order_acquire));
     void* st = orig ? orig(field, id, create) : nullptr;
-    if (st && rt().L.chat_state_hash && id == rt().L.chat_state_hash) {
+    if (rt().drawing_own_dialog && st && rt().L.chat_state_hash && id == rt().L.chat_state_hash) {
         rt().active_edit_state = static_cast<uint8_t*>(st);
         rt().active_edit_owner = read_ui_owner();
     }
@@ -513,8 +519,8 @@ void* KILN_CALL wrap_dialog_field_state(void* field, uint64_t id, uint32_t creat
 }
 
 void KILN_CALL wrap_airborne_cancel_hint(uint8_t action, void* style) {
+    auto orig = reinterpret_cast<HintRowFn>(std::atomic_ref(g_orig_airborne_cancel).load(std::memory_order_acquire));
     core().dispatch(KILN_UI_NATIVE_PART_AIRBORNE_HINTS, KILN_UI_NATIVE_BEFORE, capture_frame_info());
-    auto orig = reinterpret_cast<HintRowFn>(g_orig_airborne_cancel.load(std::memory_order_acquire));
     if (orig) orig(action, style);
     core().dispatch(KILN_UI_NATIVE_PART_AIRBORNE_HINTS, KILN_UI_NATIVE_AFTER, capture_frame_info());
 }
@@ -526,6 +532,21 @@ bool call_seh_draw(KilnUiNativeDrawFn fn, const KilnUiNativePass* pass, void* us
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// GameUiFrame publishes the context after entry and clears it before return. Use
+// its screen switch and final open-scope site. Read this frame's state, not the
+// previous frame's screen snapshot (especially on the first load frame).
+void dispatch_screen(uint32_t phase) {
+    const auto& s = rt();
+    uintptr_t state = 0;
+    uint8_t screen = 0;
+    if (!s.L.screen_state || !peek(read_ui_owner(), state) || !state ||
+        !peek(state + s.L.screen_state, screen)) return;
+    const auto part = screen == KILN_UI_STATE_LOAD ? KILN_UI_NATIVE_PART_LOADING :
+                      screen == KILN_UI_STATE_PREGAME ? KILN_UI_NATIVE_PART_MAIN_MENU : 0u;
+    if (part && (s.frame_part_mask.load() & (1u << part)))
+        core().dispatch(part, phase, capture_frame_info());
 }
 
 class GameBackend final : public Backend {
@@ -689,16 +710,10 @@ public:
                 h.before = gf::ui::textInputDialog::before(
                     gf_api, g_owner,
                     [](gf::ui::textInputDialog::BeforeEvent&) {
-                        ++rt().active_text_dialog_depth;
                         core().dispatch(KILN_UI_NATIVE_PART_TEXT_DIALOG, KILN_UI_NATIVE_BEFORE,
                                         capture_frame_info(true));
                     });
-                h.after = gf::ui::textInputDialog::after(
-                    gf_api, g_owner,
-                    [](gf::ui::textInputDialog::AfterEvent&) {
-                        if (rt().active_text_dialog_depth > 0) --rt().active_text_dialog_depth;
-                    });
-                if (!h.before || !h.after) {
+                if (!h.before) {
                     h.before.reset();
                     h.after.reset();
                     return false;
@@ -707,12 +722,10 @@ public:
                 if (gf_api->header.size >= offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(gf_api->wrap_call) &&
                     gf_api->wrap_call) {
                     static constexpr const char* kRowEnd = "ui.textInputDialog#buttonRowEnd";
-                    void* orig = nullptr;
                     KilnHandle ch = 0;
                     if (gf_api->wrap_call(g_owner, KilnStr{kRowEnd, std::strlen(kRowEnd)}, nullptr,
-                                          reinterpret_cast<void*>(&wrap_dialog_button_row_end), &orig, &ch) ==
+                                          reinterpret_cast<void*>(&wrap_dialog_button_row_end), &g_orig_dialog_row_end, &ch) ==
                         KILN_OK) {
-                        g_orig_dialog_row_end.store(orig, std::memory_order_release);
                         h.call_handles[h.call_count++] = ch;
                     }
                     static constexpr const char* kFields[5] = {
@@ -728,51 +741,28 @@ public:
                         reinterpret_cast<void*>(&wrap_dialog_field_state<4>),
                     };
                     for (size_t i = 0; i < 5; ++i) {
-                        void* fo = nullptr;
                         KilnHandle fh = 0;
                         if (gf_api->wrap_call(g_owner, KilnStr{kFields[i], std::strlen(kFields[i])}, nullptr, fns[i],
-                                              &fo, &fh) == KILN_OK) {
-                            g_orig_field_state[i].store(fo, std::memory_order_release);
+                                              &g_orig_field_state[i], &fh) == KILN_OK) {
                             h.call_handles[h.call_count++] = fh;
                         }
                     }
                 }
                 h.active = true;
+                if (h.call_count != std::size(h.call_handles)) {
+                    unhook_part(part);
+                    return false;
+                }
                 return true;
             }
 
             case KILN_UI_NATIVE_PART_MAIN_MENU:
             case KILN_UI_NATIVE_PART_LOADING: {
                 if (s.frame_part_mask == 0) {
-                    s.frame_before = gf::ui::gameUiFrame::before(
-                        gf_api, g_owner, [](gf::ui::gameUiFrame::BeforeEvent&) {
-                            KilnUiScreen scr{};
-                            scr.size = sizeof(scr);
-                            if (kui::game_screen(&scr) != KILN_OK || !scr.available) return;
-                            if (scr.ui_state == KILN_UI_STATE_PREGAME &&
-                                (rt().frame_part_mask & (1u << KILN_UI_NATIVE_PART_MAIN_MENU)) != 0)
-                                core().dispatch(KILN_UI_NATIVE_PART_MAIN_MENU, KILN_UI_NATIVE_BEFORE,
-                                                capture_frame_info());
-                            else if (scr.ui_state == KILN_UI_STATE_LOAD &&
-                                     (rt().frame_part_mask & (1u << KILN_UI_NATIVE_PART_LOADING)) != 0)
-                                core().dispatch(KILN_UI_NATIVE_PART_LOADING, KILN_UI_NATIVE_BEFORE,
-                                                capture_frame_info());
-                        });
-                    s.frame_after = gf::ui::gameUiFrame::after(
-                        gf_api, g_owner, [](gf::ui::gameUiFrame::AfterEvent& ev) {
-                            if (ev.unwinding()) return;
-                            KilnUiScreen scr{};
-                            scr.size = sizeof(scr);
-                            if (kui::game_screen(&scr) != KILN_OK || !scr.available) return;
-                            if (scr.ui_state == KILN_UI_STATE_PREGAME &&
-                                (rt().frame_part_mask & (1u << KILN_UI_NATIVE_PART_MAIN_MENU)) != 0)
-                                core().dispatch(KILN_UI_NATIVE_PART_MAIN_MENU, KILN_UI_NATIVE_AFTER,
-                                                capture_frame_info());
-                            else if (scr.ui_state == KILN_UI_STATE_LOAD &&
-                                     (rt().frame_part_mask & (1u << KILN_UI_NATIVE_PART_LOADING)) != 0)
-                                core().dispatch(KILN_UI_NATIVE_PART_LOADING, KILN_UI_NATIVE_AFTER,
-                                                capture_frame_info());
-                        });
+                    s.frame_before = gf::ui::gameUiFrame::tap_screenBegin::observe(
+                        gf_api, g_owner, [](const auto&) { dispatch_screen(KILN_UI_NATIVE_BEFORE); });
+                    s.frame_after = gf::ui::gameUiFrame::tap_confirmInsert::observe(
+                        gf_api, g_owner, [](const auto&) { dispatch_screen(KILN_UI_NATIVE_AFTER); });
                     if (!s.frame_before || !s.frame_after) {
                         s.frame_before.reset();
                         s.frame_after.reset();
@@ -789,12 +779,10 @@ public:
                     !gf_api->wrap_call)
                     return false;
                 static constexpr const char* kCancel = "ui.airborneHints#cancelHint";
-                void* orig = nullptr;
                 KilnHandle ch = 0;
                 if (gf_api->wrap_call(g_owner, KilnStr{kCancel, std::strlen(kCancel)}, nullptr,
-                                      reinterpret_cast<void*>(&wrap_airborne_cancel_hint), &orig, &ch) != KILN_OK)
+                                      reinterpret_cast<void*>(&wrap_airborne_cancel_hint), &g_orig_airborne_cancel, &ch) != KILN_OK)
                     return false;
-                g_orig_airborne_cancel.store(orig, std::memory_order_release);
                 h.call_handles[h.call_count++] = ch;
                 h.active = true;
                 return true;
@@ -849,7 +837,8 @@ public:
     bool begin_layer(void* layer_buf, void* root_buf, std::string_view name, uint8_t full_screen,
                      uint32_t layer_order) override {
         const auto* gf_api = native_pass_gf_api();
-        if (!gf_api || !gf::skills::uiLayerBegin::is_resolved(gf_api) || !gf::ui::uiScopeOpen::is_resolved(gf_api))
+        if (!gf_api || !gf::skills::uiLayerBegin::is_resolved(gf_api) || !gf::skills::uiLayerEnd::is_resolved(gf_api) ||
+            !gf::ui::frameEnd::is_resolved(gf_api) || !gf::ui::uiScopeOpen::is_resolved(gf_api))
             return false;
         std::memset(layer_buf, 0, kui::native_pass::kLayerSlotBytes);
         std::memset(root_buf, 0, kui::native_pass::kRootSlotBytes);
@@ -877,14 +866,21 @@ public:
     bool begin_box(void* box_buf, float x, float y, float w, float h, uint64_t key, float out_rect[4]) override {
         const auto* gf_api = native_pass_gf_api();
         const Layout& L = rt().L;
-        if (!gf_api || !gf::ui::childFrame::is_resolved(gf_api) || !gf::ui::frameSetSize::is_resolved(gf_api))
+        if (!gf_api || !gf::ui::childFrame::is_resolved(gf_api) || !gf::ui::frameEnd::is_resolved(gf_api) ||
+            !gf::ui::frameSetSize::is_resolved(gf_api) || L.scope_node <= 0 ||
+            static_cast<size_t>(L.scope_node) > kui::native_pass::kBoxSlotBytes - sizeof(uintptr_t) ||
+            L.node_pos <= 0 || L.node_rect <= 0)
             return false;
         std::memset(box_buf, 0, kui::native_pass::kBoxSlotBytes);
         if (!gf::ui::childFrame::call(gf_api, g_owner, box_buf, key).ok()) return false;
         uintptr_t node = 0;
-        if (peek(reinterpret_cast<uintptr_t>(box_buf) + static_cast<uintptr_t>(L.scope_node), node) && node) {
-            (void)gf::ui::frameSetSize::call(gf_api, g_owner, reinterpret_cast<void*>(node), pack_f2(w, h));
-            if (L.node_pos) poke(node + static_cast<uintptr_t>(L.node_pos), pack_f2(x, y));
+        if (!peek(reinterpret_cast<uintptr_t>(box_buf) + static_cast<uintptr_t>(L.scope_node), node) || !node ||
+            !gf::ui::frameSetSize::call(gf_api, g_owner, reinterpret_cast<void*>(node), pack_f2(w, h)).ok() ||
+            !poke(node + static_cast<uintptr_t>(L.node_pos), pack_f2(x, y))) {
+            end_box(box_buf);
+            return false;
+        }
+        {
             if (out_rect && L.node_rect) {
                 std::array<float, 4> r{x, y, w, h};
                 if (peek(node + static_cast<uintptr_t>(L.node_rect), r)) std::memcpy(out_rect, r.data(), sizeof(r));
@@ -908,7 +904,7 @@ public:
             !gf::ui::frameState::is_resolved(gf_api) || !gf::ui::vstack::is_resolved(gf_api))
             return false;
         auto* slot = new (scroll_buf) ScrollSlot{};
-        slot->offset_out = in_out_offset;
+        if (!gf::ui::stateIsNew::is_resolved(gf_api) || !gf::ui::stateNop::address(gf_api)) return false;
         float rect[4]{};
         if (!begin_box(slot->outer, x, y, w, h, state_key, rect)) return false;
         slot->outer_open = true;
@@ -926,7 +922,11 @@ public:
             return false;
         }
         slot->state = st.value;
-        if (in_out_offset) poke(reinterpret_cast<uintptr_t>(slot->state), *in_out_offset);
+        const auto fresh = gf::ui::stateIsNew::call(gf_api, g_owner, slot->state);
+        if (!fresh.ok() || (fresh.value && !poke(reinterpret_cast<uintptr_t>(slot->state), *in_out_offset))) {
+            end_scroll(scroll_buf);
+            return false;
+        }
 
         if (!gf::ui::scrollParamsInit::call(gf_api, g_owner, slot->params).ok()) {
             end_scroll(scroll_buf);
@@ -943,7 +943,12 @@ public:
         if (speed > 0.0f && gf::ui::scrollLayoutSetSpeed::is_resolved(gf_api)) {
             (void)gf::ui::scrollLayoutSetSpeed::call(gf_api, g_owner, slot->layout, speed);
         }
-        if (gf::ui::vstack::call(gf_api, g_owner, slot->inner, 0.0f).ok()) slot->inner_open = true;
+        if (!gf::ui::vstack::call(gf_api, g_owner, slot->inner, 0.0f).ok()) {
+            end_scroll(scroll_buf);
+            return false;
+        }
+        slot->inner_open = true;
+        peek(reinterpret_cast<uintptr_t>(slot->state), *in_out_offset);
         return true;
     }
 
@@ -958,10 +963,6 @@ public:
             if (slot->scroll_open) {
                 (void)gf::ui::scrollLayoutEnd::call(gf_api, g_owner, slot->layout);
                 slot->scroll_open = false;
-            }
-            if (slot->offset_out && slot->state) {
-                float off = 0.0f;
-                if (peek(reinterpret_cast<uintptr_t>(slot->state), off)) *slot->offset_out = off;
             }
             if (slot->outer_open) {
                 end_box(slot->outer);
@@ -1260,7 +1261,9 @@ public:
         const Layout& L = rt().L;
         if (!gf_api) return KILN_ERR_UNAVAILABLE;
 
+        forget_edit();
         const uintptr_t owner_before = read_ui_owner();
+        if (!owner_before || !L.owner_text_input || !L.chat_state_hash || !L.chat_editing) return KILN_ERR_UNAVAILABLE;
         uint8_t was_editing = 0;
         if (owner_before && L.owner_text_input)
             peek(owner_before + static_cast<uintptr_t>(L.owner_text_input), was_editing);
@@ -1268,7 +1271,8 @@ public:
             field.max_chars > 0 ? std::min<uint64_t>(static_cast<uint64_t>(field.max_chars) + 1u, buf_cap) : buf_cap;
 
         if ((field.flags & KILN_UI_NATIVE_TEXT_INLINE) != 0) {
-            if (!gf::chat::textInputProcess::is_resolved(gf_api) || !L.chat_buf) return KILN_ERR_UNAVAILABLE;
+            if (!gf::chat::textInputProcess::is_resolved(gf_api) || L.chat_buf <= 0 ||
+                static_cast<size_t>(L.chat_buf) > kInlineTextWidgetBytes - sizeof(void*)) return KILN_ERR_UNAVAILABLE;
             alignas(16) uint8_t box[kInlineTextWidgetBytes]{};
             float rect[4]{};
             if (!begin_box(box, field.x, field.y, field.width, field.height, 0, rect)) return KILN_ERR_UNAVAILABLE;
@@ -1364,7 +1368,12 @@ public:
         add_btn(desc, confirm_btn);
         add_btn(desc, cancel_btn);
 
+        const uint64_t max_length = effective_cap - 1;
+        std::memcpy(desc + kDialogMaxLength, &max_length, sizeof(max_length));
+        desc[kDialogPassword] = (field.flags & KILN_UI_NATIVE_TEXT_PASSWORD) != 0;
+        rt().drawing_own_dialog = true;
         const auto dr = gf::ui::textInputDialog::call(gf_api, g_owner, desc);
+        rt().drawing_own_dialog = false;
         if (owner_before && L.owner_text_input && !was_editing) {
             uint8_t now_editing = 0;
             if (peek(owner_before + static_cast<uintptr_t>(L.owner_text_input), now_editing) && now_editing)
@@ -1418,17 +1427,21 @@ public:
             }
         }
         // Only clear the UI owner's shared text-input flag when our dialog/field activated it (or captured its state).
-        const bool owns_input =
-            owner && (owner == rt().active_text_input_owner || owner == rt().active_edit_owner);
+        const bool owns_input = owner && owner == rt().active_text_input_owner;
         if (owns_input && L.owner_text_input) {
             uint8_t flag = 0;
             if (peek(owner + static_cast<uintptr_t>(L.owner_text_input), flag) && flag == 1u)
                 poke(owner + static_cast<uintptr_t>(L.owner_text_input), uint8_t{0});
         }
+        forget_edit();
+        return KILN_OK;
+    }
+
+    void forget_edit() override {
+        rt().drawing_own_dialog = false;
         rt().active_edit_state = nullptr;
         rt().active_edit_owner = 0;
         rt().active_text_input_owner = 0;
-        return KILN_OK;
     }
 
     static uint16_t vk_to_hid(uint32_t vk) noexcept {
@@ -1659,7 +1672,7 @@ void native_pass_unload() {
     if (!native_pass_impl::rt().layout_resolved.load(std::memory_order_acquire)) return;
     for (uint32_t p = KILN_UI_NATIVE_PART_PLAY; p <= KILN_UI_NATIVE_PART_COUNT; ++p)
         native_pass_impl::game_backend().unhook_part(p);
-    (void)native_pass_impl::game_backend().release_text_input();
+    // Only the UI thread inside the owning callback can touch the editor.
 }
 
 }  // namespace kui

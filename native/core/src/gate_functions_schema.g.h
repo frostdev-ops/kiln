@@ -63,6 +63,7 @@ struct FuncDesc {
 inline constexpr TapDesc kTaps_Ui_GameUiFrame[] = {
     {"slotLoaded", "preview/UiSlotHook", "ui.character_preview_backend", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX, 0ull},
     {"confirmInsert", "ui/ConfirmFrameInsert", "", KILN_GF_TAP_OBSERVE, false, 0ull, 0ull},
+    {"screenBegin", "ui/NativeScreenBegin", "", KILN_GF_TAP_OBSERVE, false, 0ull, 0ull},
 };
 
 inline constexpr KilnSigArg kParams_Ui_GameUiFrame[] = {
@@ -5364,7 +5365,7 @@ inline constexpr KilnSigArg kParams_Ui_SettingOptionBool[] = {
 };
 
 inline constexpr FuncDesc kFunctions[] = {
-    {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
+    {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
     {"ui.dispatchCommand", "UI Command Dispatch", "clientitems/UiDispatch", "", 0x00360003u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.commandLoop", "UI Command Loop", "clientitems/UiCommandLoop", "", 0x00360004u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},

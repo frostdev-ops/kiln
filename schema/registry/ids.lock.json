@@ -14693,7 +14693,8 @@
           ],
           "taps": [
             "slotLoaded",
-            "confirmInsert"
+            "confirmInsert",
+            "screenBegin"
           ],
           "thread": "clientMain",
           "params": [
@@ -14719,11 +14720,19 @@
               "checked": false,
               "reads": [],
               "writes": []
+            },
+            {
+              "name": "screenBegin",
+              "mode": "observe",
+              "checked": false,
+              "reads": [],
+              "writes": []
             }
           ],
           "capability": "",
           "tapCapabilities": [
             "ui.character_preview_backend",
+            "",
             ""
           ],
           "callingConvention": "win64",
@@ -14736,6 +14745,11 @@
             },
             {
               "symbol": "ui/ConfirmFrameInsert",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "ui/NativeScreenBegin",
               "mutatesMemory": false,
               "order": null
             }
