@@ -331,6 +331,12 @@ static void gradients() {
     c.hair_gradient = 33;
     w.run({c});
     CHECK_CALLS(w.game, "place:1 gradient:1:33 place:2");
+    // switching to a def without a gradient on the same model clears the bound gradient back to 0
+    Def plain = def(102, 5, 1);
+    w.table.set_defs(kA, {hair, beard, plain});
+    w.table.set_entity(kA, 1, {part(5, 102), part(6, 101)}, {});
+    w.run({c});
+    CHECK_CALLS(w.game, "place:1 gradient:1:0 place:2");
 }
 
 static void places_and_changes() {
@@ -370,6 +376,16 @@ static void places_and_changes() {
     // everything off when the last list goes
     w.runner.drop_all(w.game);
     CHECK(w.game.live.empty() && w.game.held() == 0 && w.runner.seen(1).empty());
+    // step 0 must still begin() cleanly (step_ starts at 0)
+    World z;
+    z.table.set_defs(kA, {def(100, 5, 1)});
+    z.table.set_entity(kA, 1, {part(5, 100)}, {});
+    const auto plan = z.table.plan();
+    CHECK(!z.runner.begun(0));
+    z.runner.begin(0, plan.get(), z.game);
+    CHECK(z.runner.begun(0));
+    z.runner.step(*plan->find(1), character(1), z.game);
+    CHECK(z.state(1) == kDrawn);
 }
 
 static void loading() {

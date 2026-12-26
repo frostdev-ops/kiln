@@ -38,11 +38,6 @@
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 
-namespace kvis::seh {
-bool copy_in(uintptr_t at, void* to, size_t n) { return std::memcpy(to, reinterpret_cast<const void*>(at), n), true; }
-bool copy_out(uintptr_t at, const void* from, size_t n) { return std::memcpy(reinterpret_cast<void*>(at), from, n), true; }
-}  // namespace kvis::seh
-
 namespace {
 
 using PoseTap = kiln::gate::functions::combat::graphEval::tap_poseReady;
