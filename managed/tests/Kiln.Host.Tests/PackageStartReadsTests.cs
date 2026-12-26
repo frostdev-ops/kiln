@@ -178,9 +178,10 @@ public sealed class PackageStartReadsTests : ModsFixture
         using var mods = NewManager(new FakeHost());
         mods.LoadAll();
         Assert.Equal("one", Loaded(mods));
-        var whole = 0;
+        int whole = 0, looks = 0;
         var path = Path_;
         ModPackage.Taken = p => { if (p == path) whole++; };
+        ModPackage.Looked = p => { if (p == path) looks++; };
         try
         {
             Pack("two", "1.0.1");
@@ -188,8 +189,9 @@ public sealed class PackageStartReadsTests : ModsFixture
             else Assert.True(mods.Reload("hello", out var error), error);
             Assert.Equal("two", Loaded(mods));
             Assert.Equal(1, whole);
+            Assert.True(looks > 1, $"{looks} look(s): a list of the reload took the first one's word");
         }
-        finally { ModPackage.Taken = null; }
+        finally { ModPackage.Taken = ModPackage.Looked = null; }
     }
 
     [Fact]
