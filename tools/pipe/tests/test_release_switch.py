@@ -153,6 +153,15 @@ class TheCatalogue(Catalogue):
         self.assertEqual({f for f in FILES if f.endswith((".exe", ".dll"))},
                          {f for f in dict(self.graph.steps["check-authenticode-files"].inputs)["release"] if not f.startswith("runtime/kiln-runtime-")})
 
+    def test_who_looks_at_signatures_has_the_root_they_end_at(self):
+        """A step sees only the files it names. The signing steps look at what they signed too, and a build that tries the pipeline does not show it: it has a signer of its own."""
+        for path in ("pipeline/steps.toml", "pipeline/checks/release.toml", "pipeline/checks/pc.toml"):
+            with open(f"{KILN}/{path}", "rb") as f:
+                doc = tomllib.load(f)
+            asks = {n: s["src"] for kind in ("step", "check") for n, s in doc.get(kind, {}).items() if "tools/release/authenticode.sh" in s.get("src", ())}
+            self.assertTrue(asks, path)
+            self.assertEqual([], [n for n, src in asks.items() if "tools/release/authenticode-root.pem" not in src], path)
+
     def test_the_tag_of_enshwick_and_the_rust_it_pins_move_together(self):
         """Enshwick's own rust-toolchain.toml is not in this repository, and a release only sees at its end that the two don't fit."""
         with open(f"{KILN}/native/plugins/enshwick/tools/build-runtime.sh", encoding="utf-8") as f:
@@ -652,10 +661,10 @@ class TheSwitch(MadeUp):
         self.assertEqual("PASS  lab a (accepted: gate-lab-a: looked at by hand, somebody)", self.go_on(before, "checks gate")[0][2])
 
     def test_no_answer_of_the_labs_beside_the_build_is_asked_for_again(self):
-        """The build may have been what made the server slow: the labs alone are played again, not the checks."""
+        """The build may have been what made the server slow, both times: the labs alone are played again, not the checks."""
         slow = f"""[[ -e {self.home}/work/early/lists/folder.json ]] || echo '{{"verdict": "UNSURE", "message": "slow"}}' >$PIPE_REPORT; true"""
         lines, log = self.go(self.gate(slow), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
-        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "late"]),
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "early", "late"]),
                          (self.short(lines), self.count(), self.gate_count()), log)
         with open(f"{self.home}/work/checks/gate/early/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
             self.assertEqual("a server\n", f.read())
