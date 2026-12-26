@@ -440,9 +440,10 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
             var key = CharacterStore.KeyOf(player);
             // Not known yet, so a look set now waits for the saved one (SavedLooks.InitialLayer): while the world's saved
             // data isn't read (a hosted world before its load, a busy folder), finding none would count as none saved; and
-            // before the character's id came, the key is their account's, whose record all their characters would share.
+            // before the character's id came, the key is their account's, whose record all their characters would share. Also
+            // with server characters by account: that first key can name the account by its Steam id, another record.
             if (!key.IsNone && (!SavesRuntime.WorldDataReady ||
-                key.IsAccountOnly && !ServerCharacters.ByAccount && PlayerCharacters.Status is { Resolved: true, Records: true }))
+                key.IsAccountOnly && PlayerCharacters.Status is { Resolved: true, Records: true }))
                 key = CharacterKey.None;
             return (key, ((PlayerRef)player).Entity.Serial);
         }
@@ -1150,7 +1151,7 @@ internal static class AppearanceRuntime
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s))
             {
-                if (!key.IsNone) SaveLocked(s, key, stored);
+                if (!s.Key.IsNone) SaveLocked(s, s.Key, stored);   // not one that only a handler sees yet: its look isn't read
                 s.Overlay = stored;
                 DrawLocked(entity, s);
                 return true;
@@ -1547,7 +1548,7 @@ internal static class AppearanceRuntime
                 s.Bytes = newBytes;
                 s.Game = newGame;
                 var layer = overlay.IsEmpty ? null : overlay;
-                if (changed && !key.IsNone) SaveLocked(s, key, layer, was, effective);
+                if (changed && !s.Key.IsNone) SaveLocked(s, s.Key, layer, was, effective);
                 s.Overlay = layer;
                 DrawLocked(entity, s);
                 return true;
@@ -1556,7 +1557,7 @@ internal static class AppearanceRuntime
         if (!key.IsNone)
         {
             // a player the pump hasn't seen yet: keep the carried copy; the pump draws it when it sees the player
-            var previous = ReadToChange(key);
+            var previous = ReadProfileLayer(key);
             overlay.KeepUnknownFrom(previous, keepSlots: previous?.Preset == overlay.Preset);
             if (!overlay.SameAs(previous)) _host.SaveOverlay(key, overlay.IsEmpty ? null : overlay);
             return true;
@@ -1811,16 +1812,12 @@ internal static class AppearanceRuntime
     }
 
     // A profile commit runs after mod data is installed. A failed read must
-    // abort that commit before a partial edit replaces an unreadable layer.
+    // abort that commit before a partial edit replaces an unread layer. One that
+    // was read and holds no look counts as none, since it is kept beside what gets
+    // saved. Aborting for it would refuse the player's login at every try.
     internal static LookOverlayValue? ReadProfileLayer(CharacterKey key) =>
-        ReadToChange(key) is { } layer ? layer : !_host.Unreadable(key) ? null : throw NotRead();
-
-    // A change that is saved goes over what is there, so a layer that can't be read right now aborts it. One that holds no
-    // look counts as none: it is kept beside what gets saved.
-    private static LookOverlayValue? ReadToChange(CharacterKey key) =>
-        _host.TryLoadOverlay(key, out var layer) ? layer : throw NotRead();
-
-    private static InvalidDataException NotRead() => new("Cannot read the character's carried look. Its saved choices were kept.");
+        _host.TryLoadOverlay(key, out var layer) ? layer :
+            throw new InvalidDataException("Cannot read the character's carried look. Its saved choices were kept.");
 
     // Saves what a change leaves, before Seen.Overlay takes it. While another layer is saved than the one that shows
     // (Seen.Kept), only what the change changes goes into the saved one: in the layer, and in the look that shows (was and
