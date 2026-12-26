@@ -7570,7 +7570,7 @@
           "size": 40
         }
       },
-      "sha256": "713e7fc18d0c24c1b09a4908c824104e775ad525af84f5d244425ca2f3dfc54a"
+      "sha256": "bdf12826cc371a1fa1e1b610d3de0d0f02b6572a5ee12434f4f16e8ff55044ba"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
