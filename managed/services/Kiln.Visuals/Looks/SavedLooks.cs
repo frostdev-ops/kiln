@@ -114,25 +114,30 @@ internal static class SavedLooks
         return o;
     }
 
-    /// <summary><paramref name="layer"/> with what changed between <paramref name="before"/> and <paramref name="now"/>; null
-    /// when nothing is left. A new preset replaces the parts and places, as at the barber.</summary>
-    internal static LookOverlayValue? WithEdits(LookOverlayValue? layer, LookOverlayValue? before, LookOverlayValue? now)
+    /// <summary><paramref name="layer"/> with what changed between <paramref name="before"/> and <paramref name="now"/>, and
+    /// without what the change picked as a game value: a field that shows something else afterwards
+    /// (<paramref name="shown"/>, <paramref name="shows"/>; null: the layers alone tell). Null when nothing is left. A new
+    /// preset replaces the parts and places, as at the barber.</summary>
+    internal static LookOverlayValue? WithEdits(LookOverlayValue? layer, LookOverlayValue? before, LookOverlayValue? now,
+        CharacterLook? shown = null, CharacterLook? shows = null)
     {
         var (was, has) = (before ?? new(), now ?? new());
+        bool Picked<T>(Func<CharacterLook, T> field) =>
+            shown is not null && shows is not null && !EqualityComparer<T>.Default.Equals(field(shown), field(shows));
         var o = AppearanceRuntime.WithRegionEdits(layer, was.Regions, has.Regions)?.Copy() ?? new();
-        static uint Edit(uint kept, uint was, uint has) => has != was ? has : kept;
-        if (has.Body != was.Body) o.Body = has.Body;
-        o.Preset = Edit(o.Preset, was.Preset, has.Preset);
-        o.Voice = Edit(o.Voice, was.Voice, has.Voice);
-        o.Hair = Edit(o.Hair, was.Hair, has.Hair);
-        o.Beard = Edit(o.Beard, was.Beard, has.Beard);
-        o.HairColor = Edit(o.HairColor, was.HairColor, has.HairColor);
-        o.BeardColor = Edit(o.BeardColor, was.BeardColor, has.BeardColor);
-        o.Skin = Edit(o.Skin, was.Skin, has.Skin);
-        o.EyeBrows = Edit(o.EyeBrows, was.EyeBrows, has.EyeBrows);
-        o.Eyes = Edit(o.Eyes, was.Eyes, has.Eyes);
+        static uint Edit(uint kept, uint was, uint has, bool picked) => picked || has != was ? has : kept;
+        if (has.Body != was.Body || Picked(l => l.Body)) o.Body = has.Body;
+        o.Preset = Edit(o.Preset, was.Preset, has.Preset, Picked(l => l.Preset));
+        o.Voice = Edit(o.Voice, was.Voice, has.Voice, Picked(l => l.Voice));
+        o.Hair = Edit(o.Hair, was.Hair, has.Hair, Picked(l => l.Hair));
+        o.Beard = Edit(o.Beard, was.Beard, has.Beard, Picked(l => l.Beard));
+        o.HairColor = Edit(o.HairColor, was.HairColor, has.HairColor, Picked(l => l.HairColor));
+        o.BeardColor = Edit(o.BeardColor, was.BeardColor, has.BeardColor, Picked(l => l.BeardColor));
+        o.Skin = Edit(o.Skin, was.Skin, has.Skin, Picked(l => l.Skin));
+        o.EyeBrows = Edit(o.EyeBrows, was.EyeBrows, has.EyeBrows, Picked(l => l.EyeBrows));
+        o.Eyes = Edit(o.Eyes, was.Eyes, has.Eyes, Picked(l => l.Eyes));
         if (has.ShapeOf() != was.ShapeOf()) o.Shape = has.Shape;
-        var body = has.Preset != was.Preset;
+        var body = has.Preset != was.Preset || Picked(l => l.Preset);
         o.Parts = Edited(o.Parts, was.Parts, has.Parts, body, StringComparer.OrdinalIgnoreCase, static (a, b) => a == b);
         o.Places = Edited(o.Places, was.Places, has.Places, body, StringComparer.Ordinal, static (a, b) => a.SameAs(b));
         return o.IsEmpty ? null : o.Copy();
