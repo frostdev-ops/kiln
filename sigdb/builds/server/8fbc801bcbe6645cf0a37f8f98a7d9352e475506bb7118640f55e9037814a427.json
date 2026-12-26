@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1583,
-    "constants": 1612,
-    "features": 365
+    "symbols": 1587,
+    "constants": 1613,
+    "features": 370
   },
   "features": {
     "abilities.attributes": true,
@@ -198,6 +198,10 @@
     "items.give_equip.instance_ammo": true,
     "items.instances": true,
     "items.lock_sources": true,
+    "items.loot.filter": true,
+    "items.loot.instant": true,
+    "items.loot.knowledge": true,
+    "items.loot.reach": true,
     "items.move": true,
     "items.move.pickup": true,
     "items.names": true,
@@ -207,6 +211,7 @@
     "items.received": true,
     "items.recipe": true,
     "items.rename": true,
+    "items.salvage": true,
     "items.scan": true,
     "items.sort_workspace_growth": true,
     "items.storage": true,
@@ -754,6 +759,10 @@
     "items/AreaDepositTriggerSystem": "0x89990",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x89aa8",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x89b12",
+    "items/AreaLootBoxSite": "0xdf587",
+    "items/AreaLootKnowledge": "0xdff42",
+    "items/AreaLootPullSite": "0xdfea6",
+    "items/AreaLootRadiusSite": "0xdf891",
     "items/AreaLootSystem": "0xdf520",
     "items/AreaLootSystem.LootSearchCall": "0xdf7f3",
     "items/ArmorSlot": "0x145220",
@@ -2069,6 +2078,7 @@
     "items/item.gem_override": "0x798",
     "items/item.max_stack": "0x14",
     "items/item.pid_entity": "0x550",
+    "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
     "items/op.emptied": "0x30",
     "items/op.item": "0x8",
@@ -5216,6 +5226,27 @@
         "items.transfer": "static",
         "items.transfer.sort": "static",
         "items.volume": "static"
+      }
+    },
+    "items-loot": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/AreaLootBoxSite": "static",
+        "items/AreaLootKnowledge": "static",
+        "items/AreaLootPullSite": "static",
+        "items/AreaLootRadiusSite": "static"
+      },
+      "constants": {
+        "items/loot.ctx_knowledge": "static"
+      },
+      "features": {
+        "items.loot.filter": "static",
+        "items.loot.instant": "static",
+        "items.loot.knowledge": "static",
+        "items.loot.reach": "static",
+        "items.salvage": "static"
       }
     },
     "items-toolwear": {

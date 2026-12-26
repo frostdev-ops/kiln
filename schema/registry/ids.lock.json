@@ -44934,6 +44934,13 @@
           "readOnly": false,
           "joinedClient": "now"
         },
+        "instantPickup": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
         "invulnerable": {
           "kind": "bool",
           "applies": "now",
