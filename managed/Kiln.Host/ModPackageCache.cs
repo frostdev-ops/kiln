@@ -87,10 +87,10 @@ internal static class ModPackageCache
         // first file that differs, or cannot be opened, decides.
         try
         {
-            OnCores.For(files.Count, i => package.Size(files[i].Name), i =>
+            OnCores.For(files.Count, i => package.Size(files[i].Name), (i, buffer) =>
             {
                 using var file = File.OpenRead(files[i].Path);
-                if (!package.Matches(files[i].Name, file)) throw new Differs();
+                if (!package.Matches(files[i].Name, file, buffer)) throw new Differs();
             });
         }
         catch (Differs) { return false; }

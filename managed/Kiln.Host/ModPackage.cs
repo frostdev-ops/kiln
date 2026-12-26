@@ -19,7 +19,7 @@ internal sealed class ModPackage
     /// by its size alone, or a mod with large models would read each of them twice.</summary>
     private const long SmallFile = 1024 * 1024;
     /// <summary>A later look at the package's file compares it in blocks of this size (<see cref="Holds"/>).</summary>
-    internal const int Block = 4 << 20;
+    internal const int Block = OnCores.Piece;
     private byte[][] _blocks = [];          // SHA-256 of each block of the file, as it was read first
     private readonly object _gate = new();
     private readonly PackageMemory _bytes;  // disposed once unpacked
@@ -79,46 +79,35 @@ internal sealed class ModPackage
     }
 
     /// <summary>Whether <paramref name="input"/>, as long as the snapshot, still holds its bytes: the SHA-256 of each
-    /// block, those of a file on several cores (one SHA-256 over a large package took seconds, at every look). Read in
-    /// small pieces: a buffer of a block's size, one for each core, stayed in the shared pool.</summary>
+    /// block, those of a file on several cores (one SHA-256 over a large package took seconds, at every look). The blocks
+    /// are read one at a time and in order, for a hard disk.</summary>
     private bool Holds(Stream input)
     {
         var length = (long)_bytes.Length;
         var same = true;
-        void Compare(int i, Func<byte[], int, long, int> read)
+        var handle = (input as FileStream)?.SafeFileHandle;
+        void Compare(int i, OnCores.Buffer buffer)
         {
             if (!Volatile.Read(ref same)) return;
             var at = (long)i * Block;
-            var end = Math.Min(at + Block, length);
-            var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
-            try
-            {
-                using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                while (at < end)
-                {
-                    var n = read(buffer, (int)Math.Min(buffer.Length, end - at), at);
-                    if (n == 0) break;  // shorter by now: the digest differs
-                    digest.AppendData(buffer, 0, n);
-                    at += n;
-                }
-                if (!digest.GetHashAndReset().AsSpan().SequenceEqual(_blocks[i])) Volatile.Write(ref same, false);
-            }
-            finally { ArrayPool<byte>.Shared.Return(buffer); }
+            var block = buffer.Piece[..(int)Math.Min(Block, length - at)];
+            var read = handle is null ? OnCores.ReadInTurn(input, block) : OnCores.ReadInTurn(handle, block, at);
+            // a file shorter by now differs too
+            if (!SHA256.HashData(block[..read]).AsSpan().SequenceEqual(_blocks[i])) Volatile.Write(ref same, false);
         }
-        if (input is FileStream file)
-        {
-            var handle = file.SafeFileHandle;
-            OnCores.For(_blocks.Length, _ => Block, i => Compare(i, (buffer, count, at) => RandomAccess.Read(handle, buffer.AsSpan(0, count), at)));
-        }
+        if (handle is not null) OnCores.For(_blocks.Length, _ => Block, Compare);
         else
-            for (var i = 0; i < _blocks.Length; i++) Compare(i, (buffer, count, _) => input.Read(buffer, 0, count));
+        {
+            using var buffer = new OnCores.Buffer();
+            for (var i = 0; i < _blocks.Length; i++) Compare(i, buffer);
+        }
         return same && input.Length == length;
     }
 
     internal long Size(string name) => _entries.TryGetValue(name, out var e) ? e.Size : 0;
 
-    internal bool Matches(string name, FileStream file) => _entries.TryGetValue(name, out var e) &&
-        file.Length == e.Size && SHA256.HashData(file).AsSpan().SequenceEqual(e.Digest);
+    internal bool Matches(string name, FileStream file, OnCores.Buffer buffer) => _entries.TryGetValue(name, out var e) &&
+        file.Length == e.Size && OnCores.Hash(file, buffer).Sha256.AsSpan().SequenceEqual(e.Digest);
 
     public ModFiles CreateFiles(string path, string name) => new(path, name, Open, Exists, () => Names, Recorded);
 

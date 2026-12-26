@@ -202,7 +202,7 @@ internal sealed class BootInputs
         public void Hash()
         {
             var digests = new string?[_unknown.Count];  // null: it could not be read
-            OnCores.For(_unknown.Count, i => _unknown[i].Length, i => digests[i] = Read(_unknown[i]));
+            OnCores.For(_unknown.Count, i => _unknown[i].Length, (i, buffer) => digests[i] = Read(_unknown[i], buffer));
             for (var i = 0; i < digests.Length; i++)
             {
                 if (digests[i] is { } digest) Hashed++;
@@ -212,7 +212,11 @@ internal sealed class BootInputs
             }
         }
 
-        private static string? Read((string Key, string Path, long Length, long Ticks) file)
+        // A JSON file takes many times its size while it is parsed: one of more than this at a time.
+        private const long LargeJson = 256 * 1024;
+        private static readonly object ParsingLarge = new();
+
+        private static string? Read((string Key, string Path, long Length, long Ticks) file, OnCores.Buffer buffer)
         {
             var (key, path, length, ticks) = file;
             string digest;
@@ -221,16 +225,21 @@ internal sealed class BootInputs
             {
                 if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    var bytes = System.IO.File.ReadAllBytes(key);
-                    read = bytes.LongLength;
-                    digest = Digest(JsonContent(bytes));
+                    (string, long) Json()
+                    {
+                        var bytes = System.IO.File.ReadAllBytes(key);
+                        return (Digest(JsonContent(bytes)), bytes.LongLength);
+                    }
+                    if (length <= LargeJson) (digest, read) = Json();
+                    else
+                        lock (ParsingLarge) (digest, read) = Json();
                 }
                 else
                 {
                     // never whole in memory: a mod's assets can be hundreds of MB
                     using var stream = new FileStream(key, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    digest = Convert.ToHexStringLower(SHA256.HashData(stream));
-                    read = stream.Position;
+                    (var sha, read) = OnCores.Hash(stream, buffer);
+                    digest = Convert.ToHexStringLower(sha);
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
