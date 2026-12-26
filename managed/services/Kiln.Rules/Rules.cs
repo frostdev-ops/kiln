@@ -363,11 +363,12 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// build. They go in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
     public bool Updrafts { get; init; }
 
-    /// <summary>The hook behind a steered glider's turn factor (<see cref="GlideSteerRule.TurnFactor"/>) is available on
-    /// this build. It goes in while a rule set has one (a failure then turns this false). Since 1.0.</summary>
+    /// <summary>The hook behind a glider's turn factors (<see cref="GlideTurnRule.Factor"/>,
+    /// <see cref="GlideTurnRule.FactorWhileBack"/>) is available on this build. It goes in while a rule set asks for
+    /// one (a failure then turns this false). Since 1.0.</summary>
     public bool GlideTurn { get; init; }
 
-    /// <summary>The hook behind a dive on a held forward (<see cref="GlideSteerRule.DiveOnHeldForward"/>) is available on
+    /// <summary>The hook behind a dive on a held forward (<see cref="GlideTurnRule.DiveOnHeldForward"/>) is available on
     /// this build. It goes in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
     public bool GlideDive { get; init; }
 
