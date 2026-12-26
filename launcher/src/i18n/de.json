@@ -5436,6 +5436,7 @@
     "sub": "Profile, die Bibliothek, der Launcher, die Spiele, die er kennt, und Kilns eigene Einstellungen für dieses Spiel.",
     "launcher": {
       "backUpSaves": "Spielstände vor dem Spielen sichern, wenn sich Mods ändern",
+      "memoryNotice": "Vor dem Spielen hinweisen, wenn Speicher knapp ist",
       "title": "Launcher",
       "unavailable": "Einstellungen nicht verfügbar",
       "defaultGame": "Standardspiel",
@@ -5858,6 +5859,8 @@
     "rows": {
       "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
       "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
+      "memoryNotice": "Zeigt neben Spielen einen Hinweis, wenn auf deinem PC weniger Speicher frei ist, als Enshrouded mit deinen Mods brauchen kann.",
+      "memoryNoticeMore": "Kiln vergleicht den freien Speicher auf deinem PC mit dem Höchstwert deiner letzten Sitzung plus dem Bedarf deiner aktiven Mods. Nur bei einem knappen Windows-Speicherlimit fragt Kiln vor dem Start nach; ein Start wird nie blockiert. Die Profilseite zeigt immer, was deine Mods brauchen.",
       "removeReplaced": "Nach Updates ungenutzte Versionen aus der Bibliothek entfernen. Die für „Zurück auf …“ behaltenen bleiben erhalten.",
       "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für „Zurück auf …“ behalten wird. Dieses Update entfernt auch ältere, dafür behaltene Kopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
       "languageLauncher": "Die eigenen Texte des Launchers. Gilt sofort.",
@@ -11761,5 +11764,43 @@
       "other": "{count} Mods brechen den Spielstart ab, aber eine Welt braucht sie"
     },
     "kept": "Ohne sie könnte eine Welt Dinge verlieren: {world}. Aktualisiere die Mod oder schalte sie aus; Kiln kopiert die Welt dann zuerst."
+  },
+  "memoryNotice": {
+    "statLabel": "Speicher",
+    "statValue": "ca. {amount}",
+    "whatUsesIt": "Was ihn belegt",
+    "hideDetails": "Details ausblenden",
+    "dismiss": "Verstanden",
+    "dontShowAgain": "Nicht wieder anzeigen",
+    "noRecordYet": "Der eigene Speicherbedarf von Enshrouded wird nach deiner ersten Sitzung auf diesem PC erfasst.",
+    "profile": {
+      "title": "Speicherbedarf",
+      "headline": "Kiln und deine Mods brauchen etwa {amount} Speicher zusätzlich zum Spiel.",
+      "headlineNoMods": "Kiln braucht etwa {amount} Speicher zusätzlich zum Spiel.",
+      "effectsAdded": "Effekttexturen fügen dem Grafikspeicher-Pool des Spiels etwa {amount} hinzu."
+    },
+    "breakdown": {
+      "aria": "Speicherbedarf nach Mod",
+      "kilnBase": "Kiln-Laufzeit",
+      "beforeCook": "vor dem ersten Aufbereiten",
+      "videoTag": "{amount} Grafik",
+      "diskContainerNote": "Unter Windows 11 werden aufbereitete Mod-Dateien von der Festplatte gelesen, statt im Arbeitsspeicher zu bleiben."
+    },
+    "note": {
+      "aria": "Speicherhinweis vor dem Spielen",
+      "title": "Freier Speicher ist knapp",
+      "commitTitle": "Windows-Speicherlimit ist knapp",
+      "ram": "Auf deinem PC sind {free} Speicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft.",
+      "proton": "Auf deinem PC sind {free} Arbeitsspeicher und Auslagerungsspeicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft.",
+      "deck": "Auf deinem Steam Deck sind {free} gemeinsamer Speicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft.",
+      "commit": "Windows kann nur noch {free} weiteren Speicher vergeben. Reicht er nicht aus, kann das Spiel abstürzen. Lass Windows die Größe der Auslagerungsdatei verwalten oder schließe andere Programme.",
+      "videoHeld": "Andere Programme belegen {held} deines Grafikspeichers. Schließe sie, bevor du Enshrouded startest: sonst kann es während der gesamten Sitzung ruckeln.",
+      "videoFree": "Auf deiner Grafikkarte sind {free} Grafikspeicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft."
+    },
+    "dialog": {
+      "commitTitle": "Windows-Speicherlimit ist knapp",
+      "commitBody": "Windows kann nur noch {free} weiteren Speicher vergeben, und Enshrouded mit deinen Mods kann etwa {need} brauchen. Reicht er nicht aus, kann das Spiel abstürzen. Lass Windows die Größe der Auslagerungsdatei verwalten oder schließe andere Programme.",
+      "startAnyway": "Trotzdem starten"
+    }
   }
 }

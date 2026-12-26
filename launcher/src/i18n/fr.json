@@ -5320,6 +5320,7 @@
     "sub": "Les profils, la bibliothèque, le lanceur, les jeux qu'il connaît et les paramètres propres à Kiln pour ce jeu.",
     "launcher": {
       "backUpSaves": "Faire une copie de secours des sauvegardes avant de jouer quand les mods changent",
+      "memoryNotice": "Prévenir avant de jouer si la mémoire est juste",
       "title": "Lanceur",
       "unavailable": "Paramètres indisponibles",
       "defaultGame": "Jeu par défaut",
@@ -5742,6 +5743,8 @@
     "rows": {
       "backUpSaves": "Désactivé : Jouer ne fait aucune copie de vos sauvegardes.",
       "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
+      "memoryNotice": "Affiche une note près de Jouer lorsque votre PC dispose de moins de mémoire libre que ce dont Enshrouded et vos mods peuvent avoir besoin.",
+      "memoryNoticeMore": "Kiln compare la mémoire libre de votre PC avec le pic de votre dernière session plus ce que vos mods actifs occupent. Seule une limite de mémoire Windows trop basse demande une confirmation avant le lancement ; rien n'empêche jamais le démarrage. La page Profils indique toujours ce que vos mods utilisent.",
       "removeReplaced": "Après une mise à jour, retirer de la bibliothèque les versions inutilisées, sauf celles conservées pour revenir en arrière.",
       "removeReplacedMore": "Seulement si aucun profil n'utilise cette version et si elle n'est pas gardée pour revenir en arrière. Cette mise à jour retire aussi les anciennes copies qu'elle fait dépasser le nombre à garder. Désactivé : les anciennes versions restent jusqu'au nettoyage.",
       "languageLauncher": "Les textes du lanceur lui-même. S'applique tout de suite.",
@@ -11762,5 +11765,43 @@
       "other": "{count} mods coupent le démarrage du jeu, mais un monde en a besoin"
     },
     "kept": "Sans lui, un monde pourrait perdre des choses : {world}. Mettez le mod à jour ou désactivez-le ; Kiln copie alors d'abord le monde."
+  },
+  "memoryNotice": {
+    "statLabel": "Mémoire",
+    "statValue": "env. {amount}",
+    "whatUsesIt": "Ce qui l'utilise",
+    "hideDetails": "Masquer les détails",
+    "dismiss": "Compris",
+    "dontShowAgain": "Ne plus afficher",
+    "noRecordYet": "La mémoire utilisée par Enshrouded lui-même est mesurée après votre première session sur ce PC.",
+    "profile": {
+      "title": "Utilisation mémoire",
+      "headline": "Kiln et vos mods utilisent environ {amount} de mémoire en plus du jeu.",
+      "headlineNoMods": "Kiln utilise environ {amount} de mémoire en plus du jeu.",
+      "effectsAdded": "Les textures d'effets ajoutent environ {amount} à la réserve de mémoire graphique du jeu."
+    },
+    "breakdown": {
+      "aria": "Utilisation mémoire par mod",
+      "kilnBase": "Moteur Kiln",
+      "beforeCook": "avant la première préparation",
+      "videoTag": "{amount} graphique",
+      "diskContainerNote": "Sous Windows 11, les fichiers de mods préparés sont lus depuis le disque au lieu de rester en RAM."
+    },
+    "note": {
+      "aria": "Note de mémoire avant de jouer",
+      "title": "Mémoire libre faible",
+      "commitTitle": "Limite mémoire Windows faible",
+      "ram": "Votre PC dispose de {free} de mémoire libre. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide.",
+      "proton": "Votre PC dispose de {free} de mémoire et d'échange libres. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide.",
+      "deck": "Votre Steam Deck dispose de {free} de mémoire partagée libre. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide.",
+      "commit": "Windows ne peut allouer que {free} de mémoire supplémentaire. Si elle vient à manquer, le jeu peut planter. Laissez Windows gérer la taille du fichier d'échange ou fermez d'autres programmes.",
+      "videoHeld": "D'autres programmes occupent {held} de votre mémoire graphique. Fermez-les avant de lancer Enshrouded, sinon le jeu risque de saccader pendant toute la session.",
+      "videoFree": "Votre carte graphique dispose de {free} de mémoire graphique libre. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide."
+    },
+    "dialog": {
+      "commitTitle": "Limite mémoire Windows faible",
+      "commitBody": "Windows ne peut allouer que {free} de mémoire supplémentaire, et Enshrouded avec vos mods peut utiliser environ {need}. Si elle vient à manquer, le jeu peut planter. Laissez Windows gérer la taille du fichier d'échange ou fermez d'autres programmes.",
+      "startAnyway": "Lancer quand même"
+    }
   }
 }

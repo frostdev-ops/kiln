@@ -5414,6 +5414,7 @@
     "sub": "Profiles, the library, the launcher, the games it knows, and Kiln's own settings for this game.",
     "launcher": {
       "backUpSaves": "Back up saves before Play when mods change",
+      "memoryNotice": "Warn before Play when memory is short",
       "title": "Launcher",
       "unavailable": "Settings unavailable",
       "defaultGame": "Default game",
@@ -5858,6 +5859,8 @@
     "rows": {
       "backUpSaves": "Off: Play makes no copy of your saves.",
       "backUpSavesMore": "Kiln copies your saves at Play when the mods changed, or when the game starts without its mods. With this off, keep a backup of your own. Backups you make on the Saves page, and restoring them, work as before. A world saved without its mods can lose what they added.",
+      "memoryNotice": "Shows a note beside Play when your PC has less free memory than Enshrouded and your mods may need.",
+      "memoryNoticeMore": "Kiln compares what your PC has free with your last session's peak plus what your enabled mods hold. Only a low Windows memory limit asks you to confirm before starting; nothing ever refuses a start. The profile page always shows what your mods use.",
       "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
       "tabsMore": "Profiles, Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
       "removeReplaced": "After an update, remove unused versions from the Library except those kept for Roll back.",
@@ -11674,5 +11677,43 @@
       "other": "{count} mods stop the game at their start, but a world needs them"
     },
     "kept": "Without it, a world could lose things: {world}. Update the mod or switch it off; Kiln then copies the world first."
+  },
+  "memoryNotice": {
+    "statLabel": "Memory",
+    "statValue": "about {amount}",
+    "whatUsesIt": "What uses it",
+    "hideDetails": "Hide details",
+    "dismiss": "Got it",
+    "dontShowAgain": "Don't show again",
+    "noRecordYet": "Enshrouded's own memory use is recorded after your first session on this PC.",
+    "profile": {
+      "title": "Memory use",
+      "headline": "Kiln and your mods use about {amount} of memory on top of the game.",
+      "headlineNoMods": "Kiln uses about {amount} of memory on top of the game.",
+      "effectsAdded": "Effect textures add about {amount} to the game's graphics memory pool."
+    },
+    "breakdown": {
+      "aria": "Memory use by mod",
+      "kilnBase": "Kiln runtime",
+      "beforeCook": "before first cook",
+      "videoTag": "{amount} graphics",
+      "diskContainerNote": "On Windows 11, cooked mod files are read from disk instead of staying in RAM."
+    },
+    "note": {
+      "aria": "Memory notice before Play",
+      "title": "Free memory is low",
+      "commitTitle": "Windows memory limit is low",
+      "ram": "Your PC has {free} of memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
+      "proton": "Your PC has {free} of memory and swap free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
+      "deck": "Your Steam Deck has {free} of shared memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
+      "commit": "Windows can only give out {free} more memory. If it runs out, the game can crash. Let Windows manage the page file size, or close other programs.",
+      "videoHeld": "Other programs hold {held} of your graphics memory. Close them before you start Enshrouded: it may stutter the whole session otherwise.",
+      "videoFree": "Your graphics card has {free} of graphics memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps."
+    },
+    "dialog": {
+      "commitTitle": "Windows memory limit is low",
+      "commitBody": "Windows can only give out {free} more memory, and Enshrouded with your mods can use about {need}. If it runs out, the game can crash. Let Windows manage the page file size, or close other programs.",
+      "startAnyway": "Start anyway"
+    }
   }
 }
