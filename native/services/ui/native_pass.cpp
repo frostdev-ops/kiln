@@ -141,7 +141,6 @@ struct Utf8Slice {
 };
 
 struct Layout {
-    bool resolved = false;
     uintptr_t root = 0;          // ui/Root
     uintptr_t ui_global = 0;     // ui/UiGlobal
     uintptr_t ui_ctx_global = 0; // preview/UiContext
@@ -294,6 +293,7 @@ private:
 
 struct RuntimeState {
     std::mutex layout_mu;
+    std::atomic<bool> layout_resolved{false};
     Layout L{};
     FrameStrings strings;
     // Active text field state captured on the UI thread (for set_text_field_value / release_text_input).
@@ -337,12 +337,12 @@ GameBackend& game_backend();
 
 void resolve_layout_once() {
     RuntimeState& s = rt();
-    if (s.L.resolved) return;
+    if (s.layout_resolved.load(std::memory_order_acquire)) return;
     std::lock_guard lk(s.layout_mu);
-    if (s.L.resolved) return;
+    if (s.layout_resolved.load(std::memory_order_relaxed)) return;
     Layout& L = s.L;
     if (!g_api) {
-        L.resolved = true;
+        s.layout_resolved.store(true, std::memory_order_release);
         return;
     }
     const auto sym = [](const char* n, uintptr_t* out) {
@@ -393,7 +393,7 @@ void resolve_layout_once() {
     L.text_field_ok = gf::ui::dialogInit::is_resolved(native_pass_gf_api()) &&
                       gf::ui::textInputDialog::is_resolved(native_pass_gf_api());
     L.option_ok = gf::ui::settingOptionBool::is_resolved(native_pass_gf_api());
-    L.resolved = true;
+    s.layout_resolved.store(true, std::memory_order_release);
 }
 
 uintptr_t read_ui_owner() noexcept {
@@ -1396,6 +1396,7 @@ public:
     }
 
     KilnResult release_text_input() override {
+        if (!rt().active_edit_state && !rt().active_edit_owner && !rt().active_text_input_owner) return KILN_OK;
         const auto* gf_api = native_pass_gf_api();
         const Layout& L = rt().L;
         const uintptr_t owner = read_ui_owner();
@@ -1655,6 +1656,7 @@ const KilnUiNativeApi* native_pass_table() { return &native_pass_impl::kTable; }
 void native_pass_owner_retired(KilnOwner owner) { native_pass_impl::core().owner_retired(owner); }
 
 void native_pass_unload() {
+    if (!native_pass_impl::rt().layout_resolved.load(std::memory_order_acquire)) return;
     for (uint32_t p = KILN_UI_NATIVE_PART_PLAY; p <= KILN_UI_NATIVE_PART_COUNT; ++p)
         native_pass_impl::game_backend().unhook_part(p);
     (void)native_pass_impl::game_backend().release_text_input();
