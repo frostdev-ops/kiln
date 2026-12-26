@@ -811,6 +811,33 @@ public sealed unsafe class NativePanelTests : IDisposable
     }
 
     [Fact]
+    public void FaultEndsPassAndReleasesField()
+    {
+        var runs = 0;
+        using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+        {
+            runs++;
+            ui.SetTextFieldValue("abc");
+            throw new InvalidOperationException("fault after edit");
+        });
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.Equal(1, runs);
+        Assert.Equal(1, S.TextReleases);
+        Assert.False(pass.Active);
+    }
+
+    [Fact]
+    public void Utf8FieldAcceptsLongInitialText()
+    {
+        var value = "éééééé";
+        using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+            ui.TextField(new NativeUiTextFieldOptions { MaxChars = 5 }, ref value));
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.Equal("coppe", value);
+    }
+
+    [Fact]
     public void UnavailableService_ThrowsKilnUnavailableExceptionNamingCapability()
     {
         var saved = NativeUiNative.SetForTests(null);

@@ -342,6 +342,8 @@ public sealed unsafe class NativeUiDraw
         if (rc == NativeUiNative.ErrNesting)
             throw new InvalidOperationException(
                 $"Ui.NativePanel.{op}: mismatched or overly deep native widget/layer/scroll/order nesting.");
+        if (rc != NativeUiNative.ErrUnavailable)
+            throw new InvalidOperationException($"Ui.NativePanel.{op} failed (code {rc}).");
     }
 
     /// <summary>Opens a game UI layer and its named root widget. Kiln automatically closes any layer left open when
@@ -378,7 +380,7 @@ public sealed unsafe class NativeUiDraw
         Guard();
         var rect = stackalloc float[4];
         var rc = _table->BeginBox(x, y, width, height, key, rect);
-        if (rc == NativeUiNative.ErrUnavailable) return new UiRect(x, y, width, height);
+        if (rc == NativeUiNative.ErrUnavailable) throw new InvalidOperationException("The game could not open a box.");
         CheckNative(rc, nameof(BeginBox));
         return new UiRect(rect[0], rect[1], rect[2], rect[3]);
     }
@@ -529,7 +531,7 @@ public sealed unsafe class NativeUiDraw
         {
             var rc = _table->DrawSlider(x, y, width, height, new NativeStr { Ptr = p, Len = (nuint)bytes.Length },
                 min, max, &v, &st, (uint)flags, &changed);
-            if (rc == NativeUiNative.ErrUnavailable) return false;
+            if (rc is NativeUiNative.ErrUnavailable or NativeUiNative.ErrHintsFull) return false;
             CheckNative(rc, nameof(Slider));
             value = v;
             state = st;
@@ -561,7 +563,7 @@ public sealed unsafe class NativeUiDraw
                 new NativeStr { Ptr = op, Len = (nuint)offB.Length },
                 new NativeStr { Ptr = np, Len = (nuint)onB.Length },
                 &v, (uint)flags, &changed);
-            if (rc == NativeUiNative.ErrUnavailable) return false;
+            if (rc is NativeUiNative.ErrUnavailable or NativeUiNative.ErrHintsFull) return false;
             CheckNative(rc, nameof(Toggle));
             value = v != 0;
             return changed != 0;
@@ -579,8 +581,9 @@ public sealed unsafe class NativeUiDraw
         Guard();
         var cap = Math.Clamp(options.MaxChars, 1, 1023) + 1;
         var buf = new byte[cap];
-        var initLen = Encoding.UTF8.GetBytes(text, 0, text.Length, buf, 0);
-        if (initLen >= cap) initLen = cap - 1;
+        // Leave the terminator and any incomplete UTF-8 sequence out of the input.
+        Encoding.UTF8.GetEncoder().Convert(text.AsSpan(), buf.AsSpan(0, cap - 1), true,
+            out _, out var initLen, out _);
         var titleB = Encoding.UTF8.GetBytes(options.Title ?? "");
         var okB = string.IsNullOrEmpty(options.ConfirmLabel) ? [] : Encoding.UTF8.GetBytes(options.ConfirmLabel);
         var cancelB = string.IsNullOrEmpty(options.CancelLabel) ? [] : Encoding.UTF8.GetBytes(options.CancelLabel);
@@ -972,10 +975,12 @@ public sealed class NativeUiListBuilder
 public sealed class NativeUiPass : IDisposable
 {
     private readonly Action _remove;
+    private readonly Func<bool>? _alive;
     private int _disposed;
 
-    internal NativeUiPass(NativeUiPart part, NativeUiPhase phase, int order, ulong handle, Action remove)
+    internal NativeUiPass(NativeUiPart part, NativeUiPhase phase, int order, ulong handle, Action remove, Func<bool>? alive = null)
     {
+        _alive = alive;
         Part = part;
         Phase = phase;
         Order = order;
@@ -995,8 +1000,8 @@ public sealed class NativeUiPass : IDisposable
     /// <summary>Native handle (0 if registration was refused as a late call).</summary>
     public ulong Handle { get; }
 
-    /// <summary>True while this pass has not been disposed.</summary>
-    public bool Active => Handle != 0 && Volatile.Read(ref _disposed) == 0;
+    /// <summary>True while this pass is registered and its owner is active.</summary>
+    public bool Active => Handle != 0 && Volatile.Read(ref _disposed) == 0 && (_alive?.Invoke() ?? true);
 
     /// <summary>Unregisters this pass. Safe to call multiple times or from inside the pass callback itself.</summary>
     [AnyThread]
@@ -1360,18 +1365,27 @@ internal static unsafe class NativeUiRuntime
         var draw = new NativeUiDraw(entry.Table, in *info);
         try
         {
-            UiModCalls.Invoke(entry.Mod, entry.Draw, draw, "Ui.NativePanel.Pass");
+            if (UiModCalls.Invoke(entry.Mod, entry.Draw, draw, "Ui.NativePanel.Pass")) return;
+        }
+        catch (Exception)
+        {
+            // Even a fault in the mod's logger or attribution must stop at this boundary.
         }
         finally
         {
             draw.Deactivate();
         }
+        // Invoke reports a managed exception as false. Native SEH cannot see it.
+        entry.Removed = true;
+        entry.Table->ReleaseTextInput();
+        entry.Table->Unsubscribe(info->Handle);
+        LivePasses.TryRemove(entry.Token, out _);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void NativeRelease(void* user)
     {
-        if (user != null) LivePasses.TryRemove((nint)user, out _);
+        if (user != null && LivePasses.TryRemove((nint)user, out var entry)) entry.Removed = true;
     }
 
     internal static NativeUiStatus Status()
@@ -1439,7 +1453,7 @@ internal static unsafe class NativeUiRuntime
         }
         var liveHandle = handle;
         entry.Handle = liveHandle;
-        if (mod is { Alive: false })
+        if (entry.Removed || mod is { Alive: false })
         {
             entry.Removed = true;
             t->Unsubscribe(liveHandle);
@@ -1451,7 +1465,7 @@ internal static unsafe class NativeUiRuntime
             entry.Removed = true;
             t->Unsubscribe(liveHandle);
             LivePasses.TryRemove(token, out _);
-        });
+        }, () => !entry.Removed);
     }
 
     internal static NativeUiList AddList(NativeUiPart part, Action<NativeUiListBuilder> build, NativeUiPhase phase, int order)
@@ -1466,6 +1480,8 @@ internal static unsafe class NativeUiRuntime
 
         var builder = new NativeUiListBuilder();
         build(builder);
+        if (mod is { Alive: false })
+            return new NativeUiList(part, phase, order, 0, static _ => false, static () => 0, static () => { });
 
         ulong handle = 0;
         var rc = WithPinnedCommands(builder.Commands, (ptr, count) =>
@@ -1502,6 +1518,7 @@ internal static unsafe class NativeUiRuntime
                 if (entry.Removed) return false;
                 var b = new NativeUiListBuilder();
                 nextBuild(b);
+                if (entry.Removed || entry.Mod is { Alive: false }) return false;
                 return WithPinnedCommands(b.Commands, (ptr, count) => t->ListUpdate(liveHandle, ptr, count)) == NativeUiNative.Ok;
             },
             count: () =>
