@@ -15,12 +15,12 @@ pub async fn memory_notice_get(
 ) -> Result<MemoryNotice, Error> {
     blocking(move || {
         let d = dirs()?;
-        let notices_enabled = read_settings().map(|s| s.memory_notice).unwrap_or(true);
+        let notices_enabled = read_settings()?.memory_notice;
         if let Some(gid) = game_id.as_deref().filter(|s| !s.is_empty()) {
             let install = game(gid)?;
             return memory_notice::compute_for_game(&d, &install, profile_id.as_deref(), notices_enabled);
         }
-        let prof = profile_id.as_deref().filter(|s| !s.is_empty()).and_then(|id| kiln_manage::profile::get(&d, id).ok());
+        let prof = profile_id.as_deref().filter(|s| !s.is_empty()).map(|id| kiln_manage::profile::get(&d, id)).transpose()?;
         let policy = HoldPolicy::for_kiln_v1(GameKind::Client, false);
         let estimate = memory_notice::estimate_profile(&d, prof.as_ref(), None, policy, None);
         Ok(memory_notice::evaluate(

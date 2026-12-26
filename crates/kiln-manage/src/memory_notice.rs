@@ -112,16 +112,7 @@ pub fn disk_container_expected(install: &GameInstall, is_windows_11: bool) -> bo
 
 /// Reads `assets.ioRing` from kiln.json (accepting JSON or JSONC comments as the core does).
 fn parse_ioring_mode(text: &str) -> Option<String> {
-    // Strip simple // line comments so JSONC kiln.json files parse without pulling jsonc feature into default builds.
-    let stripped: String = text
-        .lines()
-        .map(|l| {
-            let trimmed = l.trim_start();
-            if trimmed.starts_with("//") { "" } else { l }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let v: serde_json::Value = serde_json::from_str(&stripped).ok()?;
+    let v = crate::jsonc::parse(text).ok()?;
     let r = v.get("assets")?.get("ioRing")?;
     if let Some(b) = r.as_bool() {
         return Some(if b { "on" } else { "off" }.to_string());
@@ -185,15 +176,16 @@ impl SessionPeaks {
             process: Self::non_zero(self.process),
             commit: Self::non_zero(self.commit),
             dotnet: Self::non_zero(self.dotnet),
-            kiln: Self::non_zero(self.kiln),
+            kiln: self.kiln, // A measured zero is valid when no mod files are held.
             video: Self::non_zero(self.video),
             game_video: Self::non_zero(self.game_video),
         }
     }
 
-    /// Kiln + .NET bytes recorded at peak in the previous session (0 if neither was recorded).
-    pub fn kiln_and_dotnet(&self) -> u64 {
-        self.kiln.unwrap_or(0).saturating_add(self.dotnet.unwrap_or(0))
+    /// A missing reading is different from a measured zero. Without both we cannot
+    /// separate the old profile from the game's own memory use.
+    pub fn kiln_and_dotnet(&self) -> Option<u64> {
+        self.kiln?.checked_add(self.dotnet?)
     }
 
     pub fn any(&self) -> bool {
@@ -326,7 +318,7 @@ pub(crate) fn parse_proc_meminfo(text: &str) -> (Option<u64>, Option<u64>, Optio
             swap_free = parse_kb(rest);
         }
     }
-    (avail.filter(|&n| n > 0), total.filter(|&n| n > 0), swap_free)
+    (avail, total.filter(|&n| n > 0), swap_free)
 }
 
 #[cfg(target_os = "linux")]
@@ -478,7 +470,7 @@ fn win_memory_status(wine: bool) -> (Option<u64>, Option<u64>, Option<u64>, Opti
     }
     let ram_free = Some(s.ull_avail_phys);
     let ram_total = Some(s.ull_total_phys);
-    let commit_free = if wine { None } else { Some(s.ull_avail_page_file) };
+    let commit_free = if wine || s.ull_total_page_file == 0 { None } else { Some(s.ull_avail_page_file) };
     let commit_total = if wine || s.ull_total_page_file == 0 { None } else { Some(s.ull_total_page_file) };
     (ram_free, ram_total, commit_free, commit_total)
 }
@@ -587,7 +579,7 @@ fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
         let enum_adapters1: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
             unsafe { std::mem::transmute(vtable_fn(factory, 12)) };
 
-        let mut best: Option<(u64, u64, u64)> = None; // (dedicated_total, held_by_others, free)
+        let mut best: Option<(u64, u64)> = None; // (dedicated_total, available budget)
         for i in 0..16u32 {
             let mut adapter: *mut c_void = std::ptr::null_mut();
             if unsafe { enum_adapters1(factory, i, &mut adapter) } < 0 || adapter.is_null() {
@@ -613,9 +605,9 @@ fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
                     if unsafe { query_mem(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) } >= 0 && info.budget > 0 {
                         let total = desc.dedicated_video_memory as u64;
                         let free = info.budget.saturating_sub(info.current_usage);
-                        let held = total.saturating_sub(info.budget);
-                        if best.is_none_or(|(bt, _, _)| total > bt) {
-                            best = Some((total, held, free));
+                        // The budget belongs to this process. DXGI does not tell us what other programs hold.
+                        if best.is_none_or(|(bt, _)| total > bt) {
+                            best = Some((total, free));
                         }
                     }
                     unsafe { release(adapter3) };
@@ -625,7 +617,7 @@ fn win_dxgi_vram() -> (Option<u64>, Option<u64>, Option<u64>) {
         }
         unsafe { release(factory) };
         match best {
-            Some((total, held, free)) => (Some(total), Some(held), Some(free)),
+            Some((total, free)) => (Some(total), None, Some(free)),
             None => (None, None, None),
         }
     })();
@@ -1082,14 +1074,9 @@ fn unpacked_content_dir(game_data: &Path, mod_id: &str, pkg_path: &Path) -> Opti
     if !base.is_dir() {
         return None;
     }
-    // Try exact SHA-256 of the package file first; fall back to the newest directory under `.kiln-content` if hashing fails.
-    if let Ok((sha, _)) = crate::hash::sha256_file(pkg_path) {
-        let exact = base.join(sha);
-        if exact.is_dir() {
-            return Some(exact);
-        }
-    }
-    None
+    // A refresh must not re-read a large, unchanged package. Always require its exact cache directory.
+    let exact = base.join(crate::filecache::sha256(pkg_path).ok()?);
+    exact.is_dir().then_some(exact)
 }
 
 fn kiln_mod_estimate(
@@ -1327,22 +1314,18 @@ fn last_session_same_mods(game_dir: &Path, profile: Option<&Profile>) -> bool {
 }
 
 fn last_session_had_crash(game_dir: &Path, started: Option<&str>) -> bool {
-    let Some(started) = started else { return false };
+    let Some(start) = started.and_then(crate::util::parse_rfc3339) else { return false };
     let crash_dir = game_dir.join("kiln").join("crash-reports");
-    let Ok(rd) = std::fs::read_dir(&crash_dir) else { return false };
-    // Crash report filenames carry UTC timestamps; also check modified time if needed, conservatively.
-    for entry in rd.flatten() {
-        let p = entry.path();
-        if !p.is_file() {
-            continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&p) {
-            if text.contains(started) {
-                return true;
-            }
-        }
-    }
-    false
+    let Ok(rd) = std::fs::read_dir(crash_dir) else { return false };
+    // Reports have the crash time, not the timestamp of MemoryAccount's first sample.
+    // Reading their contents (including dumps) on every Play can be very expensive.
+    rd.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with("crash-") && name.ends_with(".txt")
+            && entry.metadata().is_ok_and(|m| m.is_file()
+                && m.modified().is_ok_and(|time| crate::util::unix(time) >= start))
+    })
 }
 
 /// Reads the last session's normality from `<game>/kiln/`.
@@ -1492,35 +1475,29 @@ pub fn evaluate(
         let mods_ram = profile.total_ram_bytes;
 
         // 1. RAM (or RAM + swap on Proton/Linux; or unified RAM + video on Steam Deck)
-        if let Some(prev_proc) = peaks.process {
-            let avail = if machine.proton_or_wine {
-                machine.ram_free.map(|r| r.saturating_add(machine.swap_free.unwrap_or(0)))
-            } else {
-                machine.ram_free
-            };
-            if let Some(free) = avail {
-                let game_own = prev_proc.saturating_sub(prev_kiln);
-                let mut need = game_own.saturating_add(mods_ram);
-                if unified_pool {
-                    if let Some(prev_vid) = peaks.video.or(peaks.game_video) {
-                        need = need.saturating_add(prev_vid);
-                    }
-                }
-                let short = need.saturating_sub(free);
-                ram = Some(PoolCheck {
-                    free_bytes: free,
-                    need_bytes: need,
-                    short_bytes: short,
-                    is_short: short >= SHORT_THRESHOLD_BYTES,
-                    held_by_others_bytes: None,
-                });
-            }
+        let avail = if machine.proton_or_wine {
+            machine.ram_free.zip(machine.swap_free).map(|(ram, swap)| ram.saturating_add(swap))
+        } else {
+            machine.ram_free
+        };
+        let video_need = peaks.video.or_else(|| peaks.game_video.map(|v| v.saturating_add(profile.effect_video_added_bytes)));
+        let shared_video = if unified_pool { video_need } else { Some(0) };
+        let baseline = |peak: Option<u64>| peak?.checked_sub(prev_kiln?);
+        if let (Some(game), Some(free), Some(shared)) = (baseline(peaks.process), avail, shared_video) {
+            let need = game.saturating_add(mods_ram).saturating_add(shared);
+            let short = need.saturating_sub(free);
+            ram = Some(PoolCheck {
+                free_bytes: free,
+                need_bytes: need,
+                short_bytes: short,
+                is_short: short >= SHORT_THRESHOLD_BYTES,
+                held_by_others_bytes: None,
+            });
         }
 
         // 2. Windows commit limit (native Windows client only; never Proton/Wine/Linux/server)
         if side == GameKind::Client && !machine.proton_or_wine {
-            if let (Some(prev_commit), Some(commit_free)) = (peaks.commit.or(peaks.process), machine.commit_free) {
-                let game_own_commit = prev_commit.saturating_sub(prev_kiln);
+            if let (Some(game_own_commit), Some(commit_free)) = (baseline(peaks.commit), machine.commit_free) {
                 let need = game_own_commit.saturating_add(mods_ram).saturating_add(COMMIT_HEADROOM_BYTES);
                 let short = need.saturating_sub(commit_free);
                 commit = Some(PoolCheck {
@@ -1535,14 +1512,7 @@ pub fn evaluate(
 
         // 3. Video memory (non-Deck desktop client only)
         if side == GameKind::Client && !unified_pool {
-            if let (Some(prev_vid), Some(video_free)) = (peaks.video.or(peaks.game_video), machine.video_free) {
-                // If we only have gameVideo (not driver peak), add Kiln's effect pool growth; if we have driver peak,
-                // it already includes overlay/driver overhead.
-                let need = if peaks.video.is_some() {
-                    prev_vid
-                } else {
-                    prev_vid.saturating_add(profile.effect_video_added_bytes)
-                };
+            if let (Some(need), Some(video_free)) = (video_need, machine.video_free) {
                 let short = need.saturating_sub(video_free);
                 video = Some(PoolCheck {
                     free_bytes: video_free,
@@ -1622,7 +1592,7 @@ pub fn compute_for_game(
         Some(id) if !id.is_empty() => Some(id.to_string()),
         _ => crate::profile::active(dirs, install)?.map(|a| a.profile_id),
     };
-    let profile = resolved_id.as_deref().and_then(|id| crate::profile::get(dirs, id).ok());
+    let profile = resolved_id.as_deref().map(|id| crate::profile::get(dirs, id)).transpose()?;
     let machine = MachineMemory::read(install.platform);
     let disk_container = disk_container_expected(install, machine.windows_11);
     let policy = HoldPolicy::for_kiln_v1(install.kind, disk_container);
@@ -1715,6 +1685,73 @@ mod tests {
         assert!(n.has_record);
         assert!(n.ram.is_none() && n.commit.is_none() && n.video.is_none());
         assert!(!n.show_note && !n.confirm_commit);
+    }
+
+    #[test]
+    fn refreshing_the_note_does_not_read_the_whole_package_again() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "mem-package").unwrap();
+        let package = tmp.path().join("example.kiln");
+        let cache = tmp.path().join("example").join(crate::mod_package::CONTENT).join(crate::hash::sha256_hex(b"first"));
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(&package, b"first").unwrap();
+        let look = || unpacked_content_dir(tmp.path(), "example", &package);
+        assert_eq!(look(), Some(cache.clone()));
+        let (found, counts) = crate::mod_package::fast_read::counters::measure(look);
+        assert_eq!(found, Some(cache));
+        if crate::filecache::FileKey::of(&package).is_some() {
+            assert_eq!(counts.file_hashes, 0);
+        }
+        std::fs::write(&package, b"second").unwrap();
+        assert_eq!(look(), None);
+    }
+
+    #[test]
+    fn missing_commit_peak_is_not_a_reason_to_confirm() {
+        let mut previous = sample_session();
+        previous.peaks.commit = None;
+        let machine = MachineMemory { commit_free: Some(GIB), ..Default::default() };
+        let notice = evaluate(GameKind::Client, sample_profile_estimate(GIB), &machine,
+            Some(&previous), &LastSessionHealth::default(), None, true);
+        assert!(notice.commit.is_none() && !notice.confirm_commit && !notice.show_note);
+    }
+
+    #[test]
+    fn missing_swap_or_shared_video_is_not_zero() {
+        let mut previous = sample_session();
+        previous.peaks.video = None;
+        previous.peaks.game_video = None;
+        for (steam_deck, swap_free) in [(false, None), (true, Some(0))] {
+            let machine = MachineMemory { ram_free: Some(GIB), proton_or_wine: true, steam_deck, swap_free, ..Default::default() };
+            let notice = evaluate(GameKind::Client, sample_profile_estimate(GIB), &machine,
+                Some(&previous), &LastSessionHealth::default(), None, true);
+            assert!(notice.ram.is_none() && !notice.show_note, "steam_deck={steam_deck}");
+        }
+    }
+
+    #[test]
+    fn unknown_previous_mod_share_is_not_added_twice() {
+        let mut previous = sample_session();
+        previous.peaks.kiln = None;
+        let machine = MachineMemory { ram_free: Some(GIB), commit_free: Some(GIB), ..Default::default() };
+        let notice = evaluate(GameKind::Client, sample_profile_estimate(GIB), &machine,
+            Some(&previous), &LastSessionHealth::default(), None, true);
+        assert!(notice.ram.is_none() && notice.commit.is_none());
+        assert_eq!(parse_session_memory(r#"{"format":1,"peaks":{"kiln":0}}"#, GameKind::Client).unwrap().peaks.kiln, Some(0));
+    }
+
+    #[test]
+    fn disk_policy_reads_inline_comments() {
+        assert_eq!(parse_ioring_mode("{\"assets\": { \"ioRing\": \"off\" // use RAM\n}}").as_deref(), Some("off"));
+    }
+
+    #[test]
+    fn later_crash_does_not_have_to_quote_exact_session_start() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "mem-crash").unwrap();
+        let crashes = tmp.path().join("kiln/crash-reports");
+        std::fs::create_dir_all(&crashes).unwrap();
+        std::fs::write(crashes.join("crash-2025.txt"), "crash report").unwrap();
+        assert!(last_session_had_crash(tmp.path(), Some("2025-01-01T00:00:00.1234567Z")));
+        assert!(!last_session_had_crash(tmp.path(), Some("2099-01-01T00:00:00Z")));
     }
 
     #[test]
