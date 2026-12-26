@@ -38405,7 +38405,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/InstanceBind",
+          "symbol": "body/InstanceBindPose",
           "modes": [
             "call"
           ],
@@ -40632,7 +40632,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/GroupPose",
+          "symbol": "anim/PoseSubmit",
           "modes": [
             "call"
           ],
@@ -40709,7 +40709,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/SkeletonSubmit",
+          "symbol": "ownpose/Submit",
           "modes": [
             "observe"
           ],
@@ -42069,7 +42069,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/SceneInstanceTransform",
+          "symbol": "body/InstanceSetTransformsThunk",
           "modes": [],
           "taps": [],
           "thread": "any",
