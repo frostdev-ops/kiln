@@ -472,7 +472,8 @@ on the machine that has the private file, without `--post`: a door and its helpe
 
 **The hold** wins over every go until the first channel manifest is out: `pipe hold`, or `hold = "…"` in the data file on the disk. `go` asks before every step,
 and the manifests step asks once more right before each file; that question and the line "public" in the ledger are one, so a hold is in time or is told that it is not.
-Before "go" it stops `pipe run` at the first step that sends something out. A stable release is a pre-release on GitHub until the manifests step, since GitHub's "latest" is the stable channel.
+Before "go" it stops `pipe run` at the first step that sends something out, and one in the data file already stops the build (`pipe run release`: nothing is built). What
+should only wait for a person's word before "go" is an open `[[sign_off]]`. A stable release is a pre-release on GitHub until the manifests step, since GitHub's "latest" is the stable channel.
 
 **A release for the beta channel alone** (`channels = ["beta"]`, a version like `1.0.0-beta.2`) moves the beta manifests, the feed's beta line and the image's beta tag, and nothing else:
 `release.py`, `left_alone`, lists what is not done for it, and the plan says so. Its manifests and signatures call it `1.0.0+beta.2`. Its SDK stays out of the download folder.
