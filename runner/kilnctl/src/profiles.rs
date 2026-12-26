@@ -244,6 +244,10 @@ pub fn remove(entries: &[String], all_versions: bool, force: bool, settings: boo
         }
     }
     let said = |r: &kiln_manage::library::LibraryRef| format!("{} {} {}", r.kind.as_str(), r.id, r.version);
+    // kiln_manage::proc reads /proc, or Windows' process list: on a Mac it finds nothing, so nothing refuses there
+    if cfg!(target_os = "macos") {
+        println!("note     kilnctl can't tell on a Mac whether the game runs: close Enshrouded before you remove a mod");
+    }
     if force {
         for r in &refs {
             let users = kiln_manage::library::users(&dirs, r);

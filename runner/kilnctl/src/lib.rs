@@ -465,7 +465,8 @@ enum LibraryCmd {
     },
     /// Remove library versions: kind:id[@version] (the newest by default; of two builds of one version, name one as
     /// `library list` shows its folder: kind:id@version+hash). Refused while a profile, a game's active profile or a
-    /// play-once file still names one, unless --force; refused outright while a game runs
+    /// play-once file still names one, unless --force; refused outright while a game runs (on a Mac kilnctl can't tell:
+    /// close the game yourself)
     Remove {
         #[arg(required = true)]
         entries: Vec<String>,
