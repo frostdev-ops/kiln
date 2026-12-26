@@ -240,12 +240,12 @@ A tameable wild animal eats a bait of its favourite template. Each **petting whi
 steps the game makes it a farm animal (faction FarmAnimal, `IsTame`). Kiln hooks nothing in it and never erases a native
 offer.
 
-Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation (but for the mark of a finished meal: below, **A finished bait**); a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` remains off as before.
+Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and `InteractionOfferRuntime` field paths and sizes once through `kiln.types`, rather than compiling their offsets into the service. A missing wildlife field holds `taming.native` and its dependent observation (but for the mark of a finished meal: below, **A finished bait**); a missing actor or offer field holds only `taming.native_observe`. Kiln's own taming steps and the independent sigdb flow probe are unchanged. The feature's existing refusal is checked first, so its reason is not replaced by a layout error. `taming.native_bait` follows `taming.native` and the server world session (below, **Placement**).
 
 | Call or event | What it is |
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
-| `NativeTaming.PlaceBait(creature)` | would place its own favourite bait. **Refused until proven** (`taming.native_bait` off, policy; KILNX002): a bait spawned from its template has no bait marker, the lab's simulated dog did not sense it, and a player could pick it up as a free item, so it throws and spawns nothing |
+| `NativeTaming.PlaceBait(creature)` | places the animal's current favourite bait on the server world's thread (`taming.native_bait`, experimental KILNX002): at an explicit spot within sensor range, or on the ground ahead (retrying `NotLoaded`/budget rays once a step for up to a second). Returns the bait entity once the animal's own sensor selects it, or none (removing Kiln's unclaimed spawn) after 15 s or on pickup/other bait/unload/world end. Lab-proven on server 27410843 and seen in a hosted world with wild dogs |
 | `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
 | `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set), on the server world's thread (never in a game client's main menu or a joined game): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait the game finished, eaten to the end or taken by a step (below, **A finished bait**). It starts anew with each world a game hosts, so an animal is never read against another world's animal of the same id |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
@@ -255,6 +255,16 @@ What is tameable is registry data, the creatures registry's `tameable` (read onl
 the entry, at once) and `favoriteBait` (read only) fields ([registries/creatures.md](../modding/registries/creatures.md),
 [docs/re/taming.md](../../re/taming.md) 8). A mod changes how many pettings an animal takes there, never through a game
 member.
+
+**Placement** (`taming.native_bait`, KILNX002). An explicit `at` is used exactly, ignoring `distance`. Otherwise Kiln
+probes the ground `distance` metres ahead (default 2.5) and places the bait 5 cm above the hit; where the ground ray
+finds no voxel data yet (`NotLoaded`, or the step's ray budget is spent), Kiln casts it again once a step for up to a
+second from where the animal is then, charged to the calling mod. Both paths use the animal's current favourite and
+three-dimensional sensor range. Kiln observes a pending placement for 15 seconds of simulation and returns the bait id
+only once the animal's own sensor selects that exact entity, or none with a logged reason (`NotSensed`, `OtherBait`,
+`BaitGone`, `OutOfRange`, `NoGround`). Cleanup removes only Kiln's own unclaimed pending spawn; a pickup, another
+animal's adoption, a chosen bait, and reused entity ids are left alone. Runs on the server world's thread (dedicated
+server or hosted world); throws in the main menu or a joined game.
 
 **Who made a step** (`taming.native_observe`). The game keeps no owner, but while a step happens its own state names the
 petting player ([docs/re/taming.md](../../re/taming.md) 9): the guest whose acceptance of the animal's offer is new

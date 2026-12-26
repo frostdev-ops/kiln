@@ -34,7 +34,7 @@ public sealed class NativeTamingTests : IDisposable
         public readonly List<(Guid Template, WorldPosition At)> Spawned = new();
         public readonly List<(EntityId, Guid)> Played = new();
         public WorldPosition At = new(10, 5, 20);
-        public float YawDeg;
+        public float? YawDeg = 0;
         public bool PlayOk = true;
 
         public byte[]? ReadBytes(EntityId e, string component) => Parts.TryGetValue((e, component), out var b) ? (byte[])b.Clone() : null;
@@ -60,13 +60,69 @@ public sealed class NativeTamingTests : IDisposable
         public WorldPosition? Position(EntityId e) => Alive.Contains(e) ? At : null;
         public float? Yaw(EntityId e) => YawDeg;
 
-        public Task<EntityId> SpawnTransient(Guid template, WorldPosition at)
+        // NativeTaming.PlaceBait's seams: the ground below a point, the spawn with the engine's refusal, spawn publication and stamped cleanup
+        public double? GroundY = 4.6;
+        public string GroundWhy = "Unloaded: no voxel data there";
+        public readonly List<(WorldPosition From, double MaxDown)> GroundAsked = new();
+        public string? SpawnWhy;
+        public bool Ready = true;
+        public bool NoSerial;
+        public ulong NativeSession = 1;
+        public readonly Dictionary<EntityId, uint> Generations = new();
+        public readonly List<EntityRef> Published = new();
+        public Action<EntityRef>? OnPublish;
+        public bool RejectDestroy;
+        public bool FailLookup;
+        public bool BaitReady(Guid template, out string? why)
         {
+            why = Ready ? null : "no FoodBait";
+            return Ready;
+        }
+
+        // the mod each ray, spawn and spawn notice of a bait ran for (its ray budget, EntitySpawnedEvent.Origin)
+        public readonly List<(string Call, string? Mod)> RanFor = new();
+        private void Ran(string call) => RanFor.Add((call, ModContext.CurrentMod?.Info.Id));
+
+        public BaitIdentity Identity(EntityId entity)
+        {
+            if (FailLookup) throw new InvalidOperationException("identity offline");
+            return Alive.Contains(entity) ? new(entity, NativeSession, Generations.GetValueOrDefault(entity, 1u)) : default;
+        }
+
+        public void PublishBait(EntityRef bait, Guid template, WorldPosition at)
+        {
+            Ran("publish");
+            Published.Add(bait);
+            OnPublish?.Invoke(bait);
+        }
+
+        public WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why)
+        {
+            Ran("ray");
+            GroundAsked.Add((from, maxDown));
+            why = GroundY is null ? GroundWhy : null;
+            return GroundY is { } y ? new WorldPosition(from.X, y, from.Z) : null;
+        }
+
+        // a spawn serial per bait, as the entity source stamps one: an id taken again by another entity has another
+        public readonly Dictionary<EntityId, ulong> Serials = new();
+
+        public EntityRef SpawnBait(Guid template, WorldPosition at, out string? why)
+        {
+            why = SpawnWhy;
+            if (SpawnWhy is not null) return EntityRef.None;
+            Ran("spawn");
             Spawned.Add((template, at));
             var e = new EntityId(9000u + (uint)Spawned.Count);
             Alive.Add(e);
-            return Task.FromResult(e);
+            Templates[e] = template;
+            Parts[(e, "DoNotSave")] = [1];
+            Serials[e] = NoSerial ? 0 : 100u + (ulong)Spawned.Count;
+            return new EntityRef(e, Serials[e]);
         }
+
+        public bool BaitAlive(EntityRef bait) => Alive.Contains(bait.Id) && Serials.TryGetValue(bait.Id, out var s) && s == bait.Serial;
+        public bool DestroyBait(EntityRef bait) => !RejectDestroy && BaitAlive(bait) && Destroy(bait.Id);
 
         public bool PlaySequence(EntityId e, Guid sequence)
         {
@@ -215,17 +271,27 @@ public sealed class NativeTamingTests : IDisposable
     [Fact]
     public async Task Its_own_bait_is_placed_in_front_of_it_and_nothing_else_is()
     {
-        NativeTamingRuntime.BaitProven = () => true;   // the day a lab proves a placement the game senses
+        NativeTamingRuntime.BaitOn = () => true;
+        NativeBaitRuntime.Owner = () => "mod";
+        NativeBaitRuntime.Phase = () => ServerPhase.Running;
         _w.YawDeg = 90;  // facing +X
-        var bait = await NativeTaming.PlaceBait(Dog);
+        var task = NativeTaming.PlaceBait(Dog);
         var (template, at) = Assert.Single(_w.Spawned);
         Assert.Equal(DogBait, template);
         Assert.Equal(12.5, at.X, 3);
+        Assert.Equal(4.65, at.Y, 3);
         Assert.Equal(20, at.Z, 3);
-        Assert.False(bait.IsNone);
-        await NativeTaming.PlaceBait(Dog, new WorldPosition(1, 2, 3));
-        Assert.Equal(new WorldPosition(1, 2, 3), _w.Spawned[1].At);
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, distance: 9); });
+        Assert.False(task.IsCompleted);
+        _w.Set(Dog, 14, bait: 9001);
+        NativeTamingRuntime.Tick(5);
+        Assert.Equal(new EntityId(9001), await task);
+        _w.Set(Dog, 0, bait: 0);
+        var explicitTask = NativeTaming.PlaceBait(Dog, new WorldPosition(11, 5, 20));
+        Assert.Equal(new WorldPosition(11, 5, 20), _w.Spawned[1].At);
+        _w.Set(Dog, 14, bait: 9002);
+        NativeTamingRuntime.Tick(10);
+        Assert.Equal(new EntityId(9002), await explicitTask);
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, distance: -1); });
         _w.AddDog(new EntityId(7), tameable: false);
         Assert.Throws<ArgumentException>(() => { _ = NativeTaming.PlaceBait(new EntityId(7)); });
     }
@@ -286,11 +352,9 @@ public sealed class NativeTamingTests : IDisposable
 
     // ---- review of dev.32 TAME ----------------------------------------------------------------------------------------
 
-    // PlaceBait spawned the bait template, which the lab showed no simulated animal senses (no FoodBait marker per entity,
-    // docs/re/taming.md 6), and which any player can pick up as a free bait item. Until a lab proves a placement the game
-    // senses, it refuses loudly (its own row, taming.native_bait, off by policy) and spawns nothing.
+    // PlaceBait refuses loudly and spawns nothing when taming.native_bait is off (no server world, or a needed row off).
     [Fact]
-    public void An_unproven_bait_placement_refuses_loudly_and_spawns_nothing()
+    public void A_bait_placement_without_a_server_world_refuses_loudly_and_spawns_nothing()
     {
         var e = Assert.Throws<KilnUnavailableException>(() => { _ = NativeTaming.PlaceBait(Dog); });
         Assert.Equal("taming.native_bait", e.Capability);

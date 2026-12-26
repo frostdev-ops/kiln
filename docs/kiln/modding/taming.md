@@ -242,9 +242,11 @@ A wild dog, cat, goat, bunny, catdeer, turkey, yak, capybara or sanddigger tames
 Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, the native events report progress and the
 tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step for a player in game (the game counts
 it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
-still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002. `NativeTaming.PlaceBait` is
-refused until a lab proves a bait the game senses (`taming.native_bait` off): the player throws the bait with the game's
-own bait item, and that one the animal senses and eats (lab-proven with a bot player). A `NativeStep` in a definition
+still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002. `NativeTaming.PlaceBait`
+(experimental, KILNX002; `taming.native_bait`) places the animal's current favourite bait on the server world's thread
+(a dedicated server or a world you host) and returns the bait entity once the animal's own sensor selects it, or none
+(cleaning up only Kiln's own unclaimed spawn). Lab-proven on server 27410843 and seen in a hosted world with wild dogs;
+your mod decides any item cost, and any player can still pick up the bait. A `NativeStep` in a definition
 follows the game's count, so your taming can be the game's, Kiln's, or both.
 
 **Who made a step.** The game keeps no owner, but Kiln reads who petted from the game's own state while the step happens:

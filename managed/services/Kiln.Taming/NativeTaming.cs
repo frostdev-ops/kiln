@@ -231,8 +231,8 @@ public static class NativeTaming
     /// is off on a game build whose taming layouts Kiln does not know, and when <c>Kiln.Creatures</c> is unavailable.</summary>
     public const string Capability = "taming.native";
 
-    /// <summary>The capability of <see cref="PlaceBait"/>: a bait Kiln places that the game senses. Off on every build so far
-    /// (not proven).</summary>
+    /// <summary>The capability of <see cref="PlaceBait"/>: a bait Kiln places that the game senses. On while a server world
+    /// runs here (a dedicated server, or a world this game hosts) and native taming works; waiting in the main menu or a joined game.</summary>
     public const string BaitCapability = "taming.native_bait";
 
     /// <summary>The capability of who made a step (<see cref="NativeTamingProgressEvent.By"/>,
@@ -240,8 +240,8 @@ public static class NativeTaming
     /// (sigdb feature <c>taming.native_flow</c>; lab-proven with a bot player on this build, docs/re/taming.md 9).</summary>
     public const string ObserveCapability = "taming.native_observe";
 
-    internal const string BaitUnproven = "not proven: a bait Kiln spawns from its template has no bait marker and no animal sensed it in the lab "
-        + "(docs/re/taming.md 6), while a player could pick it up as a free item; a lab must show a placement the game senses first";
+    internal const string NoServerWorld = "no server world runs here: a bait is placed in a server world (a dedicated server, "
+        + "or a world this game hosts), never from a joined game or the main menu";
 
     /// <summary>True when the game's taming can be read and driven here (the capability <see cref="Capability"/> is on). Any thread.</summary>
     public static bool Available => NativeTamingRuntime.Available() && NativeTamingRuntime.DynamicLayout().Why is null;
@@ -263,21 +263,30 @@ public static class NativeTaming
 
     /// <summary>Places the animal's own favourite bait (its template's, as the player's bait item places it) at
     /// <paramref name="at"/>, or <paramref name="distance"/> metres in front of it. No item is taken: the cost of a bait is
-    /// the mod's (<see cref="ItemCosts"/>). The bait is not saved (as the game's own), a player can pick it up.</summary>
+    /// the mod's (<see cref="ItemCosts"/>). The bait is transient. Any player may pick it up.</summary>
     /// <param name="creature">The animal whose favourite bait is placed.</param>
-    /// <param name="at">Where to place it; null: <paramref name="distance"/> metres in front of the animal.</param>
-    /// <param name="distance">0 to 8 metres: how far in front of the animal, when <paramref name="at"/> is null. Default 2.5.</param>
-    /// <returns>A task of the bait entity; none when it could not be placed. It completes at a later step.</returns>
+    /// <param name="at">An exact position within the animal's sensor range. When omitted, Kiln finds the ground ahead: where
+    /// the ray finds no voxel data there yet (<c>NotLoaded</c>, or the step's ray budget is spent), it is cast again once a
+    /// step for up to a second, from where the animal is then, before the task answers none.</param>
+    /// <param name="distance">Metres ahead, finite and nonnegative. Ignored when a position is supplied.</param>
+    /// <returns>The placed entity once the live animal selects it. Selection does not guarantee pursuit or eating.
+    /// Returns none if placement fails, the bait goes away, or the animal does not choose it within the observation
+    /// window. Kiln logs the reason and removes only its own unclaimed pending spawn. A pickup or another animal
+    /// taking the bait never costs a player an item. A selected bait stays in the game even on mod unload.</returns>
     /// <exception cref="ArgumentException">The creature is no tameable wild animal with a bait.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="distance"/> is outside 0 to 8.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="at"/> has a non-finite coordinate, or <paramref name="distance"/> is negative or non-finite.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
-    /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off: on every build so far (see
-    /// remarks).</exception>
-    /// <remarks>Experimental (KILNX002), and refused until proven: in the lab (docs/re/taming.md 6) a bait spawned from its
-    /// template had no FoodBait marker and was not sensed by a simulated wild animal 2.5 m away, while any player could pick
-    /// it up as a free bait item. So <c>taming.native_bait</c> stays off (policy) and this throws, spawning nothing, until a
-    /// lab proves a placement the game senses.</remarks>
+    /// <exception cref="KilnUnavailableException">The capability <c>taming.native_bait</c> is off or waiting: no server world
+    /// runs on this thread (a joined game, the main menu), or what a placement needs is off on this build or still waits.</exception>
+    /// <remarks>Experimental (KILNX002). The game's bait sensor takes the nearest entity
+    /// of the animal's favourite bait template in its sensor range, in view beyond a short distance and in line of sight, while
+    /// it is not eating or after another bait (docs/re/taming.md 11); a thrown bait and one Kiln spawns are the same template
+    /// there. Kiln counts it only when the game names it. On wherever a server world runs: a dedicated server, or a world this
+    /// game hosts. Shown in a server lab (dedicated, build 27410843, a wild dog, a bot player): chosen, eaten, a petting step,
+    /// a pickup, none left after a restart. Shown in a real game that hosts its world, with wild dogs: chosen, eaten, a petting
+    /// step on it; one dog that had made a step then ignored five baits, cause unknown. Not tried live yet: other animals,
+    /// several players, many baits.</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
@@ -286,14 +295,20 @@ public static class NativeTaming
     {
         Services.RequireTickThread("NativeTaming.PlaceBait");
         NativeTamingRuntime.Require("NativeTaming.PlaceBait");
-        if (!NativeTamingRuntime.BaitProven())
-            throw new KilnUnavailableException(NativeTaming.BaitCapability, "NativeTaming.PlaceBait: " + NativeTaming.BaitUnproven);
-        if (NativeTamingRuntime.Read(creature) is not { Tameable: true, BaitTemplate: var bait } || bait == Guid.Empty)
+        var owner = NativeBaitRuntime.Owner();
+        if (!NativeTamingRuntime.BaitOn())
+            throw NativeBaitRuntime.Refusal();
+        if (NativeTamingRuntime.Read(creature, placement: true) is not { Tameable: true, BaitTemplate: var bait } state || bait == Guid.Empty)
             throw new ArgumentException($"{creature} is no tameable wild animal with a bait", nameof(creature));
-        if (distance is < 0 or > 8) throw new ArgumentOutOfRangeException(nameof(distance), distance, "0 to 8 m, the game's own placement reach");
-        var where = at ?? NativeTamingRuntime.Before(creature, distance);
-        if (where is null) return Task.FromResult(EntityId.None);
-        return NativeTamingRuntime.World.SpawnTransient(bait, where.Value);
+        if (state.Phase is NativeTamingPhase.Tamed or NativeTamingPhase.Dead)
+            throw new ArgumentException($"{creature} is no wild animal that takes a bait ({state.Phase})", nameof(creature));
+        if (at is { } spot)
+        {
+            if (!double.IsFinite(spot.X) || !double.IsFinite(spot.Y) || !double.IsFinite(spot.Z))
+                throw new ArgumentOutOfRangeException(nameof(at));
+        }
+        else if (distance < 0 || !double.IsFinite(distance)) throw new ArgumentOutOfRangeException(nameof(distance));
+        return NativeBaitRuntime.Place(owner, state, at, distance);
     }
 
     /// <summary>One step of the game's taming, made by the server: the animal plays its own synced pet sequence, the one a
@@ -396,7 +411,15 @@ internal interface INativeTamingWorld
     IReadOnlyList<EntityId> Find(string component);
     WorldPosition? Position(EntityId e);
     float? Yaw(EntityId e);
-    Task<EntityId> SpawnTransient(Guid template, WorldPosition at);
+    /// <summary>The first ground surface below <paramref name="from"/> within <paramref name="maxDown"/> metres (Kiln.Queries'
+    /// GroundBelow); null with <paramref name="why"/> when there is none or the query is off.</summary>
+    WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why);
+    bool BaitReady(Guid template, out string? why);
+    BaitIdentity Identity(EntityId entity);
+    EntityRef SpawnBait(Guid template, WorldPosition at, out string? why);
+    void PublishBait(EntityRef bait, Guid template, WorldPosition at);
+    bool BaitAlive(EntityRef bait);
+    bool DestroyBait(EntityRef bait);
     bool PlaySequence(EntityId e, Guid sequence);
     /// <summary>Seconds of the game's world clock (Kiln.Taming's own: the attribution window).</summary>
     double Now { get; }
@@ -423,7 +446,74 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
     public IReadOnlyList<EntityId> Find(string component) => Kiln.World.Find(component);
     public WorldPosition? Position(EntityId e) => Kiln.World.Position(e);
     public float? Yaw(EntityId e) => Kiln.World.Transform(e) is { } t ? (float)t.YawDegrees : null;
-    public Task<EntityId> SpawnTransient(Guid template, WorldPosition at) => Spawn.Entity(template, at, options: new SpawnOptions { Flags = SpawnFlags.Transient });
+    public WorldPosition? GroundBelow(WorldPosition from, double maxDown, out string? why)
+    {
+        try
+        {
+            var r = Queries.GroundBelow(from, maxDown);
+            why = r is { Ok: true, Hit: not null } ? null : r.Reason ?? $"no ground within {maxDown:0.#} m below";
+            return r is { Ok: true, Hit: { } h } ? h.Position : null;
+        }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            why = x.Message;
+            return null;
+        }
+    }
+
+    private ulong _reader;
+    private long _readerBinding;
+
+    // Without the lifetime ledger the engine field can be a parent id. It cannot distinguish reuse.
+    private static bool CanIdentify => Capabilities.Is("world.entity_incarnation") && Capabilities.Is(WorldConcurrent.Capability);
+
+    public bool BaitReady(Guid template, out string? why)
+    {
+        why = GameSystems.InHookCallback ? "called in a GameSystems.Hook callback, mid-step: post it with Scheduler.Post" : NativeBaitRuntime.NotReady();
+        // the session's needs as they are now (NativeBaitRuntime.Needs: kiln.spawn's world, the entity serials, the identity
+        // reads), the first one off named, never one sentence for all: the row can still say on in a world's first steps
+        if (why is not null) return false;
+        var binding = Capabilities.CurrentBinding.Epoch;
+        if (_reader == 0 || _readerBinding != binding)
+        {
+            // Service ticks and retirement have no active calling mod to own WorldConcurrent.Open.
+            _reader = Backend.Current.OwnerCreate("kiln.taming.bait");
+            if (_reader == 0) return false;
+            _readerBinding = binding;
+        }
+        why = $"no FoodBait component on favourite template {template}";
+        if (!Content.GameDataAvailable || Content.Templates.Get(template) is not { } entry || entry.Guid != template ||
+            entry.GetJson("FoodBait") is not System.Text.Json.Nodes.JsonObject marker || marker["absent"] is not null) return false;
+        why = null;
+        return true;
+    }
+
+    // Untracked spawns can share a SpawnTime in one step. Reopen on the server and compare the native
+    // generation and session as well, including across a public callback or a retry after an unload.
+    public BaitIdentity Identity(EntityId entity)
+    {
+        var binding = Capabilities.CurrentBinding.Epoch;
+        if (!CanIdentify || ((_reader == 0 || _readerBinding != binding) &&
+            ((_reader = Backend.Current.OwnerCreate("kiln.taming.bait")) == 0 || (_readerBinding = binding) != binding)))
+            throw new InvalidOperationException("server entity lifetime unavailable");
+        var read = WorldConcurrent.OpenForService(_reader, entity);
+        if (read.Status == ReadStatus.Absent) return default;
+        if (!read.IsOk || read.Value.IsNone || read.Value.Id != entity || read.Value.Session == 0)
+            throw new InvalidOperationException($"cannot identify {entity} ({read.Status})");
+        return new(entity, read.Value.Session, read.Value.Generation);
+    }
+
+    public EntityRef SpawnBait(Guid template, WorldPosition at, out string? why)
+    {
+        // DoNotSave and NoTrack. Stamp before the normal spawn notification can run another mod.
+        var r = Spawn.TrySpawnOwnedTransient(template, at);
+        why = r.Ok ? null : r.Reason ?? "the engine refused the spawn";
+        return r.Ok ? r.Entity : EntityRef.None;
+    }
+
+    public void PublishBait(EntityRef bait, Guid template, WorldPosition at) => Spawn.PublishOwnedSpawn(bait, template, at);
+    public bool BaitAlive(EntityRef bait) => bait.HasSerial && bait.IsAlive;
+    public bool DestroyBait(EntityRef bait) => Spawn.DestroyIfAlive(bait);
     public bool PlaySequence(EntityId e, Guid sequence) => Abilities.PlaySequence(e, sequence, abortCurrent: false);
     public double Now => GameTamingWorld.Clock;
 
@@ -479,7 +569,8 @@ internal static class NativeTamingRuntime
 
     internal static INativeTamingWorld World = new GameNativeTamingWorld();
     internal static Func<bool> Available = () => Capabilities.Is(NativeTaming.Capability);
-    internal static Func<bool> BaitProven = () => Capabilities.Is(NativeTaming.BaitCapability);
+    // PlaceBait's switch: taming.native_bait, and a server world on this thread now (NativeBaitRuntime.On)
+    internal static Func<bool> BaitOn = NativeBaitRuntime.On;
     internal static Action<KilnEvent> Sink = ev => Events.Post(ev);
 
     internal static void Require(string api)
@@ -501,17 +592,24 @@ internal static class NativeTamingRuntime
     {
         var tpl = World.TemplateOf(e);
         if (tpl is { } t && Setups.TryGetValue(t, out var known)) return known;
+        var setup = CurrentSetup(e);
+        if (tpl is { } key && setup is not null) Setups[key] = setup;
+        return setup;
+    }
+
+    // Ai.Get returns the entity's private override ahead of the shared template. Never populate or
+    // consult the per-template watch cache for a placement decision.
+    private static Setup? CurrentSetup(EntityId e)
+    {
         var features = World.TemplateField(e, "Wildlife.enabledFeatures");
         if (features is null) return null;
-        var setup = new Setup(
+        return new Setup(
             features.Split('|', StringSplitOptions.TrimEntries).Contains("Tameable"),
             (int)(Number(World.TemplateField(e, StepsPath)) ?? 0),
             GuidIn(World.TemplateField(e, "Wildlife.tamingSetup.favoriteFood")),
             Number(World.TemplateField(e, "Wildlife.tamingSetup.foodBaitSensorRange")) ?? 0,
             Number(World.TemplateField(e, "Wildlife.tamingSetup.foodBaitEatMaxDuration")) ?? 0,
             GuidIn(World.TemplateField(e, "Wildlife.tamingPetInteractionSequence")));
-        if (tpl is { } key) Setups[key] = setup;
-        return setup;
     }
 
     internal static double? Number(string? text) =>
@@ -519,15 +617,15 @@ internal static class NativeTamingRuntime
 
     internal static Guid GuidIn(string? text) => Guid.TryParse(text?.Trim(), out var g) ? g : Guid.Empty;
 
-    internal static NativeTamingState? Read(EntityId creature)
+    internal static NativeTamingState? Read(EntityId creature, bool placement = false)
     {
         if (creature.IsNone) return null;
         var d = ThisWorld().ReadBytes(creature, "DynamicWildlife");
         if (d is null || d.Length != DynamicSize) return null;   // another build's layout (shorter or longer): refused, never misread
-        if (SetupOf(creature) is not { } setup) return null;
+        if ((placement ? CurrentSetup(creature) : SetupOf(creature)) is not { } setup) return null;
         // the steps as the template has them now (a registry edit of creatures.tamingSteps reaches every animal at once);
         // the rest of the setup is the cached first read
-        var steps = (int)(Number(World.TemplateField(creature, StepsPath)) ?? setup.Steps);
+        var steps = placement ? setup.Steps : (int)(Number(World.TemplateField(creature, StepsPath)) ?? setup.Steps);
         var tame = World.Has(creature, "IsTame");
         var state = d[State];
         var phase = tame ? NativeTamingPhase.Tamed : state switch
@@ -544,18 +642,11 @@ internal static class NativeTamingRuntime
             RawState = state,
             LastStepBy = seen?.LastBy,
             TamedBy = tame ? seen?.TamedBy : null,
-            CreatureId = seen?.CreatureId ?? World.CreatureIdOf(creature),
+            CreatureId = placement ? null : seen?.CreatureId ?? World.CreatureIdOf(creature),
         };
     }
 
     internal static bool HasStandardPetSequence(EntityId creature) => SetupOf(creature)?.PetSequence == PlayerPetSequence;
-
-    internal static WorldPosition? Before(EntityId creature, double distance)
-    {
-        if (World.Position(creature) is not { } p) return null;
-        var yaw = (World.Yaw(creature) ?? 0) * Math.PI / 180;
-        return new WorldPosition(p.X + (float)(Math.Sin(yaw) * distance), p.Y, p.Z + (float)(Math.Cos(yaw) * distance));
-    }
 
     // ---- the watch: every 5 steps while anyone listens; the wild animals list again every 50 ----
     private sealed class Seen
@@ -703,13 +794,14 @@ internal static class NativeTamingRuntime
 
     internal static void Reset()
     {
+        NativeBaitRuntime.Reset();
         World = new GameNativeTamingWorld();
         DynamicLayout = DynamicShape.Get;
         ActorLayout = ActorShape.Get;
         OfferLayout = OfferShape.Get;
         MealLayout = MealShape.Get;
         Available = () => Capabilities.Is(NativeTaming.Capability);
-        BaitProven = () => Capabilities.Is(NativeTaming.BaitCapability);
+        BaitOn = NativeBaitRuntime.On;
         Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
         Sink = ev => Events.Post(ev);
         Log = m => Backend.Current.Log(0, LogLevel.Warn, m);
@@ -720,6 +812,7 @@ internal static class NativeTamingRuntime
         lock (Hooks) Hooks.Clear();
         _wild = [];
         _listed = 0;
+        _world = 0;
         _mealUnreadSaid = false;
     }
 
@@ -790,11 +883,11 @@ internal static class NativeTamingRuntime
     // or each world a game hosts). A host that leaves its world and hosts again (another world or the same one) starts it
     // anew in this process, where entity ids start over: an animal of the new world is never read against the old one of its
     // id (its progress, its bait, its petter, its tame, the taming setups the world's mods gave).
-    private static long _world;
+    private static ulong _world;
 
     private static void SameWorld()
     {
-        var world = Lifecycle.ServerSession;
+        var world = NativeBaitRuntime.Epoch();
         if (world == _world) return;
         _world = world;
         Watched.Clear();
@@ -843,6 +936,7 @@ internal static class NativeTamingRuntime
     /// client also runs the service tick in its main menu and in a joined game, where kiln.world answers WRONG_THREAD.</summary>
     internal static void Tick(ulong step)
     {
+        NativeBaitRuntime.Tick(step);   // Kiln's placed baits, whether anyone listens to the events or not
         if (step % 5 != 0 || !Backend.Current.OnServerWorldThread || !Available() || !Listening() || DynamicLayout().Why is not null) return;
         SameWorld();
         if (_listed == 0 || step >= _listed + 50)

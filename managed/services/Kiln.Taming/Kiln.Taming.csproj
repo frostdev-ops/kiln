@@ -34,5 +34,6 @@
     <ProjectReference Include="../Kiln.Gate/Kiln.Gate.csproj" Private="false" />
     <!-- the owners' views of their attempts: channel kiln:taming -->
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
   </ItemGroup>
 </Project>
