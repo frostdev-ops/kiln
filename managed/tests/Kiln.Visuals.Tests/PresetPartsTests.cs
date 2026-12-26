@@ -1144,6 +1144,22 @@ public sealed class PresetPartsTests : IDisposable
         Assert.Equal(saved.WithPart(BodyPartSlot.Feet, LookItemRef.None), _host.Store[Key].Over(game));
     }
 
+    [Fact]
+    public void A_profiles_body_shape_is_not_saved_over_a_look_that_cannot_be_read_right_now()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        var saved = game.WithPreset(new(Tiefling));
+        _host.Store[Key] = AppearanceRuntime.Split(saved, game).Overlay;
+        _host.ImportUnavailable = true;
+        Assert.Throws<InvalidDataException>(() => AppearanceRuntime.SaveCarriedShape(Key, new BodyShape { Height = 1.2f }));
+        Assert.Equal(saved, _host.Store[Key].Over(game));
+        _host.ImportUnavailable = false;
+        AppearanceRuntime.SaveCarriedShape(Key, new BodyShape { Height = 1.2f });
+        Assert.Equal(1.2f, _host.Store[Key].Shape!.Height);
+        Assert.Equal(saved with { Shape = new BodyShape { Height = 1.2f } }, _host.Store[Key].Over(game));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
