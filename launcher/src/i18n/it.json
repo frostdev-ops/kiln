@@ -11779,7 +11779,7 @@
     },
     "breakdown": {
       "aria": "Uso della memoria per mod",
-      "kilnBase": "Kiln",
+      "kilnBase": "Solo Kiln",
       "beforeCook": "prima del primo utilizzo",
       "videoTag": "{amount} grafica",
       "diskContainerNote": "Su Windows 11, Kiln può leggere i file grandi dal disco quando servono."

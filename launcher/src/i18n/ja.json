@@ -11515,7 +11515,7 @@
     },
     "breakdown": {
       "aria": "モッドごとのメモリ使用量",
-      "kilnBase": "Kiln",
+      "kilnBase": "Kiln 本体",
       "beforeCook": "初回使用前",
       "videoTag": "グラフィック {amount}",
       "diskContainerNote": "Windows 11 では、Kiln は必要なときに大きなファイルをドライブから読み込めます。"

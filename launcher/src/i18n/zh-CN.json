@@ -11517,7 +11517,7 @@
     },
     "breakdown": {
       "aria": "各模组内存占用",
-      "kilnBase": "Kiln",
+      "kilnBase": "Kiln 本身",
       "beforeCook": "首次使用前",
       "videoTag": "显存 {amount}",
       "diskContainerNote": "在 Windows 11 上，Kiln 可在需要时从磁盘读取大文件。"

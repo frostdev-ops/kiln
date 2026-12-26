@@ -11694,7 +11694,7 @@
     },
     "breakdown": {
       "aria": "Memory use by mod",
-      "kilnBase": "Kiln",
+      "kilnBase": "Kiln itself",
       "beforeCook": "before first use",
       "videoTag": "{amount} graphics",
       "diskContainerNote": "On Windows 11, Kiln can read large files from your drive as needed."

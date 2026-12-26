@@ -11781,7 +11781,7 @@
     },
     "breakdown": {
       "aria": "Speicherbedarf nach Mod",
-      "kilnBase": "Kiln",
+      "kilnBase": "Kiln selbst",
       "beforeCook": "vor dem ersten Einsatz",
       "videoTag": "{amount} Grafik",
       "diskContainerNote": "Unter Windows 11 kann Kiln große Dateien bei Bedarf vom Laufwerk lesen."

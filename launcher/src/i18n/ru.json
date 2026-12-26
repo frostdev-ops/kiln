@@ -12361,7 +12361,7 @@
     },
     "breakdown": {
       "aria": "Расход памяти по модам",
-      "kilnBase": "Kiln",
+      "kilnBase": "Сам Kiln",
       "beforeCook": "до первого использования",
       "videoTag": "{amount} видеопамяти",
       "diskContainerNote": "В Windows 11 Kiln может читать большие файлы с диска по мере необходимости."

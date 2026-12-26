@@ -11515,7 +11515,7 @@
     },
     "breakdown": {
       "aria": "모드별 메모리 사용량",
-      "kilnBase": "Kiln",
+      "kilnBase": "Kiln 자체",
       "beforeCook": "첫 사용 전",
       "videoTag": "그래픽 {amount}",
       "diskContainerNote": "Windows 11에서는 Kiln이 필요할 때 큰 파일을 드라이브에서 읽을 수 있습니다."

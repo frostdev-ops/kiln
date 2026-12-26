@@ -11781,7 +11781,7 @@
     },
     "breakdown": {
       "aria": "Uso de memoria por mod",
-      "kilnBase": "Kiln",
+      "kilnBase": "Solo Kiln",
       "beforeCook": "antes del primer uso",
       "videoTag": "{amount} gráficos",
       "diskContainerNote": "En Windows 11, Kiln puede leer del disco los archivos grandes cuando los necesita."

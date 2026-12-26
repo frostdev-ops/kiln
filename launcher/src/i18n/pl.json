@@ -12375,7 +12375,7 @@
     },
     "breakdown": {
       "aria": "Zużycie pamięci przez mody",
-      "kilnBase": "Kiln",
+      "kilnBase": "Sam Kiln",
       "beforeCook": "przed pierwszym użyciem",
       "videoTag": "{amount} grafiki",
       "diskContainerNote": "W systemie Windows 11 Kiln może w razie potrzeby czytać duże pliki z dysku."
