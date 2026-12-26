@@ -74,7 +74,10 @@ grep -qF 'patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_C
   { echo "FAIL container.install: install_content_hooks does not patch the game's CloseHandle import"; exit 1; }
 echo "PASS container.install: install_content_hooks patches the game's CloseHandle import"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$out" \
-  "$here/test_container_handle.cpp" -o "$out/test_container_handle"
+  "$here/test_container_handle.cpp" -o "$out/test_container_handle" -pthread
+# the same under ThreadSanitizer: the game's threads, the read workers and the close of the container
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -I"$out" "$here/test_container_handle.cpp" -o "$out/test_container_handle_tsan" -pthread
+TSAN_OPTIONS=halt_on_error=1 "$out/test_container_handle_tsan" >/dev/null
 
 # dev.33 assets.disk_container: Kiln's content container as a real file the game's I/O ring reads (container_disk.h): byte
 # comparisons over a fake file (a full disk, a short write, a bad read-back) and a real temporary file, random 16 KiB steps,

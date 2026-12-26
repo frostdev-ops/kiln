@@ -173,7 +173,7 @@ bool game_vfx_keys(uintptr_t S, std::vector<Key>* out) {
 // The game's own blobs: the content map knows these (offset, container) and the containers are kiln_test_fs files.
 std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, GameBlob> g_fake_game_blobs;
 std::vector<std::string> g_fake_containers;
-int g_fake_lazy_asks = 0, g_fake_resident_asks = 0;  // game_blob_find calls that may / may not ask the game's accessor
+std::atomic<int> g_fake_lazy_asks{0}, g_fake_resident_asks{0};  // game_blob_find calls that may / may not ask the game's accessor
 bool g_fake_copy_faults = false;                      // the game's resident bytes cannot be read (moved, unmapped)
 std::function<void()> g_fake_after_copy;  // carry tests: interleave another scan/publication after the bytes were read
 size_t g_fake_copied = 0;                 // carry tests: bytes of the game's copies read
@@ -2023,6 +2023,185 @@ void run_release_race_tests() {
     disk::active().store(nullptr);
 }
 
+// A mod's cooked file, in memory (blob_file.h): the store reads it in place of a copy of its own.
+struct FakeFile final : BlobFile {
+    static inline std::atomic<int> open{0};  // files the store (or a running read) still holds
+    std::string bytes;
+    std::atomic<bool> fails{false};
+    FakeFile(std::string what, std::string b) : BlobFile(std::move(what)), bytes(std::move(b)) { ++open; }
+    ~FakeFile() override { --open; }
+    bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const override {
+        if (fails) return *why = "reading it failed (error 23)", false;
+        if (off + n > bytes.size()) return *why = "it is shorter than when the mod loaded", false;
+        std::memcpy(dst, bytes.data() + off, n);
+        return true;
+    }
+};
+std::shared_ptr<FakeFile> file_of(const std::string& what, const std::string& bytes) { return std::make_shared<FakeFile>(what, bytes); }
+// The snapshot's extent of a hash: where the hooks and blob_read find its bytes.
+Extent extent_of(const HashK& h) {
+    ReadGuard g;
+    const ContentSnap* cs = g_content.load();
+    const auto at = cs->entries.find(h);
+    if (at != cs->entries.end())
+        for (const Extent& e : cs->extents)
+            if (e.offset == at->second) return e;
+    return Extent{0, 0, nullptr};
+}
+
+// Blobs a mod's cooked files hold: no copy in memory, read on demand, never other bytes.
+void file_blob_cases(KilnOwner o) {
+    std::puts("-- blobs in a mod's files: no copy, read on demand");
+    const std::string A = "FILE-" + std::string(211, 'a'), B = "FILE-" + std::string(212, 'b'), C = "FILE-" + std::string(213, 'c');
+    const auto read_back = [](const KilnContentHash& c) {
+        std::vector<uint8_t> v(512);
+        size_t n = 0;
+        const KilnResult r = op_blob_read(&c, v.data(), v.size(), &n);
+        return r == KILN_OK ? std::string(v.begin(), v.begin() + n) : "<result " + std::to_string(r) + ">";
+    };
+    KilnContentHash a{}, b{}, c{};
+    auto fa = file_of("mod: assets/cooked/a", A);
+    const auto counted = [] { return nlohmann::json::parse(store_memory_json()).at("cooked").get<uint64_t>(); };
+    const uint64_t counted_before = counted();
+    check(op_blob_add(o, A.data(), A.size(), &a, fa) == KILN_OK && !extent_of(hk(a)).data && extent_of(hk(a)).file == fa,
+          "file.kept: a blob a file holds keeps no copy in memory");
+    check(counted() == counted_before, "file.counted: a blob only its file holds counts nothing in the memory line");
+    check(read_back(a) == A, "file.read: blob_read reads it from the file");
+    fa->bytes[0] = 'x';
+    check(read_back(a) == "x" + A.substr(1), "file.read-now: every read is the file's (no copy kept beside it)");
+    fa->bytes[0] = 'F';
+    {
+        const size_t mark = g_log.size();
+        fa->fails = true;
+        const std::string first = read_back(a), second = read_back(a);
+        fa->fails = false;
+        check(first == "<result " + std::to_string(KILN_ERR_INTERNAL) + ">" && second == first && read_back(a) == A,
+              "file.fails: a read the drive refuses is an error to the caller, and only that read");
+        check(lines_with(mark, "mod: assets/cooked/a cannot be read", "error 23") == 1, "file.fails-said: one line, naming the file");
+        fa->bytes.resize(100);
+        check(read_back(a) == first && lines_with(mark, "mod: assets/cooked/a cannot be read", "shorter") == 1,
+              "file.short: a file cut short is an error, never a part of the blob");
+        fa->bytes = A;
+    }
+    {
+        const size_t mark = g_log.size();
+        const uint64_t before = counted();
+        check(op_blob_add(o, B.data(), B.size(), &b, file_of("mod: assets/cooked/b", C)) == KILN_OK && extent_of(hk(b)).data &&
+                  !extent_of(hk(b)).file && read_back(b) == B && FakeFile::open == 1 &&
+                  lines_with(mark, "mod: assets/cooked/b is kept in memory", "does not hold") == 1,
+              "file.other-bytes: a file that does not hold the loaded bytes is not used; the copy is kept");
+        check(counted() == before + B.size(), "file.counted-copy: a blob kept in memory counts its size in the memory line");
+    }
+    KilnContentHash again{};
+    check(op_blob_add(o, A.data(), A.size(), &again, file_of("mod: assets/cooked/a", A)) == KILN_OK && extent_of(hk(a)).file == fa &&
+              FakeFile::open == 1,
+          "file.twice: the same bytes named twice keep one file open");
+    // a game blob overridden by a file, then by another file (a hot reload): the first file is let go
+    KilnContentHash game{static_cast<uint32_t>(C.size()), 0xF11E, 0xF11E, 0xF11E};
+    const std::string C2 = "FILE-" + std::string(213, 'd');
+    check(op_blob_override(o, &game, C.data(), C.size(), file_of("mod: old/c", C)) == KILN_OK && read_back(game) == C &&
+              FakeFile::open == 2 && op_blob_override(o, &game, C2.data(), C2.size(), file_of("mod: new/c", C2)) == KILN_OK &&
+              read_back(game) == C2 && FakeFile::open == 2,
+          "file.reload: new bytes of a hash come from the new file and the old one is closed");
+    op_blob_remove(o, &game);
+    check(FakeFile::open == 1 && read_back(a) == A, "file.remove: a removed blob's file is closed");
+    op_revert_owner(o);
+    fa.reset();
+    check(FakeFile::open == 0, "file.unload: an unloaded mod's files are all closed");
+#ifndef KILN_ASSETS_VFX_BASELINE
+    {
+        bool ok;
+        const uint32_t sound_type = type_hash("keen::SoundResource", &ok);
+        const std::string take = take_bytes(70'021, 31);
+        KilnContentHash h{};
+        auto f = file_of("mod: assets/cooked/take", take);
+        const Key k = key("a0000000-0000-4000-8000-000000000021", sound_type);
+        check(op_blob_add(o, take.data(), take.size(), &h, f) == KILN_OK && put(o, k, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK &&
+                  served_hash(k) == game_hash(take) && extent_of(game_hash(take)).file == f && !extent_of(game_hash(take)).data &&
+                  FakeFile::open == 1,
+              "file.sound: the copy under the game's hash reads the blob's own file");
+        op_revert_owner(o);
+        f.reset();
+        const std::string lost = take_bytes(70'033, 32);
+        auto g = file_of("mod: assets/cooked/lost", lost);
+        const Key k2 = key("a0000000-0000-4000-8000-000000000022", sound_type);
+        const size_t mark = g_log.size();
+        check(op_blob_add(o, lost.data(), lost.size(), &h, g) == KILN_OK, "file.sound-lost: registered");
+        g->fails = true;
+        check(put(o, k2, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK && store_sound_take(k2.g) == KILN_ASSETS_SOUND_REFUSED &&
+                  lines_with(mark, "a0000000-0000-4000-8000-000000000022", "will not play") == 1,
+              "file.sound-lost: a sound whose file cannot be read is said and reads refused");
+        g->fails = false;
+        op_revert_owner(o);
+    }
+#endif
+    // the disk content file: written from the files, which are then closed; a file that cannot be read fails the admission
+    struct MemFile final : disk::File {
+        std::map<uint64_t, uint8_t> at;
+        bool write_at(uint64_t off, const uint8_t* p, size_t n, uint32_t* err) override {
+            for (size_t i = 0; i < n; ++i) at[off + i] = p[i];
+            return *err = 0, true;
+        }
+        bool read_at(uint64_t off, uint8_t* p, size_t n, uint32_t* err) override {
+            for (size_t i = 0; i < n; ++i) p[i] = at.count(off + i) ? at[off + i] : 0;
+            return *err = 0, true;
+        }
+    };
+    auto fb = file_of("mod: assets/cooked/b", B);
+    check(op_blob_add(o, A.data(), A.size(), &a, file_of("mod: assets/cooked/a", A)) == KILN_OK &&
+              op_blob_add(o, B.data(), B.size(), &b, fb) == KILN_OK && FakeFile::open == 2,
+          "file.admit: two blobs in files before the decision");
+    fb->fails = true;
+    std::string why;
+    auto* refused = new disk::Container(std::make_unique<MemFile>(), "files-refused.dat");
+    check(!store_disk_admit(refused, &why) && !disk::active().load() && why.find("error 23") != std::string::npos &&
+              read_back(a) == A && FakeFile::open == 2,
+          "file.admit-fails: a file that cannot be read refuses the content file; the start reads the files as before (" + why + ")");
+    fb->fails = false;
+    fb.reset();
+    auto* box = new disk::Container(std::make_unique<MemFile>(), "files.dat");
+    check(store_disk_admit(box, &why) && FakeFile::open == 0 && !extent_of(hk(a)).file && !extent_of(hk(a)).data &&
+              read_back(a) == A && read_back(b) == B,
+          "file.admit: the content file is written from the files, which are then closed (" + why + ")");
+    check(op_blob_add(o, C.data(), C.size(), &c, file_of("mod: assets/cooked/c", C)) == KILN_OK && FakeFile::open == 0 && read_back(c) == C,
+          "file.admitted: a later blob goes into the content file; its own file is not kept");
+    op_revert_owner(o);
+    disk::active().store(nullptr);
+}
+
+// Mods loaded and unloaded while other threads read their blobs from the files: every read is the blob or "not found".
+// Run under ThreadSanitizer too (--ebr-only).
+void run_file_reload_race_tests() {
+    const KilnOwner o = 9200;
+    const std::string bytes = "FILE-RACE-" + std::string(4111, 'r');
+    KilnContentHash h{};
+    check(op_blob_add(o, bytes.data(), bytes.size(), &h, file_of("mod: race", bytes)) == KILN_OK, "file.race: register");
+    std::atomic<bool> stop{false}, bad{false};
+    std::atomic<uint64_t> reads{0};
+    std::vector<std::thread> readers;
+    for (int t = 0; t < 4; ++t)
+        readers.emplace_back([&] {
+            std::vector<uint8_t> out(8000);
+            while (!stop.load(std::memory_order_relaxed)) {
+                size_t n = 0;
+                const KilnResult r = op_blob_read(&h, out.data(), out.size(), &n);
+                if (r == KILN_OK && (n != bytes.size() || std::memcmp(out.data(), bytes.data(), n) != 0)) bad.store(true);
+                if (r != KILN_OK && r != KILN_ERR_NOT_FOUND) bad.store(true);
+                reads.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    for (int i = 0; i < 200; ++i) {
+        op_blob_remove(o, &h);
+        KilnContentHash again{}; // the same bytes give the same hash: `h` itself stays still for the readers
+        (void)op_blob_add(o, bytes.data(), bytes.size(), &again, file_of("mod: race", bytes));
+    }
+    wait_for([&] { return reads.load() > 100; });
+    stop.store(true);
+    for (auto& t : readers) t.join();
+    op_revert_owner(o);
+    check(!bad.load() && FakeFile::open == 0, "file.race: reads during unload and reload saw whole blobs, and every file was closed");
+}
+
 int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
@@ -2035,6 +2214,7 @@ int main(int argc, char** argv) {
         run_fast_path_and_ebr_tests();
         replaced_from_threads();
         run_release_race_tests();
+        run_file_reload_race_tests();
         std::printf("%d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -2796,6 +2976,7 @@ int main(int argc, char** argv) {
         drop_every_blob();
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
+    file_blob_cases(192);
 
     // 17. A mod's sound over 1 s (2026-12-22): the game reads its blob and checks it against the resource's hash.
     std::puts("-- 17: long sounds: the blob passes the game's own check");

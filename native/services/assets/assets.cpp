@@ -414,6 +414,17 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             unproven_names += (unproven_names.empty() ? "" : ", ") + narrow(fp.lexically_normal().lexically_relative(base.lexically_normal()).generic_wstring());
         return true;
     };
+    // A package's files are never written while the game runs (its folder is named by their hash), so Kiln reads a cooked
+    // blob from its file instead of keeping the bytes in memory (blob_file.h). A folder mod's files may change under the
+    // game: its blobs stay in memory.
+    auto backing = [&](const fs::path& fp) -> std::shared_ptr<const BlobFile> {
+        if (follow_links) return nullptr;
+        const std::string what = manifest_mod + ": " + narrow(fp.lexically_normal().lexically_relative(mod_root.lexically_normal()).generic_wstring());
+        std::string why_not;
+        auto file = open_blob_file(fp.wstring(), what, &why_not);
+        if (!file) LOGW("assets: %s is kept in memory: %s", what.c_str(), why_not.c_str());
+        return file;
+    };
     auto fail = [&](const std::string& m) {
         ++errs;
         problems += (problems.empty() ? "" : "; ") + m;
@@ -525,9 +536,9 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             KilnResult r;
             if (has_hash) {
                 KilnContentHash ch{fixed.size, fixed.h0, fixed.h1, fixed.h2};
-                r = op_blob_override(owner, &ch, bytes.data(), bytes.size());
+                r = op_blob_override(owner, &ch, bytes.data(), bytes.size(), backing(fp));
             } else {
-                r = op_blob_add(owner, bytes.data(), bytes.size(), nullptr);
+                r = op_blob_add(owner, bytes.data(), bytes.size(), nullptr, backing(fp));
             }
             if (r == KILN_OK) ++blobs; else fail("blob " + file + ": failed");
         } else if (kind == "resource") {
@@ -543,7 +554,12 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             }
             // patch: write a referenced blob's ContentHash at the given offset. Every blob is read and judged before
             // anything is added: a resource whose blob this game's cook did not make is left out whole.
-            std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
+            struct Patch {
+                size_t off;
+                std::vector<uint8_t> bytes;
+                fs::path path;
+            };
+            std::vector<Patch> patches;
             bool blobs_here = true;
             for (const json& p : e.value("patch", json::array())) {
                 const size_t off = p.value("offset", 0);
@@ -553,15 +569,15 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 std::vector<uint8_t> bb;
                 if (!read(bp, &bb, &why)) { fail("patch blob " + bf + ": " + why); continue; }
                 if (!made_here(bp, bb)) { blobs_here = false; break; }
-                patches.emplace_back(off, std::move(bb));
+                patches.push_back({off, std::move(bb), std::move(bp)});
             }
             if (!blobs_here) continue;
             bool served = true;
-            for (auto& [off, bb] : patches) {
+            for (auto& [off, bb, bp] : patches) {
                 HashK h = content_hash_of(bb.data(), bb.size());
                 // refused (the disk container could not take it, kiln.log says why): the resource is not put either, so
                 // nothing names bytes Kiln does not serve
-                if (op_blob_add(owner, bb.data(), bb.size(), nullptr) != KILN_OK) {
+                if (op_blob_add(owner, bb.data(), bb.size(), nullptr, backing(bp)) != KILN_OK) {
                     fail("patch blob: Kiln could not serve it");
                     served = false;
                     break;

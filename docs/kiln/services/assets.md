@@ -500,7 +500,8 @@ never drawn from the model at run time. So a mod that changes a model ships the 
 ## How it runs
 - At boot (hooks on): kiln.assets hooks the resource service slots (`assets.resources`), the content reader and the
   async IO queue (`assets.content`), and on the client the UI texture cache's populate (`assets.ui_icons`). It adds one
-  empty container (`kiln/data/assets/kiln-content.dat`) to the IO queue and answers reads of it from memory.
+  empty container (`kiln/data/assets/kiln-content.dat`) to the IO queue and answers reads of it (see
+  [where a mod's blobs are](#where-a-mods-blobs-are-10)).
 - `assets/assets.json` for every mod in the load order is applied before the game's UI builds, so boot-time icons and
   overrides are in place from the first frame. Mods come from the active profile (`kiln.profile`); `kiln/mods/*` is
   also scanned when there is no profile, or when the profile opts its drop-ins in (`dropins() & (1<<KIND_KILN)`), like
@@ -522,6 +523,26 @@ never drawn from the model at run time. So a mod that changes a model ships the 
   room). Overrides of a resource the game already uploaded (a UI texture, a streamed mesh) apply at the next load/
   eviction — so put visual overrides in assets.json.
 
+### Where a mod's blobs are (1.0)
+
+Kiln keeps a copy of a blob in memory only where nothing on disk holds its bytes.
+
+| The blob | Kiln's content file in use (Windows 11) | Otherwise (Windows 10, Wine/Proton, servers, `"ioRing": "off"`) |
+|---|---|---|
+| a file of a package mod (`.kiln`) named in assets.json | in Kiln's content file | read from the mod's file each time |
+| a folder mod's file | in Kiln's content file | in memory: the file may change while the game runs |
+| `blob_add`, `Assets.AddBlob`, icons, textures, effect pictures | in Kiln's content file | in memory |
+
+- **The game's read of a blob in a mod's file** pends, as a read from a drive does, and one of four worker threads fills
+  the game's buffer and queues the completion. A slow drive holds up no thread of the game's.
+- **Kiln holds each such file open** while the blob is registered. The file can be renamed or deleted meanwhile (a mod
+  removed or updated during a game keeps working until it is unloaded). Windows refuses to write it, and to rename a
+  folder that holds it.
+- **A file that cannot be read** (a drive error, a file cut short or written again while the game runs): the game gets
+  zeros for those bytes, never other bytes, and kiln.log names the file once. `blob_read` returns `KILN_ERR_INTERNAL`.
+- **The same bytes named twice** by one mod (a cook names a model as a blob and as its resource's patch) are kept once.
+- **Resources stay in memory**, and a block Kiln has served is never freed: the game holds pointers into it.
+
 ### Sound blobs (0.2.0-dev.33.27)
 The game's sound loader checks a streamed take's bytes against the `ContentHash` its SoundResource names, and drops the
 sound without a line when they differ ([docs/re/audio.md](../../re/audio.md) 3.4). When a SoundResource that names a
@@ -542,10 +563,10 @@ answered N of M bytes`, or a warning with the reason it will not play. Where the
 
 Since 0.2.0-dev.33.20 the Windows 11 client uses the [disk container](windows-content-and-controller.md#the-disk-container-assetsdisk_container)
 by default. Kiln writes mod files into one file the game's I/O ring reads directly. Mods can add files after the
-game opens it. The game can also load mod files from Kiln's memory through its `ReadFile` and completion-port queue.
+game opens it. The game can also load mod files through its `ReadFile` and completion-port queue, which Kiln answers.
 
 - **Settings.** In kiln.json, `"assets": {"ioRing": "auto"}` and `"disk"` both request the disk container.
-  To load from memory, set `"ioRing": "off"` and restart. Kiln then hides the ring from the game. With `"on"` the game
+  To have Kiln answer the reads itself, set `"ioRing": "off"` and restart. Kiln then hides the ring from the game. With `"on"` the game
   keeps its ring without Kiln's container, so mod files can be missing. A valid `KILN_IORING` setting takes
   precedence ([client.md](../client.md#kilnjson-per-side)). Dedicated servers, Windows 10, Wine/Proton and
   `--disable-ioring` use the memory queue even with `"on"`.

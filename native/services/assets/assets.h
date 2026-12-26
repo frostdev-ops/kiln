@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "blob_file.h"
 #include "kiln_api.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
@@ -362,8 +363,9 @@ uint32_t store_sound_take(const uint8_t guid[16]);      // KILN_ASSETS_SOUND_* (
 struct Extent {
     uint64_t offset;
     uint64_t size;
-    const uint8_t* data;
+    const uint8_t* data;  // the copy in memory; null: read from `file`, or the game reads Kiln's content file itself
     SoundNote* note = nullptr;
+    std::shared_ptr<const BlobFile> file{};
 };
 struct ContentSnap {
     uint64_t gen = 0;
@@ -573,8 +575,12 @@ std::string loaded_writes_json();  // the committed loaded-resource writes, for 
 void loaded_report_capability();
 int32_t op_resource_is_new(const KilnAssetKey* key);
 size_t op_resource_new_count(uint32_t type);
-KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out);
-KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len);
+// `file`: the mod's cooked file that holds `data` and is not written while the game runs. Kiln then keeps no copy of the
+// bytes and reads them from it (blob_file.h).
+KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out,
+                       std::shared_ptr<const BlobFile> file = nullptr);
+KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len,
+                            std::shared_ptr<const BlobFile> file = nullptr);
 KilnResult op_blob_add_ex(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, uint32_t origin);
 KilnResult op_blob_override_ex(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len, uint32_t origin);
 KilnResult op_blob_remove(KilnOwner owner, const KilnContentHash* hash);
