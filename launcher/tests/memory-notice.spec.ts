@@ -205,9 +205,19 @@ test("open list signals more rows until the last row is in view", async ({ page 
   const more = note.getByTestId("memory-scroll-more");
   await expect(more).toBeVisible();
   await expect(note.getByTestId("memory-page-link")).toHaveCount(0);
-  await more.click();
+  // The command card can fit fewer rows while the other Play controls are visible.
+  const body = note.locator(".k-mem-note-body");
+  for (let pageIndex = 0; pageIndex < 8; pageIndex++) {
+    const before = await body.evaluate(el => el.scrollTop);
+    await more.click();
+    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
+    if (await body.evaluate(el => el.scrollHeight <= el.scrollTop + el.clientHeight + 1)) break;
+    await expect(more).toBeVisible();
+  }
   await expect(more).toBeHidden();
   await expect(note.getByTestId("memory-row-mod").last()).toBeInViewport({ ratio: 0.95 });
+  await body.evaluate(el => el.scrollTo(0, 0));
+  await expect(more).toBeVisible();
 });
 
 // ---------------------------------------------------------------- visual review captures
