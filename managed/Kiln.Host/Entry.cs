@@ -662,6 +662,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             var tick = HostAccess.Tick(t->Step, t->Clock, t->ClockDelta, t->ClockPeriod, t->WallDeltaMs);
             PostMods(in tick);
             PaceGc();
+            NoteStepTop();
         }
         NoteGcPause();
     }
@@ -681,6 +682,8 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 Volatile.Write(ref _driver, Environment.CurrentManagedThreadId);
                 try
                 {
+                    if (_prediction.FlushCorrections(Environment.TickCount64) is { } corrLine)
+                        Log(corrLine.Warning ? LogLevel.Warn : LogLevel.Info, corrLine.Text);
                     _libraryWorld?.Retire();
                     _mods.StopHosting("the server world stopped stepping");
                     Lifecycle.Phase = ServerPhase.Idle;
@@ -721,6 +724,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         {
             var tick = HostAccess.Tick(t->Step, t->Clock, t->ClockDelta, t->ClockPeriod, t->WallDeltaMs);
             PostMods(in tick);
+            NoteStepTop();
         }
         finally
         {
@@ -862,12 +866,17 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         public delegate* unmanaged[Cdecl]<ulong, void> LeaveHold;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint> CurrentHold;
         public delegate* unmanaged[Cdecl]<byte*, nuint, float*, nuint> LastSlow;
-        public delegate* unmanaged[Cdecl]<PredictionStateNative*, int> PredictionState;  // v3
-        public delegate* unmanaged[Cdecl]<float, void> NoteGc;                           // v3
+        public delegate* unmanaged[Cdecl]<PredictionStateNative*, int> PredictionState;             // v3
+        public delegate* unmanaged[Cdecl]<float, void> NoteGc;                                      // v3
+        public delegate* unmanaged[Cdecl]<float, byte*, nuint, float*, nuint> SlowWithin;           // v4
+        public delegate* unmanaged[Cdecl]<byte*, nuint, float, void> NoteStepTop;                   // v5
+        public delegate* unmanaged[Cdecl]<PredictionCorrectionsNative*, int> PredictionCorrections; // v5
     }
 
     private static uint TickStatsHostV1Size => (uint)(sizeof(uint) * 2 + IntPtr.Size);
     private static uint TickStatsHostV2Size => (uint)(sizeof(uint) * 2 + 5 * IntPtr.Size);
+    private static uint TickStatsHostV3Size => (uint)(sizeof(uint) * 2 + 7 * IntPtr.Size);
+    private static uint TickStatsHostV5Size => (uint)sizeof(TickStatsHostApi);
     private nint _tickStatsHost;  // 0: not looked up yet; -1: unavailable; else TickStatsHostApi* (process lifetime)
 
     private TickStatsHostApi* ResolveTickStatsHost()
@@ -888,16 +897,30 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     }
 
     /// <summary>The step's slowest handler of at least 50 ms (PreTiming.Worst), handed to the core for this world's
-    /// tick-stats.jsonl worst step (worst.hostSlow). Nothing on a normal step; the table is looked up at the first slow one.</summary>
+    /// tick-stats.jsonl worst step (worst.hostSlow), plus the step's top managed handler (>= 2 ms) for hosted rollback
+    /// attribution. Nothing on a normal fast step; the table is looked up once without allocating.</summary>
     internal void NoteSlowest()
     {
         NoteGcPause();
+        NoteStepTop();
         var label = PreTiming.Worst(out var ms);
         if (label is null) return;
         var table = ResolveTickStatsHost();
         if (table == null || table->NoteSlow == null) return;
         var name = label.Utf8;
         fixed (byte* p = name) table->NoteSlow(p, (nuint)name.Length, (float)ms);
+    }
+
+    /// <summary>Hands this step's longest managed handler (at least <see cref="PreTiming.StepTopMinMs"/>) to the core's
+    /// server-step ring for rollback correction attribution. Allocates nothing; no-op on fast steps or older cores.</summary>
+    internal void NoteStepTop()
+    {
+        var label = PreTiming.StepTop(out var ms);
+        if (label is null || ms < PreTiming.StepTopMinMs) return;
+        var table = ResolveTickStatsHost();
+        if (table == null || table->Version < 5 || table->Size < TickStatsHostV5Size || table->NoteStepTop == null) return;
+        var name = label.Utf8;
+        fixed (byte* p = name) table->NoteStepTop(p, (nuint)name.Length, (float)ms);
     }
 
     /// <summary>The process's garbage collection pauses since this step's Pre began, for this world's worst step in
@@ -907,7 +930,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         var ms = PreTiming.StepPauseMs();
         if (!(ms > 0)) return;
         var table = ResolveTickStatsHost();
-        if (table == null || table->Version < 3 || table->Size < (uint)sizeof(TickStatsHostApi) || table->NoteGc == null) return;
+        if (table == null || table->Version < 3 || table->Size < TickStatsHostV3Size || table->NoteGc == null) return;
         table->NoteGc((float)ms);
     }
 
@@ -918,18 +941,32 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         try
         {
             var table = ResolveTickStatsHost();
-            if (table == null || table->Version < 3 || table->Size < (uint)sizeof(TickStatsHostApi) || table->PredictionState == null) return;
+            if (table == null || table->Version < 3 || table->Size < TickStatsHostV3Size || table->PredictionState == null) return;
             var s = new PredictionStateNative { Size = (uint)sizeof(PredictionStateNative) };
             if (table->PredictionState(&s) != KilnAbi.Ok) return;
             var counters = new PredictionWatch.Counters(s.ServerSteps, s.ClientSteps, s.PredictionSteps, s.Rollbacks, s.PredictionNs, s.GapMaxMs, s.GapAgeMs);
-            if (_prediction.Sample(Environment.TickCount64, DateTime.Now, in counters, ReadLocalPlayer()) is { } line)
+            var corrections = ReadPredictionCorrections(table);
+            if (_prediction.Sample(Environment.TickCount64, DateTime.Now, in counters, ReadLocalPlayer(), in corrections, out var corrLine) is { } line)
                 Log(line.Warning ? LogLevel.Warn : LogLevel.Info, line.Text);
+            if (corrLine is { } cl)
+                Log(cl.Warning ? LogLevel.Warn : LogLevel.Info, cl.Text);
         }
         catch (Exception e)
         {
             _predictionFailed = true;
             HostFault("prediction watch", e);
         }
+    }
+
+    internal static PredictionWatch.Corrections ReadPredictionCorrections(TickStatsHostApi* table)
+    {
+        if (table == null || table->Version < 5 || table->Size < TickStatsHostV5Size || table->PredictionCorrections == null)
+            return default;
+        var c = new PredictionCorrectionsNative { Size = (uint)sizeof(PredictionCorrectionsNative) };
+        if (table->PredictionCorrections(&c) != KilnAbi.Ok || c.Count == 0) return default;
+        var len = (int)Math.Min(c.HandlerLen, 63u);
+        var handler = len > 0 ? System.Text.Encoding.UTF8.GetString(c.Handler, len) : "";
+        return new PredictionWatch.Corrections(c.Count, c.MaxM, c.ServerStepMs, c.ServerGapMs, c.HandlerMs, handler);
     }
 
     private const uint TeleportCountComponent = 0xbffe34ef;  // keen::ecs::TeleportCount: the counter is its first byte
@@ -1048,6 +1085,9 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             Volatile.Write(ref _driver, Environment.CurrentManagedThreadId);
             try
             {
+                var finalCorr = _predictionFailed ? default : ReadPredictionCorrections(ResolveTickStatsHost());
+                if (_prediction.FlushCorrections(Environment.TickCount64, in finalCorr) is { } corrLine)
+                    Log(corrLine.Warning ? LogLevel.Warn : LogLevel.Info, corrLine.Text);
                 _libraryWorld?.Retire();
                 Lifecycle.Phase = ServerPhase.Stopping;
                 _mods.PostEvent(new ServerStoppingEvent(_step, "world-stopping"));
