@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Kiln.Host;
 using Xunit;
@@ -132,6 +134,120 @@ public sealed class PackageStartReadsTests : ModsFixture
         Assert.NotSame(first, second);
         Assert.NotEqual(first.Hash, second.Hash);
         Assert.Equal(2, second.ReadBytes("big.bin")[^1]);
+
+        // one byte in each block, the end cut off, and more behind it: none of them passes for the snapshot
+        var good = File.ReadAllBytes(path);
+        void Differs(byte[] now)
+        {
+            File.WriteAllBytes(path, now);
+            Assert.Throws<InvalidDataException>(() => ModPackage.Read(path, second));
+            using var copy = new MemoryStream(now);
+            Assert.Throws<InvalidDataException>(() => ModPackage.Read(copy, second));
+        }
+        for (var block = 0; block < 3; block++)
+        {
+            var now = good.ToArray();
+            now[block * ModPackage.Block + 2000] ^= 1;
+            Differs(now);
+        }
+        Differs(good[..^1]);
+        Differs(good[..(ModPackage.Block + 7)]);
+        Differs([.. good, 0]);
+        File.WriteAllBytes(path, good);
+        Assert.Same(second, ModPackage.Read(path, second));
+
+        // and an unpacked file of several pieces, changed in the middle, is unpacked again
+        var root = Path.Combine(DataDir, ModPackageCache.Folder, second.Hash);
+        using (ModPackageCache.Materialize(second, root)) { }
+        var file = Path.Combine(root, "big.bin");
+        File.SetAttributes(file, FileAttributes.Normal);
+        using (var stream = File.OpenWrite(file)) { stream.Position = ModPackage.Block + 5; stream.WriteByte(9); }
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+        using (ModPackageCache.Materialize(second, root)) { }
+        Assert.Equal(second.ReadBytes("big.bin"), File.ReadAllBytes(file));
+    }
+
+    // Each look still opens the file (a mod's code runs in between); reading it whole and checking it is the slow part, and
+    // it happens on the game's thread.
+    [Theory]
+    [InlineData(true)]   // the file watcher saw the new package
+    [InlineData(false)]  // the reload was asked for
+    public void A_reload_reads_the_new_package_whole_only_once(bool watched)
+    {
+        Pack("one");
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        Assert.Equal("one", Loaded(mods));
+        var whole = 0;
+        var path = Path_;
+        ModPackage.Taken = p => { if (p == path) whole++; };
+        try
+        {
+            Pack("two", "1.0.1");
+            if (watched) Run(mods, () => mods.Find("hello")?.Manifest.Version == "1.0.1", max: 1000, sleepMs: 5);
+            else Assert.True(mods.Reload("hello", out var error), error);
+            Assert.Equal("two", Loaded(mods));
+            Assert.Equal(1, whole);
+        }
+        finally { ModPackage.Taken = null; }
+    }
+
+    [Fact]
+    public void Jobs_run_once_each_a_loop_in_a_loop_too_and_the_lowest_error_comes_out()
+    {
+        var ran = new int[20 * 50];
+        OnCores.For(20, _ => 1, i => OnCores.For(50, _ => 1, j => Interlocked.Increment(ref ran[i * 50 + j])));
+        Assert.All(ran, n => Assert.Equal(1, n));
+        for (var run = 0; run < 20; run++)
+        {
+            var seen = new int[200];
+            // the biggest first: 150 fails before 41, and that before 40
+            var error = Assert.Throws<InvalidDataException>(() => OnCores.For(200, i => (i + 1L) * 2 * OnCores.Piece, i =>
+            {
+                Interlocked.Increment(ref seen[i]);
+                if (i is 40 or 41 or 150) throw new InvalidDataException($"{i}");
+            }));
+            Assert.Equal("40", error.Message);
+            Assert.All(seen[..41], n => Assert.Equal(1, n));
+        }
+    }
+
+    private sealed class WatchedFile(byte[] content, Action<int> reading) : MemoryStream(content)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            reading(1);
+            Thread.Sleep(2);
+            try { return base.Read(buffer, offset, count); }
+            finally { reading(-1); }
+        }
+    }
+
+    [Fact]
+    public void Large_files_are_read_one_after_another_while_others_are_hashed()
+    {
+        var content = new byte[2 * OnCores.Piece + 1000];
+        new Random(5).NextBytes(content);
+        int now = 0, most = 0;
+        void Reading(int n)
+        {
+            var at = Interlocked.Add(ref now, n);
+            for (int seen; at > (seen = Volatile.Read(ref most)) && Interlocked.CompareExchange(ref most, at, seen) != seen;) { }
+        }
+        OnCores.For(24, _ => content.Length, (_, buffer) =>
+        {
+            var (sha, length) = OnCores.Hash(new WatchedFile(content, Reading), buffer);
+            Assert.Equal(content.Length, length);
+            Assert.Equal(SHA256.HashData(content), sha);
+        });
+        Assert.Equal(1, most);
+        using var own = new OnCores.Buffer();
+        foreach (var length in new[] { 0, 1, 5000, OnCores.Piece - 1, OnCores.Piece, OnCores.Piece + 1 })
+        {
+            var (sha, read) = OnCores.Hash(new MemoryStream(content, 0, length), own);
+            Assert.Equal(length, read);
+            Assert.Equal(SHA256.HashData(content.AsSpan(0, length)), sha);
+        }
     }
 
     [Fact]
@@ -222,12 +338,22 @@ public sealed class PackageStartReadsTests : ModsFixture
             new Random(i).NextBytes(content);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, name))!);
             File.WriteAllBytes(Path.Combine(folder, name), content);
-            expected[name] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content));
+            expected[name] = Convert.ToHexStringLower(SHA256.HashData(content));
+        }
+        var model = new byte[OnCores.Piece + 77];  // more than one piece
+        new Random(9).NextBytes(model);
+        File.WriteAllBytes(Path.Combine(folder, "model.bin"), model);
+        expected["model.bin"] = Convert.ToHexStringLower(SHA256.HashData(model));
+        for (var i = 0; i < 3; i++)  // large ones are parsed one at a time
+        {
+            var list = "[" + string.Join(",", Enumerable.Range(i, 60_000)) + "]";
+            File.WriteAllText(Path.Combine(folder, $"list-{i}.json"), list.Replace(",", ", "));
+            expected[$"list-{i}.json"] = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("json:" + list)));
         }
         BootInputs.ForgetDigests();
         var read = BootInputs.Read(folder);
         Assert.Null(read.Error);
-        Assert.Equal(301, read.Cost.Hashed);  // and the manifest
+        Assert.Equal(305, read.Cost.Hashed);  // and the manifest
         foreach (var (name, digest) in expected) Assert.Equal(digest, read.Files[name]);
         Assert.Equal(read.Hash, BootInputs.Read(folder).Hash);
     }
@@ -249,5 +375,78 @@ public sealed class PackageStartReadsTests : ModsFixture
         }
         finally { StartTimes.Slow = slow; }
         Assert.StartsWith("start: a slow part took 0.", Assert.Single(lines));
+    }
+}
+
+/// <summary>A mod whose code puts another file in a package's place.</summary>
+public sealed class ReplacingBootMod : Kiln.Mod
+{
+    public const string From = "kiln.tests.start-reads.from", To = "kiln.tests.start-reads.to";
+    public static void Replace() =>
+        File.Move((string)AppDomain.CurrentDomain.GetData(From)!, (string)AppDomain.CurrentDomain.GetData(To)!, true);
+    public override void OnBoot(BootContext boot) => Replace();
+}
+
+/// <summary>The same, as soon as the registry's author is made.</summary>
+public sealed class ReplacingRegistryMod : Kiln.Mod
+{
+    public ReplacingRegistryMod() => ReplacingBootMod.Replace();
+#pragma warning disable KILNX031  // the registry API is marked as experimental
+    public override void OnRegistry(RegistryContext context) { }
+#pragma warning restore KILNX031
+}
+
+[Collection("boot generation")]
+public sealed class PackageStartModCodeTests : ModsFixture
+{
+    private static void Pack(string version, string path)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        using var entry = new StreamWriter(zip.CreateEntry(Manifest.FileName, CompressionLevel.NoCompression).Open());
+        entry.Write($$"""{ "id": "other", "version": "{{version}}", "apiVersion": "0.2", "side": "server" }""");
+    }
+
+    [Theory]
+    [InlineData(typeof(ReplacingBootMod))]
+    [InlineData(typeof(ReplacingRegistryMod))]
+    public void A_package_a_mods_own_code_replaced_is_the_one_the_steps_next_list_has(Type mod)
+    {
+        var path = Path.Combine(ModsDir, "other.kiln");
+        var next = Path.Combine(Root, "next.kiln");
+        Pack("1.0.0", path);
+        Pack("1.0.1", next);
+        var folder = WriteManifest("replacing", $$"""
+            { "id": "replacing", "version": "1.0.0", "apiVersion": "0.2", "side": "server", "boot": true,
+              "entryAssembly": "Kiln.Host.Tests.dll", "entryType": "{{mod.FullName}}" }
+            """);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Kiln.Host.Tests.dll"), Path.Combine(folder, "Kiln.Host.Tests.dll"));
+        AppDomain.CurrentDomain.SetData(ReplacingBootMod.From, next);
+        AppDomain.CurrentDomain.SetData(ReplacingBootMod.To, path);
+        try
+        {
+            using var mods = NewManager(new FakeHost());
+            using var step = mods.ReadPackagesOnce();
+            string Other() => mods.RegistryOrder().Single(m => m.Id == "other").Version;
+            Assert.Equal("1.0.0", Other());
+            var manifest = Manifest.Read(folder);
+            if (mod == typeof(ReplacingBootMod))
+            {
+                var boot = new BootContext("replacing", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+                Assert.True(mods.RunBootAuthor(manifest, folder, 77, boot, out var why), why);
+            }
+            else
+            {
+                var author = mods.CreateRegistryAuthor(manifest, folder, mods.RegistryCandidates())!.Value;
+                author.Context.Retire();
+                author.Assembly.Unload();
+            }
+            Assert.False(File.Exists(next));  // its code ran
+            Assert.Equal("1.0.1", Other());
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.SetData(ReplacingBootMod.From, null);
+            AppDomain.CurrentDomain.SetData(ReplacingBootMod.To, null);
+        }
     }
 }
