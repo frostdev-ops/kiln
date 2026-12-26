@@ -9697,6 +9697,12 @@
           "kind": "fix"
         },
         {
+          "title": "Creatures that a mod takes over can turn again",
+          "text": "A creature that a mod takes over in the middle of a fight should be able to turn again.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
           "title": "Glider steering on a server you joined",
           "text": "Where a mod turns on steering with the movement keys, your own game should no longer pull the glider's nose back.",
           "area": "core",
