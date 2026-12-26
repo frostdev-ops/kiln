@@ -288,15 +288,25 @@ struct Character {
 static std::map<uint32_t, Character> g_characters;
 static uint64_t g_session = 5, g_step = 100;
 static size_t g_slice = 16;  // characters in a slice
+static std::function<void()> g_before_stage;  // runs between the game's worker and Kiln's stage
 
-// The game's equipment worker for one row, with Kiln's equipment hook in its resolve (visuals_core.cpp's two halves).
+// ResolveEquipmentVisuals with Kiln's hook on it (visuals.cpp, visuals_core.cpp's two halves), called from kWorker or kDoll.
+constexpr uintptr_t kWorker = 0x38e61e, kDoll = 0x38db9e;
+static void resolve(const Character& c, uintptr_t return_address, uint32_t& hide, uint32_t& fits) {
+    uint32_t h = 0, f = 0;
+    hide = c.hides;
+    fits = c.fits;
+    kpl::places_caller(return_address);
+    if (!kpl::places_masks_wanted() || !kpl::places_masks(c.entity, &h, &f, nullptr)) return;
+    if (h) kpl::places_added(c.entity, h & ~hide, nullptr);
+    hide |= h;
+    fits |= f;
+}
+
+// The game's equipment worker for one row.
 static void worker(Character& c) {
-    uint32_t hide = c.hides, fits = c.fits, h = 0, f = 0;
-    if (kpl::places_masks_wanted() && kpl::places_masks(c.entity, &h, &f, nullptr)) {
-        if (h) kpl::places_added(c.entity, h & ~hide, nullptr);
-        hide |= h;
-        fits |= f;
-    }
+    uint32_t hide = 0, fits = 0;
+    resolve(c, kWorker, hide, fits);
     Equipment& e = c.equipment;
     Renderer& r = *g_renderer;
     for (uint32_t s = 0; s < kSlotsUsed; ++s) {
@@ -365,6 +375,7 @@ static void step() {
     for (size_t at = 0; at < ids.size(); at += g_slice) {
         const size_t n = std::min(g_slice, ids.size() - at);
         for (size_t i = 0; i < n; ++i) worker(g_characters.at(ids[at + i]));
+        if (g_before_stage) g_before_stage();
         std::vector<std::array<uint32_t, 4>> rows(n);
         for (size_t i = 0; i < n; ++i) rows[i] = {ids[at + i], 1, 2, 3};
         for (const auto& [handle, w] : std::map(g_wraps)) {
@@ -612,6 +623,7 @@ static void api_setup() {
             {"body/InstanceSetGradient", reinterpret_cast<uintptr_t>(&game_gradient)},
             {"body/InstanceSetVisibility", reinterpret_cast<uintptr_t>(&game_visible)},
             {"body/InstanceLookup", reinterpret_cast<uintptr_t>(&game_lookup)},
+            {"preview/SubjectResolveReturn", kWorker},
             {"body/InstanceSetBlendShapes", reinterpret_cast<uintptr_t>(&game_blend)}};
         const auto i = all.find(sv(name));
         if (i == all.end()) return KILN_ERR_NOT_FOUND;
@@ -914,6 +926,16 @@ static void hides_the_head() {
     // it stays, though it is hidden with the slot it hides itself
     for (int i = 0; i < 4; ++i) {
         step();
+        CHECK(!head_shown(1) && part_of(kPartA)->visible && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
+    }
+    // The inventory's doll draws no part, so it keeps the head and the fits the game gave it. It is resolved between the
+    // worker and Kiln's stage, or at any other time, and what the worker was told stands: the part is not hidden with the head.
+    for (int i = 0; i < 4; ++i) {
+        uint32_t hide = 0, fits = 0;
+        g_before_stage = [&] { resolve(c, kDoll, hide, fits); };
+        step();
+        g_before_stage = nullptr;
+        CHECK(hide == c.hides && fits == c.fits);
         CHECK(!head_shown(1) && part_of(kPartA)->visible && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
     }
     // a hood that hides the head hides both, for as long as it is worn

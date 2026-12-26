@@ -80,6 +80,10 @@ struct Calls {
     void* (*select)(void* result, const void* item, uint32_t blend, uint8_t slot) = nullptr;
 } g_calls;
 
+// Where render_equipment_models_ag2's resolve returns to (preview/SubjectResolveReturn); 0: not known, any resolve counts.
+uintptr_t g_program_resolve = 0;
+thread_local uintptr_t t_resolve = 0;  // the resolve this thread is in (places_caller)
+
 // sigdb constants (features visuals.body_places, visuals.creature_model_loading).
 struct Constants {
     uint32_t renderer, models, model_ready, model_mesh, meshes, stride, entries, generation, loads, waiting, error;
@@ -765,6 +769,7 @@ bool resolve() {
                  cst("visuals/meshes.entries", &g_cst.entries) && cst("visuals/meshes.generation", &g_cst.generation) &&
                  cst("visuals/meshes.loads", &g_cst.loads) && cst("visuals/meshes.waiting", &g_cst.waiting) &&
                  cst("visuals/meshes.error", &g_cst.error);
+    (void)sym("preview/SubjectResolveReturn", &g_program_resolve);
     g_can_select = sym("visuals/SelectEquipmentModel", &g_calls.select) && cst("body_masks/result.ok_off", &g_cst.select_ok) &&
                    g_cst.select_ok >= 16 && g_cst.select_ok < kSelectResult && gf::content::itemRegistryFind::is_resolved();
     return true;
@@ -833,7 +838,10 @@ void places_unload() {
 
 bool places_masks_wanted() { return g_ready.load(std::memory_order_acquire) && g_table.masks_wanted(); }
 
+void places_caller(uintptr_t return_address) { t_resolve = return_address; }
+
 bool places_masks(uint32_t entity, uint32_t* hides, uint32_t* fits, void*) {
+    if (g_program_resolve && t_resolve != g_program_resolve) return false;
     if (!g_ready.load(std::memory_order_acquire) || !g_table.masks(entity, hides, fits)) return false;
     if (*hides) {
         *hides &= g_runner.hides(entity);  // of the parts that are there; the fits always, a part's own variant can need them
