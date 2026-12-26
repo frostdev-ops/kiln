@@ -1381,6 +1381,86 @@ void test_compat_overlaps_game_function() {
 }
 
 // ---- Test 9: Generated game_functions.g.h typed bindings end-to-end -------------------------------------------------
+
+// The same before callback and named entries a native mod uses. No game or controller thread.
+// The address-only create and the move at the render sync point call these host stand-ins.
+struct StageScene {
+    uint32_t live = 0;
+    int made = 0, moved = 0, styled = 0, removed = 0;
+};
+uint32_t* stage_create(uint32_t* out, void* scene, const void* id, const void* transform, const void* settings) {
+    auto& s = *static_cast<StageScene*>(scene);
+    if (id && transform && settings && !s.live) ++s.made, s.live = *out = 71;
+    return out;
+}
+void stage_move(void* scene, uint32_t handle, const void* transform) {
+    auto& s = *static_cast<StageScene*>(scene);
+    if (handle && s.live == handle && transform) ++s.moved;
+}
+
+void test_render_stage_effects() {
+    namespace gf = kiln::gate::functions;
+    MockHost host;
+    host.side = KILN_SIDE_CLIENT;
+    host.threads[KILN_GF_THREAD_RENDER] = true;
+    host.threads[KILN_GF_THREAD_CLIENT_MAIN] = false;
+    const auto make = reinterpret_cast<uintptr_t>(&stage_create);
+    const auto move = reinterpret_cast<uintptr_t>(&stage_move);
+    host.image_base = std::min(make, move) - 0x10000;
+    host.symbols[gf::render::instanceStage::kSymbol] = host.image_base + 0x1000;
+    host.symbols[gf::vfx::createInstance::kSymbol] = make;
+    host.symbols[gf::vfx::setTransform::kSymbol] = move;
+    host.symbols[gf::vfx::setSettings::kSymbol] = host.image_base + 0x2000;
+    host.symbols[gf::vfx::destroyInstance::kSymbol] = host.image_base + 0x3000;
+    GameFunctionsCore core(host.make_env(true));
+    gf::bind(core.table());
+    StageScene scene;
+    struct Renderer { StageScene* manager; } renderer{&scene};
+    int frames = 0, visits = 0;
+    std::string order;
+    {
+        auto stage = gf::render::instanceStage::set_fake([&](void* view) {
+            check(view == &renderer, "stage: original gets the renderer");
+            ++frames;
+            order += 'G';
+        });
+        auto style = gf::vfx::setSettings::set_fake([&](void* p, uint32_t id, const void* settings) {
+            if (p == &scene && scene.live == id && settings) ++scene.styled;
+        });
+        auto destroy = gf::vfx::destroyInstance::set_fake([&](void* p, uint32_t id) {
+            if (p == &scene && id && scene.live == id) ++scene.removed, scene.live = 0;
+        });
+        uint8_t guid[16]{1}, transform[56]{}, settings[72]{};
+        uint32_t handle = 0;
+        auto create = reinterpret_cast<decltype(&stage_create)>(gf::vfx::createInstance::address());
+        auto reposition = reinterpret_cast<decltype(&stage_move)>(gf::vfx::setTransform::address());
+        check(create == &stage_create && reposition == &stage_move, "stage: named native entries resolve");
+        auto second = gf::render::instanceStage::before(12, [&](gf::render::instanceStage::BeforeEvent&) {
+            order += 'B';
+        }, 0);
+        auto first = gf::render::instanceStage::before(11, [&](gf::render::instanceStage::BeforeEvent& e) {
+            order += 'A';
+            ++visits;
+            auto* manager = static_cast<Renderer*>(e.scene)->manager;
+            if (visits == 1 && create) create(&handle, manager, guid, transform, settings);
+            if (visits == 2 && reposition) {
+                reposition(manager, handle, transform);
+                check(gf::vfx::setSettings::call(11, manager, handle, settings).ok(), "stage: update light settings");
+            }
+            if (visits == 3)
+                check(gf::vfx::destroyInstance::call(11, manager, handle).ok(), "stage: destroy the effect");
+        }, 10);
+        check(stage && style && destroy && first && second, "stage: two native owners share the entry");
+        for (int i = 0; i < 3; ++i)
+            check(gf::render::instanceStage::invoke_for_test(&renderer).ok(), "stage: frame runs");
+        check(order == "ABGABGABG" && visits == 3 && frames == 3, "stage: once per frame per owner before the game");
+        check(scene.made == 1 && scene.moved == 1 && scene.styled == 1 && scene.removed == 1 && !scene.live,
+              "stage: create, move, restyle, remove on this renderer's manager");
+        check(core.revoke_owner(11) == 1 && gf::render::instanceStage::invoke_for_test(&renderer).ok() &&
+              visits == 3 && frames == 4 && order == "ABGABGABGBG", "stage: removal leaves the other owner and game");
+    }
+    gf::bind(nullptr);
+}
 void test_generated_bindings_e2e() {
     namespace gf = kiln::gate::functions;
     MockHost host;
@@ -6044,6 +6124,7 @@ int main() {
     test_resolve_address();
     test_compat_overlaps_game_function();
     test_generated_bindings_e2e();
+    test_render_stage_effects();
     test_reentrancy_fault_recovery_and_edge_cases();
     test_after_unwind_safety();
     test_call_ex_bypass_and_downstream();
