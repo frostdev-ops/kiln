@@ -43,7 +43,7 @@ public sealed partial class FogEntry : IRegistryEntry
     /// <summary>The walls of fog at the Shroud's borders: how thick each kind looks (its extinction). Since 0.2.0-dev.32.2.</summary>
     public FogBarrier Barrier => new(_c, _i);
 
-    /// <summary>Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Controls height fog. The game recalculates both values from the weather each frame: GameStart edits write the startup resource and log once in kiln.log that weather overwrites them; WorldLoad and live edits use each frame's fresh values on clients qualified for live fog. Since 0.2.0-dev.32.2.</summary>
     public FogHeight Height => new(_c, _i);
 
     /// <summary>Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power. Scaling both slope and offset by the same share thins the Shroud fog evenly (0 = clear, 1 = game default). Requires live fog on qualified clients; the game's own values stay readable and are restored when the edit ends. Since 1.0.</summary>
@@ -189,7 +189,7 @@ public sealed partial class FogBarrier
     public double Deadly { get => RegistryCells.Double(_c, FogFields.BarrierDeadly, _i); set => RegistryCells.Set(_c, FogFields.BarrierDeadly, _i, value); }
 }
 
-/// <summary>Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.</summary>
+/// <summary>Controls height fog. The game recalculates both values from the weather each frame: GameStart edits write the startup resource and log once in kiln.log that weather overwrites them; WorldLoad and live edits use each frame's fresh values on clients qualified for live fog. Since 0.2.0-dev.32.2.</summary>
 public sealed partial class FogHeight
 {
     private readonly IRegistryCells _c;
