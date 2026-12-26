@@ -1028,6 +1028,7 @@ static void eight_characters() {
 static void late_model() {
     set_defs({{100, kPlaceA, kPartA}});
     spawn(1);
+    spawn(2);  // somebody else, or the program has nobody to run for while the first is away
     set_list(1, {{kPlaceA, 100}});
     steps(2);
     CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
@@ -1045,6 +1046,7 @@ static void late_model() {
         CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN && parts_up() == 1);
         CHECK(times("is not drawn now: its model") == missing + 1 && times("is drawn on character 1 now") == back + 1);
     }
+    despawn(2);
     all_off();
 }
 
