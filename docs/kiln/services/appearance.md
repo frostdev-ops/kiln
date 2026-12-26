@@ -111,7 +111,7 @@ void OnLook(CharacterLookChangingEvent e)
 
 | `Source` | When | Cancel |
 |---|---|---|
-| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had |
+| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had, for this visit. The one that arrived stays saved, and the next join offers it again |
 | `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln. A hosted barber draft staged with `CharacterEditor.SetDraft` is one change, raised when the editor finishes ([character-editor.md](character-editor.md)) | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
@@ -318,6 +318,21 @@ returns null and edits return false. Kiln retries on the next appearance access,
 A profile edit that needs the previous layer also fails if the layer is unreadable.
 Changing one part preserves unknown item ids, unrecognized slot names and other saved fields.
 Kiln draws only the slots it recognizes.
+
+**A character's saved layer is only replaced by a change made after it was read.** Reading it writes
+nothing.
+
+- While the world's saved data isn't read yet, and before the character's id has arrived, the character
+  isn't known: a change lasts for the session and is joined with the saved layer once the character is.
+  Where both have something, the saved layer wins; of two presets, the saved one stays with its own
+  parts.
+- A handler that cancels the `Join` change of a late layer keeps what shows. The saved one stays, and a
+  later change puts only what it changes into it.
+- A saved layer that can be read and holds no look Kiln understands (another Kiln's format, an edited
+  file) isn't shown and isn't written over. When another look has to be saved, the old text is kept
+  beside it in the character's carried data first, as `look-unreadable` (then `look-unreadable-2` to
+  `-4`; Kiln 33.x uses the same names). With all four taken, a new look lasts for that visit only.
+  `kiln.log` says each of these once. A profile edit that needs the previous layer fails for it too.
 
 ## Places and parts
 
