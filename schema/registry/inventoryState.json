@@ -204,8 +204,7 @@
         "status": "string"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "unequip": {
       "doc": "Takes off what an equipment slot of the player holds (it needs a free slot).",
@@ -222,8 +221,7 @@
         "status": "string"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "rename": {
       "doc": "Names a container the way a player's Rename button does (an empty text clears the name).",
@@ -239,8 +237,7 @@
         "changed": "bool"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     }
   }
 }

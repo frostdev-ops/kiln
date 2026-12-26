@@ -50,18 +50,27 @@
     "taming.native_bait": {
       "kind": "managed-row",
       "sides": [
-        "server"
+        "server",
+        "client"
       ],
       "producer": "Kiln.Taming",
       "class": 3,
       "inputs": {
         "capabilities": [
-          "kiln.taming"
+          "kiln.taming",
+          "taming.native",
+          "world.entity_incarnation",
+          "world.ecs_read",
+          "world.find",
+          "spawn.create",
+          "spawn.destroy",
+          "spawn.world",
+          "identity.entities"
         ]
       },
       "writes": [
         {
-          "what": "a bait placed that the game senses (PlaceBait); the row is held off on every build (policy: not proven)",
+          "what": "a bait placed that the game senses (PlaceBait), on while a server world runs here: a dedicated server, or a world a game client hosts (experimental, KILNX002; lab-proven on server 27410843 and seen in a hosted world with wild dogs)",
           "at": "managed/services/Kiln.Taming/NativeTaming.cs#NativeTaming.BaitCapability"
         }
       ],

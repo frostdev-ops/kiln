@@ -24,7 +24,6 @@
     ],
     "managed/services/Kiln.Taming/TamingStartup.cs#TamingCaps.Report": [
       "private static void Report",
-      "ServiceCaps.Report(NativeTaming.BaitCapability",
       "if (server && net) ServiceCaps",
       "if (net) ServiceCaps",
       "// who made a step: the",

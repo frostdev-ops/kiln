@@ -698,9 +698,8 @@ void test_relations_and_read_only() {
     const KilnOwner m = f.mod("m");
     const uint64_t t = f.put(m, "relations.player", 2, vi(KILN_REL_HOSTILE));
     f.turn();
-    // relations are unproven in this release: refused, with the schema's reason
-    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven"),
-          "relations.* are unproven: REFUSED gate:unproven with the reason");
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.read("relations.player", 2).i == KILN_REL_HOSTILE,
+          "relations.* are proven and write through kiln.npcai's entity row");
     const uint64_t t2 = f.put(m, "dead", 2, vb(true));
     check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:read_only"), "dead is read only");
 }
@@ -890,8 +889,6 @@ void test_enum_by_name() {
     Fixture f;
     f.game.ents[9];
     const KilnOwner m = f.mod("m");
-    // relations are unproven in this release: the test proves the names of the binder's mapping
-    f.g->set_mapping(f.field("relations.vukah"), KILN_REGISTRY_MAPPED, ks(""));
     auto rj = [&](const std::string& ref) {
         char buf[128] = {};
         size_t len = 0;

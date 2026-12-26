@@ -45,7 +45,7 @@ internal static class TamingCaps
         // the game's taming is a sigdb feature the core reports; Kiln.Taming reads an animal's taming setup through
         // kiln.creatures (the Wildlife template by reflection path), so without that service it is lowered
         ServiceCaps.LowerFeatures("kiln.creatures", NativeTaming.Capability);
-        ServiceCaps.Report(NativeTaming.BaitCapability, CapabilityState.Unavailable, CapabilityReason.Policy, NativeTaming.BaitUnproven);
+        // taming.native_bait (a bait Kiln places) is reported last, once taming.native is final (the layouts can lower it)
         // the owners' views of their attempts (channel kiln:taming): sent by the server, read by the owner's game
         var net = Network.Available && TamingClient.Channel is not null;
         var server = Lifecycle.IsServerRunning;
@@ -80,6 +80,14 @@ internal static class TamingCaps
         else if ((NativeTamingRuntime.ActorLayout().Why ?? NativeTamingRuntime.OfferLayout().Why) is { } observeWhy)
             ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, observeWhy);
         else ServiceCaps.Report(NativeObserve, CapabilityState.Available);
+        // a bait Kiln places: on while a server world runs here (a dedicated server, or a world this game hosts) and what a
+        // placement needs is on; waiting in the menu and in a joined game, and in a server world for a need that still waits
+        // (named: spawn.world until its save is loaded). PlaceBait also asks for the server world's thread.
+        var waitingFor = server ? NativeBaitRuntime.Needs.FirstOrDefault(n => !Capabilities.Is(n)) : null;
+        ServiceCaps.Session(NativeTaming.BaitCapability, server && waitingFor is null,
+            waitingFor is null ? NativeTaming.NoServerWorld
+            : Capabilities.Get(waitingFor).ReasonText is { Length: > 0 } why ? $"waiting for {waitingFor}: {why}" : $"waiting for {waitingFor}",
+            NativeBaitRuntime.Needs);
     }
 }
 
