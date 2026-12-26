@@ -1140,8 +1140,8 @@ class Repository(unittest.TestCase):
         self.assertFalse(rows["creatures.faction"].read_only)
         self.assertEqual(rows["arsenals.attacks"].ops, "list")
         self.assertEqual(rows["arsenals.attacks[].chance"].list_path, "attacks")
-        # the perk damage bonus (round 3, G11: traced): the eight kinds a hit adds apply now; healing and the whole-number kinds,
-        # which the game never reads from a perk, keep the cautious applies of an unproven row (never now)
+        # the perk damage bonus: the eight kinds a hit adds apply now; healing (tooltip-read) and the four read-never
+        # whole-number kinds keep schema applies worldLoad (no schema version bump)
         self.assertEqual(rows["perks.damage.cut"].applies, "now")
         self.assertEqual(rows["perks.damage.enabled"].applies, "now")
         self.assertEqual({k: rows["perks.damage." + k].applies for k in ("healing", "wood", "stone", "metal", "explosion")},

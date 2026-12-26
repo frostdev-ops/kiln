@@ -776,10 +776,13 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            // round 3 (the Gate, G11): the perk damage bonus is traced (the hit's damage writer adds eight kinds); healing and the
-            // whole-number kinds are never read from a perk and stay off with that reason
+            // 0.2.0-dev.33.36: perks.damage.healing is read by the client perk tooltip (plainly mapped); the four whole-number
+            // damage kinds are mapped with read "never" (edits taken, logged once in kiln.log)
             CHECK(one.mapping("perks", "damage.ice", &why) == Mapping::Mapped);
-            CHECK(one.mapping("perks", "damage.healing", &why) == Mapping::Unproven && why.find("never reads this one from a perk") != std::string::npos);
+            CHECK(one.mapping("perks", "damage.healing", &why) == Mapping::Mapped && !one.field_never_read("perks", "damage.healing"));
+            for (const char* df : {"damage.wood", "damage.stone", "damage.metal", "damage.explosion"}) {
+                CHECK(one.mapping("perks", df, &why) == Mapping::Mapped && one.field_never_read("perks", df));
+            }
             // G11's registries and fields, lab-proven on f0d824be and mirrored: the materials registries' boot rows (on the entry's
             // element) and their loot item (read-only, from the base), spawns (live), the new items, balance and creatures rows
             for (const auto& [reg, field] : {std::pair{"materials", "hardness"}, {"materials", "health"}, {"materials", "loot"},
@@ -824,7 +827,7 @@ int main(int argc, char** argv) {
                                    "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
                 CHECK(one.mapping("movement", sf, &why) == Mapping::Mapped && one.field_never_read("movement", sf));
             }
-            // unproven: items.fuel.burnTime and the five perks.damage rows (next commits); review-loot: storage has no
+            // unproven: items.fuel.burnTime (next commit); review-loot: storage has no
             // loot.disabled row (dropped: the fill an opened container runs never reads the flag)
             CHECK(one.mapping("storage", "loot.disabled", &why) == Mapping::Unmapped);
             // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
@@ -856,8 +859,8 @@ int main(int argc, char** argv) {
             bool spells_ok = true;
             const int spells_unproven = spells_rows_unproven(one, side, &spells_ok);
             CHECK(spells_ok);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 6 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
-                  unproven == 6 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 1 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
+                  unproven == 1 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
@@ -1054,6 +1057,10 @@ int main(int argc, char** argv) {
                 for (const char* sf : {"slide.downhillFactor", "slide.downhillAcceleration", "slide.lateralAcceleration",
                                        "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
                     CHECK(cur.mapping("movement", sf, &why) == Mapping::Mapped && cur.field_never_read("movement", sf));
+                }
+                CHECK(cur.mapping("perks", "damage.healing", &why) == Mapping::Mapped && !cur.field_never_read("perks", "damage.healing"));
+                for (const char* df : {"damage.wood", "damage.stone", "damage.metal", "damage.explosion"}) {
+                    CHECK(cur.mapping("perks", df, &why) == Mapping::Mapped && cur.field_never_read("perks", df));
                 }
             }
         }
