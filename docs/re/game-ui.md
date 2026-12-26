@@ -273,8 +273,9 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   without a recipe gets no heading and takes no room: grid `0xc88464`, `0xc884fa`, `0xc8874a`, `0xc887ea`; directory
   column `0xc88b20` (`0xc892f5`, `0xc8932a`); recipe list window `0xbc0976` (set 0 only: an empty named set is drawn
   there). A station's menu and the player's own are the same builder (`0xb8a5c0`). So Kiln writes a mod tab's unnamed
-  list in front even when it is empty (`cm_build`). A `kiln.stationmenus` layout cannot head a tab's first set
-  (refused at parse).
+  list in front even when it is empty (`cm_build`), and keeps each tab's set 0 in a station's own menu made of placed
+  recipes (`placements_tree`), empty when no recipe of it is there. A `kiln.stationmenus` layout cannot head a tab's
+  first set (refused at parse).
 - **Factory screens (client 26430625, static analysis, 2026-11-17; nothing of it run)** **[dis]**. The HUD screen dispatcher is
   `0xbe87d0(type, mode)` on this build (PlayStateUi calls it with mode 3 at `0xc611bf`). Its switch on `type - 2`
   (`0xbe947b`, tables `0xbea0d8` / `0xbea0b4`) sends **25** (StationBasedCrafting, `0xbe956f`) and **27** (NpcCrafting,
