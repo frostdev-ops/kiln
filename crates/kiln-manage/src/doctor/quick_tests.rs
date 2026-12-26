@@ -1128,10 +1128,20 @@ fn kilns_own_line_to_a_loader_beside_the_game_is_looked_at() {
     assert_eq!(ids(&fx.quick()), ["outside-loader-eml"]);
     fx.write("sub/a.txt", b"");
     fx.write("kiln/chain/a.txt", b"");
-    for above in ["..\\..\\x.dll", "..\\sub\\..\\..\\x.dll", "chain\\..\\..\\x.dll"] {
+    fx.write("x.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    for above in ["..\\..\\x.dll", "..\\sub\\..\\..\\x.dll", "chain\\..\\..\\x.dll", "..\\sub\\..\\x.dll", ".\\..\\x.dll", "../../x.dll",
+        "..\\x.dll:s.dll", "..\\C:\\x.dll", "..\\NUL.dll", "..\\sub.\\x.dll"] {
         fx.write("kiln/chain.ini", format!("[chain]\n{above}\n").as_bytes());
         let q = fx.quick();
-        assert!(q.skipped.iter().any(|s| s.contains("cannot check this file name safely")), "{above}: {:?}", q.skipped);
+        assert!(q.findings.is_empty() && q.skipped.iter().any(|s| s.contains("cannot check this file name safely")), "{above}: {:?}", q.skipped);
+    }
+    #[cfg(unix)]
+    {
+        fx.write("kiln/away/x.dll", &crate::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+        std::os::unix::fs::symlink(fx.game.join("kiln/away"), fx.game.join("link")).unwrap();
+        fx.write("kiln/chain.ini", b"[chain]\n..\\link\\x.dll\n");
+        let q = fx.quick();
+        assert!(q.findings.is_empty() && q.skipped.iter().any(|s| s.contains("symlinks are not allowed")), "{:?}", q.skipped);
     }
 }
 
