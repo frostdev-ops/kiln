@@ -319,12 +319,35 @@ pub fn list_profiles() -> Result<i32> {
 }
 
 /// The profile's folder moves to `<data>/backups/profiles/<id>-<date>/`, so a delete can be undone by hand. Refused
-/// while its own isolated worlds and characters are the live ones in the game.
+/// while a game has it active, as the launcher does (the game reads the mods' settings from that folder), and while its
+/// own isolated worlds and characters are the live ones in the game. A pack's profile goes as `pack uninstall`
+/// takes it, the only way the launcher offers for one (its queued update goes too).
 pub fn delete(profile: &str) -> Result<i32> {
+    use kiln_manage::modpack::pack;
     let dirs = data_dirs()?;
     let p = kiln_manage::profile::get(&dirs, profile).km()?;
-    kiln_manage::profile::delete(&dirs, &p.id).km()?;
-    println!("profile {} ({}) deleted; its folder is in {}", p.id, p.name, dirs.backups().join("profiles").display());
+    let active: Vec<String> = kiln_manage::profile::list(&dirs).km()?.into_iter().filter(|s| s.id == p.id).flat_map(|s| s.active).collect();
+    if !active.is_empty() {
+        bail!("profile {} is active on {}, which reads its mods' settings from the profile's folder: activate another one there first \
+               (kilnctl client activate OTHER, or client activate --deactivate)", p.id, active.join(", "));
+    }
+    let own_saves = dirs.profile(&p.id).join("saves").is_dir();
+    let instance = pack::instance(&dirs, &p.id).ok().flatten();
+    let unused = match &instance {
+        Some(_) => pack::uninstall(&dirs, &p.id).km()?.unused,
+        None => {
+            kiln_manage::profile::delete(&dirs, &p.id).km()?;
+            Vec::new()
+        }
+    };
+    println!("profile {} ({}{}) deleted; its folder is in {}", p.id, p.name, if instance.is_some() { ", a pack" } else { "" },
+        dirs.backups().join("profiles").display());
+    if own_saves {
+        println!("  its own worlds and characters are in there too (saves)");
+    }
+    for u in &unused {
+        println!("  unused in the library: {} {} {}", u.kind.as_str(), u.id, u.version);
+    }
     Ok(0)
 }
 

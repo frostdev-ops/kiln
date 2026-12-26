@@ -276,3 +276,38 @@ fn library_remove_refuses_while_the_game_runs() {
     }
     assert_eq!(run(&["library", "remove", "native:pathlight"]).0, 0, "the game is closed");
 }
+
+/// The profile a game has active stays: the game reads its mods' settings from the profile's folder. A pack's profile
+/// goes as `pack uninstall` takes it.
+#[test]
+fn profile_delete_refuses_an_active_profile_and_uninstalls_a_pack() {
+    let t = scratch("profile-delete");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    for name in ["Trail", "Ember run"] {
+        assert_eq!(run(&["profile", "create", name]).0, 0);
+    }
+    let game = game_with(root, &dirs, "trail");
+    std::fs::write(dirs.profile("trail").join("config/pathlight.json"), "{}").unwrap();
+    assert!(run(&["profile", "list"]).1.contains("(active on g-client)"));
+    let (code, said) = run(&["profile", "delete", "trail"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("g-client") && said.contains("client activate"), "it names the game and the way out: {said}");
+    assert!(dirs.profile("trail").join("config/pathlight.json").is_file());
+    std::fs::remove_file(game.join("kiln/profile.json")).unwrap();
+    std::fs::create_dir_all(dirs.profile("trail").join("saves/g-client")).unwrap();
+    let (code, said) = run(&["profile", "delete", "trail"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("its own worlds and characters are in there too"), "{said}");
+
+    let pack = dirs.profile("ember-run").join("pack");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("instance.json"), serde_json::json!({
+        "format": 1, "pack": "ember-run", "name": "Ember run", "version": "1.0.0", "sha256": "0".repeat(64), "installed": "2026-01-01T00:00:00Z"
+    }).to_string()).unwrap();
+    let (code, said) = run(&["profile", "delete", "ember-run"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("(Ember run, a pack)"), "{said}");
+    assert!(!dirs.profile("ember-run").exists());
+}

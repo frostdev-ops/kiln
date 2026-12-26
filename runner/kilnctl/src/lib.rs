@@ -636,7 +636,8 @@ enum ProfileCmd {
     },
     /// The profiles: mods by kind, when each changed, and the games it is active on
     List,
-    /// Delete a profile; its folder moves to <data>/backups/profiles/
+    /// Delete a profile: its folder (its mods' settings, its own worlds and characters if it has any) moves to
+    /// <data>/backups/profiles/, the library keeps the mods. Refused while a game has it active
     Delete { profile: String },
     /// Drop mods from a profile: kind:id (the library keeps its copies)
     Remove {
