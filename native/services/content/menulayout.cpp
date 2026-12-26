@@ -893,7 +893,7 @@ bool placements_tree(const OwnWorkshop& m, Blob tabs, const Geometry& g, MenuIo&
             if (g.labels()) {
                 char key[48];
                 std::snprintf(key, sizeof key, "kiln.own:%x:%u:%u", m.workshop, t, s);
-                io.guid(key, set + g.s_id);
+                io.guid(rids.empty() ? kKeptFirst : key, set + g.s_id);  // (only the first list kept in front above is empty)
             }
             if (!rids.empty()) std::memcpy(list, rids.data(), rids.size() * 4);
             if (!point(set + g.sub_recipes, S + si * uintptr_t(ss) + g.sub_recipes, reinterpret_cast<uintptr_t>(list),

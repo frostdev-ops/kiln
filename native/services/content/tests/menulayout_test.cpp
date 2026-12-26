@@ -840,6 +840,10 @@ void icons_and_caps() {
         check(icon && sn == 2 && ids_at(S + 0x20).empty() && set[0] == 0xC0 && ids_at(S + 0x28 + 0x20) == std::vector<uint32_t>{77} &&
                   set[0x28] == 0xC1,
               "placements: base tab 0, its first list empty, then its set 1, [77]");
+        uint8_t kept[16];
+        io.guid(kc::ml::kKeptFirst, kept);
+        check(!std::memcmp(set + 0x10, kept, 16) && std::memcmp(set + 0x28 + 0x10, kept, 16),
+              "placements: that empty list has the id by which the tabs a mod reads leave it out, the list with the recipe has not");
         check(drain() == "[]", "the same refusal is reported once");
     }
     // a recipe in the tab's first list: that list alone, as before
@@ -855,6 +859,9 @@ void icons_and_caps() {
         const auto [S, sn] = header_at(G + 0x30);
         check(gn == 1 && sn == 1 && ids_at(S + 0x20) == std::vector<uint32_t>{78} && reinterpret_cast<uint8_t*>(S)[0] == 0xC0,
               "placements: a recipe of the first list: that list alone");
+        uint8_t kept[16];
+        io.guid(kc::ml::kKeptFirst, kept);
+        check(std::memcmp(reinterpret_cast<uint8_t*>(S) + 0x10, kept, 16), "placements: a first list with a recipe is one a mod sees");
         drain();
     }
     // icon missing with a good tree before: the good tree stays

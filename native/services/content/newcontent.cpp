@@ -4019,6 +4019,20 @@ void cm_refusal(const CmAdd* a, const std::string& why) {
     cm_warn(a->owner, why);
 }
 
+// A station's own menu made of placed recipes keeps a tab's first list in front when no recipe is placed in it (menulayout.cpp,
+// placements_tree), so that the game heads the others by their names. The game shows nothing for it and has a place for it besides
+// max_sets: it is no list a mod sees (the tabs read, the lists per tab). 1 when `sets` starts with it, else 0. Any thread.
+void cm_guid(const std::string& key, uint8_t out[16]);
+uint32_t cm_kept_first(const BlobRef& sets) {
+    static const std::array<uint8_t, 16> kept = [] {
+        std::array<uint8_t, 16> g{};
+        cm_guid(ml::kKeptFirst, g.data());
+        return g;
+    }();
+    uint8_t id[16] = {};
+    return sets.count > 1 && rd(sets.data + CL.s_id, id, 16) && !std::memcmp(id, kept.data(), 16) ? 1 : 0;
+}
+
 // A workshop's tabs in the game's data, before Kiln's: where its tree header is, its 8 original bytes, and per tab its lists. The tree
 // header may show Kiln's copy (cm_build): g_cm_trees keeps the original. Any thread (g_cm_mu).
 struct CmOrig {
@@ -4064,7 +4078,10 @@ KilnResult cm_orig(uint32_t wid, uintptr_t cfg, CmOrig* o, uint32_t* max_groups 
     o->groups = ooff ? o->tree + static_cast<intptr_t>(ooff) : 0;
     if (!o->groups || !o->count || o->count > 256) return KILN_ERR_UNAVAILABLE;
     o->sets.resize(o->count);
-    for (uint32_t i = 0; i < o->count; ++i) o->sets[i] = blob_at(o->groups + i * uintptr_t(CL.gsize) + N.cat_subs).count;
+    for (uint32_t i = 0; i < o->count; ++i) {
+        const BlobRef subs = blob_at(o->groups + i * uintptr_t(CL.gsize) + N.cat_subs);
+        o->sets[i] = subs.count - cm_kept_first(subs);
+    }
     return KILN_OK;
 }
 
@@ -4615,7 +4632,7 @@ KilnResult KILN_CALL cm_tabs(uint32_t workshop, char* buf, size_t cap, size_t* o
         rd(g + CL.g_label, label, 16);
         json sets = json::array();
         const BlobRef os = blob_at(g + N.cat_subs);
-        for (uint32_t k = 0; k < os.count && k < 1024; ++k) {
+        for (uint32_t k = cm_kept_first(os); k < os.count && k < 1024; ++k) {
             uint8_t sid[16] = {}, sl[16] = {};
             rd(os.data + k * uintptr_t(CL.ssize) + CL.s_id, sid, 16);
             rd(os.data + k * uintptr_t(CL.ssize) + CL.s_label, sl, 16);

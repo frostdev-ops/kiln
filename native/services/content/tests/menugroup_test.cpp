@@ -1120,6 +1120,70 @@ void craft_tabs() {
     check(kc::cm_remove(zero) == KILN_OK, "Zero removed");
 }
 
+// A station's own menu made of placed recipes (menulayout.cpp, placements_tree) keeps a tab's first list in front, empty: the tabs a mod
+// reads and the room in the tab are as without it, while the game gets it in front of what a mod adds.
+void craft_tabs_station() {
+    std::printf("== crafting menu: a station's own menu whose first list is kept in front, empty\n");
+    static fake::Craft before;  // the other cases' menu
+    auto& c = fake::craft;
+    before = c;
+    constexpr uint32_t kOwn = 0x5a5a0001;
+    c.ws[1] = kOwn;
+    c.max_groups = 4, c.max_sets = 2;
+    c.used = 0;
+    c.workshops.point_to(c.ws, 2);
+    c.trees.point_to(c.tree, 2);
+    c.tree[0].point_to(&c.tabs[0], 1);
+    c.tree[1].point_to(&c.tabs[1], 1);
+    c.tabs[0].sets.point_to(&c.sets[0], 1);
+    c.tabs[1].sets.point_to(&c.sets[1], 2);
+    std::memset(c.sets[1].label, 0, 16);
+    kc::cm_guid(kc::ml::kKeptFirst, c.sets[1].id);
+    std::memset(c.sets[2].label, 0x52, 16), std::memset(c.sets[2].id, 0x42, 16);
+    c.sets[0].entries.point_to(&c.entries[0], 1);
+    c.sets[1].entries.point_to(&c.entries[1], 0);
+    c.sets[2].entries.point_to(&c.entries[2], 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&c);
+    uintptr_t app = reinterpret_cast<uintptr_t>(&cfg);
+    struct Restore {
+        uintptr_t was_ui_app = kc::N.ui_app;
+        bool was_menu = kc::N.menu;
+        ~Restore() {
+            kc::N.ui_app = was_ui_app, kc::N.menu = was_menu;
+            kc::g_cm_adds.clear(), kc::g_cm_trees.clear(), kc::g_cm_recipes.clear(), kc::g_cm_headers.clear(), kc::g_cm_groups.clear();
+            fake::craft = before;
+        }
+    } restore;
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    kc::N.menu = true;
+    kc::cm_layout();
+    const auto lists = [&] {
+        std::string j(8192, '\0');
+        size_t len = 0;
+        if (kc::cm_tabs(kOwn, j.data(), j.size(), &len) != KILN_OK) return kc::json::array();
+        return kc::json::parse(j.c_str())["tabs"][0]["sets"];
+    };
+    const auto is_named = [](const kc::json& s) { return s["id"] == "42424242424242424242424242424242" && s["labelTag"] != 0; };
+    kc::json l = lists();
+    check(l.size() == 1 && is_named(l[0]), "tabs: the list with the recipe is the tab's list 0; the empty one in front is not listed");
+    const uint32_t recipe = 600, more = 601;
+    KilnHandle h = 0;
+    check(kc::cm_set_add(7, kOwn, 0, KilnStr{"Mine", 4}, &recipe, 1, &h) == KILN_OK && h, "a menu that holds two lists a tab: one more fits, the empty one takes no room");
+    KilnHandle no = 0;
+    check(kc::cm_set_add(7, kOwn, 0, KilnStr{"Full", 4}, &more, 1, &no) == KILN_ERR_UNAVAILABLE && !no, "a third: UNAVAILABLE");
+    kc::cm_sync(static_cast<int32_t>(kOwn));
+    l = lists();
+    check(l.size() == 2 && is_named(l[0]) && l[1]["kiln"] == h, "tabs: then a mod's list at 1");
+    const auto sets = kc::blob_at(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).data + 0x30);
+    const auto entries = [&](uint32_t k) { return kc::blob_at(sets.data + k * 0x28ull + 0x20).count; };
+    check(sets.count == 3 && entries(0) == 0 && entries(1) == 1 && entries(2) == 1, "the game still gets the empty list in front, then the two");
+    // an empty first list of anybody else's (the game's data, a kiln.stationmenus layout) is listed as before
+    std::memset(c.sets[1].id, 0, 16);
+    c.max_sets = 4;
+    l = lists();
+    check(l.size() == 3 && l[0]["labelTag"] == 0, "tabs: an empty first list that is not that one is listed, as before");
+}
+
 // The loader's two size instructions where the game's code has them (client build 27410447), with these numbers.
 void recipe_loader(uint32_t stride, uint32_t count, uint32_t max) {
     uint8_t* code = fake::recipe_code;
@@ -1425,6 +1489,7 @@ int main() {
     item_record();
     menu_order();
     craft_tabs();
+    craft_tabs_station();
     recipe_lists();
     craft_tabs_far_apart();
     own_trees_far_apart();
