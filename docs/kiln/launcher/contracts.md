@@ -1221,7 +1221,14 @@ A client only: a dedicated server is `unsupported`.
 `kiln_manage::winpath`, `kiln_manage::game::PathMode`:
 - **Z mode** (Proton): `/home/u/x` <-> `Z:\home\u\x`, used only when `<pfx>/dosdevices/z:` resolves to `/` and the
   launcher data dir is a normal host path. Every `/` becomes `\`. A component Windows cannot name (`<>:"|?*\`,
-  control characters, a trailing dot or space) does not translate: copy mode for the whole profile.
+  control characters, a trailing dot or space) does not translate: copy mode for the whole profile. Neither does a
+  path the game would open longer than 259 characters (MAX_PATH less the closing NUL, `data_folder::WINDOWS_MAX_PATH`,
+  in UTF-16 units), counted at and below every path the profile names, since a mod's own folder can fit while a file
+  in it does not: copy mode for the whole profile, whose paths are relative to `<game>/kiln/`. `Z:` with the whole
+  host path after it is longer than the host path it spells, so this is reached where every host path fits; a data
+  folder inside the game's own prefix (a Windows launcher run under Wine puts it there) is spelled as a round trip out
+  through `Z:` and back into that prefix. Picking a data folder has refused such a root since dev.26
+  (`data_folder::game_path_too_long`), but only for a Windows-style root, never the host root Z mode is for.
 - **Native mode** (Windows): real paths as they are (no `\\?\` prefix).
 - **Copy mode**: Flatpak or Snap Steam (the sandbox cannot see `~/.local/share/kiln`), a missing or redirected `Z:`,
   or an untranslatable path. Activation copies each enabled mod folder to `<game>/kiln/profiles/<pid>/<kind>/<id>/`

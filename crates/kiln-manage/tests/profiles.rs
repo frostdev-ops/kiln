@@ -1114,3 +1114,50 @@ fn native_preview_receipt_fallback_is_explicit_and_unbound_preview_stays_launche
     assert!(pre.native.iter().all(|n| !n.enabled && n.reason.as_deref() == Some("disabled in the profile")));
     assert_eq!(pre.kiln, unbound.kiln);
 }
+
+/// `Z:` with the whole host path after it is longer than the path it spells, and a mod's own folder can fit while a
+/// file in it does not (macOS/CrossOver, 2026-12-26: a shader at 273 characters in a folder of 221, and the game died
+/// at `swapchain created` on every start).
+#[cfg(unix)]
+#[test]
+fn z_mode_copies_the_profile_when_the_game_could_not_open_one_of_its_paths() {
+    let t = tmp("maxpath");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let pfx = t.0.join("pfx");
+    std::fs::create_dir_all(pfx.join("dosdevices")).unwrap();
+    std::os::unix::fs::symlink("/", pfx.join("dosdevices/z:")).unwrap();
+    let inst = install_at(&game, Some(pfx));
+
+    let fits = kiln_mod(&t.0, "fits", "1.0.0", "");
+    let deep = kiln_mod(&t.0, "deep", "1.0.0", "");
+    // deep enough that `Z:\<library>\deep\1.0.0+<hash>\...\x.spv` passes the limit wherever the test runs
+    let root = kiln_manage::winpath::unix_to_z(&dirs.root).unwrap().encode_utf16().count();
+    let seg = "gbuffer_shaders"; // 15 characters, and the separator the game adds
+    let rel = vec![seg; (kiln_manage::data_folder::WINDOWS_MAX_PATH.saturating_sub(root) / 16) + 2].join("/");
+    put(&deep, &format!("{rel}/x.spv"), b"spv");
+    let r = library::import(&dirs, &[fits, deep], &mut NoProgress).unwrap();
+
+    // the short mod alone: Z mode, as before
+    let mut p = profile::create(&dirs, "Ember run", None).unwrap();
+    p.mods.kiln = vec![pm(&refs(&r, ModKind::Kiln, "fits"), true)];
+    let p = profile::save(&dirs, &p).unwrap();
+    let a = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert_eq!((a.path_mode, a.copied), (PathMode::Z, 0), "every path fits");
+    assert!(profile::read_game_profile(&game).unwrap().unwrap().mods.kiln[0].path.starts_with("Z:\\"));
+
+    // with the deep one, Z mode cannot express every path the game opens, so the whole profile is copied
+    let mut p = profile::get(&dirs, &p.id).unwrap();
+    p.mods.kiln.push(pm(&refs(&r, ModKind::Kiln, "deep"), true));
+    let p = profile::save(&dirs, &p).unwrap();
+    let a = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert_eq!(a.path_mode, PathMode::Copy, "a path over the limit is untranslatable, as a name Windows cannot spell is");
+    assert!(a.copied > 0, "copy mode placed the mods under kiln/profiles/");
+    let f = profile::read_game_profile(&game).unwrap().unwrap();
+    for m in &f.mods.kiln {
+        assert!(!m.path.contains(':'), "copy mode writes a path relative to kiln/: {}", m.path);
+        assert!(m.path.starts_with("profiles/"), "{}", m.path);
+    }
+}

@@ -1566,9 +1566,47 @@ fn game_or_copy(host: &Path, install: &GameInstall, mode: PathMode, rel: impl Fn
         _ => {
             let mut g = install.clone();
             g.path_mode = mode;
-            crate::winpath::to_game(host, &g)
+            let path = crate::winpath::to_game(host, &g)?;
+            // Z only: `prepare` answers Unsupported by copying the whole profile; native mode has no way out
+            if mode == PathMode::Z
+                && let Some((units, which)) = over_max_path(&path, host)
+            {
+                return Err(Error::new(ErrorCode::Unsupported, format!(
+                    "{which}: the game would open a path of {units} characters, more than the {} it can open without a \\?\\ prefix",
+                    crate::data_folder::WINDOWS_MAX_PATH)));
+            }
+            Ok(path)
         }
     }
+}
+
+/// The first path at or below `host` over [`crate::data_folder::WINDOWS_MAX_PATH`], and the length Windows counts for
+/// it (UTF-16 units). None when they all fit, and for an entry that cannot be read: an unreadable folder is no reason
+/// to copy a whole profile.
+fn over_max_path(path: &str, host: &Path) -> Option<(usize, String)> {
+    let max = crate::data_folder::WINDOWS_MAX_PATH;
+    let base = path.encode_utf16().count();
+    if base > max {
+        return Some((base, path.to_string()));
+    }
+    let mut stack = vec![(host.to_path_buf(), String::new())];
+    while let Some((dir, rel)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for e in entries.flatten() {
+            let mut below = rel.clone();
+            below.push('\\');
+            below.push_str(&e.file_name().to_string_lossy());
+            let units = base + below.encode_utf16().count();
+            if units > max {
+                return Some((units, format!("{path}{below}")));
+            }
+            // file_type() does not follow a link, so a linked folder is not walked and this cannot loop
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push((e.path(), below));
+            }
+        }
+    }
+    None
 }
 
 /// The folder name of a mod's copy under `kiln/profiles/<pid>/<kind>/` in Copy mode: the mod's id, except for an EMF Lua
