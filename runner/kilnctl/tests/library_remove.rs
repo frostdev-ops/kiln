@@ -148,3 +148,32 @@ fn profile_enable_disable_list_and_delete() {
     assert!(kept[0].file_name().to_string_lossy().starts_with("trail-"));
     assert_eq!(run(&["profile", "list"]).1.trim(), "");
 }
+
+/// Two builds of one version are two entries: which one goes has to be said, as `library list` names their folders.
+#[test]
+fn library_remove_asks_which_of_two_builds_of_one_version() {
+    let t = scratch("remove-builds");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "one", "pathlight", "1.0.0");
+    let other = native_mod(root, "two", "pathlight", "1.0.0");
+    std::fs::write(other.join("mod.dll"), kiln_manage::pe::build_test_dll(&["kiln_native_init"], b"another build")).unwrap();
+    assert_eq!(run(&["library", "import", "one", "two"]).0, 0);
+    let builds = || -> Vec<String> {
+        kiln_manage::library::list(&dirs, None).unwrap().iter().flat_map(|e| e.versions.iter())
+            .map(|v| v.folder.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    };
+    let two = builds();
+    assert_eq!(two.len(), 2, "{two:?}");
+
+    for spec in ["native:pathlight", "native:pathlight@1.0.0"] {
+        let (code, said) = run(&["library", "remove", spec]);
+        assert_eq!(code, 1, "{spec}: {said}");
+        assert!(two.iter().all(|b| said.contains(&format!("native:pathlight@{b}"))), "{spec}: {said}");
+        assert_eq!(builds(), two, "{spec}: nothing went");
+    }
+    let (code, said) = run(&["library", "remove", &format!("native:pathlight@{}", two[1])]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(builds(), two[..1], "the build named went, the other stayed");
+}

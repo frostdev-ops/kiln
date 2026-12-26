@@ -196,7 +196,8 @@ pub fn replace_dll(profile: &str, spec: &str, file: &std::path::Path, confirmed:
 // ------------------------------------------------------------------------------------------------ removal
 
 /// The library versions a `kind:id[@version]` names: the newest one that is not kept for a roll back unless a version
-/// is named, or every version of the entry with `all` (the kept ones too).
+/// is named, or every version of the entry with `all` (the kept ones too). Two builds of one version are told apart by
+/// their folders' names (`<version>+<hash8>`, as `library list` shows them): a removal never picks one of them itself.
 fn versions_of(dirs: &DataDirs, spec: &str, all: bool) -> Result<Vec<kiln_manage::library::LibraryRef>> {
     let Some((kind, rest)) = spec.split_once(':') else { bail!("{spec:?}: use kind:id[@version]") };
     let kind = parse_kind(kind)?;
@@ -209,9 +210,20 @@ fn versions_of(dirs: &DataDirs, spec: &str, all: bool) -> Result<Vec<kiln_manage
     let picked: Vec<_> = if all {
         e.versions.iter().collect()
     } else {
-        let Some(v) = e.versions.iter().find(|v| version.map_or(v.kept.is_none(), |w| v.version == w)) else {
-            bail!("{id}: no version {}", version.unwrap_or("?"))
+        let build = |v: &kiln_manage::library::LibraryVersion| v.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let named = |builds: &mut dyn Iterator<Item = String>| builds.map(|b| format!("{}:{id}@{b}", kind.as_str())).collect::<Vec<_>>().join(", ");
+        let Some(v) = e.versions.iter().find(|v| version.map_or(v.kept.is_none(), |w| v.version == w || build(v) == w)) else {
+            match version {
+                Some(w) => bail!("{id}: no version {w}"),
+                None => bail!("{} {id}: only versions kept for a roll back are left; name one ({}) or pass --all-versions", kind.as_str(),
+                    named(&mut e.versions.iter().map(|v| v.version.clone()))),
+            }
         };
+        let same: Vec<_> = e.versions.iter().filter(|o| o.version == v.version).collect();
+        if same.len() > 1 && version.is_none_or(|w| w == v.version) {
+            bail!("{} {id} {}: the library has {} builds of it; name one: {}", kind.as_str(), v.version, same.len(),
+                named(&mut same.iter().map(|v| build(v))));
+        }
         vec![v]
     };
     Ok(picked.into_iter()
