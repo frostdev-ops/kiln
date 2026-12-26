@@ -27,6 +27,8 @@ internal readonly record struct MemoryReading
     public long? RamTotal { get; init; }
     /// <summary>What Windows can still promise to programs. Wine has no such limit: left out there.</summary>
     public long? CommitFree { get; init; }
+    /// <summary>Available RAM plus free swap under Wine/Proton (GlobalMemoryStatusEx.AvailPageFile). Null on native Windows.</summary>
+    public long? RamPlusSwapFree { get; init; }
     public long? VideoUsed { get; init; }
     public long? VideoBudget { get; init; }
     /// <summary>The graphics memory the game's own log lines add up to.</summary>
@@ -115,11 +117,19 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
     private static readonly string[] PeakNames = ["process", "commit", "dotnet", "kiln", "video", "gameVideo"];
     private readonly DateTime _started = DateTime.UtcNow;
     private readonly long?[] _peaks = new long?[6];
+    private readonly PreviousMemory? _previous = PreviousMemory.TryRead(stateFile);
+    private MemoryReading? _startReading;
     private bool _saidMods, _saidFailure;
     private volatile string? _last;
 
     /// <summary>The latest minute line, for a crash report (any thread); null before the first.</summary>
     public string? Last => _last;
+
+    /// <summary>Peaks from the previous session's <c>kiln/state/memory.json</c>, read once before this session overwrites it.</summary>
+    public PreviousMemory? Previous => _previous;
+
+    /// <summary>First reading captured at Kiln start (before world load), for the startup memory check.</summary>
+    public MemoryReading? StartReading => _startReading;
 
     public void Minute()
     {
@@ -131,6 +141,7 @@ internal sealed class MemoryAccount(Func<MemoryReading> read, Func<IReadOnlyList
             Failed(e);
             return;
         }
+        _startReading ??= r;
         if (MemoryLine.Text(r) is { Length: > 0 } line) log(_last = line);
         if (!_saidMods)
         {
