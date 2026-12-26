@@ -271,8 +271,13 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   `0xc8c260`..`0xc8c27b`). The grid (`0xc87e20`, its headings through `0xc8b7d0`) hands the tab label over only when the
   tab has further sets (`0xc884a7`, `0xc8879b`), so a first list that is alone is headed with the tab's name. A set
   without a recipe gets no heading and takes no room: grid `0xc88464`, `0xc884fa`, `0xc8874a`, `0xc887ea`; directory
-  column `0xc88b20` (`0xc892f5`, `0xc8932a`); recipe list window `0xbc0976` (set 0 only: an empty named set is drawn
-  there). A station's menu and the player's own are the same builder (`0xb8a5c0`). So Kiln writes a mod tab's unnamed
+  column `0xc88b20` (`0xc892f5`, `0xc8932a`); recipe list window (its section function
+  `0xbbf810` returns at once for a set without entries, `0xbbf839`, `0xbbf84b`). **How many lists:** the 28 of
+  `maxRecipeSetCount` are reserved for the sets after the first, so a tab with an empty set 0 and 28 more fills the
+  reserve exactly. The grow callback `0xb36800` is installed after the reserve (`0xd74699`): one more set makes the array
+  grow (check at `0xd788a7`), and when that allocation fails the set is skipped (`0xd788c8`, `0xd7891e`), never written
+  past the end. An empty set takes none of the 512 entries, which are counted per tab.
+  A station's menu and the player's own are the same builder (`0xb8a5c0`). So Kiln writes a mod tab's unnamed
   list in front even when it is empty (`cm_build`), and keeps each tab's set 0 in a station's own menu made of placed
   recipes (`placements_tree`), empty when no recipe of it is there. A `kiln.stationmenus` layout cannot head a tab's
   first set (refused at parse).
