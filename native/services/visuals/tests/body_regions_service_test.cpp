@@ -31,11 +31,12 @@ bool copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
 }
-bool run_guarded(void (*fn)(void*), void* ctx) {
+bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
     try {
         fn(ctx);
         return true;
     } catch (...) {
+        *fault = {0xc0000005u, 0};
         return false;
     }
 }
@@ -304,6 +305,12 @@ static std::vector<kbr::Blend> list_of(uint32_t h) {
     return out;
 }
 
+static const char* g_faulted = nullptr;
+static kvis::seh::Fault g_fault;
+static bool apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted) {
+    return kbr::regions_apply(renderer, handle, model, wanted, &g_faulted, &g_fault);
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const fs::path data = argv[1], scratch = fs::absolute(argv[2]);
@@ -386,19 +393,19 @@ int main(int argc, char** argv) {
     std::memcpy(g_instances[9].data() + kEntries, &own, sizeof own);
     g_instances[9][kCount] = 1;
 
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape, unknown}));
+    CHECK(apply(renderer, 9, g_model_guid, {top_shape, unknown}));
     auto list = list_of(9);
     CHECK(g_sets == 1 && list.size() == 2 && kpl::Guid::of(list[0].shape) == game && list[0].weight == 0.5f &&
           kpl::Guid::of(list[1].shape) == top_shape && list[1].weight == 1.0f);
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 1);  // the same: nothing is set again
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {sides_shape, top_shape}) && g_sets == 2 && list_of(9).size() == 3);
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {}) && g_sets == 3 && list_of(9).size() == 1);
+    CHECK(apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 1);  // the same: nothing is set again
+    CHECK(apply(renderer, 9, g_model_guid, {sides_shape, top_shape}) && g_sets == 2 && list_of(9).size() == 3);
+    CHECK(!apply(renderer, 9, g_model_guid, {}) && g_sets == 3 && list_of(9).size() == 1);
     // no such instance, another model, a count the instance cannot have: nothing is written
     uint8_t other[16]{1};
-    CHECK(!kbr::regions_apply(renderer, 10, g_model_guid, {top_shape}));
-    CHECK(!kbr::regions_apply(renderer, 9, other, {top_shape}));
+    CHECK(!apply(renderer, 10, g_model_guid, {top_shape}));
+    CHECK(!apply(renderer, 9, other, {top_shape}));
     g_instances[9][kCount] = 9;
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
+    CHECK(!apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
 
     // four of the game's own are raised already: the region stays visible, and the line names its mod, once
     for (uint8_t i = 0; i < 4; ++i) {
@@ -406,8 +413,8 @@ int main(int argc, char** argv) {
         std::memcpy(g_instances[9].data() + kEntries + i * sizeof own, &own, sizeof own);
     }
     g_instances[9][kCount] = 4;
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(!apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
+    CHECK(!apply(renderer, 9, g_model_guid, {top_shape}));
     CHECK(times(g_log, "a hidden region of mod-two") == 1 && times(g_log, "stays visible") == 1);
     g_instances[9][kCount] = 0;
 
@@ -425,7 +432,7 @@ int main(int argc, char** argv) {
     kbr::regions_refresh();
     CHECK(g_puts == 2 && g_ours && g_composed == "mod-one, mod-two" && g_put[0] == painted[0]);
     CHECK(times(g_log, "comes from another copy now") == 1);
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(apply(renderer, 9, g_model_guid, {top_shape}));
     kbr::regions_refresh();
     CHECK(g_puts == 2);
     // a mod that puts its copy back each time wins in the end
@@ -434,7 +441,7 @@ int main(int argc, char** argv) {
         kbr::regions_refresh();
     }
     CHECK(g_puts == 9 && !g_ours && !kbr::regions_active());
-    CHECK(times(g_log, "another mod replaces model") == 1 && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(times(g_log, "another mod replaces model") == 1 && !apply(renderer, 9, g_model_guid, {top_shape}));
     // other vertices: the mod's copy stays as it is
     g_model = stock;
     kbr::regions_ready(&g_caps, true);
@@ -445,14 +452,17 @@ int main(int argc, char** argv) {
     g_model = stock;
     kbr::regions_ready(&g_caps, true);
 
-    // a fault in InstanceSetBlendShapes turns hidden regions off cleanly
+    // a fault in InstanceSetBlendShapes is handed to the stage, which turns both features off (body_places_stage_test.cpp)
+    CHECK(!g_faulted);
     g_blend_fault = true;
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {sides_shape}));
+    CHECK(!apply(renderer, 9, g_model_guid, {sides_shape}));
     g_blend_fault = false;
+    CHECK(g_faulted && std::string(g_faulted) == "InstanceSetBlendShapes" && g_fault.code == 0xc0000005u);
+    kbr::regions_fail("the game's InstanceSetBlendShapes faulted");
     CHECK(!kbr::regions_active() && g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_FAULTED);
 
     kbr::regions_unload();
-    CHECK(!kbr::regions_active() && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(!kbr::regions_active() && !apply(renderer, 9, g_model_guid, {top_shape}));
 
     // a server, and a side where parts are not drawn, read nothing
     kbr::regions_ready(&g_caps, false);

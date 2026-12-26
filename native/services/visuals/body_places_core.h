@@ -8,8 +8,8 @@
 // what changed since the last step, the transform excepted. An instance goes when its place is emptied, when the character
 // was not met in a step, when its pose is replaced (a new one is made), and (without a call) with its world.
 //
-// Threads: set_defs, set_entity, retire and states from tick threads; step() only from the render stage, under Runner's own
-// lock (the program's slices can run on several workers). The lock of the table is never held across a call into the game.
+// Threads: set_defs, set_entity, retire and states from tick threads; step() only from the render stage, on the client
+// world's thread and under the stage's lock. The lock of the table is never held across a call into the game.
 #pragma once
 #include <algorithm>
 #include <array>

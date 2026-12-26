@@ -9,6 +9,11 @@ namespace kvis::seh {
 
 namespace {
 constexpr uintptr_t kMinUserAddr = 0x10000; // kiln-game-value: not a game value: Win64 null-guard page floor
+
+[[maybe_unused]] int note(Fault* out, const EXCEPTION_POINTERS* e) {
+    if (out) *out = {e->ExceptionRecord->ExceptionCode, reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress)};
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 } // namespace
 
 __declspec(noinline) bool copy_in(uintptr_t addr, void* dst, size_t n) {
@@ -33,12 +38,12 @@ __declspec(noinline) bool copy_out(uintptr_t addr, const void* src, size_t n) {
     }
 }
 
-__declspec(noinline) bool run_guarded(void (*fn)(void*), void* ctx) {
+__declspec(noinline) bool run_guarded(void (*fn)(void*), void* ctx, [[maybe_unused]] Fault* fault) {
     if (!fn) return false;
     __try {
         fn(ctx);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (note(fault, GetExceptionInformation())) {
         return false;
     }
 }

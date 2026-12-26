@@ -48,11 +48,12 @@ bool copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
 }
-bool run_guarded(void (*fn)(void*), void* ctx) {
+bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
     try {
         fn(ctx);
         return true;
-    } catch (...) {
+    } catch (uintptr_t at) {
+        if (fault) *fault = {0xc0000005u, at};
         return false;
     }
 }
@@ -100,8 +101,18 @@ static Model& model_of(const Guid& g) {
     if (!m) m = std::make_unique<Model>(Model{g, 0});
     return *m;
 }
-static bool g_in_program = false, g_scene_full = false, g_place_fault = false;
+static bool g_in_program = false, g_scene_full = false;
 static int g_calls = 0;
+// Every call Kiln makes of the game starts here. The one named in g_fault_in dies 16 bytes behind its start.
+static std::string_view g_fault_in;
+static int g_asked = 0, g_asked_at_fault = 0;
+template <class F>
+static void enter(const char* name, F* self) {
+    ++g_asked;
+    if (g_fault_in != name) return;
+    g_asked_at_fault = g_asked;
+    throw reinterpret_cast<uintptr_t>(self) + 16;
+}
 
 struct Renderer {
     void* pad[2]{};
@@ -183,32 +194,49 @@ static uint32_t one(const Span* s) {
     return *static_cast<const uint32_t*>(s->data);
 }
 static uint32_t game_create(void* r, const uint8_t* guid, const void*) {
+    enter("CreateInstance", &game_create);
     return g_scene_full ? (r_of(r), 0u) : r_of(r).create(Guid::of(guid));
 }
-static void game_remove(void* r, const Span* h) { r_of(r).remove(one(h)); }
-static void game_bind(void* r, const Span* h, uint32_t pose) { r_of(r).bind(one(h), pose); }
+static void game_remove(void* r, const Span* h) {
+    enter("RemoveInstances", &game_remove);
+    r_of(r).remove(one(h));
+}
+static void game_bind(void* r, const Span* h, uint32_t pose) {
+    enter("InstanceBindPose", &game_bind);
+    r_of(r).bind(one(h), pose);
+}
 static void game_place(void* r, const Span* h, const Span*) {
-    if (g_place_fault) throw 1;
+    enter("InstanceSetTransforms", &game_place);
     r_of(r).at(one(h)).placed = true;
 }
-static void game_teleport(void* r, const Span* h, const Span*) { r_of(r).at(one(h)).jumped = true; }
-static void game_color(void* r, uint32_t h, uint8_t i, uint32_t v) { r_of(r).at(h).color[i] = v; }
+static void game_teleport(void* r, const Span* h, const Span*) {
+    enter("InstanceTeleport", &game_teleport);
+    r_of(r).at(one(h)).jumped = true;
+}
+static void game_color(void* r, uint32_t h, uint8_t i, uint32_t v) {
+    enter("InstanceSetColor", &game_color);
+    r_of(r).at(h).color[i] = v;
+}
 static void game_gradient(void* r, uint32_t h, uint32_t) { (void)r_of(r).at(h); }
 static void game_visible(void* r, const Span* h, uint32_t views, bool on) {
+    enter("InstanceSetVisibility", &game_visible);
     CHECK(views == 0xffffffffu);
     r_of(r).at(one(h)).visible = on;
 }
 static void* game_acquire(void* models, const uint8_t* guid) {
+    enter("AcquireModel", &game_acquire);
     CHECK(g_in_program && models == &g_models);
     Model& m = model_of(Guid::of(guid));
     ++m.refs;
     return &m;
 }
 static void game_release(void* models, void* model) {
+    enter("ReleaseModel", &game_release);
     CHECK(g_in_program && models == &g_models);
     CHECK(--static_cast<Model*>(model)->refs >= 0);
 }
 static void* game_lookup(void* r, uint32_t h) {
+    enter("InstanceLookup", &game_lookup);
     Renderer& renderer = r_of(r);
     const auto i = renderer.instances.find(h);
     return i == renderer.instances.end() ? nullptr : i->second.bytes;
@@ -218,6 +246,7 @@ static void set_blend(Instance& i, const std::vector<kbr::Blend>& list) {
     if (!list.empty()) std::memcpy(i.bytes + kEntries, list.data(), list.size() * sizeof(kbr::Blend));
 }
 static void game_blend(void* r, uint32_t h, const void* span) {
+    enter("InstanceSetBlendShapes", &game_blend);
     const auto* s = static_cast<const Span*>(span);
     CHECK(s->count <= 4);
     const auto* first = static_cast<const kbr::Blend*>(s->data);
@@ -310,7 +339,7 @@ static std::map<KilnHandle, Wrap> g_wraps;
 static std::vector<std::pair<KilnTaskFn, void*>> g_posted;
 static KilnHandle g_next_handle = 1;
 static std::string g_log;
-static uint32_t g_places_state = 99;
+static uint32_t g_places_state = 99, g_regions_state = 99;
 static bool g_on_world_thread = false;
 struct Scene {
     void* pad = nullptr;
@@ -563,6 +592,7 @@ static void api_setup() {
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnStr) -> KilnResult {
         if (sv(name) == "visuals.body_places") g_places_state = state;
+        if (sv(name) == "visuals.body_regions") g_regions_state = state;
         return KILN_OK;
     };
     g_api.size = sizeof g_api;
@@ -1014,6 +1044,47 @@ static void owner_gone() {
     CHECK(quiet());
 }
 
+static void ready() {
+    kpl::places_ready(&g_caps, &g_world);
+    kbr::regions_ready(&g_caps, kpl::places_drawn());
+    CHECK(g_places_state == KILN_CAP_AVAILABLE && g_regions_state == KILN_CAP_AVAILABLE && kbr::regions_active());
+}
+
+// One of the game's calls faults: no other is made after it, for this character, for the next one or in a later step. Both
+// features say they are off and which call it was, the stage and the Pre go (the Pre takes the stage's lock), and the head
+// a part had replaced is there again.
+static void faults(const char* call, bool parts_first) {
+    set_defs({{100, kPlaceA, kPartA, 1u << kHead}});
+    spawn(1);
+    spawn(2);
+    const auto wear = [] {
+        for (uint32_t e = 1; e < 3; ++e) set_list(e, {{kPlaceA, 100}}, {g_top});
+    };
+    if (parts_first) {  // it faults on parts that are there
+        wear();
+        steps(3);
+        CHECK(parts_up() == 2 && !head_shown(1));
+        g_characters.at(1).teleport[4] = 1;
+        if (std::string_view(call) == "RemoveInstances")
+            for (uint32_t e = 1; e < 3; ++e) set_list(e, {});
+    } else {
+        wear();
+    }
+    g_log.clear();
+    g_fault_in = call;
+    g_asked = g_asked_at_fault = 0;
+    step();
+    CHECK(g_places_state == KILN_CAP_UNAVAILABLE && g_regions_state == KILN_CAP_UNAVAILABLE && !kbr::regions_active());
+    const std::string what = "the game's " + std::string(call) + " faulted (0xc0000005, +0x10 from its start)";
+    CHECK(times(("are not drawn here: " + what).c_str()) == 1 && times(("body regions are off here: " + what).c_str()) == 1);
+    g_fault_in = {};
+    steps(3);
+    CHECK(g_asked_at_fault && g_asked == g_asked_at_fault && g_pre.empty() && g_wraps.empty() && head_shown(1) && raised(head_of(1)).empty());
+    new_world();
+    ready();
+    for (uint32_t e = 1; e < 3; ++e) set_list(e, {});
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const fs::path data = argv[1], scratch = fs::absolute(argv[2]);
@@ -1043,9 +1114,7 @@ int main(int argc, char** argv) {
     g_renderer = std::make_unique<Renderer>();
     kpl::places_init(&g_api, 7);
     kbr::regions_init(&g_api, 7);
-    kpl::places_ready(&g_caps, &g_world);
-    kbr::regions_ready(&g_caps, kpl::places_drawn());
-    CHECK(g_places_state == KILN_CAP_AVAILABLE && kbr::regions_active());
+    ready();
 
     nobody();
     one_part();
@@ -1060,20 +1129,14 @@ int main(int argc, char** argv) {
     off_thread_slice();
     owner_gone();
 
-    // a render call faulting inside the stage must not deadlock g_stage_mu on the next Pre, and must unwrap cleanly
-    set_defs({{100, kPlaceA, kPartA}});
-    set_list(1, {{kPlaceA, 100}});
-    steps(2);
-    CHECK(parts_up() == 1);
-    g_place_fault = true;
-    step();
-    g_place_fault = false;
-    CHECK(g_places_state == KILN_CAP_UNAVAILABLE);
-    steps(2);  // runs on_client_pre (which takes g_stage_mu) and unwraps cleanly
-    CHECK(g_pre.empty() && g_wraps.empty());
+    new_world();
+    for (const char* call : {"AcquireModel", "ReleaseModel", "CreateInstance", "InstanceBindPose", "InstanceSetTransforms",
+                             "InstanceSetColor", "InstanceSetVisibility", "InstanceLookup", "InstanceSetBlendShapes"})
+        faults(call, false);
+    for (const char* call : {"RemoveInstances", "InstanceTeleport", "InstanceLookup", "InstanceSetBlendShapes"}) faults(call, true);
 
     // the service goes in the middle of a world: nothing of the game is called, and what is up goes with its world
-    kpl::places_ready(&g_caps, &g_world);
+    spawn(1);
     set_defs({{100, kPlaceA, kPartA}});
     set_list(1, {{kPlaceA, 100}});
     steps(2);
@@ -1082,7 +1145,7 @@ int main(int argc, char** argv) {
     kpl::places_unload();
     CHECK(g_pre.empty() && g_wraps.empty());
     steps(3);
-    CHECK(g_calls == before && parts_up() >= 1);
+    CHECK(g_calls == before && parts_up() == 1);
 
     if (failures) std::printf("body_places_stage_test: %d failure(s)\n%s", failures, g_log.c_str());
     else std::printf("body_places_stage_test: ok\n");

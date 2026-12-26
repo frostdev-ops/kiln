@@ -161,6 +161,7 @@ void fail(const char* why) {
     if (!g_ready.exchange(false)) return;
     logf(KILN_LOG_WARN, "visuals: parts in mods' places are not drawn here: %s", why);
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    kbr::regions_fail(why);  // this stage raises their shapes too
 }
 
 template <class T>
@@ -178,22 +179,24 @@ struct Live {
     void* models = nullptr;
     const void* gradients = nullptr;
     const void* items = nullptr;
-    bool faulted = false;
+    const char* faulted = nullptr;  // the game's call that faulted: no other is made after it
+    kvis::seh::Fault fault;
+
+    template <class F>
+    void call(const char* name, F&& f) {
+        if (!faulted && !kvis::seh::guarded(f, &fault)) faulted = name;
+    }
 
     const void* acquire(const Guid& g) {
-        if (!models || faulted) return nullptr;
+        if (!models) return nullptr;
         uint8_t bytes[16];
         g.put(bytes);
         void* out = nullptr;
-        if (!kvis::seh::guarded([&] { out = g_calls.acquire(models, bytes); })) {
-            faulted = true;
-            return nullptr;
-        }
+        call("AcquireModel", [&] { out = g_calls.acquire(models, bytes); });
         return out;
     }
     void release(const void* model) {
-        if (!models || !model || faulted) return;
-        if (!kvis::seh::guarded([&] { g_calls.release(models, const_cast<void*>(model)); })) faulted = true;
+        if (models && model) call("ReleaseModel", [&] { g_calls.release(models, const_cast<void*>(model)); });
     }
     // The same tests the mesh loader's upload loop makes before it takes an entry (creature_model.cpp): no load running,
     // no error and not in its waiting set.
@@ -230,40 +233,31 @@ struct Live {
         uint8_t bytes[16];
         g.put(bytes);
         uint32_t h = 0;
-        if (!kvis::seh::guarded([&] { h = g_calls.create(renderer, bytes, transform); })) {
-            faulted = true;
-            return 0;
-        }
+        call("CreateInstance", [&] { h = g_calls.create(renderer, bytes, transform); });
         return h;
     }
     void remove(uint32_t h) {
-        if (faulted) return;
         const Span one{&h, 1};
-        if (!kvis::seh::guarded([&] { g_calls.remove(renderer, &one); })) faulted = true;
+        call("RemoveInstances", [&] { g_calls.remove(renderer, &one); });
     }
     void bind(uint32_t h, uint32_t pose) {
-        if (faulted) return;
         const Span one{&h, 1};
-        if (!kvis::seh::guarded([&] { g_calls.bind(renderer, &one, pose); })) faulted = true;
+        call("InstanceBindPose", [&] { g_calls.bind(renderer, &one, pose); });
     }
     void place(uint32_t h, const void* transform, bool teleport) {
-        if (faulted) return;
         const Span one{&h, 1}, at{transform, 1};
-        if (!kvis::seh::guarded([&] { (teleport ? g_calls.teleport : g_calls.place)(renderer, &one, &at); })) faulted = true;
+        call(teleport ? "InstanceTeleport" : "InstanceSetTransforms",
+             [&] { (teleport ? g_calls.teleport : g_calls.place)(renderer, &one, &at); });
     }
     void color(uint32_t h, uint32_t index, uint32_t value) {
-        if (faulted) return;
-        if (!kvis::seh::guarded([&] { g_calls.color(renderer, h, static_cast<uint8_t>(index), value); })) faulted = true;
+        call("InstanceSetColor", [&] { g_calls.color(renderer, h, static_cast<uint8_t>(index), value); });
     }
     void gradient(uint32_t h, uint32_t texture) {
-        if (faulted) return;
-        if (!kvis::seh::guarded([&] { g_calls.gradient(renderer, h, texture); })) faulted = true;
+        call("InstanceSetGradient", [&] { g_calls.gradient(renderer, h, texture); });
     }
     void visible(uint32_t h, bool visible) {
-        if (faulted) return;
         const Span one{&h, 1};
-        if (!kvis::seh::guarded([&] { g_calls.visible(renderer, &one, kAllHidden, visible); }))  // every view, as the game asks
-            faulted = true;
+        call("InstanceSetVisibility", [&] { g_calls.visible(renderer, &one, kAllHidden, visible); });  // every view, as the game asks
     }
     uint32_t pose_for(uint32_t entity, uint32_t set) { return kop::pose_for(entity, set); }
     // The model the item names for a character with these fits. The game answers only for the item's own slot, which is
@@ -281,10 +275,8 @@ struct Live {
         Guid model;
         for (uint8_t slot = 0; slot < kSlots; ++slot) {
             alignas(8) uint8_t result[kSelectResult]{};
-            if (!kvis::seh::guarded([&] { g_calls.select(result, found.value, blend, slot); })) {
-                faulted = true;
-                return false;
-            }
+            call("SelectEquipmentModel", [&] { g_calls.select(result, found.value, blend, slot); });
+            if (faulted) return false;
             if (!result[g_cst.select_ok]) continue;
             model = Guid::of(result);
             break;
@@ -427,11 +419,24 @@ void hide_regions(Pass& p, const uint64_t* iter, const PlanEntity* planned, cons
         return;
     bool carried = false;
     for (uint32_t i = 0; i < kSlots; ++i)
-        if (handles[i]) carried |= kbr::regions_apply(p.game.renderer, handles[i], models[i], wanted);
+        if (handles[i] && !p.game.faulted)
+            carried |= kbr::regions_apply(p.game.renderer, handles[i], models[i], wanted, &p.game.faulted, &p.game.fault);
     if (carried)
         g_raised[entity] = g_steps;
     else
         g_raised.erase(entity);
+}
+
+// Which of the game's calls faulted, on what, and how far from the call's start: enough to find the instruction.
+void say_fault(char (&out)[160], const Live& game) {
+    const char* const prefix = std::strncmp(game.faulted, "Instance", 8) ? "visuals/" : "body/";
+    char symbol[64];
+    std::snprintf(symbol, sizeof symbol, "%s%s", prefix, game.faulted);
+    uintptr_t start = 0;
+    if (g_api->symbol(ks(symbol), &start) != KILN_OK) start = 0;
+    const auto at = static_cast<long long>(game.fault.at - start);
+    std::snprintf(out, sizeof out, "the game's %s faulted (0x%08x, %s0x%llx from its start)", game.faulted, game.fault.code,
+                  at < 0 ? "-" : "+", static_cast<unsigned long long>(at < 0 ? -at : at));
 }
 
 uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
@@ -481,7 +486,7 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
                                 "parts in mods' places stay off");
         return;
     }
-    bool faulted = false;
+    char faulted[160] = "";
     {
         std::lock_guard lock(g_stage_mu);
         const std::shared_ptr<const Plan> plan = g_table.plan();
@@ -497,9 +502,9 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
         if (!pass.left && !pass.begin && g_leftover.empty()) return;
         if (pass.begin) g_makes = 0;
         (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
-        faulted = pass.game.faulted;
+        if (pass.game.faulted) say_fault(faulted, pass.game);
     }
-    if (faulted) fail("a render call faulted in the parts stage");
+    if (*faulted) fail(faulted);
 }
 
 // ---- the client world's Pre (main thread) ----

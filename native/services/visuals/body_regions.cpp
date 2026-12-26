@@ -10,7 +10,7 @@
 //    regions_refresh joins the regions into the new copy when it can.
 //  - In the parts stage (body_places.cpp): for a slot whose model has such shapes, the instance's blend list gets the
 //    game's own entries and, at weight 1, the shapes of the regions hidden on that character.
-// A dedicated server has no models to draw. Not seen in a real client yet.
+// A dedicated server has no models to draw.
 #include "body_regions.h"
 
 #include <algorithm>
@@ -515,15 +515,16 @@ void regions_fail(const char* why) {
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
 }
 
-bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted) {
+bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted,
+                   const char** faulted, kvis::seh::Fault* fault) {
     const Published* p = g_published.load(std::memory_order_acquire);
     if (!p || !renderer || !handle || !g_on.load(std::memory_order_acquire)) return false;
     const kpl::Guid guid = kpl::Guid::of(model);
     const auto m = std::find_if(p->models.begin(), p->models.end(), [&](const Model& x) { return x.guid == guid; });
     if (m == p->models.end()) return false;
     void* raw_inst = nullptr;
-    if (!kvis::seh::guarded([&] { raw_inst = g_calls.lookup(renderer, handle); })) {
-        regions_fail("InstanceLookup faulted on this build");
+    if (!kvis::seh::guarded([&] { raw_inst = g_calls.lookup(renderer, handle); }, fault)) {
+        *faulted = "InstanceLookup";
         return false;
     }
     const auto instance = reinterpret_cast<uintptr_t>(raw_inst);
@@ -542,8 +543,8 @@ bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], con
     const uint32_t n = raise(have, count, p->all, mine, list, &over);
     if (n != count || std::memcmp(list, have, n * sizeof(Blend)) != 0) {
         const Span entries{list, n};
-        if (!kvis::seh::guarded([&] { g_calls.blend(renderer, handle, &entries); })) {
-            regions_fail("InstanceSetBlendShapes faulted on this build");
+        if (!kvis::seh::guarded([&] { g_calls.blend(renderer, handle, &entries); }, fault)) {
+            *faulted = "InstanceSetBlendShapes";
             return false;
         }
     }
