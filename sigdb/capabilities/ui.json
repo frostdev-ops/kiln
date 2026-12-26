@@ -478,7 +478,7 @@
       "evidence": [
         "native/services/ui/ui.cpp:1054",
         "native/services/ui/ui.cpp:1172-1174",
-        "native/services/ui/owner_retire.cpp:36-41",
+        "native/services/ui/owner_retire.cpp:37-42",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:445-448",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
@@ -888,11 +888,11 @@
       "writes": [
         {
           "what": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)",
-          "at": "native/core/abi/services/kiln_ui_input.h:113"
+          "at": "native/core/abi/services/kiln_ui_input.h:123"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_input.h:113"
+        "native/core/abi/services/kiln_ui_input.h:123"
       ],
       "confidence": "guess",
       "note": "input captured for Kiln's UI (the game's input held while a Kiln window has focus)"
@@ -3378,19 +3378,19 @@
         "kiln.ui.input rumble_state"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:75-81",
-        "native/services/ui/dualsense.h:93-101",
+        "native/services/ui/dualsense.h:82-88",
+        "native/services/ui/dualsense.h:103-121",
         "native/services/ui/dualsense.cpp:255-268",
         "native/services/ui/dualsense.cpp:276-292",
-        "native/services/ui/rumble.cpp:181-183",
-        "native/services/ui/dualsense.cpp:339-372",
-        "native/services/ui/dualsense.h:600-606",
-        "native/services/ui/dualsense.h:439-447",
-        "native/services/ui/dualsense.cpp:381-385",
-        "native/services/ui/dualsense.cpp:424-427"
+        "native/services/ui/rumble.cpp:206-208",
+        "native/services/ui/dualsense.cpp:344-377",
+        "native/services/ui/dualsense.h:630-636",
+        "native/services/ui/dualsense.h:459-467",
+        "native/services/ui/dualsense.cpp:387-391",
+        "native/services/ui/dualsense.cpp:428-431"
       ],
       "confidence": "checked",
-      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, every other byte zero) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble or touch call on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout; not yet observed on a real controller."
+      "note": "Touches no game memory: Kiln opens a DualSense or DualSense Edge on USB (Sony 054C, PID 0CE6/0DF2, input 64 / output 48 bytes) without exclusivity (it stays the game's DirectInput controller) and writes only the rumble output report 0x02 (flags 0x03 and 0x04, the two motor bytes, the trigger bytes of ui.pad_triggers.usb while Kiln has an effect or a release for them, every other byte zero; when both motors are 0, the motor flags are 0 too) for a controller slot no XInput controller has; a DualSense over Bluetooth, another Sony controller and every other device are never opened or written (no report 0x31, no mode switch). With Steam's overlay loaded and an XInput controller connected, wired DualSense controllers are left to Steam Input (Occupied); while the overlay is loaded and a wired route is open, an XInput start for a slot no scan has placed waits for the scan that retires it (a stop is never held). XInput's capabilities are probed only while a wired DualSense is listed or open, so routing without one is the game's polls alone. Under Wine/Proton it is UNAVAILABLE (service-missing) and Kiln opens nothing. Reported by kiln.ui when the slots change: PENDING until the first rumble, trigger or touch call, or until the game reads a DualSense, on a game client with its window (never a dedicated server), AVAILABLE while one is served. The report bytes follow the public DualSense layout. The stop report was measured on a DualSense (firmware 0630) with a test program. A rumble was then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.pad_touch": {
       "kind": "service-row",
@@ -3412,15 +3412,68 @@
         "kiln.ui.input touch_read"
       ],
       "evidence": [
-        "native/services/ui/dualsense.h:120-134",
-        "native/services/ui/dualsense.h:256-297",
-        "native/services/ui/dualsense.h:300-333",
-        "native/services/ui/dualsense.cpp:568-583",
-        "native/services/ui/dualsense.cpp:584-622",
+        "native/services/ui/dualsense.h:140-154",
+        "native/services/ui/dualsense.h:276-317",
+        "native/services/ui/dualsense.h:320-353",
+        "native/services/ui/dualsense.cpp:570-585",
+        "native/services/ui/dualsense.cpp:586-624",
         "managed/services/Kiln.Ui/PadTouch.cs:363-401"
       ],
       "confidence": "checked",
       "note": "Touches no game memory and changes nothing the game reads: the input reports Kiln already reads from a wired DualSense it serves (ui.pad_rumble.usb) give the touchpad click (byte 10 bit 1) and the first contact (byte 33: active-low flag and id; bytes 34-35: X, 0..1919). Y and a second contact are not confirmed, so samples carry no Y and one contact (never a made-up value). One sample per change; nothing while the game window is not in front; a RESET release at a focus loss, a world change (kiln.client's generation), an unplug or a failed read. Kiln.Ui reads them on the game's UI tick for PadInput.OnTouchpad. The row describes device readiness. OnTouchpad requires an accepted UI tick subscription and a successful initial history read. Still unobserved on hardware."
+    },
+    "ui.pad_triggers.game": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui.input"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "triggers/AdaptiveTriggersPicked",
+          "mode": "observe",
+          "at": "native/services/ui/game_triggers.cpp:70"
+        }
+      ],
+      "api": [
+        "kiln.ui.input game_trigger_listen",
+        "kiln.ui.input game_trigger_read"
+      ],
+      "evidence": [
+        "native/services/ui/game_triggers.cpp:56-61",
+        "native/services/ui/game_triggers.cpp:70"
+      ],
+      "confidence": "checked",
+      "note": "The effect that the game requests for the controller's adaptive triggers: one of 16 effects for the local player (0 none) and the player's setting, read in each client step just before the game passes them to a function that does nothing on PC. Reads only, and only while somebody listens. Host tests and a check against client 27410447; the place and the two values were measured in the running game with a debugger, and then read with Kiln's native part on 0.2.0-dev.33.33."
+    },
+    "ui.pad_triggers.usb": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui.input"
+        ]
+      },
+      "api": [
+        "kiln.ui.input trigger_play",
+        "kiln.ui.input trigger_state"
+      ],
+      "evidence": [
+        "native/services/ui/rumble.cpp:314-335",
+        "native/services/ui/rumble.cpp:359-374"
+      ],
+      "confidence": "checked",
+      "note": "Touches no game memory: resistance, weapon and vibration effects on L2 and R2 of a wired DualSense, in the output report of ui.pad_rumble.usb and with its readiness, slots and refusals. A trigger that Kiln set is released when its effect or owner ends, on focus loss, when the slot is left to XInput or Steam, at the exit and at a crash. The bits that make a trigger's bytes valid were measured on a DualSense (firmware 0630) with a test program. The effects were then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.focus_full_cue": {
       "kind": "sigdb-feature",
