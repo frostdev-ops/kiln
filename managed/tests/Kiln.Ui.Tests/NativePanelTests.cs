@@ -11,7 +11,8 @@ using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
-namespace Kiln.NativePanelTests;
+// outside the Kiln namespace so the assembly's Kiln.Ui namespace does not shadow the Kiln.Ui static class
+namespace NativePanelTestSuite;
 
 [Collection(Kiln.FakeUi.UiSerial.Name)]
 public sealed unsafe class NativePanelTests : IDisposable
@@ -30,7 +31,8 @@ public sealed unsafe class NativePanelTests : IDisposable
         public uint HookedMask;
         public int HookCalls, UnhookCalls;
         public byte HintCount;
-        public ulong CallbackRuns, ListReplays, CallbackNs, ListNs, Faults, AutoClosed, HintsRestored;
+        public ulong CallbackRuns, ListReplays, CallbackNs, ListNs, AutoClosed, HintsRestored;
+        public ulong Faults = 0;
         public int DrawOps, TextReleases;
         public int ActiveThreadId;
         public bool InPass;
@@ -166,8 +168,7 @@ public sealed unsafe class NativePanelTests : IDisposable
         return NativeUiNative.Ok;
     }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int F_Unsubscribe(ulong handle)
+    private static int RemoveEntry(ulong handle)
     {
         var s = S;
         FakeNativeState.Entry? removed = null;
@@ -183,6 +184,9 @@ public sealed unsafe class NativePanelTests : IDisposable
         if (removed.Release != null) removed.Release(removed.User);
         return NativeUiNative.Ok;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int F_Unsubscribe(ulong handle) => RemoveEntry(handle);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int F_ListPasses(ulong owner, NativeUiNative.PassRecord* buf, uint cap, uint* outCount)
@@ -250,7 +254,7 @@ public sealed unsafe class NativePanelTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int F_ListRemove(ulong handle) => F_Unsubscribe(handle);
+    private static int F_ListRemove(ulong handle) => RemoveEntry(handle);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int F_ListCount(ulong handle, uint* outCount)
