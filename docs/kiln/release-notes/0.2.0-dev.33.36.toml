@@ -5,6 +5,7 @@ channels = ["dev", "beta"]
 headline = "Bug fixes: large mods should start much sooner, and body parts from mods should show up."
 summary  = "Bug fixes for Kiln, the framework for Enshrouded mods."
 hold     = ""
+unchecked = "Of the 899 steps of the full check, 891 are green, one is red and seven had not ended when this was written. Red: gate-priority, a timing test of a measuring mod that is not part of the release; nothing that it compiles has changed since 0.2.0-dev.33.35. Not ended: seven more timing tests. Two tests failed once on a full machine and passed after that, and the players' tests passed once the pipeline's list of what they read was repaired. The check since 0.2.0-dev.33.35 has the same steps, so it was not run as well."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.36 is a patch with bug fixes."
