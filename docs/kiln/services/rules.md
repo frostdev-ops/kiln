@@ -437,12 +437,15 @@ hints of the device you use at the foot. It lays itself out in the room it has (
 any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
 the category, the d-pad reaches everything and the inspector follows the focus.
 - **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
-  and retired entries, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
+  and retired entries, internal non-items such as colour swatch icons, ability descriptors, quest reward icons and empty
+  stubs, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
   [below](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
   **Previous** / **Next**. A search, **Found only** (journey, below) and the categories as chips: **All**, **Without
   equipment** (weapons, armour, rings and gems left out), each category, and **Character looks** last. Character looks
   (hair, beards, body parts: the game's customization items) are never in All: a character wears them through the barber
-  and the character screen, and one taken here only sits in the backpack. Pick an item and the inspector names it (its
+  and the character screen, and one taken here only sits in the backpack. Taking *Skill Point* (`Token_SkillPoint`)
+  grants unspent skill points directly via `Progression.GiveSkillPoints` instead of putting an item in the backpack (no
+  backpack space needed, no **Place...** button; not yet seen in a real game). Pick an item and the inspector names it (its
   internal name and id only on hover), and offers gear's **Level**, **Rarity**, **Upgrades** and **Gem slot**, the
   **Count** (1, 10, 100 or a stack, or the slider; 9,999 at most), **Take** and **Place...**. Items go where the game puts
   picked-up items, with its "+N" popup; a double click takes once. Needs creative mode; the inspector says so where the
