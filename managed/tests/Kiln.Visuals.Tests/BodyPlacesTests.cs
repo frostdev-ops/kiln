@@ -533,7 +533,8 @@ public sealed class BodyPlacesTests : IDisposable
         _host.Joined = true;
         BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
         var sent = new PlacedDraw([new PlacedRow(Number("back"), Pack, 0, 0, 0, 0)], []);
-        Assert.Same(sent, BodyPlacesClient.Received(P.Value, sent));
+        BodyPlacesClient.Received(P.Value, sent);
+        Assert.Same(sent, _written[^1].Draw);
         Assert.Equal(Pack, BodyPlaces.Of(P)["m:back"].Part.Value);
         Assert.False(Assert.Single(_shown).TryOn);
 
@@ -589,6 +590,28 @@ public sealed class BodyPlacesTests : IDisposable
     }
 
     [Fact]
+    public void An_undo_from_the_shown_event_is_not_overwritten_by_the_incoming_frame()
+    {
+        _host.Joined = true;
+        var pc = new FakePartHost { IsClient = true, ClientWorldSession = 1 };
+        BodyPartSync.Reset(pc);
+        try
+        {
+            Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack)));
+            using var sub = Events.On<BodyPartsShownEvent>(e =>
+            {
+                if (e.TryOn) BodyPlaces.EndTryOnAt(P, "m:back");
+            });
+            var sent = new PlacedDraw([new PlacedRow(Number("back"), Cape, 0, 0, 0, 0)], [EarShape]);
+            var frame = Assert.Single(BodyPartWire.EncodeSet([new BodyPartEntry(P.Value, sent)], BodyPartWire.MaxMessageBytes));
+            Assert.True(BodyPartSync.OnFrame(true, BodyPartWire.MsgSet, frame));
+            Assert.Empty(BodyPlaces.TriedOn(P));
+            Assert.Equal(Cape, Assert.Single(pc.Table[P.Value].Parts).Item);
+        }
+        finally { BodyPartSync.Reset(); }
+    }
+
+    [Fact]
     public void Retirement_away_from_the_tick_only_redraws_in_the_same_world_on_the_client_tick()
     {
         _host.Joined = true;
@@ -630,7 +653,8 @@ public sealed class BodyPlacesTests : IDisposable
         Assert.True(BodyPlaces.TryOn(P, "m:head-top", new LookItemRef(Ears)));
         Assert.True(BodyPlaces.TryOn(P, "m:back", null));
         var sent = new PlacedDraw([new PlacedRow(Number("back"), Cape, 0, 0, 0, 0)], [EarShape]);
-        Assert.Equal(Ears, Assert.Single(BodyPlacesClient.Received(P.Value, sent)!.Parts).Item);
+        BodyPlacesClient.Received(P.Value, sent);
+        Assert.Equal(Ears, Assert.Single(_written[^1].Draw!.Parts).Item);
         Assert.True(BodyPlaces.EndTryOnAt(P, "m:back"));
         Assert.Equal([Cape, Ears], _written[^1].Draw!.Parts.Select(r => r.Item).Order());
         Assert.Equal([EarShape], _written[^1].Draw!.Regions);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What this game client shows in mods' places (0.2.0-dev.33.34, experimental KILNX037): what the server sent, with a
 // TryOn of this PC laid over it. The drawing side (BodyPartSync, BodyPartNative) owns the channel and native's table:
-//  - with every list it would write for an entity (from a frame, or the host's own) it calls Received and writes the answer;
+//  - it passes every list for an entity (from a frame, or the host's own) to Received;
 //  - it sets Write (put a list into this client's native table) and State (what native says about a place);
 //  - on a new world it calls Reset.
 namespace Kiln;
@@ -23,18 +23,15 @@ internal static class BodyPlacesClient
     /// <summary>Set by the drawing side: what native says about the part in a place (entity, place number).</summary>
     internal static Func<uint, uint, PlacedPartState>? State;
 
-    /// <summary>The server's list for an entity (null: none). Answers what this client writes: the list with its TryOn over
-    /// it. Tick thread.</summary>
-    internal static PlacedDraw? Received(uint entity, PlacedDraw? fromServer)
+    /// <summary>Draws the server's list for an entity (null means none) with this client's try-ons over it. Tick thread.</summary>
+    internal static void Received(uint entity, PlacedDraw? fromServer)
     {
         lock (Gate)
         {
             if (fromServer is null) Server.Remove(entity);
             else Server[entity] = fromServer;
         }
-        var now = Effective(entity);
-        Announce(entity, now);
-        return now;
+        Redraw(entity);
     }
 
     /// <summary>A new world: nothing is received or tried on any more.</summary>
@@ -133,6 +130,7 @@ internal static class BodyPlacesClient
     private static void Redraw(uint entity)
     {
         var now = Effective(entity);
+        // A shown-event handler can undo a choice immediately. Its write must be the last one.
         Write?.Invoke(entity, now);
         Announce(entity, now);
     }
