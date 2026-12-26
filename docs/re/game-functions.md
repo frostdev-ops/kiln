@@ -725,7 +725,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.errorWindow` | Error Window | client | clientMain | internal | observe, before, after | `-` | `ui/ErrorWindow` | - |
 | `vfx.destroyInstance` | Destroy Effect Instance | client | any | internal | call | `-` | `vfx/DestroyInstance` | - |
 | `vfx.setSettings` | Set Effect Settings | client | any | internal | call | `-` | `vfx/SetSettings` | - |
-| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `render/InstanceBind` | - |
+| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `body/InstanceBindPose` | - |
 | `render.instanceTransform` | Move Render Instances | client | any | internal | call | `-` | `render/InstanceTransform` | - |
 | `render.instanceStage` | Stage Render Instances | client | render | internal | call, observe, before | `-` | `render/InstanceStage` | - |
 | `render.sdfDelete` | Delete Distance Field Instance | client | any | internal | call | `-` | `render/SdfDelete` | - |
@@ -803,10 +803,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.projectionDescription` | Projection Description | client | render | internal | call, observe, after | `-` | `render/ProjectionDescription` | - |
 | `render.projectionMatrix` | Projection Matrix | both | any | internal | call, observe, after | `-` | `render/ProjectionMatrix` | - |
 | `render.groupCreate` | Skeleton Group Create | client | render | internal | call | `-` | `render/GroupCreate` | - |
-| `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `render/GroupPose` | - |
+| `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `anim/PoseSubmit` | - |
 | `render.groupDestroy` | Skeleton Group Destroy | client | render | internal | call | `-` | `render/GroupDestroy` | - |
 | `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `visuals/SetUnanimated` | - |
-| `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `render/SkeletonSubmit` | - |
+| `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `ownpose/Submit` | - |
 | `render.brickTreeCreate` | Terrain Brick Tree Create | client | render | internal | call, observe, before, after | `-` | `render/BrickTreeCreate` | - |
 | `render.brickTreeDestroy` | Terrain Brick Tree Destroy | client | any | internal | observe | `-` | `render/BrickTreeDestroy` | - |
 | `render.fogTilesCreate` | Fog Tile Pool Create | client | clientMain | internal | observe, before | `-` | `render/FogTilesCreate` | - |
@@ -852,7 +852,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.bufferFill` | Buffer Range Fill | client | render | internal | taps only | `-` | `render/BufferFill` | - |
 | `render.cullPixelScale` | Cull Pixel Scale | client | any | internal | taps only | `-` | `render/CullPixelScale` | - |
 | `render.cullViewCopy` | Cull View Copy | client | any | internal | taps only | `-` | `render/CullViewCopy` | - |
-| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `render/SceneInstanceTransform` | - |
+| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `body/InstanceSetTransformsThunk` | - |
 | `render.matrixClear` | Matrix Clear | client | any | internal | taps only | `-` | `render/MatrixClear` | - |
 | `render.vfxPass` | Effect Pass | client | render | internal | taps only | `-` | `render/VfxPass` | - |
 | `client.inputDigital` | Input Buttons | client | clientMain | internal | taps only | `-` | `client/InputDigital` | - |
@@ -8749,7 +8749,7 @@ Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.
 Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.
 
 - Stable id: `0x003602d4`
-- Symbol: `render/InstanceBind` (client, any, win64)
+- Symbol: `body/InstanceBindPose` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), group: u32 (r8d)
 - Returns: `void`
@@ -9587,7 +9587,7 @@ Makes a group of instances that share one skeleton (skeleton points to its 16-by
 Gives a skeleton group its joints for the frame. pose is {pointer to the joints, u64 count}. Watch out: the count has to be the one of the skeleton the group was made with. Kiln's own way: Abilities.PlaySequence plays an animation of the game.
 
 - Stable id: `0x00360322`
-- Symbol: `render/GroupPose` (client, render, win64)
+- Symbol: `anim/PoseSubmit` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), group: u32 (edx), pose: constOpaquePtr (r8)
 - Returns: `void`
@@ -9617,7 +9617,7 @@ Sets the one-byte switch at 0x13c of a render instance and marks the instance fo
 Gives a skeleton group of a view its joints for the frame: render.groupPose on the scene of the view. Watch out: it runs for every animated model in every frame, so keep a hook short. Kiln's own way: Abilities.PlaySequence plays an animation of the game.
 
 - Stable id: `0x00360325`
-- Symbol: `render/SkeletonSubmit` (client, render, win64)
+- Symbol: `ownpose/Submit` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: view: opaquePtr (rcx), group: u32 (edx), pose: constOpaquePtr (r8)
 - Returns: `void`
@@ -10097,7 +10097,7 @@ Copies a culling view's 0x60 bytes from view to viewOut.
 The render scene's way to render.instanceTransform: it passes scene's renderer and no teleport on. handles and transforms are slices {pointer, count}.
 
 - Stable id: `0x0036040e`
-- Symbol: `render/SceneInstanceTransform` (client, any, win64)
+- Symbol: `body/InstanceSetTransformsThunk` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), transforms: constOpaquePtr (r8)
 - Returns: `void`
