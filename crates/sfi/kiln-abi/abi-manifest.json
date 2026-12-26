@@ -13799,13 +13799,16 @@
         "KilnTimeApi": {
           "align": 8,
           "fields": {
+            "clear_local": 184,
             "client_get": 112,
             "client_weather": 168,
             "get": 8,
+            "get_local": 192,
             "header": 0,
             "release_time_scales": 136,
             "reset_weather": 24,
             "reset_weather_by": 160,
+            "set_local": 176,
             "set_time_of_day": 16,
             "set_time_of_day_by": 96,
             "set_time_scale": 32,
@@ -13822,7 +13825,7 @@
             "weather_set": 64,
             "weather_table": 48
           },
-          "size": 176
+          "size": 200
         },
         "KilnTimeClientState": {
           "align": 8,
@@ -13858,6 +13861,19 @@
             "snow": 16
           },
           "size": 124
+        },
+        "KilnTimeLocalState": {
+          "align": 8,
+          "fields": {
+            "catching_up": 4,
+            "holder": 32,
+            "lease": 40,
+            "shown_hours": 8,
+            "size": 0,
+            "true_hours": 16,
+            "wanted_hours": 24
+          },
+          "size": 48
         },
         "KilnTimeState": {
           "align": 8,
@@ -13968,7 +13984,7 @@
           "size": 176
         }
       },
-      "sha256": "57e76a1e5a004da8e6f04a937c663c90db15635bca4c0a601e986af430b3022a"
+      "sha256": "3764b6c100ba2a219491bd1bc8690576d6f71cb20a4c5b62af1c884a071112ef"
     },
     "native/core/abi/services/kiln_tools.h": {
       "function_macros": [],
@@ -17519,7 +17535,7 @@
           "size": 40
         }
       },
-      "sha256": "66920e21c921950afbe5158cc00c6e96e8898149b85831e641691e34a7a11e89"
+      "sha256": "a732ca4c33e287457e3c67190ebe7ad85a6636cd9078891196b2f35148a78392"
     },
     "native/core/abi/services/kiln_villager_guard.h": {
       "function_macros": [],
@@ -19010,7 +19026,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "4a6e293343f1040279b749008da8c0928b0a0e4d96c619dfae805ec32a413449",
+    "src/layout.rs": "072acb91bbaa540e2a63293ea2779c8df0503758b4e14410c3e7066cf4b9ca2d",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19130,7 +19146,7 @@
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
     "src/services/kiln_survivors.rs": "e5983b5613fffc247942d8734be58019a7c97c0c66f64d32d756a257de2b7b1c",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
-    "src/services/kiln_time.rs": "4d673732bc28d186867fd8c0a8aa700e11334ed203cd9b4e5541c9d5147b4e94",
+    "src/services/kiln_time.rs": "69285b0922c11b3c1a26a2bb54efdce4135f72cec271857e6402ab3450b934ec",
     "src/services/kiln_tools.rs": "f0cb5bb78cbc3de0074dbc12532a789071a1366e42ce8f29db81bc755d85fdf9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",

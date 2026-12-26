@@ -9801,7 +9801,16 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, look_only) == 25);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, reserved) == 26);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeClientWeather, detail) == 28);
-    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 176);
+    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeLocalState>() == 48);
+    assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeLocalState>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, catching_up) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, shown_hours) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, true_hours) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, wanted_hours) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, holder) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeLocalState, lease) == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 200);
     assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, get) == 8);
@@ -9825,6 +9834,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_change_owner) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, reset_weather_by) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, client_weather) == 168);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, set_local) == 176);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, clear_local) == 184);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, get_local) == 192);
     assert!(core::mem::size_of::<crate::services::kiln_tools::KilnToolsStatus>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_tools::KilnToolsStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsStatus, size) == 0);

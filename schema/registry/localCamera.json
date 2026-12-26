@@ -73,7 +73,7 @@
       "type": "float",
       "readOnly": true,
       "min": 0,
-      "max": 10000000,
+      "max": 3.4028234663852886e+38,
       "doc": "Near clip distance of the most recent rendered frame, in metres.",
       "state": "proven",
       "save": "session",
@@ -84,7 +84,7 @@
       "type": "float",
       "readOnly": true,
       "min": 0,
-      "max": 10000000,
+      "max": 3.4028234663852886e+38,
       "doc": "Far clip distance of the most recent rendered frame, in metres.",
       "state": "proven",
       "save": "session",
@@ -179,13 +179,13 @@
           "type": "number",
           "doc": "Near plane in metres. Must be positive.",
           "min": 0,
-          "max": 10000000
+          "max": 3.4028234663852886e+38
         },
         "far": {
           "type": "number",
           "doc": "Far plane in metres. Must exceed the near distance.",
           "min": 0,
-          "max": 10000000
+          "max": 3.4028234663852886e+38
         },
         "durationMs": {
           "type": "int",
