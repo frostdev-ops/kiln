@@ -1031,14 +1031,20 @@ void craft_tabs() {
         return a && !std::memcmp(label_of(i, k).data(), a->label, 16);
     };
     check(sets_of(0).count == 2 && recipes_of(0, 0) == ids({502}) && recipes_of(0, 1) == ids({503}), "the game's first tab as it was");
-    check(sets_of(1).count == 2 && recipes_of(1, 0) == ids({504}) && recipes_of(1, 1) == ids({11}) && same_label(1, 1, old),
-          "-1 before any Kiln tab: the game's last tab");
+    check(sets_of(1).count == 2 && recipes_of(1, 0) == ids({504}) && !std::memcmp(label_of(1, 0).data(), c.sets[3].label, 16) &&
+              recipes_of(1, 1) == ids({11}) && same_label(1, 1, old),
+          "-1 before any Kiln tab: the game's last tab, its own first list still in front");
     check(!std::memcmp(reinterpret_cast<const void*>(group(2) + 0x20), add(spells)->label, 16) &&
               !std::memcmp(reinterpret_cast<const void*>(group(2) + 0x10), c.tabs[1].icon, 16),
           "Spells: its label, the icon of the game's tab 0");
-    check(sets_of(2).count == 4 && same_label(2, 0, core) && recipes_of(2, 0) == ids({1, 2}) && recipes_of(2, 1) == ids({3}) &&
-              same_label(2, 2, last) && recipes_of(2, 2) == ids({4}) && recipes_of(2, 3) == ids({5}),
-          "Spells: Core, Evocation, Last (-1 after it), ByIndex (index 2), each under its own label, no unnamed list");
+    // the game heads a tab's first list by its place, the tab's label alone or "<tab> — Unassorted", never by the list's own label
+    // (client 27410447: walker 0xd787b0, headings 0xc08bf0), and draws nothing for a list without a recipe: a tab of headings keeps its
+    // own unnamed list in front, empty, so that each heading stands under its own name; all four (the menu's limit) still fit
+    const std::array<uint8_t, 16> unnamed{};
+    check(sets_of(2).count == 5 && label_of(2, 0) == unnamed && recipes_of(2, 0).empty() && same_label(2, 1, core) &&
+              recipes_of(2, 1) == ids({1, 2}) && recipes_of(2, 2) == ids({3}) && same_label(2, 3, last) && recipes_of(2, 3) == ids({4}) &&
+              recipes_of(2, 4) == ids({5}),
+          "Spells: an empty unnamed list, then Core, Evocation, Last (-1 after it), ByIndex (index 2), each under its own label");
     check(sets_of(3).count == 3 && recipes_of(3, 0) == ids({9}) && label_of(3, 0) == std::array<uint8_t, 16>{} && recipes_of(3, 1) == ids({12}) &&
               label_of(3, 1) != std::array<uint8_t, 16>{} && recipes_of(3, 2) == ids({13}),
           "Extra: its own unnamed list first, then its headings in add order");
@@ -1069,7 +1075,7 @@ void craft_tabs() {
           "tabs: the game's tab 0, its GUID bytes, an unnamed and a named list");
     check(tabs[2]["index"] == 2 && tabs[2]["kiln"] == spells && tabs[2]["label"] == "Spells" && tabs[2]["sets"].size() == 4 &&
               tabs[2]["sets"][0]["kiln"] == core && tabs[2]["sets"][0]["label"] == "Core",
-          "tabs: Spells at index 2, by its handle, with its headings in order");
+          "tabs: Spells at index 2, by its handle, with its headings in order (the empty list the game doesn't show is not one)");
     check(t["refused"].size() == 1 && t["refused"][0]["why"].get<std::string>().find("'Late'") != std::string::npos && t["maxTabs"] == 4,
           "tabs: the refused one and why; the limits");
     check(kc::cm_tabs(0x1234, j.data(), j.size(), &len) == KILN_ERR_NOT_FOUND, "tabs: a workshop the menu has not: NOT_FOUND");
@@ -1094,14 +1100,24 @@ void craft_tabs() {
     check(set_to(7, bare, "Only", ids({20})) == KILN_OK && h, "Bare: one heading");
     const KilnHandle only = h;
     kc::cm_sync(static_cast<int32_t>(kAlch));
-    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3 && sets_of(2).count == 2 && recipes_of(2, 0) == ids({5}) &&
-              same_label(2, 0, by_index) && same_label(2, 1, only),
-          "Bare is tab 2 now: ByIndex (index 2) lands in it, then Bare's heading; no unnamed list");
+    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3 && sets_of(2).count == 3 && recipes_of(2, 0).empty() &&
+              label_of(2, 0) == unnamed && recipes_of(2, 1) == ids({5}) && same_label(2, 1, by_index) && same_label(2, 2, only),
+          "Bare is tab 2 now: its empty unnamed list, ByIndex (index 2), then Bare's heading");
     check(kc::cm_remove(only) == KILN_OK && kc::cm_remove(by_index) == KILN_OK, "Bare's headings removed");
     kc::cm_sync(static_cast<int32_t>(kAlch));
     check(sets_of(2).count == 1 && label_of(2, 0) == std::array<uint8_t, 16>{} && recipes_of(2, 0).empty(),
           "Bare with no heading left: one unnamed list again, never a tab with no list");
     check(kc::cm_remove(bare) == KILN_OK, "Bare removed");
+
+    // a recipe id 0 stays accepted (the game skips it while it fills a list): a mod whose tab's own list holds only that, in front of
+    // its headings, gets the same menu as before
+    check(tab(7, "Zero", ids({0})) == KILN_OK && h, "a tab with the recipe id 0: accepted");
+    const KilnHandle zero = h;
+    check(set_to(7, zero, "Under", ids({21})) == KILN_OK && h, "Zero: one heading");
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    check(sets_of(2).count == 2 && recipes_of(2, 0) == ids({0}) && label_of(2, 0) == unnamed && recipes_of(2, 1) == ids({21}),
+          "Zero: its own list with the id 0 in front, then the heading; no second empty list");
+    check(kc::cm_remove(zero) == KILN_OK, "Zero removed");
 }
 
 // The loader's two size instructions where the game's code has them (client build 27410447), with these numbers.

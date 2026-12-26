@@ -3931,7 +3931,7 @@ struct CmPlan {
     uint32_t ocount = 0;
     std::vector<const CmAdd*> tabs;               // the Kiln tabs placed, in add order: menu index ocount + j
     std::vector<std::vector<const CmAdd*>> sets;  // per tab of the menu (ocount + tabs): Kiln's subcategories, in add order
-    std::vector<bool> own;                        // per placed Kiln tab: it keeps its own unnamed list
+    std::vector<bool> own;                        // per placed Kiln tab: its own unnamed list is one a mod sees (cm_build writes it anyway)
     std::vector<CmRefusal> refused;               // the additions not shown
     KilnResult rc_of(const CmAdd* a) const {
         for (const CmRefusal& r : refused)
@@ -4283,20 +4283,21 @@ void cm_build(uintptr_t cfg) {
             std::memcpy(dst, groups + size_t(from) * gs, gs);  // the icon (and anything else) of tab `from`
             std::memcpy(dst + CL.g_id, a->id, 16);
             std::memcpy(dst + CL.g_label, a->label, 16);
-            // its lists: its own unnamed one (like the first one of the game's tabs) when it has recipes of its own or nothing else,
-            // then its subcategories in add order
+            // its lists: its own unnamed one, then its subcategories in add order. The game heads a tab's first list by its place, with the
+            // tab's label alone or "<tab> — Unassorted", never with the list's own label (client 27410447: walker 0xd787b0, headings
+            // 0xc08bf0), and draws nothing for a list without a recipe: so the unnamed one is first even when it is empty. It takes none
+            // of the menu's limit (plan.own): the game keeps a tab's first list apart from the max_sets it reserves for the others.
             const std::vector<const CmAdd*>& mine = plan.sets[i];
-            const uint32_t own = plan.own[j] ? 1u : 0u;
-            const uint32_t ns = own + static_cast<uint32_t>(mine.size());
+            const uint32_t ns = 1 + static_cast<uint32_t>(mine.size());
             auto* sets = static_cast<uint8_t*>(place.alloc(tree, size_t(ns) * ss));
             if (!sets) {
                 ok = false;
                 break;
             }
             const uintptr_t S = reinterpret_cast<uintptr_t>(sets);
-            if (own) ok = kiln_set(sets, S, 0, a, true);
+            ok = kiln_set(sets, S, 0, a, true);
             for (size_t k = 0; k < mine.size() && ok; ++k) {
-                ok = kiln_set(sets, S, own + static_cast<uint32_t>(k), mine[k], false);
+                ok = kiln_set(sets, S, 1 + static_cast<uint32_t>(k), mine[k], false);
                 if (ok) ++placed_sets;
             }
             if (ok) ok = cm_point(dst + N.cat_subs, G + i * uintptr_t(gs) + N.cat_subs, S, ns);
