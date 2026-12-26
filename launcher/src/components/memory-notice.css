@@ -264,7 +264,8 @@
   overflow-wrap: anywhere;
 }
 
-.k-mem-help p { margin: 0 0 14px; }
+.k-mem-help p { margin: 0; }
+.k-mem-help strong { display: block; margin-top: 14px; }
 .k-mem-help ol { margin: 8px 0 0; padding-inline-start: 1.5em; }
 .k-mem-help li + li { margin-top: 7px; }
 .k-mem-help li::marker { color: var(--k-ember-400); }
