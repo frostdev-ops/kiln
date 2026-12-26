@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <thread>
 
 // the other late hooks the world ticks call (their own tests run them)
 namespace kiln_rules_falls { uint32_t tick() { return 0; } }
@@ -297,6 +298,33 @@ int main() {
           "a joined game's hook that fails is said, and the game no longer reports it to the server");
     g_gf.fail_all = false;
     set_rule(3, nullptr);
+
+    // The client world steps on the main thread, a hosted server world on its own, and the session reads as joined while only the
+    // client world has stepped. The game starts a hosted server world first; should both ticks ask at once, one places the hook.
+    {
+        std::atomic<int> round{0}, done{0};
+        std::atomic<int> placed{0};
+        constexpr int kRounds = 20000;
+        const auto tick_thread = [&] {
+            for (int r = 1; r <= kRounds; ++r) {
+                while (round.load(std::memory_order_acquire) < r) std::this_thread::yield();
+                if (st::tick() == 1) placed.fetch_add(1);
+                done.fetch_add(1, std::memory_order_release);
+            }
+        };
+        std::thread client_tick(tick_thread), server_tick(tick_thread);
+        int wrong = 0;
+        for (int r = 1; r <= kRounds; ++r) {
+            st::g_tried = false;
+            placed = done = 0;
+            round.store(r, std::memory_order_release);
+            while (done.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+            wrong += placed != 1;
+        }
+        client_tick.join();
+        server_tick.join();
+        check(!wrong, "two world ticks at the same moment place the hook once");
+    }
 
     // a hook that fails when it is placed leaves steering off, tried once
     off.clear();
