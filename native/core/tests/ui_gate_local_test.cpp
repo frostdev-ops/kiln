@@ -3,8 +3,7 @@
 // real actions store (src/services/gate_actions_store.cpp), with the handlers the services register
 // (src/services/ui_gate_actions.h for kiln.ui.values in kiln-core, services/ui/gate_game_ui.h for kiln.ui) over fakes of
 // kiln.ui.values' functions (sockets and the removal, whose own checks ui_values_test's gate_remove_tests run):
-//  - the catalog lists provider's handle and gemForge's categories with their receipts; production keeps both unproven
-//    (gate:unproven with the reason, the service never called), and gameUi refuses with its plain reason;
+//  - provider and gemForge dispatch with the shipping mappings. gameUi remains a record only;
 //  - provider: the handle as decimal text, its full 64 bits to the service (a JSON number would round it), every outcome
 //    of the removal to its own answer, each refusal before anything changed;
 //  - gemForge: the calling mod's mask to kiln.ui.values' sockets, the effective mask in the receipt, its refusals;
@@ -155,11 +154,7 @@ struct Fixture {
         render->table().on(gs::kLocalRenderActGameUi, &kui::gate_game_ui_request, nullptr);
         check(ui->attach(&g_internal, &kActionsInternal, c.svc) && render->attach(&g_internal, &kActionsInternal, c.svc),
               "fixture: localUi and localRender register with their handlers");
-        if (activate) {
-            c.g->set_mapping(ui->field(gs::kLocalUiFieldProvider), 0, ks(""));
-            c.g->set_mapping(ui->field(gs::kLocalUiFieldGemForge), 0, ks(""));
-            c.g->set_mapping(render->field(gs::kLocalRenderFieldGameUi), 0, ks(""));
-        }
+        if (activate) c.g->set_mapping(render->field(gs::kLocalRenderFieldGameUi), 0, ks(""));
     }
     ~Fixture() {
         render.reset();
@@ -183,28 +178,20 @@ void catalog_and_production() {
     const std::string p = entry_of(cat, "localUi.provider"), g = entry_of(cat, "localUi.gemForge"),
                       u = entry_of(cat, "localRender.gameUi");
     check(has(p, R"("pending":false)") && has(p, R"("handle":{"type":"string","required":false)") && has(p, R"("removed":"bool")") &&
-              has(p, R"("state":"unproven")"),
+              has(p, R"("state":"proven")"),
           "catalog: provider takes its handle (text) and receipts removed (" + p.substr(0, 240) + ")");
     check(has(g, R"("pending":false)") && has(g, R"("categories":{"type":"int","required":false,"min":0,"max":16383)") &&
-              has(g, R"("categories":"int")") && has(g, R"("effective":"int")") && has(g, R"("state":"unproven")"),
+              has(g, R"("categories":"int")") && has(g, R"("effective":"int")") && has(g, R"("state":"proven")"),
           "catalog: gemForge takes its categories (0..16383) and receipts categories and effective (" + g.substr(0, 240) + ")");
     check(has(u, "a record of Kiln's own lines"), "catalog: gameUi's reason says it is a record (" + u.substr(0, 240) + ")");
-    KilnGateResult r = f.provider(f.c.mod, R"({"handle":"6158109540475731969"})");
-    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven: a Gate request disposes the calling mod's own registration") &&
-              g_fake.removes.empty(),
-          "production: provider refused gate:unproven with its reason, nothing removed (" + text(r) + ")");
-    r = f.gem(f.c.mod, R"({"categories":5})");
-    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven: a Gate request sets the calling mod's Gem Forge sockets") &&
-              g_fake.sockets.empty(),
-          "production: gemForge refused gate:unproven with its reason, nothing set (" + text(r) + ")");
-    r = f.c.act(f.c.mod, "localRender[world].gameUi", "{}");
+    const KilnGateResult r = f.c.act(f.c.mod, "localRender[world].gameUi", "{}");
     check(r.outcome == KILN_GATE_REFUSED &&
               has(r.reason, "gate:unproven: a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused"),
           "production: gameUi's refusal says in plain words it is a record (" + text(r) + ")");
 }
 
 void provider_requests() {
-    Fixture f(true);
+    Fixture f(false);
     // the handle's full 64 bits through decimal text (a double keeps 53)
     const KilnHandle h = (0x5576ull << 48) | 1;  // 6158109540475731969, rounds to ...968 as a double
     KilnGateResult r = f.provider(f.c.mod, R"({"handle":"6158109540475731969"})");
@@ -246,7 +233,7 @@ void provider_requests() {
 }
 
 void gem_forge_requests() {
-    Fixture f(true);
+    Fixture f(false);
     // Service outputs are supplied by the fixture. ui_values_gate_remove_test.inc
     // checks the actual masks, including Weapons, replacement, clear and retirement.
     g_fake.effective = 1;
