@@ -141,10 +141,13 @@ enum: Any, Only, Never
 enum: Filter, Limit, Counted
 
 ## LootRule `1.0.0` — One rule of a loot filter: which things it matches, and what happens to them.
+- `BelowLevel { get; init; } -> int` — Above 0: gear of a lower level than this only, by the level of the piece offered.
 - `Categories { get; init; } -> IReadOnlyList<ItemCategory>` — These categories only.
 - `Counted { get; init; } -> LootCounted` — Whether the rule looks at what quests and collections count.
+- `ExceptItems { get; init; } -> IReadOnlyList<ItemId>` — Never these items, whatever else the rule says.
 - `Items { get; init; } -> IReadOnlyList<ItemId>` — These items only.
 - `static Leave(params ItemId[] items) -> LootRule` — A rule that leaves these items; with no item, one that leaves everything its other fields match.
+- `static LeaveAllBut(params ItemId[] items) -> LootRule` — A rule that leaves everything except these items.
 - `LootNodes { get; init; } -> IReadOnlyList<uint>` — Things of these loot nodes only (the ids of the game's scene loot nodes).
 - `Rarities { get; init; } -> IReadOnlyList<ItemRarity>` — These rarities only: the rarity of the piece offered, which may differ from the item's usual one.
 - `Sources { get; init; } -> LootSources` — Where the rule applies: `LootSources.All` unless said.
@@ -360,7 +363,7 @@ enum: Backpack, Take
 - `Item { get; init; } -> ItemId` — The item.
 
 ## SalvageOutcome `1.0.0` — How a salvage ended.
-enum: Salvaged, Refused, Gone, NotRun
+enum: Salvaged, Refused, Gone, NotRun, Worn
 
 ## SalvageResult `1.0.0` — The answer to `Items.Salvage`.
 - `SalvageResult(SalvageOutcome Outcome, ItemId Item, IReadOnlyList<SalvageGot> Got)`

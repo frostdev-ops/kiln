@@ -194,12 +194,11 @@ enum: Superman, Hover, None, Levitate `0.2.57`
 - `PullUpFactor { get; init; } -> double?` `1.0.0` — x the game's pitch rate while S raises the nose (null or 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
 - `TurnFactor { get; init; } -> double?` `1.0.0` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
 
-## LootReachRule `1.0.0` — How far a player collects (`PlayerRules.LootReach`), in metres above 0 and at most `LootReachRule.MaxMetres`; a null number is the game's.
+## LootReachRule `1.0.0` — How far a player collects (`PlayerRules.LootReach`), in metres above 0; a null number is the game's.
 - `LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)`
 - `Chests { get; init; } -> double?` — Chests with the world's loot: Kiln opens and collects them by itself within this distance.
 - `Corpses { get; init; } -> double?` — Corpses of creatures: Kiln collects them by itself within this distance.
 - `Loose { get; init; } -> double?` — Items lying loose: the pickup radius of the game's own loot pass.
-- `const MaxMetres = 200 -> double` — The farthest reach: 200 metres.
 - `Plants { get; init; } -> double?` — Ripe wild plants: Kiln gathers them by itself within this distance.
 
 ## NoClip `0.2.2` — NoClip: a player's character flies through terrain, blocks and props (`PlayerRules.NoClip`).

@@ -507,7 +507,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.loot_filter_end` @456 `1.0.0`
 - kiln_items.h `KilnItemsApi.loot_player_set` @464 `1.0.0`
 - kiln_items.h `KilnItemsApi.loot_left` @472 `1.0.0`
-- kiln_items.h `KilnItemsApi.loot_mark_container` @480 `1.0.0`
+- kiln_items.h `KilnItemsApi.loot_judge_container` @480 `1.0.0`
 - kiln_items.h `KilnItemsApi.loot_knowledge_ask` @488 `1.0.0`
 - kiln_items.h `KilnItemsApi.loot_knowledge_take` @496 `1.0.0`
 - kiln_items.h `KilnItemsApi.salvage_status` @504 `1.0.0` — Since 1.0, after the loot members: salvage (check header.size first).
