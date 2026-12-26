@@ -533,7 +533,8 @@ int main() {
         m.rescan(0, false, 3);
         t.fail_list = false;
         CHECK(!t.ports["listed"]->stopped && m.open_ports() == 1 && m.status(0) == Slot::Ready);
-        CHECK(t.ports["listed"]->writes.size() == 1 && m.read(0, out, std::size(out)) == before);
+        const auto& writes = t.ports["listed"]->writes;  // the scan sends the running motor's report again, no stop
+        CHECK(writes.size() == 2 && writes[1] == writes[0] && m.read(0, out, std::size(out)) == before);
         // XInput precedence still applies over the last good listing while listings keep failing.
         t.fail_list = true;
         m.rescan(1, true, 4);
