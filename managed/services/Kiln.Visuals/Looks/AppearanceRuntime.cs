@@ -984,7 +984,8 @@ internal static class AppearanceRuntime
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s))
             {
-                if (!key.IsNone) SaveLocked(s, key, stored);
+                // not under a key that only a handler sees yet: its saved look isn't read (ReadSaved joins the two)
+                if (!key.IsNone && key == s.Key) SaveLocked(s, key, stored);
                 s.Overlay = stored;
                 DrawLocked(entity, s);
                 return true;
@@ -1267,7 +1268,7 @@ internal static class AppearanceRuntime
                 var changed = !overlay.SameAs(s.Overlay) || (s.Kept is not null && was != effective);
                 s.Bytes = newBytes;
                 s.Game = newGame;
-                if (changed && !key.IsNone) SaveLocked(s, key, stored, was, effective);
+                if (changed && !key.IsNone && key == s.Key) SaveLocked(s, key, stored, was, effective);
                 s.Overlay = stored;
                 DrawLocked(entity, s);
                 return true;
