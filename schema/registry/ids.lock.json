@@ -3446,6 +3446,7 @@
           "applies": "worldLoad",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "now",
           "min": 0,
           "max": 10
         },
@@ -12802,6 +12803,7 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "restart",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "unit": "degrees"
