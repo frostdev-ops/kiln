@@ -826,14 +826,14 @@ int main(int argc, char** argv) {
             CHECK(one.mapping("storage", "loot.disabled", &why) == Mapping::Unmapped);
             // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
             // game code reads them: difficultyUi's durability and worldRefreshTime, ...)
-            // 0.2.0-dev.32.2 (abilities costs): four cost kinds no entry on this game build carries, so the lab has nothing to round-trip;
-            // they stay off with that reason until a build has an ability that pays them (named here so a NEW unproven row still fails)
+            // 0.2.0-dev.33.36: all five PayUsageCost config kinds share the same impactValues layout and payer lookup table,
+            // so all four additional cost kinds are enabled on both sides (abilities.costs[].mana was already ok).
             for (const char* field : {"costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility", "costs[].stamina"}) {
-                const bool ok = one.mapping("abilities", field, &why) == Mapping::Unproven && why.find("no lab round trip") != std::string::npos;
+                const bool ok = one.mapping("abilities", field, &why) == Mapping::Mapped;
                 if (!ok) std::printf("  %s: abilities.%s: %s\n", side, field, why.c_str());
                 CHECK(ok);
             }
-            constexpr int kCostsUnprovenByData = 4;
+            constexpr int kCostsUnprovenByData = 0;
             int local_unproven = 0;
             for (const gen::Field& f : gen::kFields) {
                 const auto r = one.registries.find(f.registry);
@@ -1033,6 +1033,21 @@ int main(int argc, char** argv) {
             CHECK(same5);
             std::printf("regmap client 27234833: %zu rows, the same as 27093864's but attr-gear's (mapped here): %s\n", nc5.build.rows.size(),
                         same5 ? "yes" : "no");
+        }
+        // newest server 27410843 (8fbc801b) and client 27410447 (189a2b13): verify all four abilities.costs[] rows are mapped
+        {
+            for (const auto& [side, sha] : {std::pair{"server", "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"},
+                                            std::pair{"client", "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"}}) {
+                map::RegMap cur;
+                std::vector<std::string> ecur;
+                CHECK(map::load_dir(argv[1], side, sha, &cur, &ecur) && ecur.empty() && cur.verified());
+                std::string why;
+                for (const char* field : {"costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility", "costs[].stamina"}) {
+                    const bool ok = cur.mapping("abilities", field, &why) == Mapping::Mapped;
+                    if (!ok) std::printf("  newest %s: abilities.%s: %s\n", side, field, why.c_str());
+                    CHECK(ok);
+                }
+            }
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }
