@@ -1150,6 +1150,7 @@ internal sealed partial class ModManager
     internal string? SettingsBoundsFile => _options.SettingsBoundsFile;
     internal void PrepareRegistry(ulong hostOwner)
     {
+        using var timed = StartTimes.Measure(_host.Log, "the mods' game-start registry callbacks");
         _registry = new(this);
         try { _registry.Prepare(hostOwner); }
         catch (Exception e) { _host.Log(LogLevel.Warn, $"registry: game-start authors were not prepared: {e.Message}"); }

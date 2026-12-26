@@ -231,4 +231,23 @@ public sealed class PackageStartReadsTests : ModsFixture
         foreach (var (name, digest) in expected) Assert.Equal(digest, read.Files[name]);
         Assert.Equal(read.Hash, BootInputs.Read(folder).Hash);
     }
+
+    [Fact]
+    public void A_part_of_the_start_says_how_long_it_took_only_when_it_took_long()
+    {
+        var lines = new List<string>();
+        using (StartTimes.Measure((_, line) => lines.Add(line), "a quick part")) { }
+        Assert.Empty(lines);
+        var slow = StartTimes.Slow;
+        try
+        {
+            StartTimes.Slow = TimeSpan.Zero;
+            var part = StartTimes.Measure((_, line) => lines.Add(line), "a slow part");
+            Thread.Sleep(20);
+            part.Dispose();
+            part.Dispose();
+        }
+        finally { StartTimes.Slow = slow; }
+        Assert.StartsWith("start: a slow part took 0.", Assert.Single(lines));
+    }
 }

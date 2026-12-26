@@ -364,6 +364,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public void LoadAll()
     {
         using var step = ReadPackagesOnce();  // up to the load itself: the lists below look at the same files
+        using var reading = StartTimes.Measure(_host.Log, "looking at the mod packages before the load");
         var candidates = new List<ModCandidate>();
         var profile = _options.Profile;
         if (profile.LoadsNothing)
@@ -439,6 +440,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
         PublishContentSources();
         step.Dispose();  // from here the mods' code runs
+        reading.Dispose();
+        using var loading = StartTimes.Measure(_host.Log, "loading the mods (their assemblies and OnLoad)");
         _reportStart = true;
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
