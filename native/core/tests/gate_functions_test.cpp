@@ -5424,8 +5424,11 @@ void test_first_use_note_stays_off_the_hot_path() {
         return ok;
     };
     check(round(), "first-use: every mod calls every function");
-    check(notes.load() == uint64_t{kMods} * kFns,
-          "first-use: one note per mod and function, got " + std::to_string(notes.load()));
+    std::vector<kiln::gate::game_functions::NonAdvancedUseSummary> summaries;
+    (void)core.report_json_string(&summaries);
+    check(notes.load() == uint64_t{kMods} * 8 && summaries.size() == kMods &&
+              std::all_of(summaries.begin(), summaries.end(), [](const auto& s) { return s.count == kFns - 8; }),
+          "first-use: all ten functions per mod accounted for, got " + std::to_string(notes.load()) + " individual");
     const uint64_t after_first = name_lookups.load();
     // Other threads too: what one thread learned holds for all of them.
     std::atomic<bool> all_ok{true};
@@ -5439,7 +5442,9 @@ void test_first_use_note_stays_off_the_hot_path() {
     check(all_ok.load(), "first-use: later rounds succeed");
     check(name_lookups.load() == after_first, "first-use: later calls look up no name and take no lock, got " +
                                                   std::to_string(name_lookups.load() - after_first) + " lookups");
-    check(notes.load() == uint64_t{kMods} * kFns, "first-use: later calls add no note");
+    summaries.clear();
+    (void)core.report_json_string(&summaries);
+    check(notes.load() == uint64_t{kMods} * 8 && summaries.empty(), "first-use: later calls add no note");
 }
 
 void test_non_advanced_use_log_summary() {
@@ -5489,7 +5494,6 @@ void test_non_advanced_use_log_summary() {
     host.advanced_mod_owners = {kModA, kModAReload, kModB, kModExact8};
 
     struct Capture {
-        NonAdvancedUseLog use_log;
         std::mutex mu;
         std::vector<std::string> lines;
     };
@@ -5498,8 +5502,7 @@ void test_non_advanced_use_log_summary() {
     s_cap = &cap;
 
     GameFunctionsEnv env = host.make_env(true);
-    env.report_non_advanced_use = [](void*, KilnOwner owner, std::string_view who, std::string_view fn, uint32_t st) {
-        if (!s_cap->use_log.note(owner, who)) return;
+    env.report_non_advanced_use = [](void*, KilnOwner, std::string_view who, std::string_view fn, uint32_t st) {
         const char* tier = st == KILN_GF_STABILITY_INTERNAL ? "internal" : "service";
         std::string line = "game_functions: ";
         line += who;
@@ -5517,23 +5520,26 @@ void test_non_advanced_use_log_summary() {
     KilnCallFrame frame{};
 
     // 0. Nothing runs / logs before a mod uses a non-advanced function (idle, ADVANCED, or Kiln service).
-    check(cap.use_log.drain_summaries().empty(), "quiet-uses: idle drain produces no summaries");
-    cap.use_log.retire(kModA);
+    auto drain = [&] {
+        std::vector<NonAdvancedUseSummary> batch;
+        (void)core.report_json_string(&batch);
+        return batch;
+    };
+    check(drain().empty(), "quiet-uses: idle drain produces no summaries");
     check(api->call(kService, kBaseSid + 0, &frame) == KILN_OK && api->call(kModA, kAdvSid, &frame) == KILN_OK,
           "quiet-uses: service and ADVANCED calls succeed");
     {
         std::lock_guard l(cap.mu);
         check(cap.lines.empty(), "quiet-uses: service and ADVANCED emit no lines");
     }
-    check(cap.use_log.drain_summaries().empty(), "quiet-uses: service and ADVANCED produce no summaries");
+    check(drain().empty(), "quiet-uses: service and ADVANCED produce no summaries");
     check(!json::parse(core.report_json_string()).contains("nonAdvancedUses"),
           "quiet-uses: report_json omits nonAdvancedUses when no mod used non-advanced functions");
 
     // Helper: simulates game_functions_service.cpp map_extension() for a hooks.json write or query.
     auto run_map_phase = [&](const char* phase) -> std::vector<std::string> {
-        const auto summaries =
-            phase_writes_hooks_map(phase) ? cap.use_log.drain_summaries() : std::vector<NonAdvancedUseSummary>{};
-        (void)core.report_json_string();
+        std::vector<NonAdvancedUseSummary> summaries;
+        (void)core.report_json_string(phase_writes_hooks_map(phase) ? &summaries : nullptr);
         std::vector<std::string> out;
         for (const auto& s : summaries) out.push_back(format_non_advanced_summary(s.owner_name, s.count));
         return out;
@@ -5614,7 +5620,6 @@ void test_non_advanced_use_log_summary() {
         host.revoked_owners.insert(kModA);
     }
     (void)api->revoke_owner(kModA);
-    cap.use_log.retire(kModA);
     // Mod B is untouched by mod A retiring.
     check(api->call(kModB, kBaseSid + 10, &frame) == KILN_OK, "quiet-uses: mod B still active after mod A retires");
     const auto s_beta = run_map_phase("change");
@@ -5622,12 +5627,12 @@ void test_non_advanced_use_log_summary() {
               s_beta[0] == "game_functions: native:beta uses 1 more functions of the game that may change in any Kiln "
                            "release (kiln/state/hooks.json lists them).",
           "quiet-uses: retiring mod A does not reset mod B");
-    // Mod A reloads with a new owner id and uses 10 new functions -> starts at 0 (8 lines + summary of 2).
+    // Mod A reloads with a new owner id and uses the same 10 functions again -> starts at 0 (8 lines + summary of 2).
     const size_t before_reload_lines = [&] {
         std::lock_guard l(cap.mu);
         return cap.lines.size();
     }();
-    for (uint32_t i = 15; i < 25; ++i) {
+    for (uint32_t i = 0; i < 10; ++i) {
         check(api->call(kModAReload, kBaseSid + i, &frame) == KILN_OK,
               "quiet-uses: reloaded mod A call " + std::to_string(i));
     }
@@ -5642,20 +5647,29 @@ void test_non_advanced_use_log_summary() {
               s4[0] == "game_functions: mod:alpha uses 2 more functions of the game that may change in any Kiln release "
                        "(kiln/state/hooks.json lists them).",
           "quiet-uses: reloaded mod A summarizes the remaining 2");
+    check(json::parse(core.report_json_string())["nonAdvancedUses"].size() == 15 + 11 + 8,
+          "quiet-uses: reload preserves the old functions without duplicating rows");
 
     // Unload BEFORE flush discards pending count so a reloaded instance truly starts at 0.
     {
         NonAdvancedUseLog fresh;
         size_t verbose = 0;
         for (int i = 0; i < 12; ++i)
-            if (fresh.note(400, "mod:early-unload")) ++verbose;
+            if (fresh.note(400, "mod:early-unload", i) == NonAdvancedUseLog::Notice::Individual) ++verbose;
         check(verbose == 8, "quiet-uses: early-unload initial 8 verbose");
         fresh.retire(400);
         size_t after_verbose = 0;
         for (int i = 0; i < 5; ++i)
-            if (fresh.note(401, "mod:early-unload")) ++after_verbose;
-        check(after_verbose == 5 && fresh.drain_summaries().empty(),
+            if (fresh.note(401, "mod:early-unload", i) == NonAdvancedUseLog::Notice::Individual) ++after_verbose;
+        std::vector<NonAdvancedUseSummary> batch;
+        fresh.drain_summaries(batch);
+        check(after_verbose == 5 && batch.empty(),
               "quiet-uses: retiring before flush resets pending to 0 for reloaded mod");
+        check(fresh.note(402, "mod:early-unload", 1) == NonAdvancedUseLog::Notice::Repeat,
+              "quiet-uses: simultaneous owners share the same name and first-use set");
+        fresh.retire(401);
+        check(fresh.note(402, "mod:early-unload", 2) == NonAdvancedUseLog::Notice::Repeat,
+              "quiet-uses: only the last retiring owner resets the count");
     }
 
     // 5. Concurrent hammer across threads (note + drain_summaries + report_json + retire) under TSan.
@@ -5667,13 +5681,16 @@ void test_non_advanced_use_log_summary() {
             host.owner_names[500 + m] = "mod:mt-" + std::to_string(m);
             host.advanced_mod_owners.insert(500 + m);
         }
+        for (KilnOwner o = 600; o < 606; ++o) {
+            host.owner_names[o] = "mod:mt-churn";
+            host.advanced_mod_owners.insert(o);
+        }
         std::atomic<bool> done{false};
         std::mutex sum_mu;
         std::map<std::string, size_t> drained_totals;
         std::thread writer([&] {
             while (!done.load(std::memory_order_acquire)) {
-                const auto batch = cap.use_log.drain_summaries();
-                (void)core.report_json_string();
+                const auto batch = drain();
                 if (!batch.empty()) {
                     std::lock_guard l(sum_mu);
                     for (const auto& s : batch) drained_totals[s.owner_name] += s.count;
@@ -5695,15 +5712,16 @@ void test_non_advanced_use_log_summary() {
         }
         std::thread churner([&] {
             for (KilnOwner o = 600; o < 606; ++o) {
-                for (int i = 0; i < 11; ++i) (void)cap.use_log.note(o, "mod:mt-churn");
-                cap.use_log.retire(o);
+                KilnCallFrame tf{};
+                for (int i = 0; i < 11; ++i) (void)api->call(o, kBaseSid + i, &tf);
+                (void)api->revoke_owner(o);
             }
         });
         for (auto& w : workers) w.join();
         churner.join();
         done.store(true, std::memory_order_release);
         writer.join();
-        for (const auto& s : cap.use_log.drain_summaries()) drained_totals[s.owner_name] += s.count;
+        for (const auto& s : drain()) drained_totals[s.owner_name] += s.count;
 
         std::map<std::string, size_t> verbose_totals;
         {
