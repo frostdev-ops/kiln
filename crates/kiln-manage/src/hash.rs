@@ -55,7 +55,7 @@ pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
     crate::mod_package::fast_read::counters::inc_file_hash();
     let mut f = fs::File::open(path)?;
     let mut h = Sha256::new();
-    let mut buf = vec![0u8; crate::mod_package::fast_read::PIECE_BYTES];
+    let mut buf = vec![0u8; 1 << 16];
     let mut size = 0u64;
     loop {
         let n = f.read(&mut buf)?;

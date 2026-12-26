@@ -1,7 +1,7 @@
 //! Parallel, memory-bounded reading and hashing for `.kiln` packages and mod folders.
 //!
 //! Caps CPU workers (Play: at most 8 and cores - 1; background: at most half), bounds concurrent disk reads
-//! (`IoLimiter`, 2-3 permits in 128 KiB pieces), relays non-`Sync` `stop` closures from the calling thread
+//! (`IoLimiter`, 2-3 permits in 1 MiB pieces), relays non-`Sync` `stop` closures from the calling thread
 //! (`StopWatch`), and runs inline with zero threads on 1-thread PCs or small workloads.
 
 use crate::{Error, ErrorCode, Result};
@@ -16,11 +16,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::sync::{Condvar, Mutex};
 
-/// Per-thread streaming buffer (<= 1 MiB; big pieces for spinning disks, low peak RSS).
-pub(crate) const PIECE_BYTES: usize = 128 * 1024;
-/// Per-worker random-access read buffer for ZIP entries (bounds overshoot and RSS).
+/// Per-thread streaming buffer: most files of a mod in one read, so that a hard disk does not jump between them.
+pub(crate) const PIECE_BYTES: usize = 1 << 20;
+/// Per-worker read buffer for ZIP entries.
 #[cfg(feature = "zip")]
-pub(crate) const ZIP_BUF_BYTES: usize = 32 * 1024;
+pub(crate) const ZIP_BUF_BYTES: usize = 128 * 1024;
 /// Cadence for polling `stop()` inside long streaming loops (matches `mod_package` 4 MiB).
 pub(crate) const STOP_EVERY_BYTES: u64 = 4 << 20;
 /// Below these thresholds we stay inline so 30 small mods pay no thread-spawn overhead.
@@ -53,6 +53,8 @@ pub(crate) mod counters {
         file_hashes: AtomicU64,
         zip_entries_inflated: AtomicU64,
         zip_whole_hashes: AtomicU64,
+        /// Where a package was read, in this order: (from, to).
+        pub(crate) reads: std::sync::Mutex<Vec<(u64, u64)>>,
     }
 
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -86,6 +88,10 @@ pub(crate) mod counters {
         (out, counts)
     }
 
+    #[cfg(feature = "zip")]
+    pub(crate) fn zip_read(at: u64, len: usize) {
+        ACTIVE.with(|c| if let Some(b) = &*c.borrow() { b.reads.lock().unwrap().push((at, at + len as u64)); });
+    }
     pub(crate) fn inc_file_hash() { ACTIVE.with(|c| if let Some(b) = &*c.borrow() { b.file_hashes.fetch_add(1, Ordering::Relaxed); }); }
     #[cfg(feature = "zip")]
     pub(crate) fn inc_zip_entry_inflated() { ACTIVE.with(|c| if let Some(b) = &*c.borrow() { b.zip_entries_inflated.fetch_add(1, Ordering::Relaxed); }); }
@@ -143,6 +149,45 @@ impl IoLimiter {
         while *free == 0 { free = self.cv.wait(free).unwrap_or_else(|e| e.into_inner()); }
         *free -= 1;
         IoPermit(self)
+    }
+}
+
+/// How far the one pass over a whole package has come. Its entries are read behind it, out of the system's cache: a hard
+/// disk sees one stream from the front to the end, not one per thread.
+#[cfg(feature = "zip")]
+pub(crate) struct Pass {
+    at: Mutex<u64>,
+    cv: Condvar,
+}
+
+/// Ends the pass however its thread ends, so that nobody waits for it any longer.
+#[cfg(feature = "zip")]
+struct PassEnd<'a>(&'a Pass);
+
+#[cfg(feature = "zip")]
+impl Drop for PassEnd<'_> {
+    fn drop(&mut self) { self.0.come_to(u64::MAX); }
+}
+
+#[cfg(feature = "zip")]
+impl Pass {
+    pub(crate) fn new() -> Pass { Pass { at: Mutex::new(0), cv: Condvar::new() } }
+    fn come_to(&self, at: u64) {
+        *self.at.lock().unwrap_or_else(|e| e.into_inner()) = at;
+        self.cv.notify_all();
+    }
+    /// Waits until the pass is behind `end`; false when `stop` said so first.
+    pub(crate) fn wait_for(&self, end: u64, stop: &dyn Fn() -> bool) -> bool {
+        let mut at = self.at.lock().unwrap_or_else(|e| e.into_inner());
+        while *at < end {
+            drop(at);
+            if stop() { return false; }
+            at = self.at.lock().unwrap_or_else(|e| e.into_inner());
+            if *at < end {
+                at = self.cv.wait_timeout(at, std::time::Duration::from_millis(10)).unwrap_or_else(|e| e.into_inner()).0;
+            }
+        }
+        true
     }
 }
 
@@ -404,6 +449,13 @@ impl FileIdentity {
 
     pub(crate) fn is_strong(&self) -> bool { self.key.is_some() }
 
+    /// The same file, as long and written at the same time. The change time does not count here: a hard link made of the
+    /// file, or a mark that Windows puts on it, moves that without a byte changing.
+    fn same_file(&self, other: &FileIdentity) -> bool {
+        let still = |id: &FileIdentity| FileIdentity { key: id.key.map(|k| crate::filecache::FileKey { changed: 0, ..k }), ..*id };
+        still(self) == still(other)
+    }
+
     pub(crate) fn of_path(path: &Path) -> Option<FileIdentity> {
         let md = std::fs::metadata(path).ok()?;
         #[cfg(unix)]
@@ -485,17 +537,19 @@ impl AtReader {
     }
 
     pub(crate) fn len(&self) -> u64 { self.len }
+    #[cfg(feature = "cooktools")]
+    pub(crate) fn identity(&self) -> FileIdentity { self.identity }
 
     /// Checks BOTH the open handle (in-place writes) and the path on disk (atomic replace/delete).
     pub(crate) fn unchanged(&self) -> bool {
-        let path_ok = FileIdentity::of_path(&self.path).is_some_and(|now| now == self.identity);
+        let path_ok = FileIdentity::of_path(&self.path).is_some_and(|now| now.same_file(&self.identity));
         if !path_ok { return false; }
         #[cfg(unix)]
-        { FileIdentity::of_file(&self.file, &self.path).is_ok_and(|now| now == self.identity) }
+        { FileIdentity::of_file(&self.file, &self.path).is_ok_and(|now| now.same_file(&self.identity)) }
         #[cfg(not(unix))]
         {
             match &self.file {
-                Some(f) => FileIdentity::of_file(f, &self.path).is_ok_and(|now| now == self.identity),
+                Some(f) => FileIdentity::of_file(f, &self.path).is_ok_and(|now| now.same_file(&self.identity)),
                 None => true,
             }
         }
@@ -509,7 +563,11 @@ impl AtReader {
             use std::os::unix::fs::FileExt;
             loop {
                 match self.file.read_at(dst, offset) {
-                    Ok(n) => return Ok(n),
+                    Ok(n) => {
+                        #[cfg(test)]
+                        counters::zip_read(offset, n);
+                        return Ok(n);
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(e) => return Err(e),
                 }
@@ -520,7 +578,7 @@ impl AtReader {
             use std::io::{Seek, SeekFrom};
             if self.file.is_none() {
                 let f = File::open(&*self.path)?;
-                if FileIdentity::of_file(&f, &self.path)? != self.identity {
+                if !FileIdentity::of_file(&f, &self.path)?.same_file(&self.identity) {
                     return Err(std::io::Error::other("the package changed while it was read"));
                 }
                 self.file = Some(f);
@@ -539,6 +597,8 @@ impl AtReader {
                 }
             };
             self.file_pos += n as u64;
+            #[cfg(test)]
+            counters::zip_read(offset, n);
             Ok(n)
         }
     }
@@ -555,21 +615,24 @@ impl AtReader {
         Ok(())
     }
 
-    pub(crate) fn hash_whole_file(&self, buf: &mut [u8], stop: &dyn Fn() -> bool, abort: Option<&AtomicBool>) -> Result<String> {
+    /// Reads the whole file from the front to the end, telling `pass` how far it came; its SHA-256 when `hash`.
+    pub(crate) fn pass_over(&self, hash: bool, pass: &Pass, buf: &mut [u8], stop: &dyn Fn() -> bool, abort: &AtomicBool) -> Result<Option<String>> {
         #[cfg(test)]
-        counters::inc_zip_whole_hash();
+        if hash { counters::inc_zip_whole_hash(); }
+        let _end = PassEnd(pass);
         let mut reader = self.clone();
-        let (mut h, mut offset, mut since_stop) = (Sha256::new(), 0u64, 0u64);
+        let (mut h, mut offset, mut since_stop) = (hash.then(Sha256::new), 0u64, 0u64);
         loop {
             let n = reader.read_at_raw(offset, buf)?;
             if n == 0 { break; }
-            h.update(&buf[..n]);
             offset += n as u64;
+            pass.come_to(offset);
+            if let Some(h) = &mut h { h.update(&buf[..n]); }
             since_stop += n as u64;
             if since_stop >= STOP_EVERY_BYTES {
                 since_stop = 0;
                 if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
-                if abort.is_some_and(|a| a.load(Ordering::Relaxed)) {
+                if abort.load(Ordering::Relaxed) {
                     return Err(Error::new(ErrorCode::Canceled, "Aborted after earlier .kiln error."));
                 }
             }
@@ -577,7 +640,7 @@ impl AtReader {
         if offset != self.len || !reader.unchanged() {
             return Err(Error::new(ErrorCode::HashMismatch, "the package changed while it was read"));
         }
-        Ok(crate::hash::hex(h.finalize().as_slice()))
+        Ok(h.map(|h| crate::hash::hex(h.finalize().as_slice())))
     }
 }
 

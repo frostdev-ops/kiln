@@ -256,7 +256,17 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
 
     // Phase 2: per-entry `by_index`, inflate/CRC/size/hash, local header & directory end (+ optional whole-file SHA-256).
     let work_len = first_meta_err.as_ref().map_or(zip_len, |(idx, _)| idx + 1);
-    let do_whole = hash_whole_file && first_meta_err.is_none();
+    // Entries are read behind one pass over the file. Without a hash to make, the pass is only there for that: not for a
+    // small package, nor on one thread, where the entries are one stream already.
+    let threads = inflate && workers > 1 && reader.len() >= fast_read::PARALLEL_MIN_BYTES;
+    let do_whole = first_meta_err.is_none() && (hash_whole_file || (threads && zip_len >= fast_read::PARALLEL_MIN_ENTRIES));
+    let mut starts: Vec<u64> = metas.iter().map(|m| m.header_start).chain([zip.central_directory_start()]).collect();
+    starts.sort_unstable();
+    let behind = |m: &EntryMeta| {
+        let next = starts[starts.partition_point(|s| *s <= m.header_start).min(starts.len() - 1)];
+        next.saturating_add(fast_read::ZIP_BUF_BYTES as u64).min(reader.len()) // what a full buffer reads beyond its end
+    };
+    let pass = fast_read::Pass::new();
     let meta_err_idx = first_meta_err.as_ref().map(|(idx, _)| *idx);
     let offset = usize::from(do_whole);
     let eff_workers = if inflate { workers } else { 1 };
@@ -280,8 +290,8 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
         || (zip.clone(), reader.clone()),
         |item, (w_zip, w_headers), _, buf, check| {
             if do_whole && item == 0 {
-                let sha = reader.hash_whole_file(buf, check, Some(&abort_whole))?;
-                *whole_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(sha);
+                let sha = reader.pass_over(hash_whole_file, &pass, buf, check, &abort_whole)?;
+                *whole_slot.lock().unwrap_or_else(|e| e.into_inner()) = sha;
                 return Ok(());
             }
             let i = item - offset;
@@ -291,6 +301,9 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
                     return Err(e);
                 }
                 return Ok(());
+            }
+            if do_whole && inflate && !pass.wait_for(behind(&metas[i]), check) {
+                return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
             }
             let (sha_size, cap) = match check_one_entry(
                 w_zip, w_headers, i, zip_len, &metas[i], inflate, hash_entries, capture_manifest, buf, check,
@@ -331,7 +344,8 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
 
     #[cfg(feature = "cooktools")]
     let stamp = if hash_whole_file {
-        let id = fast_read::FileIdentity::of_path(path).filter(fast_read::FileIdentity::is_strong);
+        // here the change time does count: what is handed on to the cook must be the very file that was read
+        let id = Some(reader.identity()).filter(fast_read::FileIdentity::is_strong);
         id.and_then(|id| {
             let mut r = reader.clone();
             let cd_start = zip.central_directory_start();
@@ -345,8 +359,7 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
                 sha2::Digest::update(&mut h, &buf[..want]);
                 off += want as u64;
             }
-            if !reader.unchanged() { return None; }
-            Some((id, crate::hash::hex(&sha2::Digest::finalize(h))))
+            (fast_read::FileIdentity::of_path(path) == Some(id)).then(|| (id, crate::hash::hex(&sha2::Digest::finalize(h))))
         })
     } else {
         None
@@ -1474,6 +1487,77 @@ mod reader_tests {
         }
     }
 
+    fn big_package(p: &Path, entries: u8, method: zip::CompressionMethod) {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(p).unwrap());
+        let opt = zip::write::SimpleFileOptions::default().compression_method(method);
+        z.start_file("kiln.mod.json", opt).unwrap();
+        z.write_all(br#"{"id":"big","name":"Big","version":"1.0.0","apiVersion":"0.2"}"#).unwrap();
+        for i in 0..entries {
+            let mut x = u64::from(i) + 1; // bytes that do not compress
+            let data: Vec<u8> = (0..300 * 1024 + usize::from(i) * 777).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+            z.start_file(format!("a/{i:02}.bin"), opt).unwrap();
+            z.write_all(&data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    /// On a hard disk every place that is not the next one costs a movement of its arm. What was read before comes out of
+    /// the system's cache, so only a read beyond all earlier ones counts, and that has to go on where the last one ended.
+    #[test]
+    fn many_threads_read_a_package_from_the_front_to_the_end_in_one_stream() {
+        use std::sync::Arc;
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-stream").unwrap();
+        let at = dir.path().join("big.kiln");
+        for method in [zip::CompressionMethod::Stored, zip::CompressionMethod::Deflated] {
+            big_package(&at, 40, method);
+            let directory = zip::ZipArchive::new(std::fs::File::open(&at).unwrap()).unwrap().central_directory_start();
+            for (what, read) in [("content", (&|| { content(&at).unwrap(); }) as &dyn Fn()), ("manifest", &|| { manifest(&at).unwrap(); })] {
+                let bag = Arc::new(fast_read::counters::Bag::default());
+                fast_read::with_test_workers(8, || fast_read::counters::with_bag(Some(bag.clone()), read));
+                let (mut front, mut jumps) = (0, Vec::new());
+                let reads = bag.reads.lock().unwrap();
+                for &(from, to) in reads.iter().filter(|(from, _)| *from < directory) { // the directory is read first, and kept
+                    if to > front {
+                        if from > front { jumps.push((front, from)); }
+                        front = to;
+                    }
+                }
+                assert!(front >= directory && reads.len() > 40, "{what}: {} reads to {front}", reads.len());
+                assert_eq!(jumps, [], "{what}, {method:?}");
+            }
+        }
+    }
+
+    /// A hard link made of the package while it is read (the data folder is moved, a backup runs) changes no byte of it.
+    #[test]
+    fn a_hard_link_made_of_the_package_meanwhile_is_no_change() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-link").unwrap();
+        let at = dir.path().join("big.kiln");
+        big_package(&at, 40, zip::CompressionMethod::Stored);
+        let plain = content(&at).unwrap();
+        for workers in [1usize, 4] {
+            std::thread::sleep(std::time::Duration::from_millis(50)); // the clock of a file's change time goes in steps
+            let link = dir.path().join(format!("link-{workers}"));
+            let before = crate::filecache::FileKey::of(&at).unwrap();
+            let calls = AtomicUsize::new(0);
+            let stop = || {
+                if calls.fetch_add(1, Ordering::Relaxed) == 2 { std::fs::hard_link(&at, &link).unwrap(); }
+                false
+            };
+            #[cfg(feature = "cooktools")]
+            {
+                let (c, stamp) = content_stamped(&at, workers, &stop).unwrap();
+                assert_eq!((c.sha256, c.identity), (plain.sha256.clone(), plain.identity.clone()), "workers={workers}");
+                assert!(stamp.is_none(), "workers={workers}: what the cook gets without a new reading must be the very file that was read");
+            }
+            #[cfg(not(feature = "cooktools"))]
+            assert_eq!(content_until(&at, workers, &stop).unwrap().sha256, plain.sha256, "workers={workers}");
+            assert!(link.exists() && crate::filecache::FileKey::of(&at).unwrap() != before, "workers={workers}: the link moved the change time");
+        }
+    }
+
     #[test]
     fn stop_and_mid_read_replacement_are_noticed() {
         use std::io::Write;
@@ -1516,7 +1600,7 @@ mod reader_tests {
         #[cfg(unix)]
         assert_eq!(err.code, ErrorCode::HashMismatch);
         #[cfg(not(unix))]
-        assert!(matches!(err.code, ErrorCode::HashMismatch | ErrorCode::Parse | ErrorCode::Invalid | ErrorCode::Io));
+        assert!(matches!(err.code, ErrorCode::HashMismatch | ErrorCode::Parse | ErrorCode::InvalidArgument | ErrorCode::Io));
         #[cfg(not(unix))]
         let _ = std::fs::copy(&alt, &at);
 

@@ -1807,12 +1807,11 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 /// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
     let c = crate::mod_package::content(package).ok()?;
-    let (why, _) = package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers(), &|| false)?;
-    why
+    package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers()).0
 }
 
-/// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`.
-/// Returns `None` on `stop()`, else `Some((change_warning, verified_folder_identity))`.
+/// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`:
+/// (change warning, verified folder identity). Nothing stops it: a cook that ended must not be lost to a late Cancel.
 /// When `holds` succeeds (or after a clean restore `unpack`), the folder's own files match `c` byte-for-byte,
 /// so `c.identity` is returned directly without hashing the folder a second time.
 fn package_changed_with(
@@ -1820,17 +1819,16 @@ fn package_changed_with(
     package: &Path,
     folder: &Path,
     workers: usize,
-    stop: &dyn Fn() -> bool,
-) -> Option<(Option<String>, Option<String>)> {
-    if c.holds_until(folder, true, workers, stop)? {
-        return Some((None, Some(c.identity.clone())));
+) -> (Option<String>, Option<String>) {
+    if c.holds_until(folder, true, workers, &|| false).unwrap_or(false) {
+        return (None, Some(c.identity.clone()));
     }
-    let unpacked = c.unpack_until(package, folder, workers, stop);
+    let unpacked = c.unpack_until(package, folder, workers, &|| false);
     let restored_id = unpacked.is_ok().then(|| c.identity.clone());
     let again = unpacked.err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
     let msg = format!("kiln: the cook changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
         blocks/*.materials.json, which its author ships as a cook writes them): a .kiln is read-only, so its folder was unpacked again{again}", package.display());
-    Some((Some(msg), restored_id))
+    (Some(msg), restored_id)
 }
 
 #[cfg(feature = "zip")]
@@ -2106,6 +2104,8 @@ pub(crate) fn cook_one_mod(
                 None => Ok(None),
             };
             match pkg_state {
+                // no cook began, so there is none to record
+                Err(e) if e.code == ErrorCode::Canceled => return Err(Error::new(ErrorCode::Canceled, "the cook was stopped")),
                 Err(e) => (false, Some(format!("kiln: {} could not be unpacked for its cook: {}", job.folder.display(), e.message)), None),
                 Ok(pkg) => {
                     let (mut ok, mut text) = cook(job, on_line);
@@ -2115,23 +2115,17 @@ pub(crate) fn cook_one_mod(
                         let c_after = if st.as_ref().is_some_and(|st| crate::mod_package::same_package(p, st)) {
                             Some(c)
                         } else {
-                            crate::mod_package::content_until(p, workers, stop).ok()
+                            crate::mod_package::content_until(p, workers, &|| false).ok()
                         };
                         #[cfg(not(feature = "zip"))]
                         let c_after = { let _ = st; Some(c) };
                         if let Some(c_after) = c_after {
-                            match package_changed_with(&c_after, p, &job.folder, workers, stop) {
-                                Some((why, id)) => {
-                                    verified_id = id;
-                                    if let Some(why) = why {
-                                        on_line(&why);
-                                        text.push_str(&format!("{why}\n"));
-                                        ok = false;
-                                    }
-                                }
-                                None => {
-                                    ok = false;
-                                }
+                            let (why, id) = package_changed_with(&c_after, p, &job.folder, workers);
+                            verified_id = id;
+                            if let Some(why) = why {
+                                on_line(&why);
+                                text.push_str(&format!("{why}\n"));
+                                ok = false;
                             }
                         }
                     }
@@ -3051,6 +3045,45 @@ mod tests {
         std::fs::create_dir_all(folder.join("assets/.other")).unwrap();
         content.unpack(&package, &folder).unwrap();
         assert!(!folder.join("assets/.other").exists());
+    }
+
+    /// A Cancel that comes when the tool has ended: the cook is recorded as the good one it is. One that comes while the
+    /// package is still unpacked: no cook began, and none is recorded.
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_late_cancel_loses_no_cook_and_an_early_one_records_none() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-late-cancel").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("blades.kiln");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+        let blob = vec![7u8; 9 << 20];
+        for (name, data) in [("kiln.mod.json", &br#"{"id":"blades","name":"Blades","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+            ("Mod.dll", b"code"), ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#), ("assets/big.bin", &blob)] {
+            z.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+        let content = crate::mod_package::content(&package).unwrap();
+        let install = GameInstall { id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None, build_id: Some("1".into()),
+            exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into() };
+        let job = CookJob { id: "blades".into(), name: "Blades".into(), folder: content.folder(&d.path().join("data")), package: Some(package),
+            identity: content.identity.clone(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
+
+        let (asked, began) = (std::cell::Cell::new(0), std::cell::Cell::new(false));
+        let early = cook_mods(&install, std::slice::from_ref(&job), Ok(()), &mut |_, _| { began.set(true); (true, String::new()) }, &mut |_, _, _, _| {},
+            &|| { asked.set(asked.get() + 1); asked.get() > 4 });
+        assert_eq!(early.unwrap_err().code, ErrorCode::Canceled);
+        assert!(!began.get() && read_state(&game).mods.is_empty(), "began: {}, recorded: {:?}", began.get(), read_state(&game).mods);
+
+        let ended = std::cell::Cell::new(false);
+        let _ = cook_mods(&install, std::slice::from_ref(&job), Ok(()), &mut |_, _| { ended.set(true); (true, String::new()) }, &mut |_, _, _, _| {}, &|| ended.get());
+        let state = read_state(&game);
+        let last = state.mods.get("blades").expect("the cook that ended is recorded");
+        assert!(last.ok && last.error.is_none() && last.identity == content.identity, "{last:?}");
+        assert!(content.complete(&job.folder));
     }
 
     /// A stopped cook puts a receipt back only when it is not as it was: one that is never leaves its place, so a launcher
