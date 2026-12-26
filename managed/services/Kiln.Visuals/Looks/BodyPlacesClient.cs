@@ -10,8 +10,11 @@ internal static class BodyPlacesClient
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, PlacedDraw> Server = new();
-    /// <summary>Per entity: the places tried on, by their number (null: the place empty).</summary>
-    private static readonly Dictionary<uint, Dictionary<uint, PlacedRow?>> Tried = new();
+    // One choice per mod instance in each place. Last is visible, including a choice to show the place empty.
+    private readonly record struct Choice(ModContext? Owner, PlacedRow? Row);
+    private static readonly Dictionary<uint, Dictionary<uint, List<Choice>>> Tried = new();
+    private static readonly HashSet<ModContext> Watched = [];
+    private static volatile HashSet<uint>? _redraw;
     private static readonly Dictionary<uint, PlacedDraw> Shown = new();
 
     /// <summary>Set by the drawing side: writes an entity's list (null: none) into this client's native table.</summary>
@@ -42,20 +45,42 @@ internal static class BodyPlacesClient
             Server.Clear();
             Tried.Clear();
             Shown.Clear();
+            _redraw = null;
         }
     }
 
-    internal static bool TryOn(uint entity, uint place, PlacedRow? row)
+    internal static bool TryOn(uint entity, uint place, PlacedRow? row, ModContext? mod = null)
     {
-        if (Write is not { } write) return false;
+        if (Write is null) return false;
         lock (Gate)
         {
-            if (!Tried.TryGetValue(entity, out var t)) Tried[entity] = t = new Dictionary<uint, PlacedRow?>();
-            t[place] = row;
+            // Retirement takes Gate too. It either sees this choice or has already closed registration.
+            if (mod is not null && !Watched.Contains(mod))
+            {
+                if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+                Watched.Add(mod);
+            }
+            if (!Tried.TryGetValue(entity, out var places)) Tried[entity] = places = [];
+            if (!places.TryGetValue(place, out var choices)) places[place] = choices = [];
+            choices.RemoveAll(c => ReferenceEquals(c.Owner, mod));
+            choices.Add(new Choice(mod, row));
         }
-        var now = Effective(entity);
-        write(entity, now);
-        Announce(entity, now);
+        Redraw(entity);
+        return true;
+    }
+
+    internal static bool EndTryOnAt(uint entity, uint place, ModContext? mod)
+    {
+        bool visible;
+        lock (Gate)
+        {
+            if (!Tried.TryGetValue(entity, out var places) || !places.TryGetValue(place, out var choices)) return false;
+            visible = ReferenceEquals(choices[^1].Owner, mod);
+            if (choices.RemoveAll(c => ReferenceEquals(c.Owner, mod)) == 0) return false;
+            if (choices.Count == 0) places.Remove(place);
+            if (places.Count == 0) Tried.Remove(entity);
+        }
+        if (visible) Redraw(entity);
         return true;
     }
 
@@ -63,6 +88,50 @@ internal static class BodyPlacesClient
     {
         lock (Gate)
             if (!Tried.Remove(entity)) return;
+        Redraw(entity);
+    }
+
+    private static void Retire(ModContext mod)
+    {
+        var onTick = VisualsRuntime.TickThreadCheckOverride?.Invoke() ?? Game.IsTickThread;
+        List<uint> changed = [];
+        lock (Gate)
+        {
+            Watched.Remove(mod);
+            foreach (var (entity, places) in Tried)
+            {
+                var visible = false;
+                foreach (var (place, choices) in places)
+                {
+                    visible |= ReferenceEquals(choices[^1].Owner, mod);
+                    choices.RemoveAll(c => ReferenceEquals(c.Owner, mod));
+                    if (choices.Count == 0) places.Remove(place);
+                }
+                if (places.Count == 0) Tried.Remove(entity);
+                if (!visible) continue;
+                if (onTick) changed.Add(entity);
+                else (_redraw ??= []).Add(entity);
+            }
+        }
+        foreach (var entity in changed) Redraw(entity);
+    }
+
+    // Retirement can happen away from the client tick. Keep only entity ids and draw the latest state on that tick.
+    internal static void FlushRedraws()
+    {
+        if (_redraw is null) return;
+        HashSet<uint>? changed;
+        lock (Gate)
+        {
+            changed = _redraw;
+            _redraw = null;
+        }
+        if (changed is not null)
+            foreach (var entity in changed) Redraw(entity);
+    }
+
+    private static void Redraw(uint entity)
+    {
         var now = Effective(entity);
         Write?.Invoke(entity, now);
         Announce(entity, now);
@@ -72,7 +141,8 @@ internal static class BodyPlacesClient
     internal static IReadOnlyDictionary<BodyPlaceRef, PlacedPart?> TriedOn(uint entity)
     {
         KeyValuePair<uint, PlacedRow?>[] tried;
-        lock (Gate) tried = Tried.TryGetValue(entity, out var t) ? [.. t] : [];
+        lock (Gate) tried = Tried.TryGetValue(entity, out var t)
+            ? [.. t.Select(pair => KeyValuePair.Create(pair.Key, pair.Value[^1].Row))] : [];
         var list = new Dictionary<BodyPlaceRef, PlacedPart?>(tried.Length);
         foreach (var (number, row) in tried)
             if (BodyPlaceCatalog.PlaceByNumber(number) is { } p)
@@ -112,7 +182,8 @@ internal static class BodyPlacesClient
             Server.TryGetValue(entity, out var server);
             if (!Tried.TryGetValue(entity, out var tried)) return server;
             var rows = (server?.Parts ?? []).Where(r => !tried.ContainsKey(r.Place)).ToList();
-            rows.AddRange(tried.Values.Where(r => r is not null).Select(r => r!.Value));
+            foreach (var choices in tried.Values)
+                if (choices[^1].Row is { } row) rows.Add(row);
             rows.Sort((a, b) => a.Place.CompareTo(b.Place));
             var regions = server?.Regions ?? [];
             return rows.Count == 0 && regions.Count == 0 ? null : new PlacedDraw(rows, regions);

@@ -554,6 +554,165 @@ public sealed class BodyPlacesTests : IDisposable
         Assert.False(_shown[^1].TryOn);
     }
 
+    private static ModContext PreviewMod(string id, ulong owner) =>
+        HostAccess.CreateContext(new ModInfo(id, "Preview", "1.0.0", Path.GetTempPath()), owner, Path.GetTempPath());
+
+    private static void AsMod(ModContext mod, Action call)
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try { call(); }
+        finally { ModContext.CurrentMod = previous; }
+    }
+
+    [Fact]
+    public void Unloading_a_mod_removes_its_try_ons_and_restores_the_latest_server_list()
+    {
+        _host.Joined = true;
+        BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
+        var mod = PreviewMod("preview", 8201);
+        var other = new EntityId(11);
+        AsMod(mod, () =>
+        {
+            Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack)));
+            Assert.True(BodyPlaces.TryOn(P, "m:head-top", new LookItemRef(Ears)));
+            Assert.True(BodyPlaces.TryOn(other, "m:back", null));
+        });
+        var sent = new PlacedDraw([new PlacedRow(Number("back"), Cape, 0, 0, 0, 0)], []);
+        BodyPlacesClient.Received(P.Value, sent);
+        _written.Clear();
+        mod.Retire();
+        Assert.Empty(BodyPlaces.TriedOn(P));
+        Assert.Empty(BodyPlaces.TriedOn(other));
+        Assert.Same(sent, Assert.Single(_written, w => w.Entity == P.Value).Draw);
+        Assert.False(_shown[^1].TryOn);
+    }
+
+    [Fact]
+    public void Retirement_away_from_the_tick_only_redraws_in_the_same_world_on_the_client_tick()
+    {
+        _host.Joined = true;
+        var pc = new FakePartHost { IsClient = true, ClientWorldSession = 1 };
+        BodyPartSync.Reset(pc);
+        try
+        {
+            var mod = PreviewMod("preview", 8207);
+            AsMod(mod, () => Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack))));
+            VisualsRuntime.TickThreadCheckOverride = () => false;
+            mod.Retire();
+            Assert.Empty(BodyPlaces.TriedOn(P));
+            Assert.Equal(Pack, Assert.Single(pc.Table[P.Value].Parts).Item);
+            VisualsRuntime.TickThreadCheckOverride = () => true;
+            BodyPartSync.ClientTick();
+            Assert.Empty(pc.Table);
+            Assert.False(_shown[^1].TryOn);
+
+            var next = PreviewMod("preview", 8208);
+            AsMod(next, () => Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Cape))));
+            VisualsRuntime.TickThreadCheckOverride = () => false;
+            next.Retire();
+            VisualsRuntime.TickThreadCheckOverride = () => true;
+            BodyPartSync.Disconnected();
+            BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
+            BodyPlacesClient.FlushRedraws();
+            Assert.Empty(_written);
+            Assert.Empty(pc.Table);
+            Assert.Empty(pc.Sent);
+        }
+        finally { BodyPartSync.Reset(); }
+    }
+
+    [Fact]
+    public void Ending_one_place_restores_what_it_wears_now_even_after_trying_the_place_empty()
+    {
+        _host.Joined = true;
+        BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
+        Assert.True(BodyPlaces.TryOn(P, "m:head-top", new LookItemRef(Ears)));
+        Assert.True(BodyPlaces.TryOn(P, "m:back", null));
+        var sent = new PlacedDraw([new PlacedRow(Number("back"), Cape, 0, 0, 0, 0)], [EarShape]);
+        Assert.Equal(Ears, Assert.Single(BodyPlacesClient.Received(P.Value, sent)!.Parts).Item);
+        Assert.True(BodyPlaces.EndTryOnAt(P, "m:back"));
+        Assert.Equal([Cape, Ears], _written[^1].Draw!.Parts.Select(r => r.Item).Order());
+        Assert.Equal([EarShape], _written[^1].Draw!.Regions);
+        Assert.True(_shown[^1].TryOn);
+        Assert.Equal("m:head-top", Assert.Single(BodyPlaces.TriedOn(P)).Key.Key);
+        _written.Clear();
+        Assert.False(BodyPlaces.EndTryOnAt(P, "m:back"));
+        Assert.False(BodyPlaces.EndTryOnAt(P, "m:missing"));
+        Assert.False(BodyPlaces.EndTryOnAt(EntityId.None, "m:head-top"));
+        Assert.False(BodyPlaces.EndTryOnAt(new EntityId(11), "m:head-top"));
+        _host.Joined = false;
+        Assert.False(BodyPlaces.EndTryOnAt(P, "m:head-top"));
+        Assert.Empty(_written);
+        _host.Joined = true;
+        Assert.True(BodyPlaces.EndTryOnAt(P, "m:head-top"));
+        Assert.Same(sent, Assert.Single(_written).Draw);
+        Assert.False(_shown[^1].TryOn);
+    }
+
+    [Fact]
+    public void Each_mod_can_undo_only_its_latest_choice_and_reveal_the_previous_mod()
+    {
+        _host.Joined = true;
+        BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
+        var a = PreviewMod("first", 8202);
+        var b = PreviewMod("second", 8203);
+        AsMod(a, () =>
+        {
+            Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Cape)));
+            Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack)));
+        });
+        Assert.Equal(1, a.RetiringHandlers);
+        AsMod(b, () =>
+        {
+            Assert.False(BodyPlaces.EndTryOnAt(P, "m:back"));
+            Assert.True(BodyPlaces.TryOn(P, "m:back", null));
+            Assert.Null(BodyPlaces.TriedOn(P)["m:back"]);
+            Assert.True(BodyPlaces.EndTryOnAt(P, "m:back"));
+            Assert.Equal(Pack, BodyPlaces.TriedOn(P)["m:back"]!.Part.Value);
+            Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Cape)));
+        });
+        _written.Clear();
+        _shown.Clear();
+        AsMod(a, () => Assert.True(BodyPlaces.EndTryOnAt(P, "m:back")));
+        Assert.Empty(_written);
+        Assert.Empty(_shown);
+        Assert.Equal(Cape, BodyPlaces.TriedOn(P)["m:back"]!.Part.Value);
+        b.Retire();
+        Assert.Empty(BodyPlaces.TriedOn(P));
+        Assert.Null(Assert.Single(_written).Draw);
+        a.Retire();
+    }
+
+    [Fact]
+    public void An_unload_only_removes_that_instance_and_the_old_call_still_clears_every_mod()
+    {
+        _host.Joined = true;
+        BodyPlacesClient.Write = (e, d) => _written.Add((e, d));
+        var a = PreviewMod("first", 8204);
+        var b = PreviewMod("second", 8205);
+        AsMod(a, () => Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Pack))));
+        AsMod(b, () => Assert.True(BodyPlaces.TryOn(P, "m:back", null)));
+        b.Retire();
+        Assert.Equal(Pack, Assert.Single(_written[^1].Draw!.Parts).Item);
+        var next = PreviewMod("second", 8206);
+        AsMod(next, () => Assert.True(BodyPlaces.TryOn(P, "m:back", new LookItemRef(Cape))));
+        _written.Clear();
+        Kiln.TestKit.LateCalls.LateCall(b, () =>
+        {
+            Assert.False(BodyPlaces.EndTryOnAt(P, "m:back"));
+            Assert.False(BodyPlaces.TryOn(P, "m:back", null));
+        }, () => (_written.Count, BodyPlaces.TriedOn(P)["m:back"]!.Part.Value), refused: static _ => false);
+        Assert.Equal(0, b.RetiringHandlers);
+        Assert.Empty(_written);
+        AsMod(a, () => BodyPlaces.EndTryOn(P));
+        Assert.Empty(BodyPlaces.TriedOn(P));
+        Assert.Null(Assert.Single(_written).Draw);
+        a.Retire();
+        next.Retire();
+        Assert.Single(_written);
+    }
+
     [Fact]
     public void TryOn_is_a_clients_and_false_without_a_drawing_side()
     {
