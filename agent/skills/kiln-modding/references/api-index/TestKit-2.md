@@ -377,6 +377,15 @@
 - `Voxels { get; set; } -> Func<TestKit.FakeVoxelRay, TestKit.FakeVoxelAnswer>?` — What a voxel ray answers.
 - `WithoutSpawnTime(EntityId entity) -> void` — Makes `entity` an anchor without a SpawnTime marker (as a saved entity or an item is in the game): a path request...
 
+## TestKit.HarnessRenderTextures `1.0.0` — The render textures of a harness (`KilnHarness.RenderTextures`): Kiln.Ui's own `RenderTexture` runs on them.
+- `All { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — Every texture the mods made, oldest first, ended ones too.
+- `EndDevice() -> void` — The game's graphics device goes away: every texture ends now (`RenderTextureReason.DeviceChanged`).
+- `EndWorld() -> void` — The client world ends (the player leaves the game): every texture ends now (`RenderTextureReason.WorldChanged`).
+- `Live { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — The textures that have not ended, oldest first.
+- `Of(RenderTexture texture) -> TestKit.FakeRenderTexture?` — The texture behind `texture`, or null: not this harness's, or disposed.
+- `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...
+- `RefuseNext { get; set; } -> RenderTextureReason` — Refuses the next picture a mod sets, once.
+
 ## TestKit.HarnessRepl `0.2.17` — The fake kiln.repl of a harness (`KilnHarness.Repl`): Kiln.Replication's own code runs on it.
 - `AddComponent(TestKit.FakeReplComponent component) -> void` — Adds a component to the world's registry (what Replication.Component reads from the first step, and what a message's...
 - `Connect(uint machine, uint peer) -> void` — A player connects on machine slot `machine` (1 to 16) with peer handle `peer` (kiln.net's peer id).
@@ -409,6 +418,3 @@
 - `Queued { get; } -> int` — How many changes wait for the next step.
 - `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
 - `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
-
-## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
-enum: DedicatedServer, HostingClient, JoinedClient

@@ -563,12 +563,15 @@ const KilnRenderApi kTable = {
     &kui::overlay::status,
     // 0.2.0-dev.33.28: colours and glow of one entity's model (model_colors.cpp)
     &kui::mcolor::set, &kui::mcolor::clear, &kui::mcolor::clear_owner, &kui::mcolor::status,
+    // 1.0, appended without a version bump: a mod's own picture on a texture (render_texture.cpp, #440)
+    &kui::rtex::set_pixels, &kui::rtex::set_png, &kui::rtex::reads,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 456 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 480 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
-              offsetof(KilnRenderApi, model_colors_set) == 424,
-              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0) and model colours (33.28): 456 bytes");
+              offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
+              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
+              "pixel upload (1.0): 480 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }

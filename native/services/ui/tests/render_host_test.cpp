@@ -55,6 +55,9 @@ KilnResult KILN_CALL read(KilnHandle, uint8_t*, size_t, size_t*) { return KILN_E
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL set_pixels(KilnHandle, const void*, size_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL set_png(KilnHandle, const void*, size_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL reads(KilnHandle, KilnRenderTextureReads*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace rtex
 // faces.cpp is Windows glue (its logic is faces_core.h, tests/faces_test.cpp): kTable's v7 members
 namespace faces {
@@ -167,7 +170,7 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 456 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
+    assert(kTable.header.size == 480 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
            kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
            kTable.faces_status && kTable.gpu_frames == &kui::gpu_frames::query && kTable.surface_create == &kui::scene::create &&
            kTable.surface_info == &kui::scene::info && kTable.surface_release == &kui::scene::release &&
@@ -178,7 +181,9 @@ int main() {
            kTable.overlay_set == &kui::overlay::set && kTable.overlay_clear_owner == &kui::overlay::clear_owner &&
            kTable.overlay_status == &kui::overlay::status &&
            kTable.model_colors_set == &kui::mcolor::set && kTable.model_colors_clear == &kui::mcolor::clear &&
-           kTable.model_colors_clear_owner == &kui::mcolor::clear_owner && kTable.model_colors_status == &kui::mcolor::status);
+           kTable.model_colors_clear_owner == &kui::mcolor::clear_owner && kTable.model_colors_status == &kui::mcolor::status &&
+           kTable.texture_set_pixels == &kui::rtex::set_pixels && kTable.texture_set_png == &kui::rtex::set_png &&
+           kTable.texture_reads == &kui::rtex::reads);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op

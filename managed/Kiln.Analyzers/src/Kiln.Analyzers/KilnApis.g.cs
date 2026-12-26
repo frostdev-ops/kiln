@@ -1591,6 +1591,7 @@ internal static partial class KilnApis
         "P:Kiln.Render.SurfaceDepthAvailable=render.surface_depth", // Is("render.surface_depth")
         "P:Kiln.Render.SurfacesAvailable=render.surface_pass", // Is("render.surface_pass")
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
+        "P:Kiln.Render.TexturesUploadAvailable=ui.render_texture_upload", // Is("ui.render_texture_upload")
         "P:Kiln.Render.WorldCaptureAvailable=render.capture_world,ui.render_texture", // Is("render.capture_world"); Is("ui.render_texture")
         "P:Kiln.Render.WorldImagesAvailable=ui.world_image", // Is("ui.world_image")
         "P:Kiln.RuleZones.Available=rules.zones", // Is("rules.zones")
