@@ -21,7 +21,6 @@
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -126,7 +125,7 @@ std::vector<std::pair<const void*, void*>> g_leftover;  // model references of a
 std::map<std::pair<uint32_t, uint32_t>, Guid> g_item_models;  // (item, fits) -> the item's own model (zero: none)
 std::map<uint32_t, uint64_t> g_raised;  // characters whose slots carry a region's shape (body_regions.cpp) -> g_steps then
 uint64_t g_steps = 0;                   // steps the stage began
-std::set<std::pair<uint32_t, uint32_t>> g_failed_said;  // (item, place)
+std::map<std::pair<uint32_t, uint32_t>, bool> g_failed_said;  // (item, place) -> said that it is there after all
 bool g_full_said = false;
 std::atomic<bool> g_defs_changed{false};
 void* g_models_seen = nullptr;
@@ -383,7 +382,7 @@ bool character_of(Pass& p, const uint64_t* iter, const PlanEntity& planned, Char
     return true;
 }
 
-// A part that can't be drawn says so once: its author sees nothing else of it.
+// A part that can't be drawn says so once, and once that it is drawn after all: its author sees nothing else of it.
 void say_missing(uint32_t entity, const std::vector<Seen>& rows) {
     for (const Seen& r : rows) {
         if (r.state == kSceneFull && !g_full_said) {
@@ -391,13 +390,19 @@ void say_missing(uint32_t entity, const std::vector<Seen>& rows) {
             logf(KILN_LOG_WARN, "visuals: item %u in place %u is not drawn on character %u: the game has no room for one more "
                                 "model now. Kiln tries again; other parts can miss for the same reason", r.item, r.place, entity);
         }
-        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(r.item, r.place).second) continue;
+        if (r.state == kDrawn && !g_failed_said.empty()) {
+            const auto said = g_failed_said.find({r.item, r.place});
+            if (said != g_failed_said.end() && !std::exchange(said->second, true))
+                logf(KILN_LOG_INFO, "visuals: item %u in place %u is drawn on character %u now", r.item, r.place, entity);
+        }
+        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(std::pair(r.item, r.place), false).second)
+            continue;
         uint8_t bytes[16];
         r.model.put(bytes);
         char model[33];
         for (int i = 0; i < 16; ++i) std::snprintf(model + i * 2, 3, "%02x", bytes[i]);
-        logf(KILN_LOG_WARN, "visuals: item %u in place %u is not drawn: its model %s is not in this game or did not load",
-             r.item, r.place, model);
+        logf(KILN_LOG_WARN, "visuals: item %u in place %u is not drawn now: its model %s is not in this game or has not "
+                            "loaded. Kiln keeps trying", r.item, r.place, model);
     }
 }
 

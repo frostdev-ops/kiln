@@ -101,7 +101,7 @@ static Model& model_of(const Guid& g) {
     if (!m) m = std::make_unique<Model>(Model{g, 0});
     return *m;
 }
-static bool g_in_program = false, g_scene_full = false;
+static bool g_in_program = false, g_scene_full = false, g_no_models = false;
 static int g_calls = 0;
 // Every call Kiln makes of the game starts here. The one named in g_fault_in dies 16 bytes behind its start.
 static std::string_view g_fault_in;
@@ -226,6 +226,7 @@ static void game_visible(void* r, const Span* h, uint32_t views, bool on) {
 static void* game_acquire(void* models, const uint8_t* guid) {
     enter("AcquireModel", &game_acquire);
     CHECK(g_in_program && models == &g_models);
+    if (g_no_models) return nullptr;
     Model& m = model_of(Guid::of(guid));
     ++m.refs;
     return &m;
@@ -1022,6 +1023,31 @@ static void eight_characters() {
     CHECK(quiet());
 }
 
+// A model that isn't there when the character comes back: said once, tried again without the mod doing anything, and said
+// once that the part is drawn after all.
+static void late_model() {
+    set_defs({{100, kPlaceA, kPartA}});
+    spawn(1);
+    set_list(1, {{kPlaceA, 100}});
+    steps(2);
+    CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
+    const size_t missing = times("is not drawn now: its model"), back = times("is drawn on character 1 now");
+    for (int i = 0; i < 2; ++i) {
+        despawn(1);
+        steps(2);
+        CHECK(parts_up() == 0);
+        g_no_models = true;
+        spawn(1);
+        steps(10);
+        CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_NOT_LOADED && head_shown(1));
+        g_no_models = false;
+        steps(60);
+        CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN && parts_up() == 1);
+        CHECK(times("is not drawn now: its model") == missing + 1 && times("is drawn on character 1 now") == back + 1);
+    }
+    all_off();
+}
+
 // Off-thread slices must not call the lock-free renderer and must warn once.
 static void off_thread_slice() {
     set_defs({{100, kPlaceA, kPartA}});
@@ -1148,6 +1174,7 @@ int main(int argc, char** argv) {
     first_person();
     world_end();
     eight_characters();
+    late_model();
     off_thread_slice();
     owner_gone();
 
