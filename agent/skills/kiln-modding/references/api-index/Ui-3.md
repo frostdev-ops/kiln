@@ -1,5 +1,61 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## RenderCamera — The game's camera: where it is, where it looks, its lens.
+- `RenderCamera()` — A camera for tests and tools.
+- `RenderCamera(WorldPosition position, Quaternion rotation, float fovY, float near = 0.1, float distance = 0)` — A camera for tests and tools.
+- `AgeMs { get; } -> uint` — Milliseconds since the game last wrote the camera.
+- `Aspect { get; } -> float` — The game's own aspect value (projection uses the screen's width / height).
+- `Distance { get; } -> float` — Distance of the third-person camera from what it looks at (the character), metres.
+- `Far { get; } -> float` — The far plane's distance, in metres.
+- `Forward { get; } -> Vector3` — The view direction (unit vector, world space).
+- `FovY { get; } -> float` — Vertical field of view in radians.
+- `Frame { get; } -> ulong` — Camera writes since the game started (one per client frame).
+- `Heading { get; } -> double` — Compass heading of the view in degrees: 0 north (+z), 90 east (+x), 180 south, 270 west.
+- `Near { get; } -> float` — The near plane's distance, in metres.
+- `Pitch { get; } -> double` — Degrees above the horizon (negative: looking down).
+- `Pivot { get; } -> WorldPosition` — What the camera looks at: `RenderCamera.Position` + `RenderCamera.Forward` x `RenderCamera.Distance` (about the...
+- `Position { get; } -> WorldPosition` — Where the camera is, in world metres.
+- `Project(WorldPosition p, float width, float height, out Vector2 screen, out float depth) -> bool` — Pixels of a world point on a `width` x `height` screen.
+- `Right { get; } -> Vector3` — The camera's right direction (unit vector, world space).
+- `Rotation { get; } -> Quaternion` — Turns camera space into world space.
+- `ToCameraSpace(WorldPosition p) -> (double X, double Y, double Z)` — A world point in camera space (x right, y up, z forward; metres).
+- `Up { get; } -> Vector3` — The camera's up direction (unit vector, world space).
+- `Valid { get; } -> bool` — A camera was written in the last half second (in game).
+
+## RenderCaptureArea `0.2.42` — The part of the game's presented picture a capture copies, in 0..1 of its width and height (top left is 0, 0), stretched over the whole texture.
+- `RenderCaptureArea()`
+- `RenderCaptureArea(float X0, float Y0, float X1, float Y1)`
+- `static Centered(float pictureWidth, float pictureHeight, int textureWidth, int textureHeight) -> RenderCaptureArea` — The largest part of a `pictureWidth` x `pictureHeight` picture with the texture's aspect ratio (`textureWidth` x...
+- `static Whole { get; } -> RenderCaptureArea` — The whole picture.
+- `X0 { get; init; } -> float` — Left edge, 0..1.
+- `X1 { get; init; } -> float` — Right edge, 0..1, more than `X0`.
+- `Y0 { get; init; } -> float` — Top edge, 0..1.
+- `Y1 { get; init; } -> float` — Bottom edge, 0..1, more than `Y0`.
+
+## RenderDraw — Immediate-mode drawing in pixels (origin top left, y down) for a `RenderFrameEvent` handler.
+- `Arrow(Vector2 tip, float angle, float size, Color color) -> void` — A filled arrow head at `tip` pointing along `angle` (radians, 0 = right, pi/2 = down), `size` pixels long.
+- `CharacterPreview(UiCharacterPreview preview, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `0.2.35` — A character preview stretched over the rectangle through its kiln.ui image handle, or nothing before a completed...
+- `Circle(float x, float y, float radius, Color color, float thickness = 1, int segments = 0) -> void` — A circle outline; `segments` 0 = automatic.
+- `FillCircle(float x, float y, float radius, Color color, int segments = 0) -> void` — A filled circle; `segments` 0 = automatic.
+- `FillPolygon(ReadOnlySpan<Vector2> points, Color color) -> void` — A filled convex polygon (3..4096 points, clockwise on screen).
+- `FillRect(float x0, float y0, float x1, float y1, Color color, float rounding = 0) -> void` — A filled rectangle from (x0, y0) to (x1, y1).
+- `FillTriangle(Vector2 a, Vector2 b, Vector2 c, Color color) -> void` — A filled triangle through three points.
+- `GameText(float x, float y, string text, GameTextStyle style, float size = 0, TextAlign align = TextAlign.Left) -> void` `0.2.35` — Text at (x, y) in a named game style.
+- `Image(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` — An image (`Ui.LoadImage`, a PNG in your mod, or an item's icon from `Ui.ItemImage`) stretched over the rectangle.
+- `ImageCentered(UiImage image, float x, float y, float width = 0, float height = 0, Color? tint = null) -> void` — An image centred on (x, y), `width` x `height` pixels (0 = its own size).
+- `ImagePart(UiImage image, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, Color? tint = null) -> void` `0.2.8` — Part of an image over the rectangle (since 0.2.0-dev.29.16): (`u0`, `v0`) to (`u1`, `v1`) in texture coordinates...
+- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color? tint = null) -> void` `0.2.42` — An image over any four-cornered area (since 0.2.0-dev.32.14): its top left, top right, bottom right and bottom left...
+- `ImageQuad(UiImage image, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Vector2 uvA, Vector2 uvB, Vector2 uvC, Vector2 uvD, Color? tint = null) -> void` `0.2.42` — `RenderDraw.ImageQuad` with each corner's texture coordinates (0..1 across the image): part of an image on the quad.
+- `ImageTrimmed(UiImage image, float x0, float y0, float x1, float y1, Color? tint = null) -> void` `0.2.8` — An image over the rectangle like `RenderDraw.Image`, but only its art (since 0.2.0-dev.29.16): the transparent...
+- `Line(Vector2 a, Vector2 b, Color color, float thickness = 1) -> void` — A line from `a` to `b` in pixels.
+- `Line(float x0, float y0, float x1, float y1, Color color, float thickness = 1) -> void` — A line from (x0, y0) to (x1, y1) in pixels.
+- `MeasureText(string text, float size = 0) -> (float Width, float Height)` — The size in pixels of `text` at `size` (0 = the overlay's font size); (0, 0) outside the handler.
+- `Polyline(ReadOnlySpan<Vector2> points, Color color, float thickness = 1, bool closed = false) -> void` — Connected lines through `points` (2..4096).
+- `Rect(float x0, float y0, float x1, float y1, Color color, float thickness = 1, float rounding = 0) -> void` — A rectangle outline from (x0, y0) to (x1, y1).
+- `Strikethrough() -> UiDraw.PopScope` `1.0.0` — Struck-through text until the scope ends: `using (draw.Strikethrough()) draw.Text(20, 20, "Sold out");`.
+- `Text(float x, float y, string text, Color? color = null, float size = 0, TextAlign align = TextAlign.Left, TextStyle style = TextStyle.Shadow, bool middle = false) -> void` — Text at (x, y): the top left corner, the top centre (`TextAlign.Center`) or the top right.
+- `Triangle(Vector2 a, Vector2 b, Vector2 c, Color color, float thickness = 1) -> void` — A triangle outline through three points.
+
 ## RenderFrameEvent — Posted on the Kiln event bus once per presented frame of the game client, while anything subscribes to it (Forge: `RenderGuiEvent` / `RenderLevelStageEvent`).
 - `Camera { get; } -> RenderCamera` — The camera the game renders with this frame (`RenderCamera.Valid` expires 500 ms after the last write, or is false...
 - `Capturing { get; } -> bool` — A Kiln screen or window has the mouse and keyboard.
@@ -414,48 +470,3 @@ enum: End, AfterStats
 - `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
 - `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
-
-## Ui.GameHud `0.2.59` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
-- `const Capability = "ui.game_hud_parts" -> string` — The capability row for moving, hiding and reading the parts: `ui.game_hud_parts`.
-- `static Hide(GameHudPart part) -> IDisposable` — Hides the game's `part` for your mod until you dispose the handle or your mod unloads.
-- `static Parts { get; } -> IReadOnlyList<GameHudPartInfo>` — A copy of every part, in `GameHudPart` order: where the game laid it out and where it is drawn now.
-- `static PartsAvailable { get; } -> bool` — The parts can be read, moved and hidden here (capability `ui.game_hud_parts`): a game client whose HUD scopes Kiln...
-- `static ScaleAvailable { get; } -> bool` — The parts can be scaled here too (capability `ui.game_hud_scale`); when false a layout's scale is kept but the game...
-- `const ScaleCapability = "ui.game_hud_scale" -> string` — The capability row for scaling the parts: `ui.game_hud_scale`.
-- `static TryGetPart(GameHudPart part, out GameHudPartInfo? info) -> bool` — One part, or false while `GameHud.Parts` is empty.
-- `static UnavailableReason { get; } -> string` — Why `GameHud.PartsAvailable` is false, in plain words; empty when it is true.
-
-## Ui.GameScreenRows `0.2.43` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
-- `static Available { get; } -> bool` — Rows can show on at least one screen (`GameScreenRows.Screens`).
-- `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
-- `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.
-- `static Clear() -> void` — Takes all of your mod's rows away (unloading the mod does too).
-- `static Get(string id) -> GameScreenRow?` `0.2.71` — Your mod's row `id` as `GameScreenRows.Set` kept it, or null when there is none (never set, refused, removed, or...
-- `static IsAvailable(HudScreen screen) -> bool` — Rows can show on `screen` (`GameScreenRows.Support`).
-- `const MaxRows = 8 -> int` — Rows of one kind on one screen at most, for your mod (a screen shows this many of a kind, every mod together).
-- `const MaxTextBytes = 128 -> int` — UTF-8 bytes of a label, value, next value or tooltip at most.
-- `static Remove(string id) -> bool` — Takes your mod's row `id` away (from the next UI frame on); false when there was none.
-- `static Screens { get; } -> IReadOnlyList<GameScreenRowSupport>` — The game's screens Kiln knows rows for on this game build, and what each takes now.
-- `static Set(string id, GameScreenRow row) -> GameHudResult` — Adds or replaces your mod's row `id`.
-- `static Support(HudScreen screen) -> GameScreenRowSupport` — What `screen` takes now; never null (a screen Kiln knows no rows for is not `GameScreenRowSupport.Available`, with...
-- `static UnavailableReason { get; } -> string` — Why `GameScreenRows.Available` is false, in plain words; empty when it is true.
-
-## Ui.Inventory `0.2.12` — The game's own inventory slots (backpack, chests, stations): marks and clicks; panels beside the backpack and chest screens, and which of them is open with the...
-- `static AddChestButton(string caption, Action<InventoryScreen> handler) -> IDisposable` `0.2.17` — Adds a native game entry to the storage chest's action row, not a Kiln overlay panel.
-- `static AddPanel(UiText title, Action<UiDraw, InventoryScreen> draw, InventoryPanelOptions? options = null) -> IDisposable` — A Kiln panel docked beside the game's backpack and chest screens while they are open (Kiln.Ui's widgets, the...
-- `const ChestButtonCapability = "ui.chest.buttons" -> string` `0.2.17` — A game-drawn button in the storage chest's own action row.
-- `static ClearMarks() -> void` — Removes every mark of your mod.
-- `const ClickCapability = "ui.slots.click" -> string` — The capability row of `Inventory.OnClick`.
-- `static Hovered { get; } -> VisibleSlot?` — The slot under the cursor in the game's latest UI frame (null: none, or not known).
-- `static Mark(EntityId item, SlotMark mark) -> void` — Marks the item's slot wherever the game draws it (backpack, chest, hotbar) until `Inventory.Unmark` or your mod unloads.
-- `const MarkCapability = "ui.slots.inspect" -> string` — The capability row of marks and `Inventory.Hovered` (the slot inspection).
-- `static MarkOf(EntityId item) -> SlotMark?` `0.2.71` — Your mod's mark on the item (`Inventory.Mark`), or null when your mod has none on it (never marked...
-- `static MarkWhen(Func<VisibleSlot, SlotMark?> rule) -> IDisposable` — A rule asked for each slot the game drew, every overlay frame (render thread: keep it a lookup). null = no mark.
-- `static OnClick(SlotClickOptions options, Action<SlotClick> handler) -> IDisposable` — Calls `handler` (on the client's main thread, after the next UI frame) for each click matching `options` on a slot...
-- `const PanelCapability = "ui.inventory.panels" -> string` — The capability row of `Inventory.AddPanel` (where the slots are drawn, the chest's entity).
-- `static Screen { get; } -> InventoryScreen?` — The game's backpack or chest screen open now, or null (any thread).
-- `static ScreenChanged -> Action<InventoryScreen?, InventoryScreen?>?` — (previous, current) on the game's UI thread right after the UI frame in which a backpack or chest screen opened...
-- `static Selected { get; } -> VisibleSlot?` `0.2.14` — The slot the game's own selection is on in its latest UI frame, on a screen with a pointer (the backpack and...
-- `const TintCapability = "ui.slots.tint" -> string` `0.2.17` — Native background colour rules for the game's own inventory slots.
-- `static TintWhen(Func<UiItemView, Color?> rule, ItemId item = default(ItemId)) -> IDisposable` `0.2.17` — Changes the game's own slot background, not an overlay mark.
-- `static Unmark(EntityId item) -> void` — Removes your mod's mark from the item's slots (see `Inventory.Mark`).
