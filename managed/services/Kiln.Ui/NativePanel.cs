@@ -1469,7 +1469,12 @@ internal static unsafe class NativeUiRuntime
 
         ulong handle = 0;
         var rc = WithPinnedCommands(builder.Commands, (ptr, count) =>
-            t->ListSet(UiModCalls.OwnerId(mod), (uint)part, (uint)phase, order, ptr, count, &handle));
+        {
+            ulong h = 0;
+            var r = t->ListSet(UiModCalls.OwnerId(mod), (uint)part, (uint)phase, order, ptr, count, &h);
+            handle = h;
+            return r;
+        });
         if (rc != NativeUiNative.Ok)
         {
             if (rc == NativeUiNative.ErrInvalidArgument)

@@ -114,9 +114,12 @@ enum : size_t {
     kDialogButtonsCapOff = 0x30,
     kDialogTitleOff = 0xa0,
     kDialogInitTextOff = 0xb8,
-    kDialogMaxCharsOff = 0x158,
-    kDialogPasswordOff = 0x160,
     kDialogWidthOff = 0x164,
+
+    kInlineTextWidgetBytes = 0x200,
+    kInlineTextCapOff = 0x158,
+    kInlineTextModeOff = 0x160,
+    kEditSetTextResultBytes = 0x40,
 
     kEditStateHandleOff = 0x08,
 
@@ -296,6 +299,7 @@ struct RuntimeState {
     // Active text field state captured on the UI thread (for set_text_field_value / release_text_input).
     uint8_t* active_edit_state = nullptr;
     uintptr_t active_edit_owner = 0;
+    uintptr_t active_text_input_owner = 0;
     uint32_t active_text_dialog_depth = 0;
     // Subscriptions per part (index 1..KILN_UI_NATIVE_PART_COUNT).
     struct PartHooks {
@@ -882,8 +886,8 @@ public:
             (void)gf::ui::frameSetSize::call(gf_api, g_owner, reinterpret_cast<void*>(node), pack_f2(w, h));
             if (L.node_pos) poke(node + static_cast<uintptr_t>(L.node_pos), pack_f2(x, y));
             if (out_rect && L.node_rect) {
-                float r[4]{x, y, w, h};
-                if (peek(node + static_cast<uintptr_t>(L.node_rect), r)) std::memcpy(out_rect, r, sizeof(r));
+                std::array<float, 4> r{x, y, w, h};
+                if (peek(node + static_cast<uintptr_t>(L.node_rect), r)) std::memcpy(out_rect, r.data(), sizeof(r));
             }
         }
         return true;
@@ -915,8 +919,8 @@ public:
             return false;
         }
         void* nop_fn = reinterpret_cast<void*>(gf::ui::stateNop::address(gf_api));
-        auto st = gf::ui::frameState::call(gf_api, g_owner, reinterpret_cast<void*>(node), state_key, 4u, 4u, nop_fn,
-                                           nullptr);
+        auto st = gf::ui::frameState::call(gf_api, g_owner, reinterpret_cast<void*>(node), state_key,
+                                           static_cast<uint32_t>(sizeof(float)), nop_fn, 1u);
         if (!st.ok() || !st.value) {
             end_scroll(scroll_buf);
             return false;
@@ -924,12 +928,12 @@ public:
         slot->state = st.value;
         if (in_out_offset) poke(reinterpret_cast<uintptr_t>(slot->state), *in_out_offset);
 
-        uintptr_t app = 0, cfg = 0;
-        if (L.ui_app && L.ui_config && peek(L.ui_app, app) && app)
-            peek(app + static_cast<uintptr_t>(L.ui_config), cfg);
-        (void)gf::ui::scrollParamsInit::call(gf_api, g_owner, slot->params, reinterpret_cast<void*>(cfg));
+        if (!gf::ui::scrollParamsInit::call(gf_api, g_owner, slot->params).ok()) {
+            end_scroll(scroll_buf);
+            return false;
+        }
         if (gf::ui::scrollbarParamsInit::is_resolved(gf_api))
-            (void)gf::ui::scrollbarParamsInit::call(gf_api, g_owner, slot->bar, reinterpret_cast<void*>(cfg));
+            (void)gf::ui::scrollbarParamsInit::call(gf_api, g_owner, slot->bar);
         if (!gf::ui::scrollLayoutBegin::call(gf_api, g_owner, slot->layout, 1u, slot->state, nullptr, slot->params)
                  .ok()) {
             end_scroll(scroll_buf);
@@ -939,7 +943,7 @@ public:
         if (speed > 0.0f && gf::ui::scrollLayoutSetSpeed::is_resolved(gf_api)) {
             (void)gf::ui::scrollLayoutSetSpeed::call(gf_api, g_owner, slot->layout, speed);
         }
-        if (gf::ui::vstack::call(gf_api, g_owner, slot->inner).ok()) slot->inner_open = true;
+        if (gf::ui::vstack::call(gf_api, g_owner, slot->inner, 0.0f).ok()) slot->inner_open = true;
         return true;
     }
 
@@ -1256,19 +1260,29 @@ public:
         const Layout& L = rt().L;
         if (!gf_api) return KILN_ERR_UNAVAILABLE;
 
+        const uintptr_t owner_before = read_ui_owner();
+        uint8_t was_editing = 0;
+        if (owner_before && L.owner_text_input)
+            peek(owner_before + static_cast<uintptr_t>(L.owner_text_input), was_editing);
+        const uint64_t effective_cap =
+            field.max_chars > 0 ? std::min<uint64_t>(static_cast<uint64_t>(field.max_chars) + 1u, buf_cap) : buf_cap;
+
         if ((field.flags & KILN_UI_NATIVE_TEXT_INLINE) != 0) {
             if (!gf::chat::textInputProcess::is_resolved(gf_api) || !L.chat_buf) return KILN_ERR_UNAVAILABLE;
-            alignas(16) uint8_t box[kui::native_pass::kBoxSlotBytes]{};
+            alignas(16) uint8_t box[kInlineTextWidgetBytes]{};
             float rect[4]{};
             if (!begin_box(box, field.x, field.y, field.width, field.height, 0, rect)) return KILN_ERR_UNAVAILABLE;
             struct {
                 char* data;
                 uint64_t len;
                 uint64_t cap;
-            } str_buf{buf, in_out_len, buf_cap - 1};
+            } str_buf{buf, in_out_len, effective_cap > 0 ? effective_cap - 1 : 0};
             auto* str_ptr = &str_buf;
+            const uint64_t cap_field = str_buf.cap;
             if (static_cast<size_t>(L.chat_buf) + sizeof(void*) <= sizeof(box))
                 std::memcpy(box + L.chat_buf, &str_ptr, sizeof(str_ptr));
+            std::memcpy(box + kInlineTextCapOff, &cap_field, sizeof(cap_field));
+            box[kInlineTextModeOff] = (field.flags & KILN_UI_NATIVE_TEXT_PASSWORD) ? 1u : 0u;
             uint32_t result[2]{};
             const GameText lbl = rt().strings.make(kui::native_pass::sv(field.title));
             const auto r = gf::chat::textInputProcess::call(gf_api, g_owner, box, result, &lbl, 0u);
@@ -1276,10 +1290,15 @@ public:
                 const auto sr = gf::chat::textInputState::call(gf_api, g_owner, box, L.chat_state_hash, 1u);
                 if (sr.ok() && sr.value) {
                     rt().active_edit_state = static_cast<uint8_t*>(sr.value);
-                    rt().active_edit_owner = read_ui_owner();
+                    rt().active_edit_owner = owner_before;
                 }
             }
             end_box(box);
+            if (owner_before && L.owner_text_input && !was_editing) {
+                uint8_t now_editing = 0;
+                if (peek(owner_before + static_cast<uintptr_t>(L.owner_text_input), now_editing) && now_editing)
+                    rt().active_text_input_owner = owner_before;
+            }
             if (!r.ok()) return KILN_ERR_INTERNAL;
             in_out_len = std::min(static_cast<size_t>(str_buf.len), buf_cap - 1);
             buf[in_out_len] = '\0';
@@ -1288,7 +1307,7 @@ public:
             return KILN_OK;
         }
 
-        // Modal text input dialog (ui.dialogInit + ui.textInputDialog, after Greeneye Find ui.cpp).
+        // Modal text input dialog (ui.dialogInit + ui.textInputDialog, after Greeneye Find / Auto Loot ui.cpp).
         if (!gf::ui::dialogInit::is_resolved(gf_api) || !gf::ui::textInputDialog::is_resolved(gf_api))
             return KILN_ERR_UNAVAILABLE;
         alignas(16) uint8_t desc[kDialogDescBytes]{};
@@ -1300,7 +1319,7 @@ public:
             uint64_t cap;
             void* extra0;
             void* extra1;
-        } text_buf{buf, in_out_len, buf_cap, nullptr, nullptr};
+        } text_buf{buf, in_out_len, effective_cap, nullptr, nullptr};
         auto* tb_ptr = &text_buf;
         std::memcpy(desc + kDialogTextPtrOff, &tb_ptr, sizeof(tb_ptr));
 
@@ -1308,10 +1327,6 @@ public:
         const GameText init_text = rt().strings.make(std::string_view(buf, in_out_len));
         std::memcpy(desc + kDialogTitleOff, &title, sizeof(title));
         std::memcpy(desc + kDialogInitTextOff, &init_text, sizeof(init_text));
-        const uint32_t max_c = field.max_chars > 0 ? std::min<uint32_t>(field.max_chars, static_cast<uint32_t>(buf_cap - 1))
-                                                   : static_cast<uint32_t>(buf_cap - 1);
-        std::memcpy(desc + kDialogMaxCharsOff, &max_c, sizeof(max_c));
-        desc[kDialogPasswordOff] = (field.flags & KILN_UI_NATIVE_TEXT_PASSWORD) ? 1u : 0u;
         const float dlg_w = field.width > 0.0f ? field.width : 800.0f;
         std::memcpy(desc + kDialogWidthOff, &dlg_w, sizeof(dlg_w));
 
@@ -1350,6 +1365,11 @@ public:
         add_btn(desc, cancel_btn);
 
         const auto dr = gf::ui::textInputDialog::call(gf_api, g_owner, desc);
+        if (owner_before && L.owner_text_input && !was_editing) {
+            uint8_t now_editing = 0;
+            if (peek(owner_before + static_cast<uintptr_t>(L.owner_text_input), now_editing) && now_editing)
+                rt().active_text_input_owner = owner_before;
+        }
         if (!dr.ok()) return KILN_ERR_INTERNAL;
         in_out_len = std::min(static_cast<size_t>(text_buf.len), buf_cap - 1);
         buf[in_out_len] = '\0';
@@ -1370,9 +1390,9 @@ public:
         const uintptr_t owner = read_ui_owner();
         if (!state || !owner || owner != rt().active_edit_owner) return KILN_ERR_NOT_FOUND;
         Utf8Slice slice{text.data(), text.size()};
-        uint64_t result = 0;
-        const auto r = gf::ui::editTextSet::call(gf_api, g_owner, &result, state + L.chat_edit, &slice);
-        return r.ok() ? KILN_OK : KILN_ERR_INTERNAL;
+        alignas(16) uint8_t result[kEditSetTextResultBytes]{};
+        const auto r = gf::ui::editTextSet::call(gf_api, g_owner, result, state + L.chat_edit, &slice);
+        return (r.ok() && result[0] == 0u) ? KILN_OK : KILN_ERR_INTERNAL;
     }
 
     KilnResult release_text_input() override {
@@ -1396,13 +1416,17 @@ public:
                 poke(st_addr + static_cast<uintptr_t>(L.chat_editing), uint8_t{0});
             }
         }
-        if (owner && L.owner_text_input) {
+        // Only clear the UI owner's shared text-input flag when our dialog/field activated it (or captured its state).
+        const bool owns_input =
+            owner && (owner == rt().active_text_input_owner || owner == rt().active_edit_owner);
+        if (owns_input && L.owner_text_input) {
             uint8_t flag = 0;
             if (peek(owner + static_cast<uintptr_t>(L.owner_text_input), flag) && flag == 1u)
                 poke(owner + static_cast<uintptr_t>(L.owner_text_input), uint8_t{0});
         }
         rt().active_edit_state = nullptr;
         rt().active_edit_owner = 0;
+        rt().active_text_input_owner = 0;
         return KILN_OK;
     }
 

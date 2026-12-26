@@ -63,19 +63,27 @@ def build_minimal_doc() -> dict:
         need_syms.update(f.get("symbols", []))
         need_consts.update(f.get("constants", []))
 
-    # Include any symbol whose pattern captures a needed constant or a needed symbol (e.g. @ui/SettingOptionBool.call).
+    def walk_refs(node) -> None:
+        nonlocal changed
+        if isinstance(node, str):
+            if node in full["symbols"] and node not in need_syms:
+                need_syms.add(node)
+                changed = True
+        elif isinstance(node, dict):
+            for v in node.values():
+                walk_refs(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk_refs(v)
+
+    # Include any symbol whose pattern captures a needed constant or a needed symbol (e.g. @ui/SettingOptionBool.call)
+    # as well as any scoped/referenced symbol (e.g. scope.symbol = ui/MainMenuFooter for ui/MainMenuFooterBuildLine).
     changed = True
     while changed:
         changed = False
         for sname, sdef in full["symbols"].items():
             if sname in need_syms:
-                # Pull referenced symbols inside strategies (e.g. "symbol": "...", "within": "...").
-                for st in sdef.get("find", []):
-                    for k in ("symbol", "within", "after", "before", "target"):
-                        ref = st.get(k)
-                        if isinstance(ref, str) and ref in full["symbols"] and ref not in need_syms:
-                            need_syms.add(ref)
-                            changed = True
+                walk_refs(sdef.get("find", []))
                 continue
             for st in sdef.get("find", []):
                 pat = st.get("pattern", "")

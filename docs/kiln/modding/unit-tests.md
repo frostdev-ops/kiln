@@ -953,6 +953,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.ui.gamehud | unavailable | `kiln.ui.gamehud` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.hudline | unavailable | `kiln.ui.hudline` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.hudpanels | unavailable | `kiln.ui.hudpanels` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.ui.native | unavailable | `kiln.ui.native` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.screenrows | unavailable | `kiln.ui.screenrows` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.theme | unavailable | `kiln.ui.theme` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.tick | unavailable | `kiln.ui.tick` | no fake: the service finds no native table, so its own Available is false and its row says offline |
