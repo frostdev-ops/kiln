@@ -300,10 +300,6 @@ struct Fixture {
         game.cr = &cr;
         std::string why;
         check(gp::start(&table, &kActions, svc, game.backend(), &why), "the binder registers playerState (" + why + ")");
-        // the schema ships the fields unproven until the lab: the test proves the binder's mapping
-        for (const char* n : {"level", "experience", "nodes", "knowledge", "rules.flight", "rules.buildCost", "addExperience", "unlock",
-                              "grantKnowledge", "respec", "giveSkillPoints", "lock", "revokeKnowledge"})
-            g->set_mapping(gp::field(n), KILN_REGISTRY_MAPPED, ks(""));
     }
     ~Fixture() { gp::stop(); }
     void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
