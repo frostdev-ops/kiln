@@ -19,9 +19,9 @@ import import_tables  # noqa: E402
 PROPS = ROOT / "managed/Directory.Build.props"
 
 
-def dll(at, stub_address=0x10002000, after=b""):
+def dll(at, stub_address=0x10002000, after=b"", size=0x600):
     """A .NET DLL as the C# compiler writes it: PE32, one section at 0x2000, the import table's names at address `at`, the start stub behind."""
-    text = bytearray(0x600)
+    text = bytearray(size)
 
     def put(address, data):
         text[address - 0x2000:address - 0x2000 + len(data)] = data
@@ -70,6 +70,15 @@ class Walk(unittest.TestCase):
     def test_the_address_windows_puts_into_the_stub_does_not_hide_a_bad_table(self):
         self.assertIsNotNone(import_tables.unsafe(dll(0x2102, 0x6A942000)))
 
+    def test_a_start_stub_at_the_end_of_its_page_lets_the_walk_read_its_next_entry_from_the_hole(self):
+        """The walk ends at 8 zero bytes. Behind this stub the page ends first, and the next one belongs to no section."""
+        for at, safe in ((0x2FC8, True), (0x2FCC, False), (0x2FD0, False)):
+            data = dll(at, size=0x1000)
+            stub = struct.unpack_from("<I", data, 0x98 + 16)[0]
+            self.assertLessEqual(stub + 6, 0x3000)
+            self.assertEqual(import_tables.unsafe(data) is None, safe, f"{at:#x}: {0x3000 - stub - 6} bytes behind the stub")
+        self.assertIsNone(import_tables.unsafe(dll(0x2FD0, size=0x1200)), "a second page of the section is there to read")
+
     def test_what_is_no_dll_and_what_has_no_import_table_are_safe(self):
         self.assertIsNone(import_tables.unsafe(b"text"))
         plain = bytearray(dll(0x2102))
@@ -96,6 +105,8 @@ class Tool(unittest.TestCase):
         self.assertIn("kiln/host/B.dll", out)
         self.assertNotIn("kiln/host/A.dll", out)
         self.assertIn("1 of 2 DLLs", out)
+        self.assertIn("What to do: ", out)
+        self.assertNotIn("What to do: ", tool(self.zip({"kiln/host/A.dll": dll(0x2100)}))[1])
 
     def test_a_mod_is_noted_and_the_runtime_of_net_is_not_looked_at(self):
         bad = dll(0x2102)

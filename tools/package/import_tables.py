@@ -10,9 +10,11 @@ the game's folder and reads each entry as 8 bytes, as 64-bit DLLs have them. A .
 for the addresses of names. Whether such an address lies in the hole between the DLL's header and its first section, where reading
 ends the loader, depends on where the table lies, and that on the length of the PDB path in the DLL (managed/Directory.Build.props).
 Windows can put another number into the upper half of the stub's address when it loads the DLL elsewhere, so every one is tried.
+The walk ends at 8 zero bytes: when the stub is the last thing in its page and no section has the next one, it ends the loader too.
 
-This is that walk. Exit 1 and a line per DLL that is not safe. .NET's own DLLs are not looked at (nothing of ours moves their tables),
-and a mod's is named only: Kiln.Host loads mods from memory, where no other loader sees them."""
+This is that walk. Exit 1 and a line per DLL that is not safe. .NET's own DLLs are not looked at: 30 small ones of .NET 10 are unsafe
+and we cannot change them, but no DLL of the runtime refers to one, only a mod can bring it in. A mod's own DLL is named only:
+Kiln.Host loads mods from memory, where no other loader sees them."""
 import itertools
 import pathlib
 import struct
@@ -55,6 +57,8 @@ def unsafe(data):
             break
         entry = names
         while names and entry - names + max(names, slots) + 8 <= size:
+            if entry // PAGE not in there or (entry + 7) // PAGE not in there:
+                return entry, 65536
             value = struct.unpack_from("<Q", memory, entry)[0]
             free = [8 * (at - entry) for at in moves if entry <= at < entry + 8]
             for shift in free:
@@ -105,6 +109,9 @@ def main(argv):
     if not seen:
         sys.exit("import_tables: no DLL there")
     print(f"import tables: {bad} of {seen} DLLs could end another loader's walk")
+    if bad:
+        print("What to do: a DLL of ours needs a PDB path whose length is a multiple of 4 (KilnOutName in managed/Directory.Build.props), and if it "
+              "has one, 4 characters more; somebody else's has to be loaded from memory or left out")
     return 1 if bad else 0
 
 
