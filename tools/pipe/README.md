@@ -232,7 +232,7 @@ before it ends, so every stop would be a kill. A lab is therefore never sealed.
 |---|---|---|---|
 | `PASS` | 0 | it ran and held | |
 | `FAIL` | 1 | the thing under test is wrong: a red test, a crash, longer than `limit_s` | runs once more, alone |
-| `UNSURE` | 2 | no answer: not set up, or red and then green | `pipe accept` |
+| `UNSURE` | 2 | no answer: not set up, or red and then green | a lab is played once more, beside the others; then `pipe accept` |
 | `INFRA` | 3 | machine, disk, memory limit, network | again by itself, at most twice; after a memory limit with 1.5 times the memory |
 | `BROKEN` | 4 | the step itself is wrong: bad file, unknown option, an undeclared input, an output that is not declared | no second try |
 | `STOPPED` | 5 | somebody stopped it | not a result |
@@ -240,6 +240,8 @@ before it ends, so every stop would be a kill. A lab is therefore never sealed.
 The command ends with the exit of the worst step, in this order: STOPPED, FAIL, BROKEN, INFRA, UNSURE, PASS.
 The second run of a red step sees the whole repository. Green there and red again with its declared files means that an
 input is missing in `src`: `BROKEN`. Green both times: `UNSURE`, and its `findings` name what was red the first time. Red again: `FAIL`.
+A lab that gave no answer (its server was slow, or all facts held and the server ended badly when it was asked to stop) and passes the second time is
+`PASS`, with "no answer the first time" and the reason among its findings; `status` names it too. No answer both times: `UNSURE`.
 A red try is never forgotten: red and then `UNSURE` or `INFRA` is `FAIL`, and it counts after the run was stopped or killed too. A new run that
 is green where the last result for the same inputs was red is `PASS`, with "red before with the same inputs" among its findings and in `status`.
 What somebody accepted counts as passed; `status` lists it, and the check's PASS line names the step, the reason and the person.
