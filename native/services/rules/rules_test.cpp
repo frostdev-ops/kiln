@@ -890,14 +890,16 @@ int main() {
             const uint64_t rev = lost.external_revision();
             check(lost.hooks_lost(kAllHooks).empty() && lost.external_revision() == rev, "store: a lost hook nobody uses is no news");
             KilnRulesPlayer steer = kDefault;
-            steer.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_UNLIMITED, steer.glide_turn = 2, steer.glide_steer_limit = 85;
+            steer.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_UNLIMITED, steer.glide_pull_up = 3, steer.glide_turn = 2,
+            steer.glide_steer_limit = 85;
             lost.set_managed(1, &steer, KILN_RULES_CLIENT_ALL, kAllHooks);
             const auto same = lost.hooks_lost(kAllHooks);  // a hook of the second word: the store's own rules stand
             check(lost.external_revision() == rev + 1 && same.size() == 1 && same[0].second.glide_turn == 2,
                   "store: Kiln.Rules hears of a lost hook while somebody has rules");
             const auto without = lost.hooks_lost(kAllHooks & ~KILN_RULES_HOOK_GLIDE_STEER);
             check(lost.external_revision() == rev + 2 && without.size() == 1 && without[0].first == 1 &&
-                      without[0].second.flags == KILN_RULES_GLIDE_UNLIMITED && without[0].second.glide_options == 0,
+                      without[0].second.flags == KILN_RULES_GLIDE_UNLIMITED && without[0].second.glide_pull_up == 0 &&
+                      without[0].second.glide_turn == 2 && without[0].second.glide_options == KILN_RULES_GLIDE_TURN_SET,
                   "store: without the steering hook the snapshot no longer steers, and keeps the rest");
         }
 

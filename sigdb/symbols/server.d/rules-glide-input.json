@@ -42,6 +42,8 @@
         "rules/GlideTurnStep",
         "@rules/GlideSteer.ctx",
         "rules/GlideSteerEntityId",
+        "@rules/Loco.input",
+        "rules/InputStickRead",
         "rules/CurrentEntityId"
       ],
       "constants": [
