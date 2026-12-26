@@ -1221,15 +1221,14 @@ A client only: a dedicated server is `unsupported`.
 `kiln_manage::winpath`, `kiln_manage::game::PathMode`:
 - **Z mode** (Proton): `/home/u/x` <-> `Z:\home\u\x`, used only when `<pfx>/dosdevices/z:` resolves to `/` and the
   launcher data dir is a normal host path. Every `/` becomes `\`. A component Windows cannot name (`<>:"|?*\`,
-  control characters, a trailing dot or space) does not translate: copy mode for the whole profile. Neither does a
-  path the game would open longer than 259 characters (MAX_PATH less the closing NUL, `data_folder::WINDOWS_MAX_PATH`,
-  in UTF-16 units), counted at and below every path the profile names, since a mod's own folder can fit while a file
-  in it does not: copy mode for the whole profile, whose paths are relative to `<game>/kiln/`. `Z:` with the whole
-  host path after it is longer than the host path it spells, so this is reached where every host path fits; a data
-  folder inside the game's own prefix (a Windows launcher run under Wine puts it there) is spelled as a round trip out
-  through `Z:` and back into that prefix. Picking a data folder has refused such a root since dev.26
-  (`data_folder::game_path_too_long`), but only for a Windows-style root, never the host root Z mode is for.
+  control characters, a trailing dot or space) does not translate: copy mode for the whole profile.
 - **Native mode** (Windows): real paths as they are (no `\\?\` prefix).
+- **Long paths in Z and native mode.** At activation and when Play checks the active profile, Kiln warns if an
+  enabled native mod in the Library has a DLL or shader (`.spv`) path over 259 UTF-16 units, counting the full
+  game-side path. Some file readers have this limit. If the game crashes, try a shorter path for the Kiln data
+  folder. The note names one file per affected mod. It does not change the profile or move any files.
+  The check looks at up to 64 directories and 4,096 entries per mod and remembers the result for that Library
+  version in memory. It skips links and never searches the profile's writable config or data folders.
 - **Copy mode**: Flatpak or Snap Steam (the sandbox cannot see `~/.local/share/kiln`), a missing or redirected `Z:`,
   or an untranslatable path. Activation copies each enabled mod folder to `<game>/kiln/profiles/<pid>/<kind>/<id>/`
   (verified by kdh1 after the copy; unchanged copies are kept; files are made writable by their owner, 0.2.0-dev.29.18),
