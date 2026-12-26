@@ -1234,7 +1234,7 @@
           "kiln.rules"
         ],
         "literals": [
-          "native/services/rules/glide_steer_math.h:52 movementStickInputMode 0 = YawSpeedPitchSpeed (the only mode steered)"
+          "native/services/rules/glide_steer_math.h:53 movementStickInputMode 0 = YawSpeedPitchSpeed (the only mode steered)"
         ]
       },
       "hooks": [
@@ -1258,7 +1258,7 @@
             "rules/input.stick_mode"
           ],
           "literals": [
-            "native/services/rules/glide_steer_math.h:52 stick mode 0"
+            "native/services/rules/glide_steer_math.h:53 stick mode 0"
           ],
           "at": "native/services/rules/steer.cpp:124"
         }
@@ -1301,7 +1301,7 @@
         {
           "symbol": "rules/GlideTurnStep",
           "mode": "steer",
-          "at": "native/services/rules/glide_input.cpp:218"
+          "at": "native/services/rules/glide_input.cpp:222"
         }
       ],
       "writes": [
@@ -1316,7 +1316,7 @@
             "rules/input.stick",
             "rules/input.stick_mode"
           ],
-          "at": "native/services/rules/glide_input.cpp:114"
+          "at": "native/services/rules/glide_input.cpp:118"
         }
       ],
       "api": [
@@ -1325,7 +1325,7 @@
       "evidence": [
         "sigdb/symbols/server.d/rules-glide-input.json:1",
         "native/services/rules/glide_input.cpp:94-122",
-        "native/services/rules/glide_input.cpp:162-193"
+        "native/services/rules/glide_input.cpp:166-197"
       ],
       "note": "Installed lazily on the tick thread while a rule set asks for a GlideTurn factor other than 1 and taken out again when none does (glide_input.cpp tick())."
     },
@@ -1354,7 +1354,7 @@
         {
           "symbol": "rules/GlideDiveArm",
           "mode": "steer",
-          "at": "native/services/rules/glide_input.cpp:218"
+          "at": "native/services/rules/glide_input.cpp:222"
         }
       ],
       "writes": [
@@ -1367,7 +1367,7 @@
             "rules/glide_dive.motion",
             "rules/motion.glide_dive_ready"
           ],
-          "at": "native/services/rules/glide_input.cpp:127"
+          "at": "native/services/rules/glide_input.cpp:131"
         }
       ],
       "api": [
@@ -1375,8 +1375,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/rules-glide-input.json:1",
-        "native/services/rules/glide_input.cpp:121-131",
-        "native/services/rules/glide_input.cpp:162-193"
+        "native/services/rules/glide_input.cpp:125-135",
+        "native/services/rules/glide_input.cpp:166-197"
       ],
       "note": "Installed lazily on the tick thread while a rule set asks for GlideTurn.DiveOnHeldForward and taken out again when none does (glide_input.cpp tick())."
     },

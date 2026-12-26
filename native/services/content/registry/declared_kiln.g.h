@@ -781,12 +781,12 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
           "min": -1.7976931348623157e+308,
           "max": 1.7976931348623157e+308,
           "ops": "number",
-          "doc": "x the game's turn rate while Back is held (S, or movement stick y < -0.2 in stick mode 0); while held it takes the place of factor. Unset: factor counts. Any finite number counts, 0 and below too. The largest across rule sets, apart from factor. Since 1.0.",
+          "doc": "Multiplies the turn rate while Back is held (S, or -1.01 <= y < -0.24 in stick mode 0). Replaces factor while held. Leave unset to keep factor. Any finite number counts, including zero and negative values. The largest value wins independently of factor. Since 1.0.",
           "joinedClient": "now"
         },
-        "diveOnHeldForward": {
-  )KILN"
-R"KILN(        "type": "bool",
+        "diveOnHeldForwar)KILN"
+R"KILN(d": {
+          "type": "bool",
           "ops": "set",
           "doc": "Whether Forward that is already held when the glider opens makes it dive at once, without letting go first. Since 1.0.",
           "joinedClient": "now"
@@ -967,9 +967,9 @@ R"KILN(        "type": "bool",
       "joinedClient": "now"
     },
     "travelWhileFalling": {
-      "type": "bool",
-     )KILN"
-R"KILN( "ops": "set",
+      "type": "bool)KILN"
+R"KILN(",
+      "ops": "set",
       "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
       "joinedClient": "now"
     },
