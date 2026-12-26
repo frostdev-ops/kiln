@@ -134,7 +134,9 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.items.maxStack", KILN_CAP_REASON_NONE, "applies: worldLoad");
     expect(server, "registry.balance.levelCap", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.inputs.count", KILN_CAP_REASON_NONE, "applies: now");
-    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(server, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
+    expect(server, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NONE, "not read by this game build");
     expect(server, "registry.recipes.unlock", KILN_CAP_REASON_WRONG_SIDE, "client");
     // dev.32: the skills and stations registries' rows, and recipes.station now that it names a stations id
     expect(server, "registry.skills", KILN_CAP_REASON_NONE, "verified");
@@ -153,6 +155,10 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_WRONG_SIDE, "client only");
     expect(client, "registry.difficultyUi", KILN_CAP_REASON_NONE, "verified");
     expect(client, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_NONE, "applies: restart");
+    expect(client, "registry.difficultyUi.durability", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(client, "registry.difficultyUi.worldRefreshTime", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(client, "registry.fog.height.density", KILN_CAP_REASON_NONE, "overwritten each frame by weather");
+    expect(client, "registry.fog.height.extinction", KILN_CAP_REASON_NONE, "overwritten each frame by weather");
     const auto missing_client_unlock = run("client", kClientExe, [](map::RegMap& rm) {
         rm.build.rows.erase("recipes.unlock");
     });
@@ -183,10 +189,21 @@ void registry_caps(const std::string& dir) {
           "the committed notread.json lists exact rows of this fixture's exes, never a perks.damage family");
     auto unproven_on_build = [](std::initializer_list<const char*> rows) {
         return [rows](map::RegMap& rm) {
-            for (const char* q : rows) rm.build.rows[q] = map::BuildRow::Unproven;
+            for (const char* q : rows) {
+                rm.build.rows[q] = map::BuildRow::Unproven;
+                const std::string s(q);
+                const size_t dot = s.find('.');
+                if (dot != std::string::npos)
+                    if (auto r = rm.registries.find(s.substr(0, dot)); r != rm.registries.end())
+                        if (auto f = r->second.rows.find(s.substr(dot + 1)); f != r->second.rows.end())
+                            f->second.state = map::RowState::Unproven;
+            }
         };
     };
-    const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
+    const auto unread = run("server", kExe, [&](map::RegMap& rm) {
+        unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"})(rm);
+        rm.registries.at("movement").rows.at("slide.lateralAcceleration").state = map::RowState::Unproven;
+    });
     expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
     const auto& detail = unread.at("registry.items.fuel.burnTime").detail;
     check(detail.find("docs/re/") == std::string::npos && detail.find("0x") == std::string::npos,
@@ -363,6 +380,7 @@ TreeView world() {
     TreeView v;
     auto item = [&](int n, const std::string& name, int stack) {
         v.add("keen::ItemInfo", g(n), {{"itemId", 1000 + n}, {"objectId", g(n)}, {"debugName", name}, {"maxStackSize", stack}, {"rarity", "Common"},
+                                       {"fuelSetup", {{"burnTime", 15.0}, {"isSet", true}}},
                                        {"damageSetup", {{"dmgMod", 0.0}, {"speedMod", 1.0}, {"isSet", false}}}, {"itemLevelRange", {{"minLevel", 1}, {"maxLevel", 1}}}});
     };
     item(1, "Material_T1_Wood_Logs", 10);
@@ -1385,7 +1403,16 @@ void boot_sync(const std::string& dir) {
 void one_start(const std::string& dir) {
     TreeView view = world();
     Files files;
-    stage::Runner r(env_of(&view, &files, dir, &sections));
+    auto env = env_of(&view, &files, dir, &sections);
+    auto base_rm = env.regmap;
+    env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r(std::move(env));
     std::function<void(const Result&, bool)> live_report;
     const Result* live_result = nullptr;
     r.set_live([&](const stage::LiveHandoff& h) { live_report = h.report, live_result = h.result; });
@@ -1461,7 +1488,16 @@ void one_start(const std::string& dir) {
     TreeView view2 = world();
     Files files2;
     files2.data = files.data;
-    stage::Runner r2(env_of(&view2, &files2, dir, &sections));
+    auto env2 = env_of(&view2, &files2, dir, &sections);
+    auto base_rm2 = env2.regmap;
+    env2.regmap = [base_rm2](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm2(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r2(std::move(env2));
     const auto boot2 = r2.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
     r2.finish({{boot2.at(0).fields.at(0).field, true, Value::integer(60), ""}});
     bool hit = false;
@@ -2571,10 +2607,21 @@ bool g_guard_available = true;
 int g_guard_calls = 0;
 int g_level_calls = 0;
 bool g_level_available = true;
+bool g_unproven_fuel = false;
 PlanStart plan_start(const std::string& dir, Files* files, TreeView* view, const std::string& order = R"([{"mod":"bigmod","version":"2.0.0"}])",
                      bool world_refusal = false, bool with_callback = false) {
     PlanStart out;
     stage::Env env = env_of(view, files, dir, &stacks);
+    if (g_unproven_fuel) {
+        auto base_rm = env.regmap;
+        env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+            if (!base_rm(rm, errs)) return false;
+            auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+            row.state = map::RowState::Unproven;
+            row.reason = "synthetic unproven";
+            return true;
+        };
+    }
     env.stack_guard = [](std::string* why) {
         ++g_guard_calls;
         if (!g_guard_available) *why = "not on this build";
@@ -2659,10 +2706,12 @@ void plans_link_the_last_good_plan(const std::string& dir) {
     json idx2 = json::parse(files.data["plans/index.json"]);
     check(c.report["plan"]["previous"] == hb && idx2["good"]["plan"] == hb && idx2["world"]["plan"] == plan_hash(c),
           "a world with a refusal is not a good plan (the last good one stays): " + idx2.dump());
-    // a refused edit at the stage also keeps the plan from being good (fuel.burnTime: no game code reads it on this build, so it stays unproven)
+    // a refused edit at the stage also keeps the plan from being good (synthetically unproven field)
     g_stacks = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "fuel.burnTime", "op": 0.5}]}})";
+    g_unproven_fuel = true;
     TreeView v6 = world();
     plan_start(dir, &files, &v6);
+    g_unproven_fuel = false;
     check(json::parse(files.data["plans/index.json"]).value("good", json::object()).value("plan", "") == hb, "a start with a refused edit is not a good plan");
 }
 
@@ -5369,6 +5418,37 @@ void review_declared_after_the_stage(const std::string& dir) {
     check(writers == 1 && !late, "registry.json drops the reverted live layer: " + std::to_string(writers) + " writer(s)");
 }
 
+void unread_field_logged_once(const std::string& dir) {
+    TreeView view = world();
+    view.values[g(1)]["fuelSetup"] = {{"burnTime", 30.0}, {"isSet", true}};
+    view.values[g(2)]["fuelSetup"] = {{"burnTime", 15.0}, {"isSet", true}};
+    Files files;
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("fuelmod", "1", {{"content/fuel.json", R"({"registry":{"alter":[
+            {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":60},
+            {"registry":"items","select":"game:plank","field":"fuel.burnTime","op":90}]}})"}}, schema);
+    };
+    stage::Runner runner(std::move(e));
+    runner.set_order(R"([{"mod":"fuelmod","version":"1"}])");
+    std::set<std::string> handed;
+    runner.set_live([&](const stage::LiveHandoff& h) {
+        if (h.not_read_logged) handed = *h.not_read_logged;
+    });
+    runner.run({});
+    runner.finish({});
+    const auto report = json::parse(files.report);
+    check(report.at("refused").empty(), "never-read mapped edits are accepted, not refused: " + report["refused"].dump());
+    check(report.at("fields").size() == 2, "both items compose their fuel.burnTime edits: " + report["fields"].dump());
+    size_t notices = 0;
+    for (const std::string& line : files.log)
+        if (line.rfind("1 ", 0) == 0 && line.find("items.fuel.burnTime") != std::string::npos &&
+            line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "items.fuel.burnTime logs once even across two edited entries, got " + std::to_string(notices));
+    check(handed.count("items.fuel.burnTime") == 1, "handoff records items.fuel.burnTime so live backend does not repeat it");
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
@@ -5424,7 +5504,8 @@ int main(int argc, char** argv) {
         {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
-        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }}};
+        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }},
+        {"unread_field_logged_once", [&] { unread_field_logged_once(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");
     for (const auto& [name, fn] : groups) {

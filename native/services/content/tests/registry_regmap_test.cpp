@@ -94,7 +94,7 @@ static map::RegistryMap common(const char* text, std::vector<std::string>* errs)
 // client-only source, every row a client-needed boot row of a client-local field (the routing rule accepts it), and the state an edit
 // gets: never available on a server, mapped on a client whose verified record has the row ok, its unproven rows refused with their
 // reason whatever the record says.
-static void client_look_map(const std::string& dir, const std::string& registry, size_t rows, const std::vector<std::string>& unproven) {
+static void client_look_map(const std::string& dir, const std::string& registry, size_t rows, const std::vector<std::string>& never_read) {
     std::ifstream in(dir + "/common/" + registry + ".json");
     CHECK(in.good());
     if (!in.good()) return;
@@ -106,10 +106,10 @@ static void client_look_map(const std::string& dir, const std::string& registry,
     for (const std::string& e : errs) std::printf("  %s: %s\n", registry.c_str(), e.c_str());
     CHECK(m.registry == registry && m.entries.side == "client" && m.rows.size() == rows);
     for (const auto& [f, row] : m.rows) {
-        const bool off = std::find(unproven.begin(), unproven.end(), f) != unproven.end();
+        const bool nr = std::find(never_read.begin(), never_read.end(), f) != never_read.end();
         CHECK(row.backend == map::Backend::Boot && row.client_needs);
-        CHECK((row.state == map::RowState::Unproven) == off && (!off || !row.reason.empty()));
-        CHECK(row.read == (off ? map::Read::Unknown : map::Read::Now));
+        CHECK(row.state == map::RowState::Mapped && row.reason.empty());
+        CHECK(row.read == (nr ? map::Read::Never : map::Read::Now));
     }
     const auto routing = map::check_routing(m);
     for (const std::string& e : routing) std::printf("  routing %s: %s\n", registry.c_str(), e.c_str());
@@ -124,10 +124,9 @@ static void client_look_map(const std::string& dir, const std::string& registry,
         for (const auto& [f, row] : m.rows) {
             std::string why;
             const Mapping got = rm.mapping(registry, f, &why);
-            const bool off = std::find(unproven.begin(), unproven.end(), f) != unproven.end();
+            const bool nr = std::find(never_read.begin(), never_read.end(), f) != never_read.end();
             if (std::string(side) == "server") CHECK(got == Mapping::Unmapped && why.find("Unavailable") != std::string::npos && why.find("client only") != std::string::npos);
-            else if (off) CHECK(got == Mapping::Unproven && why.find(m.rows.at(f).reason) != std::string::npos);
-            else CHECK(got == Mapping::Mapped && why.empty());
+            else CHECK(got == Mapping::Mapped && why.empty() && rm.field_never_read(registry, f) == nr);
         }
     }
 }
@@ -152,6 +151,28 @@ int main(int argc, char** argv) {
         // the routing rule against the generated schema: none of these breaks it (an untraced read needs the cautious applies:
         // fuel.burnTime's worldLoad; items.comfort applies now since its reader was traced, 31.x)
         CHECK(map::check_routing(m).empty());
+    }
+    // ---- mapped fields the game never reads ("read": "never"): accepted by load_common and check_routing
+    {
+        std::vector<std::string> errs;
+        auto m = common(R"({"regmap": 1, "registry": "items",
+            "entries": {"kind": "resource", "resourceType": "keen::ItemInfo", "name": "debugName", "guid": "objectId", "id": "itemId", "unnamed": "item_%08x"},
+            "rows": {
+              "fuel.burnTime": {"paths": ["fuelSetup.burnTime"], "conv": "time", "read": "never", "backend": "live"}
+            }})", &errs);
+        CHECK(errs.empty());
+        CHECK(m.rows.count("fuel.burnTime") == 1 && m.rows.at("fuel.burnTime").state == map::RowState::Mapped &&
+              m.rows.at("fuel.burnTime").read == map::Read::Never);
+        CHECK(map::check_routing(m).empty());
+        map::RegMap rm;
+        rm.side = "server", rm.exe_sha256 = std::string(64, 'a');
+        rm.registries["items"] = m;
+        rm.has_build = true, rm.build.verified = true, rm.build.side = "server", rm.build.game_build = "1";
+        rm.build.regmap_digest = rm.common_digest = std::string(64, 'b');
+        rm.build.rows["items.fuel.burnTime"] = map::BuildRow::Ok;
+        std::string why;
+        CHECK(rm.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && why.empty());
+        CHECK(rm.field_never_read("items", "fuel.burnTime") && !rm.field_never_read("items", "maxStack"));
     }
     // ---- 0.2.0-dev.33.3 J1: regmap/notread.json, exact rows of exes with evidence, never a pattern
     {
@@ -182,14 +203,24 @@ int main(int argc, char** argv) {
         for (const std::string& e : derrs) CHECK(e.rfind("notread.json", 0) != 0);
         CHECK(rm.not_read.count("items.fuel.burnTime") && rm.not_read.count("movement.slide.maxUphillSpeed"));
         for (const auto& [q, row] : rm.not_read) CHECK(q.find('*') == std::string::npos && q.rfind("perks.damage", 0) != 0 && !row.evidence.empty());
-        // the committed records keep both rows unproven, so the list applies on the server it names (its record is
-        // verified on this common) and not on a server it does not name
+        // 0.2.0-dev.33.36: items.fuel.burnTime and movement.slide.* are now mapped with read "never" (edits taken, logged once),
+        // so not_read_here returns false on the committed record; a synthetic unproven row still triggers not_read_here.
         std::string ev;
-        if (rm.verified()) CHECK(rm.not_read_here("items", "fuel.burnTime", &ev) && ev.find("content.md") != std::string::npos);
+        if (rm.verified()) {
+            CHECK(!rm.not_read_here("items", "fuel.burnTime", &ev) && rm.field_never_read("items", "fuel.burnTime"));
+            map::RegMap rm_unproven = rm;
+            rm_unproven.registries.at("items").rows.at("fuel.burnTime").state = map::RowState::Unproven;
+            rm_unproven.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
+            CHECK(rm_unproven.not_read_here("items", "fuel.burnTime", &ev) && ev.find("content.md") != std::string::npos);
+        }
         CHECK(!rm.not_read_here("items", "maxStack", &ev));
         map::RegMap other;
         derrs.clear();
         CHECK(map::load_dir(argv[1], "server", "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", &other, &derrs));
+        if (other.verified()) {
+            other.registries.at("items").rows.at("fuel.burnTime").state = map::RowState::Unproven;
+            other.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
+        }
         CHECK(!other.not_read_here("items", "fuel.burnTime", &ev));
         // Revision 1321983. Both records must qualify against the installed common map.
         for (const std::string side : {"client", "server"}) {
@@ -198,6 +229,10 @@ int main(int argc, char** argv) {
                                      : "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6";
             derrs.clear();
             CHECK(map::load_dir(argv[1], side, sha, &rm, &derrs) && rm.verified());
+            CHECK(!rm.not_read_here("items", "fuel.burnTime", &ev) && rm.field_never_read("items", "fuel.burnTime"));
+            CHECK(rm.mapping("items", "fuel.burnTime", &ev) == map::Mapping::Mapped);
+            rm.registries.at("items").rows.at("fuel.burnTime").state = map::RowState::Unproven;
+            rm.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
             CHECK(rm.not_read_here("items", "fuel.burnTime", &ev) == server);
             CHECK(!rm.not_read_here("movement", "slide.downhillFactor", &ev));
             CHECK(!rm.not_read_here("perks", "damage.fire", &ev));
@@ -742,7 +777,7 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            CHECK(one.mapping("items", "fuel.burnTime", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
+            CHECK(one.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && one.field_never_read("items", "fuel.burnTime"));
             // dev.32 (lane registry-r2a, lab-proven on f0d824be, mirrored on the client): every creatures and arsenals row, a perk's
             // value (both kinds) and armour; the perk damage bonus stays off with its reason (its read time is not traced)
             for (const auto& [reg, field] : {std::pair{"creatures", "kind"}, {"creatures", "level"}, {"creatures", "faction"}, {"creatures", "scale"},
@@ -754,10 +789,13 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            // round 3 (the Gate, G11): the perk damage bonus is traced (the hit's damage writer adds eight kinds); healing and the
-            // whole-number kinds are never read from a perk and stay off with that reason
+            // 0.2.0-dev.33.36: perks.damage.healing is read by the client perk tooltip (plainly mapped); the four whole-number
+            // damage kinds are mapped with read "never" (edits taken, logged once in kiln.log)
             CHECK(one.mapping("perks", "damage.ice", &why) == Mapping::Mapped);
-            CHECK(one.mapping("perks", "damage.healing", &why) == Mapping::Unproven && why.find("never reads this one from a perk") != std::string::npos);
+            CHECK(one.mapping("perks", "damage.healing", &why) == Mapping::Mapped && !one.field_never_read("perks", "damage.healing"));
+            for (const char* df : {"damage.wood", "damage.stone", "damage.metal", "damage.explosion"}) {
+                CHECK(one.mapping("perks", df, &why) == Mapping::Mapped && one.field_never_read("perks", df));
+            }
             // G11's registries and fields, lab-proven on f0d824be and mirrored: the materials registries' boot rows (on the entry's
             // element) and their loot item (read-only, from the base), spawns (live), the new items, balance and creatures rows
             for (const auto& [reg, field] : {std::pair{"materials", "hardness"}, {"materials", "health"}, {"materials", "loot"},
@@ -795,23 +833,25 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            // the movement rows no game code reads on this build stay off with that reason (the five slide values and the steep floor angle)
-            CHECK(one.mapping("movement", "slide.downhillFactor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
-            CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
-            // unproven: items.fuel.burnTime, the five perks.damage rows the game never reads from a perk (G11: the other nine traced),
-            // and the six movement rows no game code reads (five slide values, slope.steepFloor); review-loot: storage has no
-            // loot.disabled row (dropped: the fill an opened container runs never reads the flag)
+            // 0.2.0-dev.33.36: slope.steepFloor is read by grounded movement (plainly mapped); the five slide.* rows are mapped with
+            // read "never" (edits taken, logged once in kiln.log)
+            CHECK(one.mapping("movement", "slope.steepFloor", &why) == Mapping::Mapped && !one.field_never_read("movement", "slope.steepFloor"));
+            for (const char* sf : {"slide.downhillFactor", "slide.downhillAcceleration", "slide.lateralAcceleration",
+                                   "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
+                CHECK(one.mapping("movement", sf, &why) == Mapping::Mapped && one.field_never_read("movement", sf));
+            }
+            // review-loot: storage has no loot.disabled row (dropped: the fill an opened container runs never reads the flag)
             CHECK(one.mapping("storage", "loot.disabled", &why) == Mapping::Unmapped);
             // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
             // game code reads them: difficultyUi's durability and worldRefreshTime, ...)
-            // 0.2.0-dev.32.2 (abilities costs): four cost kinds no entry on this game build carries, so the lab has nothing to round-trip;
-            // they stay off with that reason until a build has an ability that pays them (named here so a NEW unproven row still fails)
+            // 0.2.0-dev.33.36: all five PayUsageCost config kinds share the same impactValues layout and payer lookup table,
+            // so all four additional cost kinds are enabled on both sides (abilities.costs[].mana was already ok).
             for (const char* field : {"costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility", "costs[].stamina"}) {
-                const bool ok = one.mapping("abilities", field, &why) == Mapping::Unproven && why.find("no lab round trip") != std::string::npos;
+                const bool ok = one.mapping("abilities", field, &why) == Mapping::Mapped;
                 if (!ok) std::printf("  %s: abilities.%s: %s\n", side, field, why.c_str());
                 CHECK(ok);
             }
-            constexpr int kCostsUnprovenByData = 4;
+            constexpr int kCostsUnprovenByData = 0;
             int local_unproven = 0;
             for (const gen::Field& f : gen::kFields) {
                 const auto r = one.registries.find(f.registry);
@@ -831,8 +871,8 @@ int main(int argc, char** argv) {
             bool spells_ok = true;
             const int spells_unproven = spells_rows_unproven(one, side, &spells_ok);
             CHECK(spells_ok);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 12 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
-                  unproven == 12 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
+                  unproven == kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
@@ -930,7 +970,7 @@ int main(int argc, char** argv) {
         }
         // client 27054636 (9dc2f50d, the same game build): mirrored from that server record (kilnctl regproof --mirror, owner
         // ruling: no client is run for a proof) with the client offline proof of the client-local rows. Every row as on
-        // client 26430625 but fishingDifficulty: unproven here (unmapped on the server build it mirrors), refused per entry.
+        // client 26430625 but fishingDifficulty: unmapped here (removed from keen::ecs::GameSettings in 1313305, matching the server).
         {
             map::RegMap nc;
             std::vector<std::string> e3;
@@ -940,8 +980,7 @@ int main(int argc, char** argv) {
             CHECK(nc.has_build && nc.build.verified && nc.build.side == "client" && nc.build.game_build == "1313305");
             CHECK(nc.build.regmap_digest == nc.common_digest);
             std::string why;
-            CHECK(nc.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("Unproven: ") == 0 &&
-                  why.find("1313305") != std::string::npos);
+            CHECK(nc.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nc.mapping("items", "toolWear", &why) == Mapping::Mapped);
             int same = 0, differ = 0;
             for (const auto& [q, state] : client_rows) {
@@ -961,7 +1000,7 @@ int main(int argc, char** argv) {
             CHECK(e4.empty());
             CHECK(nh.has_build && nh.build.verified && nh.build.side == "client" && nh.build.game_build == "1313305");
             CHECK(nh.build.regmap_digest == nh.common_digest);
-            CHECK(nh.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1313305") != std::string::npos);
+            CHECK(nh.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nh.mapping("items", "toolWear", &why) == Mapping::Mapped);
             CHECK(nh.build.rows == nc.build.rows);
             std::printf("regmap client 27063612: %zu rows, the same as 27054636's: %s\n", nh.build.rows.size(),
@@ -978,7 +1017,7 @@ int main(int argc, char** argv) {
             CHECK(e6.empty());
             CHECK(nj.has_build && nj.build.verified && nj.build.side == "client" && nj.build.game_build == "1317040");
             CHECK(nj.build.regmap_digest == nj.common_digest);
-            CHECK(nj.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1317040") != std::string::npos);
+            CHECK(nj.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nj.mapping("items", "toolWear", &why) == Mapping::Mapped);
             int differ_j = 0;
             for (const auto& [q, state] : nh.build.rows) {
@@ -1002,7 +1041,7 @@ int main(int argc, char** argv) {
             CHECK(e8.empty());
             CHECK(nc5.has_build && nc5.build.verified && nc5.build.side == "client" && nc5.build.game_build == "1321983");
             CHECK(nc5.build.regmap_digest == nc5.common_digest);
-            CHECK(nc5.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1321983") != std::string::npos);
+            CHECK(nc5.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nc5.mapping("items", "toolWear", &why) == Mapping::Mapped);
             CHECK(nc5.mapping("drops", "entries", &why) == Mapping::Mapped);
             // attr-gear (12-11): mirrored from the new server proof, with the client offline proof: every row as on 27093864 but the
@@ -1011,6 +1050,46 @@ int main(int argc, char** argv) {
             CHECK(same5);
             std::printf("regmap client 27234833: %zu rows, the same as 27093864's but attr-gear's (mapped here): %s\n", nc5.build.rows.size(),
                         same5 ? "yes" : "no");
+        }
+        // newest server 27410843 (8fbc801b) and client 27410447 (189a2b13): verify all four abilities.costs[] rows are mapped
+        {
+            for (const auto& [side, sha] : {std::pair{"server", "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"},
+                                            std::pair{"client", "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"}}) {
+                map::RegMap cur;
+                std::vector<std::string> ecur;
+                CHECK(map::load_dir(argv[1], side, sha, &cur, &ecur) && ecur.empty() && cur.verified());
+                std::string why;
+                for (const char* field : {"costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility", "costs[].stamina"}) {
+                    const bool ok = cur.mapping("abilities", field, &why) == Mapping::Mapped;
+                    if (!ok) std::printf("  newest %s: abilities.%s: %s\n", side, field, why.c_str());
+                    CHECK(ok);
+                }
+                CHECK(cur.mapping("movement", "slope.steepFloor", &why) == Mapping::Mapped && !cur.field_never_read("movement", "slope.steepFloor"));
+                for (const char* sf : {"slide.downhillFactor", "slide.downhillAcceleration", "slide.lateralAcceleration",
+                                       "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
+                    CHECK(cur.mapping("movement", sf, &why) == Mapping::Mapped && cur.field_never_read("movement", sf));
+                }
+                CHECK(cur.mapping("perks", "damage.healing", &why) == Mapping::Mapped && !cur.field_never_read("perks", "damage.healing"));
+                for (const char* df : {"damage.wood", "damage.stone", "damage.metal", "damage.explosion"}) {
+                    CHECK(cur.mapping("perks", df, &why) == Mapping::Mapped && cur.field_never_read("perks", df));
+                }
+                CHECK(cur.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && cur.field_never_read("items", "fuel.burnTime"));
+                CHECK(cur.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
+                if (std::string(side) == "client") {
+                    for (const auto& [reg, field] : {std::pair{"difficultyUi", "durability"}, {"difficultyUi", "worldRefreshTime"},
+                                                     {"fog", "height.density"}, {"fog", "height.extinction"}}) {
+                        CHECK(cur.mapping(reg, field, &why) == Mapping::Mapped && cur.field_never_read(reg, field));
+                    }
+                }
+                int cur_unproven = 0;
+                for (const gen::Field& f : gen::kFields) {
+                    if (cur.mapping(f.registry, f.path, &why) == Mapping::Unproven) {
+                        std::printf("  newest %s unexpected unproven: %s.%s: %s\n", side, f.registry, f.path, why.c_str());
+                        ++cur_unproven;
+                    }
+                }
+                CHECK(cur_unproven == 0);
+            }
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
     }
