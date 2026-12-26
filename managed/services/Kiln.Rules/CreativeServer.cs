@@ -155,7 +155,7 @@ public static class CreativeTools
 
     internal static string? ValidateGive(ItemInfo info, int count, int? level, ItemRarity? rarity)
     {
-        if (!CreativeCatalog.Listed(info.Name, info.Flags)) return "This item is excluded from the creative catalogue.";
+        if (!CreativeCatalog.Listed(info.Id, info.Name, info.Flags)) return "This item is excluded from the creative catalogue.";
         var max = info.IsGear ? 1 : Math.Min(MaxGive, Math.Max(1, info.MaxStack));
         if (count < 1 || count > max) return $"Take between 1 and {max} items (at most one stack).";
         if (!info.IsGear && (level is not null || rarity is not null)) return "Only gear has a level or rarity.";
@@ -252,7 +252,7 @@ public static class CreativeTools
         var all = Items.All;
         if (!ReferenceEquals(all, _catalogFrom))
         {
-            _catalog = all.Where(i => CreativeCatalog.Listed(i.Name, i.Flags)).OrderBy(i => i.Category).ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
+            _catalog = all.Where(i => CreativeCatalog.Listed(i.Id, i.Name, i.Flags)).OrderBy(i => i.Category).ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             _catalogFrom = all;
         }
@@ -588,21 +588,22 @@ internal static class CreativeCatalog
     private static readonly string[] Hidden =
         ["debug", "_test", "test_", "deprecated", "unused", "hasbugs", "dummy", "placeholder", "_wip", "cheat", "_dev_", "template"];
 
-    // prefixes of internal non-items that do nothing in a player's backpack: character-creator colour swatches
-    // miscategorized as Equipment (Icon_*), internal skill/movement action descriptors (Ability_*), quest-log reward
-    // preview icons (quest_reward_icon_*), test items (TestItem_*), and an internal blueprint without IsBlueprint.
-    private static readonly string[] HiddenPrefixes =
+    // unfinished game pieces whose names do not say so: the object they place is the game's placeholder. Fake Stair
+    // Passage places template 51d3cb9d, whose model is dummy_objects_exit (a red X, material dummy_red) and whose collider
+    // has no shape, so the hammer cannot hit it and it stays (report of 2026-12-08). Of all the game's items it is the only
+    // one whose placed template has that model (docs/re/build.md, "Placeholder pieces").
+    private static readonly HashSet<string> Unfinished = new(StringComparer.OrdinalIgnoreCase) { "Base_Stairs_Secret_Fake" };
+
+    // prefixes and exact names of proven inert base-game non-items: character-creator colour swatches miscategorized as
+    // Equipment (Icon_*), internal skill/movement action descriptors (Ability_*), quest-log reward preview icons
+    // (quest_reward_icon_*), test items (TestItem_*), an internal blueprint without IsBlueprint (_no_blueprint_flag_*),
+    // null-sequence unnamed stubs, inert Materials lore-UI stubs, and the internal default unarmed weapon. Checked ONLY
+    // for base-game item ids (ItemCatalog.Ships), never for items added by mods.
+    private static readonly string[] HiddenBaseGamePrefixes =
         ["Icon_", "Ability_", "quest_reward_icon_", "TestItem_", "_no_blueprint_flag_"];
 
-    // unfinished or inert game entries whose names do not say so:
-    // - Fake Stair Passage places template 51d3cb9d, whose model is dummy_objects_exit (a red X, material dummy_red) and
-    //   whose collider has no shape, so the hammer cannot hit it and it stays (report of 2026-12-08; docs/re/build.md).
-    // - Consumable_Orb_Health and Surprise_Enemy_SkeletonSkull have null sequences and no names.
-    // - 8kLoreText_OpenBook_Item and LoreText_Guidance_BrokenVillage are inert Materials lore-UI stubs (0 sequences, 0 knowledge).
-    // - _Weapon_Unarmed_Fists_Hand_lvl00 is the internal default unarmed weapon (not normal gear, no HasPIDE).
-    private static readonly HashSet<string> Unfinished = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> HiddenBaseGameNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Base_Stairs_Secret_Fake",
         "Consumable_Orb_Health",
         "Surprise_Enemy_SkeletonSkull",
         "8kLoreText_OpenBook_Item",
@@ -613,11 +614,18 @@ internal static class CreativeCatalog
     public static bool Listed(string name, uint flags)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
-        foreach (var p in HiddenPrefixes)
-            if (name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return false;
         foreach (var h in Hidden)
             if (name.Contains(h, StringComparison.OrdinalIgnoreCase)) return false;
         return !Unfinished.Contains(name);
+    }
+
+    public static bool Listed(ItemId id, string name, uint flags)
+    {
+        if (!Listed(name, flags)) return false;
+        if (id.Value == 0 || !ItemCatalog.Ships(id.Value)) return true;
+        foreach (var p in HiddenBaseGamePrefixes)
+            if (name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return false;
+        return !HiddenBaseGameNames.Contains(name);
     }
 
     /// <summary>Weapons, armour, rings and gems: what "without equipment" leaves out (bombs, arrows, food, potions and

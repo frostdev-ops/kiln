@@ -46,33 +46,59 @@ public sealed class CreativeSkillPointsTests
         Assert.DoesNotContain("refused it:", none.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    // ---- Creative catalog audit: inert non-items hidden, real items kept ----
+    // ---- Creative catalog audit: inert base-game non-items hidden, real and mod items kept ----
 
     [Theory]
-    [InlineData("Token_SkillPoint", true)]  // kept: taking it now grants real skill points
-    [InlineData("Icon_EyeColor_red", false)]
-    [InlineData("Icon_HairColor_white", false)]
-    [InlineData("Ability_DoubleJump", false)]
-    [InlineData("Ability_Skill_Warrior_WhirlAttack", false)]
-    [InlineData("quest_reward_icon_chest_gold", false)]
-    [InlineData("quest_reward_icon_shroud_root", false)]
-    [InlineData("TestItem_Football1", false)]
-    [InlineData("TestItem_Football2", false)]
-    [InlineData("Consumable_Orb_Health", false)]
-    [InlineData("Surprise_Enemy_SkeletonSkull", false)]
-    [InlineData("8kLoreText_OpenBook_Item", false)]
-    [InlineData("LoreText_Guidance_BrokenVillage", false)]
-    [InlineData("_Weapon_Unarmed_Fists_Hand_lvl00", false)]
-    [InlineData("_no_blueprint_flag_Blueprint_Terrain_Whitebox_4x4_Cube", false)]
-    // real items that share substrings must remain listed
-    [InlineData("NPC_Townsfolk_Female_Villager_04_KaoriConway", true)]
-    [InlineData("Consumable_Scroll_Experience", true)]
-    [InlineData("8kLoreText_scroll_bard_song_01", true)]
-    [InlineData("8kLoreText_mapPiece_communityQuest_2025_01_mae", true)]
-    [InlineData("Material_T1_Token_WeaponUpgrade_Rune01", true)]
-    [InlineData("Material_T1_OldBooks", true)]
-    public void Catalog_hides_proven_inert_non_items_and_keeps_working_items(string name, bool listed) =>
-        Assert.Equal(listed, CreativeCatalog.Listed(name, 0));
+    [InlineData(4071457557u, "Token_SkillPoint", true)]  // kept: taking it now grants real skill points
+    [InlineData(0x12ae8515u, "Icon_EyeColor_red", false)]
+    [InlineData(0x2011255fu, "Icon_HairColor_white", false)]
+    [InlineData(0xdc9da1c6u, "Ability_DoubleJump", false)]
+    [InlineData(0x8474f607u, "Ability_Skill_Warrior_WhirlAttack", false)]
+    [InlineData(1923097402u, "quest_reward_icon_chest_gold", false)]
+    [InlineData(1489186554u, "quest_reward_icon_shroud_root", false)]
+    [InlineData(1034438229u, "TestItem_Football1", false)]
+    [InlineData(2321674829u, "TestItem_Football2", false)]
+    [InlineData(0x9e9d9e1bu, "Consumable_Orb_Health", false)]
+    [InlineData(0x6966a3f5u, "Surprise_Enemy_SkeletonSkull", false)]
+    [InlineData(0xf10057a3u, "8kLoreText_OpenBook_Item", false)]
+    [InlineData(0x770c4c28u, "LoreText_Guidance_BrokenVillage", false)]
+    [InlineData(0xda9e5c1bu, "_Weapon_Unarmed_Fists_Hand_lvl00", false)]
+    [InlineData(0xbdc840c0u, "_no_blueprint_flag_Blueprint_Terrain_Whitebox_4x4_Cube", false)]
+    // real base-game items that share substrings must remain listed
+    [InlineData(3298879737u, "NPC_Townsfolk_Female_Villager_04_KaoriConway", true)]
+    [InlineData(0x4848d40du, "Consumable_Scroll_Experience", true)]
+    [InlineData(0x94eff2f0u, "8kLoreText_scroll_bard_song_01", true)]
+    [InlineData(0xfaac460eu, "8kLoreText_mapPiece_communityQuest_2025_01_mae", true)]
+    [InlineData(0x41a792dcu, "Material_T1_Token_WeaponUpgrade_Rune01", true)]
+    [InlineData(0x9b99eafeu, "Material_T1_OldBooks", true)]
+    public void Catalog_hides_proven_inert_base_game_non_items_and_keeps_working_items(uint id, string name, bool listed) =>
+        Assert.Equal(listed, CreativeCatalog.Listed(new ItemId(id), name, 0));
+
+    [Theory]
+    [InlineData("Ability_Mod_Mine")]
+    [InlineData("Icon_Mod_Badge")]
+    [InlineData("quest_reward_icon_mod")]
+    [InlineData("TestItem_Mod_Ball")]
+    [InlineData("_no_blueprint_flag_Mod")]
+    [InlineData("Consumable_Orb_Health")]
+    [InlineData("8kLoreText_OpenBook_Item")]
+    [InlineData("_Weapon_Unarmed_Fists_Hand_lvl00")]
+    public void Catalog_never_hides_mod_items_with_the_new_base_game_rules(string name)
+    {
+        var modItemId = new ItemId(0x01020304u);  // not a base-game id in ItemCatalog.Ships
+        Assert.True(CreativeCatalog.Listed(modItemId, name, 0));
+        var info = new ItemInfo(modItemId, name, null, 10, ItemCategory.Materials, ItemRarity.Common, false, 0, 0, 0, 0, Guid.Empty);
+        Assert.Null(CreativeTools.ValidateGive(info, 1, null, null));
+    }
+
+    [Fact]
+    public void Catalog_keeps_the_older_Hidden_list_unchanged()
+    {
+        // Older Hidden ("_test", "test_", "debug", ...) stays untouched for all names, including Ability_Test_Mine.
+        Assert.False(CreativeCatalog.Listed(new ItemId(0x01020304u), "Ability_Test_Mine", 0));
+        Assert.False(CreativeCatalog.Listed("Item_Test_Dummy", 0));
+        Assert.False(CreativeCatalog.Listed("Base_Stairs_Secret_Fake", 0));
+    }
 
     // ---- Creative texts ----
 
