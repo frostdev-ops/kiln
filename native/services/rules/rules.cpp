@@ -77,7 +77,7 @@
 #include "rules_store.h"
 #include "tool_tuning.h"
 
-static_assert(sizeof(KilnRulesPlayer) == 136 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
+static_assert(sizeof(KilnRulesPlayer) == 140 && offsetof(KilnRulesPlayer, player_compass_distance) == 56 &&
               offsetof(KilnRulesPlayer, player_nameplate_distance) == 60 && offsetof(KilnRulesPlayer, player_near_distance) == 64 &&
               offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72 &&
               offsetof(KilnRulesPlayer, dig_radius) == 76 && offsetof(KilnRulesPlayer, decay_radius) == 88 &&
@@ -86,7 +86,7 @@ static_assert(sizeof(KilnRulesPlayer) == 136 && offsetof(KilnRulesPlayer, player
               offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
               offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120 &&
               offsetof(KilnRulesPlayer, glide_pull_up) == 124 && offsetof(KilnRulesPlayer, glide_turn) == 128 &&
-              offsetof(KilnRulesPlayer, glide_options) == 132);
+              offsetof(KilnRulesPlayer, glide_options) == 132 && offsetof(KilnRulesPlayer, glide_turn_back) == 136);
 static_assert(sizeof(KilnRulesStatus) == 288 && offsetof(KilnRulesStatus, hooks2) == 280 && offsetof(KilnRulesStatus, detail) == 64 &&
               offsetof(KilnRulesStatus, zone_forced) == 224 && offsetof(KilnRulesStatus, tools_scaled) == 256);
 static_assert(sizeof(KilnRulesLanding) == 32 && offsetof(KilnRulesLanding, fall_speed) == 28);  // since 0.2.0-dev.32.17
@@ -114,7 +114,7 @@ void logf(int level, const char* fmt, ...) {
 
 constexpr KilnRulesPlayer kDefault{sizeof(KilnRulesPlayer), 0, 1.0f, 1.0f, 1.0f, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                    0.0f, 0.0f, 0.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, flight_math::kClimb, flight_math::kFast,
-                                   0, 0.0f, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
+                                   0, 0.0f, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f};
 
 // Copy a whole rule set under the lock, then release it before touching game memory. A tick-thread update must not
 // publish a new boost flag alongside the previous speed/sink values to a prediction or program thread.
@@ -140,7 +140,7 @@ std::atomic<uint32_t> g_fall_slots{0};
 std::atomic<uint32_t> g_air_slots{0};  // AIR_JUMPS or air_jump_speed: exact live count (air.cpp's hooks come and go with it)
 std::atomic<uint32_t> g_updraft_slots{0};  // UPDRAFTS: the same (updraft.cpp)
 std::atomic<uint32_t> g_roll_slots{0};     // NO_LANDING_ROLL: the same (roll.cpp)
-std::atomic<uint32_t> g_turn_slots{0};     // a steered glider's turn factor other than 1: the same (glide_input.cpp)
+std::atomic<uint32_t> g_turn_slots{0};     // a glider turn factor (plain or while Back is held) other than 1 (glide_input.cpp)
 std::atomic<uint32_t> g_dive_slots{0};     // GLIDE_DIVE_ON_HELD: the same (glide_input.cpp)
 std::atomic<uint32_t> g_altar_slots{0};  // any live snapshot requesting scoped placement or removal
 std::atomic<uint32_t> g_tune_slots{0};   // live snapshots with a tool radius other than 1 (tool tuning's fast path)
@@ -164,10 +164,11 @@ std::mutex g_rule_sync_mu;
 std::atomic<void (*)()> g_on_local_rules_changed{nullptr};
 
 bool wants_glide_turn(const KilnRulesPlayer& p) {
-    return (p.flags & KILN_RULES_GLIDE_STEER) && (p.glide_options & KILN_RULES_GLIDE_TURN_SET) && p.glide_turn != 1.0f;
+    return ((p.glide_options & KILN_RULES_GLIDE_TURN_SET) && p.glide_turn != 1.0f) ||
+           ((p.glide_options & KILN_RULES_GLIDE_TURN_BACK_SET) && p.glide_turn_back != 1.0f);
 }
 bool wants_glide_dive(const KilnRulesPlayer& p) {
-    return (p.flags & KILN_RULES_GLIDE_STEER) && (p.glide_options & KILN_RULES_GLIDE_DIVE_ON_HELD);
+    return (p.glide_options & KILN_RULES_GLIDE_DIVE_ON_HELD) != 0;
 }
 
 uint32_t rule_kinds_of(const KilnRulesPlayer& p) {
@@ -212,12 +213,7 @@ static_assert(kMaxGlideSpeed == kiln_glide::kSpeedLimit, "the strength-1 bound i
 constexpr float kMaxKilnSpeed = 150.0f;
 
 bool is_default(const KilnRulesPlayer& r) {
-    return r.flags == 0 && r.build_cost == 1.0f && r.build_refund == 1.0f && r.dig_damage == 1.0f && r.shroud_floor == 0.0f &&
-           r.glide_sink == 1.0f && (r.player_compass_distance == 0.0f || r.player_compass_distance == 200.0f) &&
-           (r.player_nameplate_distance == 0.0f || r.player_nameplate_distance == 70.0f) &&
-           (r.player_near_distance == 0.0f || r.player_near_distance == 50.0f) && r.fall_speed == 1.0f &&
-           r.active_altar_placement == 0 && !kiln_tool_tuning::any_radius(r) && r.flight_vertical_speed == flight_math::kClimb &&
-           r.flight_vertical_sprint == flight_math::kFast && r.air_jump_speed == 0.0f;
+    return kiln_rules_store::is_default(r);
 }
 
 // A caller's struct, any accepted size, as the current one (the fields an older caller does not know keep defaults).
@@ -247,6 +243,10 @@ bool read_in(const KilnRulesPlayer* r, KilnRulesPlayer* out) {
     if (r->size < offsetof(KilnRulesPlayer, glide_pull_up) + sizeof(float)) out->glide_pull_up = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, glide_turn) + sizeof(float)) out->glide_turn = 0.0f;
     if (r->size < offsetof(KilnRulesPlayer, glide_options) + sizeof(uint32_t)) out->glide_options = 0;
+    if (r->size < offsetof(KilnRulesPlayer, glide_turn_back) + sizeof(float)) {
+        out->glide_turn_back = 0.0f;
+        out->glide_options &= ~KILN_RULES_GLIDE_TURN_BACK_SET;
+    }
     // Normalize before set_rules decides whether a non-player entity needs one of its limited extra slots.
     out->active_altar_placement &= KILN_RULES_ALTAR_PLACEMENT_MASK;
     out->size = sizeof *out;
@@ -1794,7 +1794,7 @@ void place_roll() {
     }
 }
 
-// GlideSteer's turn factor and held-forward dive (glide_input.cpp), the same way
+// GlideTurn's turn factors and held-forward dive (glide_input.cpp), the same way
 void place_glide_input() {
     if (kiln_rules_glide_input::tick() < 0) {
         g_hooks2 &= ~kiln_rules_glide_input::lost();
@@ -2518,7 +2518,7 @@ void install() {
         g_hooks2 |= kiln_rules_roll::install(g_api, g_owner, roll_off);
         if (!roll_off.empty()) note(roll_off.c_str());
     }
-    {  // since 1.0: GlideSteer's turn factor and dive on a held forward stick, each placed while a rule set asks
+    {  // since 1.0: GlideTurn's turn factors and dive on a held forward stick, each placed while a rule set asks
         std::string input_off;
         g_hooks2 |= kiln_rules_glide_input::install(g_api, g_owner, input_off);
         if (!input_off.empty()) note(input_off.c_str());

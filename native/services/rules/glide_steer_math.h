@@ -51,6 +51,25 @@ constexpr float kSteerCentre = 0.1f;          // |stick forward axis| up to this
 // server and in the player's prediction alike.
 constexpr bool steers_mode(uint8_t mode) { return mode == 0; }
 
+// Whether Back (S, or back on the movement stick) is held for GlideTurn.FactorWhileBack:
+// PlayerInput.fromClient.movementStick.y (W +1, S -1) past the stick dead zone, in stick mode 0
+// (YawSpeedPitchSpeed; in mode 1 y is a target pitch angle, not a held Back).
+inline bool glide_back_held(float stick_y, uint8_t mode) {
+    return steers_mode(mode) && std::isfinite(stick_y) && stick_y < -kStickDeadZone;
+}
+
+// Effective yaw turn factor for one step: FactorWhileBack takes the place of Factor while Back is held
+// (unset = Factor counts). Returns false when neither applies or the active factor is 1 (leave the game's step alone).
+inline bool glide_turn_factor(bool has_factor, float factor, bool has_back, float back_factor,
+                              float stick_y, uint8_t mode, float* out) {
+    const bool use_back = has_back && glide_back_held(stick_y, mode);
+    if (!use_back && !has_factor) return false;
+    const float f = use_back ? back_factor : factor;
+    if (!std::isfinite(f) || f == 1.0f) return false;
+    *out = f;
+    return true;
+}
+
 // The pitch step to use (rad, + = nose down) for actor_rotation's step `game_step`. pitch: the pitch measured this step;
 // max_step: the game's bound (pitchAngleSpeed x deg2rad x dt); z: ActorInput.desiredLocalMoveInput.z; mode:
 // PlayerInput.fromClient.movementStickInputMode; limit_deg: how far above level the nose may rise.

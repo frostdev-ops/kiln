@@ -553,6 +553,39 @@ int main() {
               "pull-up below 0: never past the game's own lowest pitch");
         check(steer_step(g, 5 * kD, max, -1, 1, 85, 3) == g, "pull-up: another input mode keeps the game's step");
     }
+    {
+        // GlideTurn: back-held threshold (kStickDeadZone = 0.2) and factor selection
+        check(!glide_back_held(0.0f, 0) && !glide_back_held(1.0f, 0) && !glide_back_held(-0.2f, 0),
+              "glide_back_held: centred, forward, and -0.2 (at threshold) are off");
+        check(glide_back_held(-0.21f, 0) && glide_back_held(-1.0f, 0),
+              "glide_back_held: past -0.2 in stick mode 0 is on");
+        check(!glide_back_held(-1.0f, 1) && !glide_back_held(-1.0f, 2),
+              "glide_back_held: stick mode != 0 (gyro target pitch) is off");
+        check(!glide_back_held(kNaN, 0) && !glide_back_held(-kInf, 0) && !glide_back_held(kInf, 0),
+              "glide_back_held: non-finite stick is off");
+        float out = 0.0f;
+        check(!glide_turn_factor(false, 2.0f, false, 3.0f, -1.0f, 0, &out), "turn factor: neither set -> unchanged");
+        check(glide_turn_factor(true, 2.0f, false, 0.0f, 0.0f, 0, &out) && out == 2.0f,
+              "turn factor: plain Factor alone");
+        check(glide_turn_factor(true, 2.0f, false, 0.0f, -1.0f, 0, &out) && out == 2.0f,
+              "turn factor: Back held with FactorWhileBack unset -> Factor counts");
+        check(!glide_turn_factor(false, 0.0f, true, 3.0f, -0.2f, 0, &out),
+              "turn factor: FactorWhileBack alone at -0.2 -> unchanged");
+        check(glide_turn_factor(false, 0.0f, true, 3.0f, -0.21f, 0, &out) && out == 3.0f,
+              "turn factor: FactorWhileBack alone at -0.21 -> back factor");
+        check(glide_turn_factor(true, 2.0f, true, 4.0f, 0.0f, 0, &out) && out == 2.0f,
+              "turn factor: both set, Back released -> Factor");
+        check(glide_turn_factor(true, 2.0f, true, 4.0f, -1.0f, 0, &out) && out == 4.0f,
+              "turn factor: both set, Back held -> FactorWhileBack replaces Factor");
+        check(!glide_turn_factor(true, 2.0f, true, 1.0f, -1.0f, 0, &out),
+              "turn factor: FactorWhileBack 1 overrides Factor 2 to game rate");
+        check(glide_turn_factor(true, 2.0f, true, 0.0f, -1.0f, 0, &out) && out == 0.0f,
+              "turn factor: FactorWhileBack 0 stops turning while Back is held");
+        check(glide_turn_factor(true, 2.0f, true, 4.0f, -1.0f, 1, &out) && out == 2.0f,
+              "turn factor: mode 1 ignores FactorWhileBack and keeps plain Factor");
+        check(!glide_turn_factor(false, 0.0f, true, 4.0f, -1.0f, 1, &out),
+              "turn factor: mode 1 with FactorWhileBack alone -> unchanged");
+    }
     std::printf("glide steer math: %d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? EXIT_FAILURE : EXIT_SUCCESS;
 }
