@@ -15,7 +15,7 @@ public readonly record struct VfxDrawDistance(VfxDistance Game, VfxDistance Show
 public static unsafe partial class Vfx
 {
     /// <summary>Reads a loaded effect's draw distances, or null when unavailable. Client only. Since 1.0.</summary>
-    [AnyThread, MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static VfxDrawDistance? DrawDistance(VfxId vfx)
     {
         if (!ModContext.TryCaller("Vfx.DrawDistance", Assembly.GetCallingAssembly(), out var mod)) return null;
@@ -29,7 +29,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Requests a draw range in metres for every instance of this effect on this client. The newest hold wins.
     /// True means queued, including for a resource still loading. Ends on release, unload or world exit. Since 1.0.</summary>
-    [AnyThread, MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool SetDrawDistance(VfxId vfx, float min, float max)
     {
         if (!float.IsFinite(min) || !float.IsFinite(max) || min < 0 || min > max ||
@@ -41,7 +41,7 @@ public static unsafe partial class Vfx
     }
 
     /// <summary>Releases this mod's hold. The previous hold or the game's pair returns on the next frame. Since 1.0.</summary>
-    [AnyThread, MethodImpl(MethodImplOptions.NoInlining)]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool ClearDrawDistance(VfxId vfx)
     {
         if (!ModContext.TryCaller("Vfx.ClearDrawDistance", Assembly.GetCallingAssembly(), out var mod) || mod is null) return false;
