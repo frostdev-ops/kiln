@@ -1493,11 +1493,12 @@ class Repository(unittest.TestCase):
     def test_fog_registry(self):
         """48: the world's volumetric fog (rlooks sections 1 and 4): one client-only entry, five named materials (each its element of
         the game's array, never by position in Kiln's names) with density and extinction, the weather's and the barriers' extinctions;
-        the height fog's two values unproven (the game overwrites them every frame)."""
+        the height fog's two values mapped with read "never" (startup resource overwritten by weather each frame; live fog applies
+        WorldLoad/live edits)."""
         reg, rows, mapping = self.client_look(
             "fog", "Fog", 48,
             {"kind": "single", "resourceType": "keen::VolumetricFog3Resource", "resourceGuid": "55ea8659-a6c6-400f-9734-2b392524400c",
-             "unnamed": "fog", "side": "client"}, unproven=("height.density", "height.extinction"))
+             "unnamed": "fog", "side": "client"}, never_read=("height.density", "height.extinction"))
         paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(("decorative", "dangerous", "deadly", "cloud", "trees"))
                  for k, g in (("density", "densityScale"), ("extinction", "extinction"))}
         paths.update({"weather.rain": ["rainExtinction"], "weather.snow": ["snowExtinction"], "weather.blizzard": ["blizzardExtinction"],
@@ -1508,7 +1509,6 @@ class Repository(unittest.TestCase):
         for name, r in rows.items():
             self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"], mapping["rows"][name]["conv"]), ("float", "number", -flt, flt, "float"), name)
         self.assertTrue(rg.singleton(reg))
-        self.assertIn("replaces", mapping["rows"]["height.density"]["reason"])
         self.assertNotIn("height", [p.split(".")[0] for p in rows if rows[p].spec.get("readOnly")])
 
     def test_map_zoom_registry(self):
@@ -1604,7 +1604,7 @@ class Repository(unittest.TestCase):
 
     # 0.2.0-dev.32.2 (client-looks): registries a player's own game owns (schema side client, every field restart + localOnly, regmap
     # rows boot + clientNeeds on a client-only source). The ids are fixed by the coordinator (46 and 52 are taken elsewhere).
-    def client_look(self, name, type_name, reg_id, entries, unproven=(), version="0.1.0"):
+    def client_look(self, name, type_name, reg_id, entries, unproven=(), never_read=(), version="0.1.0"):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         reg = m.registries[name]
@@ -1632,6 +1632,9 @@ class Repository(unittest.TestCase):
                 if path in unproven:
                     self.assertEqual((rm.get("state"), rm["read"]), ("unproven", "unknown"))
                     self.assertTrue(rm.get("reason"))
+                elif path in never_read:
+                    self.assertEqual((rm.get("state", "mapped"), rm["read"]), ("mapped", "never"))
+                    self.assertNotIn("reason", rm)
                 else:
                     self.assertEqual((rm.get("state", "mapped"), rm["read"]), ("mapped", "now"))
         self.assertEqual({p for p, rm in mapping["rows"].items() if rm.get("state") == "unproven"}, set(unproven))
@@ -1649,7 +1652,7 @@ class Repository(unittest.TestCase):
 
     def test_difficulty_ui_registry(self):
         """47: the world settings menu's slider steps (rwl section 2): one client-only entry over the UI bundle, 29 ordered float
-        lists of up to 32 steps (resize), the two without a located reader unproven; minutes for day, night and starving."""
+        lists of up to 32 steps (resize), the two without a located reader mapped with read "never"; minutes for day, night and starving."""
         options = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth",
                    "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime",
                    "shroudTime", "durability", "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime",
@@ -1658,7 +1661,7 @@ class Repository(unittest.TestCase):
         reg, rows, mapping = self.client_look(
             "difficultyUi", "DifficultyUi", 47,
             {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
-             "unnamed": "difficulty_ui", "side": "client"}, unproven=("durability", "worldRefreshTime"), version="0.2.0")
+             "unnamed": "difficulty_ui", "side": "client"}, never_read=("durability", "worldRefreshTime"), version="0.2.0")
         self.assertEqual(list(rows), options)
         # 0.2.0 (0.2.0-dev.33.17): every list holds at most 32 steps, the menu's own limit (its copy cannot grow past 32 and the game
         # closes to the desktop, docs/re/world-settings.md); a narrower contract, so a breaking step, with an empty migration

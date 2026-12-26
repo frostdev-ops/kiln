@@ -6933,16 +6933,23 @@ bool fog_height_record(const rmap::RegMap& rm, const std::string& field) {
     if (rm.side != "client" || !rm.verified() || rm.common_digest.empty() || rm.build.side != rm.side ||
         rm.exe_sha256.empty() || rm.build.exe_sha256 != rm.exe_sha256) return false;
     const auto b = rm.build.rows.find("fog." + field);
-    if (b == rm.build.rows.end() || b->second != rmap::BuildRow::Unproven) return false;
+    if (b == rm.build.rows.end() || (b->second != rmap::BuildRow::Ok && b->second != rmap::BuildRow::Unproven)) return false;
     const auto reg = rm.registries.find("fog");
     if (reg == rm.registries.end()) return false;
     const auto row = reg->second.rows.find(field);
-    return row != reg->second.rows.end() && row->second.state == rmap::RowState::Unproven;
+    return row != reg->second.rows.end() &&
+           (row->second.state == rmap::RowState::Mapped || row->second.state == rmap::RowState::Unproven);
 }
 FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const registry::map::RegMap* rm, std::string* reason) {
     if (!g_fog_live || edit.registry != "fog" || !field || edit.element.on) return FogRoute::None;
     const std::string off = g_fog_live->refusal(field->name, rm);
-    if (off.empty()) return FogRoute::Carried;
+    if (off.empty()) {
+        if (fog_height_field(field->name) && (!rm || !fog_height_record(*rm, field->name))) {
+            *reason = "fog." + field->name + ": regmap record does not match this client executable";
+            return FogRoute::Refused;
+        }
+        return FogRoute::Carried;
+    }
     if (!fog_height_field(field->name)) {
         *reason = "RestartRequired: fog." + field->name + " is read at game start (live fog is off here: " + off + ")";
         return FogRoute::Restart;
@@ -8318,7 +8325,9 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     if (!spec) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
     const auto mapping = g.in->regmap->mapping(reg_name, registry::generic_path(field), &why);
-    // Height has no boot writer. A qualified live reader sees the same resource composition used in reauthoring.
+    if (reg_name == "fog" && fog_height_field(field) && g_fog_live && !fog_height_record(*g.in->regmap, field))
+        return KILN_ERR_UNAVAILABLE;
+    // Height has no effective boot reader (weather overwrites it every frame). A qualified live reader sees the same resource composition used in reauthoring.
     if (mapping != rmap::Mapping::Mapped &&
         !(mapping == rmap::Mapping::Unproven && reg_name == "fog" && fog_height_readable(field)))
         return KILN_ERR_UNAVAILABLE;

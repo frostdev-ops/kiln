@@ -155,6 +155,10 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_WRONG_SIDE, "client only");
     expect(client, "registry.difficultyUi", KILN_CAP_REASON_NONE, "verified");
     expect(client, "registry.difficultyUi.enemyDamage", KILN_CAP_REASON_NONE, "applies: restart");
+    expect(client, "registry.difficultyUi.durability", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(client, "registry.difficultyUi.worldRefreshTime", KILN_CAP_REASON_NONE, "not read by this game build");
+    expect(client, "registry.fog.height.density", KILN_CAP_REASON_NONE, "overwritten each frame by weather");
+    expect(client, "registry.fog.height.extinction", KILN_CAP_REASON_NONE, "overwritten each frame by weather");
     const auto missing_client_unlock = run("client", kClientExe, [](map::RegMap& rm) {
         rm.build.rows.erase("recipes.unlock");
     });
@@ -1484,7 +1488,16 @@ void one_start(const std::string& dir) {
     TreeView view2 = world();
     Files files2;
     files2.data = files.data;
-    stage::Runner r2(env_of(&view2, &files2, dir, &sections));
+    auto env2 = env_of(&view2, &files2, dir, &sections);
+    auto base_rm2 = env2.regmap;
+    env2.regmap = [base_rm2](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm2(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r2(std::move(env2));
     const auto boot2 = r2.run([&](model::Model& m) { return boothook::old_writes(docs, m); });
     r2.finish({{boot2.at(0).fields.at(0).field, true, Value::integer(60), ""}});
     bool hit = false;

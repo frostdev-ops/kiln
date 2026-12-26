@@ -34,7 +34,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `tombstoneMode` | enum (addBackpackMaterials, everything, noTombstone) | restart | set | 0.1.0 | mapped | serverOnly | What a player leaves in a tombstone on death. Since 0.2.0-dev.32.2. |
 | `enableGliderTurbulences` | bool | restart | set | 0.1.0 | mapped | serverOnly | Whether gliders experience turbulence. Since 0.2.0-dev.32.2. |
 | `weatherFrequency` | enum (disabled, rare, normal, often) | restart | set | 0.1.0 | mapped | serverOnly | How frequently weather occurs. Since 0.2.0-dev.32.2. |
-| `fishingDifficulty` | enum (veryEasy, easy, normal, hard, veryHard) | restart | set | 0.1.0 | mapped | serverOnly | The fishing difficulty. Since 0.2.0-dev.32.2. |
+| `fishingDifficulty` | enum (veryEasy, easy, normal, hard, veryHard) | restart | set | 0.1.0 | mapped | serverOnly | The fishing difficulty. Present on game build 1287369; removed from the game's settings block on build 1313305 and later (unmapped on those builds). Since 0.2.0-dev.32.2. |
 | `miningDamageFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for mining damage (miningDamageFactor). Since 0.2.0-dev.32.2. |
 | `plantGrowthSpeedFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for how fast plants grow (plantGrowthSpeedFactor). Since 0.2.0-dev.32.2. |
 | `resourceDropStackAmountFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | serverOnly | The preset value for how much resources drop (resourceDropStackAmountFactor). Since 0.2.0-dev.32.2. |
@@ -163,5 +163,7 @@ joining, non-hosting client cannot change the host's settings.
   active settings. It cannot create a fifth preset or change `presetId`.
 - Full storage-type ranges are not a guarantee that every value makes sense in gameplay; no extra gameplay caps are imposed
   by this registry.
+- `fishingDifficulty` was removed from the game's settings block in game build 1313305 (27054986/27054636) and later; edits
+  of it are refused as unmapped on those builds.
 - Native byte-backed tests cover reordered preset identities, float/enum/time writes and read-only refusal. A real host
   using the edited preset after a restart, and a joined player receiving its settings, have not yet been checked in game.

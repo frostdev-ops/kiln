@@ -154,7 +154,7 @@
     "fishingDifficulty": {
       "applies": "restart",
       "joinedClient": "serverOnly",
-      "doc": "The fishing difficulty. Since 0.2.0-dev.32.2.",
+      "doc": "The fishing difficulty. Present on game build 1287369; removed from the game's settings block on build 1313305 and later (unmapped on those builds). Since 0.2.0-dev.32.2.",
       "type": "enum",
       "values": [
         "veryEasy",

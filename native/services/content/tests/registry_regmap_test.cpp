@@ -94,7 +94,7 @@ static map::RegistryMap common(const char* text, std::vector<std::string>* errs)
 // client-only source, every row a client-needed boot row of a client-local field (the routing rule accepts it), and the state an edit
 // gets: never available on a server, mapped on a client whose verified record has the row ok, its unproven rows refused with their
 // reason whatever the record says.
-static void client_look_map(const std::string& dir, const std::string& registry, size_t rows, const std::vector<std::string>& unproven) {
+static void client_look_map(const std::string& dir, const std::string& registry, size_t rows, const std::vector<std::string>& never_read) {
     std::ifstream in(dir + "/common/" + registry + ".json");
     CHECK(in.good());
     if (!in.good()) return;
@@ -106,10 +106,10 @@ static void client_look_map(const std::string& dir, const std::string& registry,
     for (const std::string& e : errs) std::printf("  %s: %s\n", registry.c_str(), e.c_str());
     CHECK(m.registry == registry && m.entries.side == "client" && m.rows.size() == rows);
     for (const auto& [f, row] : m.rows) {
-        const bool off = std::find(unproven.begin(), unproven.end(), f) != unproven.end();
+        const bool nr = std::find(never_read.begin(), never_read.end(), f) != never_read.end();
         CHECK(row.backend == map::Backend::Boot && row.client_needs);
-        CHECK((row.state == map::RowState::Unproven) == off && (!off || !row.reason.empty()));
-        CHECK(row.read == (off ? map::Read::Unknown : map::Read::Now));
+        CHECK(row.state == map::RowState::Mapped && row.reason.empty());
+        CHECK(row.read == (nr ? map::Read::Never : map::Read::Now));
     }
     const auto routing = map::check_routing(m);
     for (const std::string& e : routing) std::printf("  routing %s: %s\n", registry.c_str(), e.c_str());
@@ -124,10 +124,9 @@ static void client_look_map(const std::string& dir, const std::string& registry,
         for (const auto& [f, row] : m.rows) {
             std::string why;
             const Mapping got = rm.mapping(registry, f, &why);
-            const bool off = std::find(unproven.begin(), unproven.end(), f) != unproven.end();
+            const bool nr = std::find(never_read.begin(), never_read.end(), f) != never_read.end();
             if (std::string(side) == "server") CHECK(got == Mapping::Unmapped && why.find("Unavailable") != std::string::npos && why.find("client only") != std::string::npos);
-            else if (off) CHECK(got == Mapping::Unproven && why.find(m.rows.at(f).reason) != std::string::npos);
-            else CHECK(got == Mapping::Mapped && why.empty());
+            else CHECK(got == Mapping::Mapped && why.empty() && rm.field_never_read(registry, f) == nr);
         }
     }
 }
@@ -971,7 +970,7 @@ int main(int argc, char** argv) {
         }
         // client 27054636 (9dc2f50d, the same game build): mirrored from that server record (kilnctl regproof --mirror, owner
         // ruling: no client is run for a proof) with the client offline proof of the client-local rows. Every row as on
-        // client 26430625 but fishingDifficulty: unproven here (unmapped on the server build it mirrors), refused per entry.
+        // client 26430625 but fishingDifficulty: unmapped here (removed from keen::ecs::GameSettings in 1313305, matching the server).
         {
             map::RegMap nc;
             std::vector<std::string> e3;
@@ -981,8 +980,7 @@ int main(int argc, char** argv) {
             CHECK(nc.has_build && nc.build.verified && nc.build.side == "client" && nc.build.game_build == "1313305");
             CHECK(nc.build.regmap_digest == nc.common_digest);
             std::string why;
-            CHECK(nc.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("Unproven: ") == 0 &&
-                  why.find("1313305") != std::string::npos);
+            CHECK(nc.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nc.mapping("items", "toolWear", &why) == Mapping::Mapped);
             int same = 0, differ = 0;
             for (const auto& [q, state] : client_rows) {
@@ -1002,7 +1000,7 @@ int main(int argc, char** argv) {
             CHECK(e4.empty());
             CHECK(nh.has_build && nh.build.verified && nh.build.side == "client" && nh.build.game_build == "1313305");
             CHECK(nh.build.regmap_digest == nh.common_digest);
-            CHECK(nh.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1313305") != std::string::npos);
+            CHECK(nh.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nh.mapping("items", "toolWear", &why) == Mapping::Mapped);
             CHECK(nh.build.rows == nc.build.rows);
             std::printf("regmap client 27063612: %zu rows, the same as 27054636's: %s\n", nh.build.rows.size(),
@@ -1019,7 +1017,7 @@ int main(int argc, char** argv) {
             CHECK(e6.empty());
             CHECK(nj.has_build && nj.build.verified && nj.build.side == "client" && nj.build.game_build == "1317040");
             CHECK(nj.build.regmap_digest == nj.common_digest);
-            CHECK(nj.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1317040") != std::string::npos);
+            CHECK(nj.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nj.mapping("items", "toolWear", &why) == Mapping::Mapped);
             int differ_j = 0;
             for (const auto& [q, state] : nh.build.rows) {
@@ -1043,7 +1041,7 @@ int main(int argc, char** argv) {
             CHECK(e8.empty());
             CHECK(nc5.has_build && nc5.build.verified && nc5.build.side == "client" && nc5.build.game_build == "1321983");
             CHECK(nc5.build.regmap_digest == nc5.common_digest);
-            CHECK(nc5.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unproven && why.find("1321983") != std::string::npos);
+            CHECK(nc5.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
             CHECK(nc5.mapping("items", "toolWear", &why) == Mapping::Mapped);
             CHECK(nc5.mapping("drops", "entries", &why) == Mapping::Mapped);
             // attr-gear (12-11): mirrored from the new server proof, with the client offline proof: every row as on 27093864 but the
@@ -1076,6 +1074,21 @@ int main(int argc, char** argv) {
                     CHECK(cur.mapping("perks", df, &why) == Mapping::Mapped && cur.field_never_read("perks", df));
                 }
                 CHECK(cur.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && cur.field_never_read("items", "fuel.burnTime"));
+                CHECK(cur.mapping("difficultyPresets", "fishingDifficulty", &why) == Mapping::Unmapped && why.find("Unmapped: ") == 0);
+                if (std::string(side) == "client") {
+                    for (const auto& [reg, field] : {std::pair{"difficultyUi", "durability"}, {"difficultyUi", "worldRefreshTime"},
+                                                     {"fog", "height.density"}, {"fog", "height.extinction"}}) {
+                        CHECK(cur.mapping(reg, field, &why) == Mapping::Mapped && cur.field_never_read(reg, field));
+                    }
+                }
+                int cur_unproven = 0;
+                for (const gen::Field& f : gen::kFields) {
+                    if (cur.mapping(f.registry, f.path, &why) == Mapping::Unproven) {
+                        std::printf("  newest %s unexpected unproven: %s.%s: %s\n", side, f.registry, f.path, why.c_str());
+                        ++cur_unproven;
+                    }
+                }
+                CHECK(cur_unproven == 0);
             }
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);
