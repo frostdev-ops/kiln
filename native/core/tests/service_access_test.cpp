@@ -114,7 +114,7 @@ const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), K
                                            nullptr};
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
 const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr, nullptr, nullptr,
-                                    nullptr, nullptr, nullptr, nullptr, nullptr};
+                                    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
 const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
 const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
@@ -629,11 +629,11 @@ void tickstats_views() {
     const KilnStr host{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)};
     check(std::string_view(KILN_TICKSTATS_HOST_SERVICE) == "kiln.internal.tickstats.host" && internal_name(sv(host)),
           "the host's tick-stats note has a Kiln-internal name");
-    check(KILN_TICKSTATS_HOST_VERSION == 4u && sizeof(KilnTickStatsHostApi) == 72,
-          "kiln.internal.tickstats.host is append-only v4 (72 bytes)");
+    check(KILN_TICKSTATS_HOST_VERSION == 5u && sizeof(KilnTickStatsHostApi) == 88,
+          "kiln.internal.tickstats.host is append-only v5 (88 bytes)");
     check(api_service_managed_host(host, 1) == &tick::host_own &&
               api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own,
-          "the managed host's view resolves kiln.internal.tickstats.host v1 to v4");
+          "the managed host's view resolves kiln.internal.tickstats.host v1 to v5");
     check(api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION + 1) == nullptr, "...not for a later version");
     check(api_service_services(host, 1) == &tick::host_own &&
               api_service_services(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own &&
