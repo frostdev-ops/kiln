@@ -589,3 +589,151 @@ fn point1_content_and_unpack_read_entries_only_once() {
         unpack_read as f64 / pkg_size as f64
     );
 }
+
+fn write_cookable_pkg(path: &Path, id: &str, byte: u8, count: u8, chunk_bytes: usize) {
+    let manifest = format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}}"#);
+    let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    z.start_file("kiln.mod.json", stored).unwrap();
+    z.write_all(manifest.as_bytes()).unwrap();
+    z.start_file("assets/cook.json", stored).unwrap();
+    z.write_all(br#"{"format":1,"tool":"modelcook","out":"cooked","steps":[]}"#).unwrap();
+    for i in 0..count {
+        z.start_file(format!("assets/p{i:02}.bin"), stored).unwrap();
+        z.write_all(&vec![byte.wrapping_add(i); chunk_bytes]).unwrap();
+    }
+    z.finish().unwrap();
+}
+
+fn setup_profile(inst: &GameInstall, id: &str, rel_pkg: &str) {
+    std::fs::write(
+        inst.path.join("kiln/profile.json"),
+        serde_json::json!({
+            "format": 1, "id": "p", "generation": 1,
+            "mods": { "kiln": [{ "id": id, "path": rel_pkg, "enabled": true }] }
+        }).to_string(),
+    ).unwrap();
+}
+
+/// Point 2 bytes-read check (RED on Commit 1 where first cook read package 3x + folder 2x + cooked 1x ~= 9x pkg):
+/// With Point 2, plan + first cook reads package once (2x) + unpack (1x) + holds (1x) and 0 cooked bytes (< 5x pkg).
+#[cfg(target_os = "linux")]
+#[test]
+fn point2_first_cook_reads_package_and_folder_once_and_skips_cooked_hash() {
+    let _g = IO_GATE.write().unwrap();
+    let s = scratch("rchar-p2");
+    let inst = make_game(&s.0);
+    let pkg = inst.path.join("kiln/profiles/p/kiln/p2.kiln");
+    std::fs::create_dir_all(pkg.parent().unwrap()).unwrap();
+    write_cookable_pkg(&pkg, "p2", 1, 12, 512 * 1024); // ~6 MiB stored
+    setup_profile(&inst, "p2", "profiles/p/kiln/p2.kiln");
+    let pkg_size = std::fs::metadata(&pkg).unwrap().len();
+    let cooked_blobs: Vec<(String, Vec<u8>)> = (0..12u8).map(|i| (format!("cooked/c{i:02}.bin"), vec![0x40 + i; 512 * 1024])).collect();
+
+    let r0 = proc_rchar();
+    let jobs = cook::plan(&inst).unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].reason, Some(CookReason::NotCooked));
+    let run = cook::cook_mods(
+        &inst,
+        &jobs,
+        Ok(()),
+        &mut |job, _| {
+            let refs: Vec<(&str, &[u8])> = cooked_blobs.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
+            write_cooked_receipt(&inst.path, &job.folder, &job.id, &refs);
+            (true, String::new())
+        },
+        &mut |_, _, _, _| {},
+        &|| false,
+    ).unwrap();
+    let total_read = proc_rchar().saturating_sub(r0);
+    assert!(run.mods[0].ok, "cook failed: {:?}", run.mods[0].error);
+    assert!(
+        total_read < pkg_size * 5,
+        "plan + first cook read {total_read} bytes for {pkg_size}-byte pkg + equal cooked ({:.2}x pkg, expected < 5.0x)",
+        total_read as f64 / pkg_size as f64
+    );
+    let state: serde_json::Value = serde_json::from_slice(&std::fs::read(inst.path.join("kiln/state/cooked.json")).unwrap()).unwrap();
+    assert_eq!(state["mods"]["p2"]["files"], true);
+    assert_eq!(state["mods"]["p2"]["identity"], jobs[0].identity);
+    assert_eq!(cook::plan(&inst).unwrap()[0].reason, None);
+}
+
+/// Replacing the `.kiln` between `plan` and `cook_mods` (even with the same size and restored write time)
+/// must not reuse the stale planned `Content`; replacing it during the cook must also be noticed.
+#[test]
+fn point2_package_replaced_between_plan_and_cook_is_noticed() {
+    let _g = IO_GATE.read().unwrap();
+    let s = scratch("p2-replace");
+    let inst = make_game(&s.0);
+    let pkg = inst.path.join("kiln/profiles/p/kiln/rep2.kiln");
+    std::fs::create_dir_all(pkg.parent().unwrap()).unwrap();
+    write_cookable_pkg(&pkg, "rep2", 1, 8, 80 * 1024);
+    setup_profile(&inst, "rep2", "profiles/p/kiln/rep2.kiln");
+
+    // Pre-unpack v1 so a stale handoff would wrongly think the folder already holds the package.
+    let c1 = mod_package::content(&pkg).unwrap();
+    let folder1 = c1.folder(&inst.path.join("kiln/data"));
+    c1.unpack(&pkg, &folder1).unwrap();
+    let mut jobs = cook::plan(&inst).unwrap();
+    jobs[0] = cook::asked(jobs[0].clone());
+
+    // Replace pkg with v2 of identical size and restored mtime between plan and cook_mods.
+    let orig_len = std::fs::metadata(&pkg).unwrap().len();
+    let orig_mtime = std::fs::metadata(&pkg).unwrap().modified().unwrap();
+    write_cookable_pkg(&pkg, "rep2", 9, 8, 80 * 1024);
+    assert_eq!(std::fs::metadata(&pkg).unwrap().len(), orig_len);
+    std::fs::OpenOptions::new().write(true).open(&pkg).unwrap().set_modified(orig_mtime).unwrap();
+    let expected_v2_id = mod_package::logical_hash(&pkg).unwrap();
+    assert_ne!(expected_v2_id, c1.identity);
+
+    let mut seen_byte = 0u8;
+    let run = cook::cook_mods(
+        &inst,
+        &jobs,
+        Ok(()),
+        &mut |job, _| {
+            seen_byte = std::fs::read(job.folder.join("assets/p00.bin")).unwrap()[0];
+            write_cooked_receipt(&inst.path, &job.folder, &job.id, &[("cooked/out.bin", b"ok")]);
+            (true, String::new())
+        },
+        &mut |_, _, _, _| {},
+        &|| false,
+    ).unwrap();
+    assert!(run.mods[0].ok, "{:?}", run.mods[0].error);
+    assert_eq!(seen_byte, 9, "cook must see v2 bytes, not stale v1 handoff");
+    let state: serde_json::Value = serde_json::from_slice(&std::fs::read(inst.path.join("kiln/state/cooked.json")).unwrap()).unwrap();
+    assert_eq!(state["mods"]["rep2"]["identity"], expected_v2_id);
+}
+
+/// A cook that alters one of the package's own files is caught by `package_changed`, restored, and recorded failed.
+#[test]
+fn point2_cook_modifying_package_file_is_caught_and_restored() {
+    let _g = IO_GATE.read().unwrap();
+    let s = scratch("p2-mutated");
+    let inst = make_game(&s.0);
+    let pkg = inst.path.join("kiln/profiles/p/kiln/mut.kiln");
+    std::fs::create_dir_all(pkg.parent().unwrap()).unwrap();
+    write_cookable_pkg(&pkg, "mut", 3, 8, 80 * 1024);
+    setup_profile(&inst, "mut", "profiles/p/kiln/mut.kiln");
+
+    let jobs = cook::plan(&inst).unwrap();
+    let orig_id = jobs[0].identity.clone();
+    let run = cook::cook_mods(
+        &inst,
+        &jobs,
+        Ok(()),
+        &mut |job, _| {
+            let f = job.folder.join("assets/cook.json");
+            util::make_writable(&f).unwrap();
+            std::fs::write(&f, b"{\"tampered\":true}").unwrap();
+            (true, String::new())
+        },
+        &mut |_, _, _, _| {},
+        &|| false,
+    ).unwrap();
+    assert!(!run.mods[0].ok);
+    assert!(run.mods[0].error.as_deref().unwrap_or("").contains("the cook changed files of the package"));
+    assert_eq!(hash::mod_identity(&jobs[0].folder).unwrap(), orig_id);
+    assert!(std::fs::metadata(jobs[0].folder.join("assets/cook.json")).unwrap().permissions().readonly());
+}

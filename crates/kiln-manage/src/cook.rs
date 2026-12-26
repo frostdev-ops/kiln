@@ -1755,6 +1755,20 @@ fn cookable_package_until(
     if !crate::mod_package::may_cook(package) {
         return Some(None);
     }
+    #[cfg(feature = "zip")]
+    let c = match crate::mod_package::content_stamped(package, workers, stop) {
+        Ok((c, stamp)) => {
+            if c.cookable() && !c.ships_cooked()
+                && let Some(st) = stamp
+            {
+                crate::mod_package::fast_read::handoff::put(package, st, c.clone());
+            }
+            c
+        }
+        Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
+        Err(_) => return Some(None),
+    };
+    #[cfg(not(feature = "zip"))]
     let c = match crate::mod_package::content_until(package, workers, stop) {
         Ok(c) => c,
         Err(e) if e.code == ErrorCode::Canceled || stop() => return None,
@@ -1793,12 +1807,48 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 /// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
     let c = crate::mod_package::content(package).ok()?;
-    if c.holds(folder, true) {
-        return None;
+    let (why, _) = package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers(), &|| false)?;
+    why
+}
+
+/// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`.
+/// Returns `None` on `stop()`, else `Some((change_warning, verified_folder_identity))`.
+/// When `holds` succeeds (or after a clean restore `unpack`), the folder's own files match `c` byte-for-byte,
+/// so `c.identity` is returned directly without hashing the folder a second time.
+fn package_changed_with(
+    c: &crate::mod_package::Content,
+    package: &Path,
+    folder: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Option<(Option<String>, Option<String>)> {
+    if c.holds_until(folder, true, workers, stop)? {
+        return Some((None, Some(c.identity.clone())));
     }
-    let again = c.unpack(package, folder).err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
-    Some(format!("kiln: the cook changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
-        blocks/*.materials.json, which its author ships as a cook writes them): a .kiln is read-only, so its folder was unpacked again{again}", package.display()))
+    let unpacked = c.unpack_until(package, folder, workers, stop);
+    let restored_id = unpacked.is_ok().then(|| c.identity.clone());
+    let again = unpacked.err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
+    let msg = format!("kiln: the cook changed files of the package {} itself (its assets/assets.json, assets/cook.json or \
+        blocks/*.materials.json, which its author ships as a cook writes them): a .kiln is read-only, so its folder was unpacked again{again}", package.display());
+    Some((Some(msg), restored_id))
+}
+
+#[cfg(feature = "zip")]
+fn planned_package_content(
+    package: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<(crate::mod_package::Content, Option<crate::mod_package::fast_read::handoff::Stamp>)> {
+    if let Some((c, st)) = crate::mod_package::fast_read::handoff::get(package)
+        && crate::mod_package::same_package(package, &st)
+    {
+        return Ok((c, Some(st)));
+    }
+    let (c, stamp) = crate::mod_package::content_stamped(package, workers, stop)?;
+    if let Some(st) = stamp.as_ref() {
+        crate::mod_package::fast_read::handoff::put(package, st.clone(), c.clone());
+    }
+    Ok((c, stamp))
 }
 
 /// The enabled Kiln mods of the profile the game uses that have something to cook, each with whether it needs a cook
@@ -2023,37 +2073,84 @@ pub(crate) fn cook_one_mod(
     } else {
         None
     };
-    let (ok, error) = match tools {
-        Err(why) => (false, Some(why.to_owned())),
+    let workers = if gave_way {
+        crate::mod_package::fast_read::background_workers()
+    } else {
+        crate::mod_package::fast_read::play_workers()
+    };
+    let (ok, error, verified_identity) = match tools {
+        Err(why) => (false, Some(why.to_owned()), None),
         Ok(_) if refused.is_some() => {
             let why = refused.unwrap_or_default();
             on_line(&format!("kiln: {why}"));
-            (false, Some(why))
+            (false, Some(why), None)
         }
         // a package is cooked in the folder its host unpacks it into: unpacked first when it is not there as the
         // package holds it (what a cook made there stays), and checked after the cook (package_changed)
-        Ok(_) => match job.package.as_deref().map(|p| crate::mod_package::content(p).and_then(|c| c.unpack(p, &job.folder))) {
-            Some(Err(e)) => (false, Some(format!("kiln: {} could not be unpacked for its cook: {}", job.folder.display(), e.message))),
-            _ => {
-                let (mut ok, mut text) = cook(job, on_line);
-                if let Some(why) = job.package.as_deref().and_then(|p| package_changed(p, &job.folder)) {
-                    on_line(&why);
-                    text.push_str(&format!("{why}\n"));
-                    ok = false;
+        Ok(_) => {
+            #[cfg(feature = "zip")]
+            let pkg_state = match job.package.as_deref() {
+                Some(p) => match planned_package_content(p, workers, stop).and_then(|(c, st)| {
+                    c.unpack_until(p, &job.folder, workers, stop)?;
+                    Ok((c, st))
+                }) {
+                    Ok(v) => Ok(Some(v)),
+                    Err(e) => Err(e),
+                },
+                None => Ok(None),
+            };
+            #[cfg(not(feature = "zip"))]
+            let pkg_state: Result<Option<(crate::mod_package::Content, Option<()>)>> = match job.package.as_deref() {
+                Some(p) => crate::mod_package::content_until(p, workers, stop)
+                    .and_then(|c| c.unpack_until(p, &job.folder, workers, stop).map(|()| Some((c, None)))),
+                None => Ok(None),
+            };
+            match pkg_state {
+                Err(e) => (false, Some(format!("kiln: {} could not be unpacked for its cook: {}", job.folder.display(), e.message)), None),
+                Ok(pkg) => {
+                    let (mut ok, mut text) = cook(job, on_line);
+                    let mut verified_id = None;
+                    if let (Some(p), Some((c, st))) = (job.package.as_deref(), pkg) {
+                        #[cfg(feature = "zip")]
+                        let c_after = if st.as_ref().is_some_and(|st| crate::mod_package::same_package(p, st)) {
+                            Some(c)
+                        } else {
+                            crate::mod_package::content_until(p, workers, stop).ok()
+                        };
+                        #[cfg(not(feature = "zip"))]
+                        let c_after = { let _ = st; Some(c) };
+                        if let Some(c_after) = c_after {
+                            match package_changed_with(&c_after, p, &job.folder, workers, stop) {
+                                Some((why, id)) => {
+                                    verified_id = id;
+                                    if let Some(why) = why {
+                                        on_line(&why);
+                                        text.push_str(&format!("{why}\n"));
+                                        ok = false;
+                                    }
+                                }
+                                None => {
+                                    ok = false;
+                                }
+                            }
+                        }
+                    }
+                    (ok, (!ok).then(|| error_text(&text, "the cook failed without a word")), verified_id)
                 }
-                (ok, (!ok).then(|| error_text(&text, "the cook failed without a word")))
             }
-        },
+        }
     };
     if !ok && gave_way && (stop() || refuse(job).is_some() || !job.there()) {
         return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
     }
-    // The identity after the cook is the one before it: a cook writes only into assets/cooked. It is read again all
-    // the same. A cook that did change the mod's own files (the steps of its blocks, written into assets/cook.json
-    // or blocks/*.materials.json of a mod whose author did not ship them) is recorded as what the folder is now,
-    // so the mod is not cooked again at every start; the Library and a server still see that it is another mod.
-    let identity = crate::hash::mod_identity(&job.folder).unwrap_or_else(|_| job.identity.clone());
-    let files = check_receipts(&install.path, &job.folder).0 > 0;
+    // The identity after the cook is the one before it: a cook writes only into assets/cooked. For a package whose
+    // folder was just verified by `package_changed_with`, that single hash pass already proved the folder's own files
+    // match `c.identity`. A folder mod (or a package whose verification/restore failed) is hashed here.
+    let identity = match verified_identity {
+        Some(id) => id,
+        None => crate::hash::mod_identity_until(&job.folder, workers, &|| false).unwrap_or_else(|_| job.identity.clone()),
+    };
+    let files = receipts_of(&install.path, &job.folder).iter().any(|(_, r)| !r.files.is_empty());
     let kiln = tools.ok().flatten().map(str::to_owned);
     record_mod(&install.path, job.id.clone(), CookedMod { identity, game_build: build.to_owned(), at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln })?;
     if !ok && stop() {

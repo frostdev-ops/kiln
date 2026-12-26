@@ -402,6 +402,8 @@ impl FileIdentity {
         }
     }
 
+    pub(crate) fn is_strong(&self) -> bool { self.key.is_some() }
+
     pub(crate) fn of_path(path: &Path) -> Option<FileIdentity> {
         let md = std::fs::metadata(path).ok()?;
         #[cfg(unix)]
@@ -623,5 +625,43 @@ impl std::io::Seek for AtReader {
         }
         self.pos = next as u64;
         Ok(self.pos)
+    }
+}
+
+/// Bounded in-process handoff of a package's planned `Content` from `cook::plan` to `cook::cook_one_mod`.
+/// Validated by strong `FileIdentity` + central-directory SHA-256 so any replacement or overwrite misses.
+#[cfg(all(feature = "zip", feature = "cooktools"))]
+pub(crate) mod handoff {
+    use super::FileIdentity;
+    use crate::mod_package::Content;
+    use std::collections::VecDeque;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
+
+    const MAX_ENTRIES: usize = 32;
+    pub(crate) type Stamp = (FileIdentity, String);
+
+    fn table() -> &'static Mutex<VecDeque<(PathBuf, Stamp, Content)>> {
+        static TABLE: OnceLock<Mutex<VecDeque<(PathBuf, Stamp, Content)>>> = OnceLock::new();
+        TABLE.get_or_init(|| Mutex::new(VecDeque::new()))
+    }
+
+    fn norm(path: &Path) -> PathBuf { std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()) }
+
+    pub(crate) fn put(path: &Path, stamp: Stamp, content: Content) {
+        if !stamp.0.is_strong() { return; }
+        let key = norm(path);
+        let mut q = table().lock().unwrap_or_else(|e| e.into_inner());
+        q.retain(|(p, _, _)| p != &key);
+        if q.len() >= MAX_ENTRIES { q.pop_front(); }
+        q.push_back((key, stamp, content));
+    }
+
+    pub(crate) fn get(path: &Path) -> Option<(Content, Stamp)> {
+        let now = FileIdentity::of_path(path)?;
+        if !now.is_strong() { return None; }
+        let key = norm(path);
+        let q = table().lock().unwrap_or_else(|e| e.into_inner());
+        q.iter().rev().find(|(p, (id, _), _)| p == &key && *id == now).map(|(_, st, c)| (c.clone(), st.clone()))
     }
 }

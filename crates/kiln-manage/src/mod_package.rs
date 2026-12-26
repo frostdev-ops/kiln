@@ -81,6 +81,8 @@ struct InspectedArchive {
     whole_sha256: Option<String>,
     entries: Vec<(String, Option<(String, u64)>)>,
     manifest: Option<Vec<u8>>,
+    #[cfg(feature = "cooktools")]
+    stamp: Option<(fast_read::FileIdentity, String)>,
 }
 
 /// Streams an entry through EOF (which checks its CRC) up to `declared + 1` bytes, asking `stop` every 4 MiB,
@@ -327,6 +329,29 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
         }
     }
 
+    #[cfg(feature = "cooktools")]
+    let stamp = if hash_whole_file {
+        let id = fast_read::FileIdentity::of_path(path).filter(fast_read::FileIdentity::is_strong);
+        id.and_then(|id| {
+            let mut r = reader.clone();
+            let cd_start = zip.central_directory_start();
+            let end = reader.len().min(cd_start.saturating_add(64 << 20));
+            let mut h = <sha2::Sha256 as sha2::Digest>::new();
+            let mut buf = vec![0u8; 32 * 1024];
+            let mut off = cd_start;
+            while off < end {
+                let want = ((end - off) as usize).min(buf.len());
+                r.read_exact_at(off, &mut buf[..want]).ok()?;
+                sha2::Digest::update(&mut h, &buf[..want]);
+                off += want as u64;
+            }
+            if !reader.unchanged() { return None; }
+            Some((id, crate::hash::hex(&sha2::Digest::finalize(h))))
+        })
+    } else {
+        None
+    };
+
     for (key, dir) in &names {
         if !dir {
             let prefix = format!("{key}/");
@@ -335,7 +360,14 @@ fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn
             }
         }
     }
-    Ok(InspectedArchive { zip, whole_sha256, entries, manifest })
+    Ok(InspectedArchive {
+        zip,
+        whole_sha256,
+        entries,
+        manifest,
+        #[cfg(feature = "cooktools")]
+        stamp,
+    })
 }
 
 #[cfg(feature = "zip")]
@@ -783,6 +815,34 @@ pub(crate) fn content_until(path: &Path, workers: usize, stop: &dyn Fn() -> bool
         workers,
         stop,
     )?;
+    content_from_inspected(inspected)
+}
+
+#[cfg(all(feature = "zip", feature = "cooktools"))]
+pub(crate) fn content_stamped(
+    path: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<(Content, Option<fast_read::handoff::Stamp>)> {
+    let mut inspected = inspect_archive(
+        path,
+        InspectMode::HashEntries { capture_manifest: true, hash_whole_file: true },
+        workers,
+        stop,
+    )?;
+    let stamp = inspected.stamp.take();
+    Ok((content_from_inspected(inspected)?, stamp))
+}
+
+#[cfg(all(feature = "zip", feature = "cooktools"))]
+pub(crate) fn same_package(path: &Path, stamp: &fast_read::handoff::Stamp) -> bool {
+    stamp.0.is_strong()
+        && fast_read::FileIdentity::of_path(path).is_some_and(|now| now == stamp.0)
+        && directory_hash(path).as_deref() == Some(stamp.1.as_str())
+}
+
+#[cfg(feature = "zip")]
+fn content_from_inspected(inspected: InspectedArchive) -> Result<Content> {
     let sha256 = inspected.whole_sha256.expect("whole file hashed");
     let manifest = inspected.manifest.ok_or_else(|| Error::invalid(".kiln has no kiln.mod.json"))?;
     let m = crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest))?;
