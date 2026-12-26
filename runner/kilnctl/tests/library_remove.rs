@@ -277,6 +277,27 @@ fn library_remove_refuses_while_the_game_runs() {
     assert_eq!(run(&["library", "remove", "native:pathlight"]).0, 0, "the game is closed");
 }
 
+/// Dropping a mod forgets its companion opt-out, as the launcher's Remove does; another mod's stays.
+#[test]
+fn profile_remove_forgets_the_companion_opt_out() {
+    let t = scratch("profile-opt-out");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "pathlight", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "pathlight"]).0, 0);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    assert_eq!(run(&["profile", "add", "trail", "native:pathlight", "--disabled"]).0, 0);
+    let mut p = profile::get(&dirs, "trail").unwrap();
+    p.companion_opt_outs = vec!["native/pathlight".into(), "native/emberwick".into()];
+    profile::save(&dirs, &p).unwrap();
+    let (code, said) = run(&["profile", "remove", "trail", "native:pathlight"]);
+    assert_eq!(code, 0, "{said}");
+    let p = profile::get(&dirs, "trail").unwrap();
+    assert!(p.mods.native.is_empty());
+    assert_eq!(p.companion_opt_outs, ["native/emberwick"], "only the dropped mod's");
+}
+
 /// The profile a game has active stays: the game reads its mods' settings from the profile's folder. A pack's profile
 /// goes as `pack uninstall` takes it.
 #[test]

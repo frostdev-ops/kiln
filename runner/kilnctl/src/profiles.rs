@@ -376,8 +376,9 @@ pub fn set_enabled(profile: &str, mods: &[String], on: bool) -> Result<i32> {
     change(profile, mods, Some(on))
 }
 
-/// Drops mods from a profile; the Library keeps its copies ([`remove`] takes those). Like `add` it saves the profile
-/// only: the game folder follows at the profile's next activation.
+/// Drops mods from a profile, and their companion opt-outs with them, as the launcher's Remove does; the Library keeps its
+/// copies ([`remove`] takes those). Like `add` it saves the profile only: the game folder follows at the profile's next
+/// activation.
 pub fn drop_mods(profile: &str, mods: &[String]) -> Result<i32> {
     change(profile, mods, None)
 }
@@ -394,7 +395,7 @@ fn change(profile: &str, mods: &[String], enabled: Option<bool>) -> Result<i32> 
             None => list.retain(|m| m.id != *id),
             Some(on) => if let Some(m) = list.iter_mut().find(|m| m.id == *id) { m.enabled = on; },
         }
-        if enabled == Some(true) {
+        if enabled != Some(false) {
             kiln_manage::companions::clear_opt_out(&mut p.companion_opt_outs, *kind, id);
         }
     }
