@@ -372,7 +372,8 @@ fn in_profile(p: &Profile, specs: &[String]) -> Result<Vec<(ModKind, String)>> {
     Ok(out)
 }
 
-/// Switches mods of a profile on or off, as the launcher's Mods screen does. Switching one on also clears its companion
+/// Switches mods of a profile on or off, each by itself: the launcher's switch takes a paired settings companion along,
+/// here it is named too or stays (a warning says so when it is left on alone). Switching one on also clears its companion
 /// opt-out, as `add` does for an explicit add. Like `add` it saves the profile only: the game's `kiln/profile.json` and
 /// the mods' settings in the game folder follow at the profile's next activation.
 pub fn set_enabled(profile: &str, mods: &[String], on: bool) -> Result<i32> {

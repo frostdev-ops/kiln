@@ -645,13 +645,13 @@ enum ProfileCmd {
         #[arg(required = true)]
         mods: Vec<String>,
     },
-    /// Switch mods of a profile on: kind:id
+    /// Switch mods of a profile on: kind:id (a paired settings mod only when it is named too)
     Enable {
         profile: String,
         #[arg(required = true)]
         mods: Vec<String>,
     },
-    /// Switch mods of a profile off: kind:id (they stay in the profile)
+    /// Switch mods of a profile off: kind:id (they stay in the profile; a paired settings mod only when named too)
     Disable {
         profile: String,
         #[arg(required = true)]
