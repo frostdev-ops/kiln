@@ -400,7 +400,10 @@ upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, o
   `Pivot` it is their distance from that point.
 - **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
   without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
-  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It goes back the
+  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It starts 0.1 s
+  (at least one whole step) after the last order that counted, so a step whose order is lost, such as the one in which a
+  ride hands the body back to your own lease, doesn't move the body (since 0.2.0-dev.33.36; before, it levelled at once and
+  took a rider seated away from the feet with it, into the ground at worst). It goes back the
   shorter way: a roll whose orders stop before half of it is over is taken back, not finished. Order it to the end.
 - A tilt needs a body in the air. On a game version where Kiln can't write it the order still counts and the body flies
   level.
