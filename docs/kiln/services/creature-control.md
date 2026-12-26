@@ -39,6 +39,12 @@ Pets, mounts and vehicles share the broker's AI and steering transitions.
   restore. An irreversible Vehicle change followed by cancellation retires the body.
 - A body that is not ready for gameplay (no player near it, a dead body) never becomes Active: `BodyNotReady` after 5 s.
   Only Kiln.Pets' base leases wait on while nobody is near, Pending, with the body held ([pets.md](pets.md)).
+- **Moving and turning come back** (since 0.2.0-dev.33.36; not yet seen in a real game). The creature's AI writes what
+  the body may do (`Actor.currentAbilityMask`) every step, and a strike takes turning away while it lasts. Switching
+  the AI off in the middle of a fight left that value standing: the creature took input and did not turn until the AI
+  had it again. Once an input lease is Active and no action runs, Kiln gives back `CanMove` and `CanRotate`, each only
+  for a creature whose features (`Move`, `Rotate`) allow it; a body with no enemy AI and no enemy template gets both.
+  While an action runs (a stun too) the game goes by the action's own mask, and that is left alone.
 
 ## Bodies and keys
 A body is bound before it is leased: `bind_body(owner, entity, baseline_kind, retire_on_fatal = 1)` gives the key

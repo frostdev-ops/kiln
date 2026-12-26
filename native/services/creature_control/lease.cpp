@@ -9,7 +9,8 @@
 //              the wait for the body's current action to end (5 s), the SteeringAgent snapshot (80 bytes, once per round of
 //              leases), its removal through the broker's own world program (a Vehicle also loses its
 //              DynamicEnemy01BehaviorState, for good), the check that it is gone (0.5 s), and only then a new
-//              transition_sequence and Active;
+//              transition_sequence and Active. At the first Pre of the Active lease with no action running, CanMove and
+//              CanRotate come back to Actor.currentAbilityMask: the AI wrote them every step and nobody does now;
 //            - AI-on roles (PetCombat, EngineGuard): the input zeroed for 3 steps and the SteeringAgent put back (when the
 //              broker had removed it), the broker's layer released, and Active only when the AI then runs: another
 //              owner's layer still holding it off fails the lease AiInhibited (never overridden).
@@ -251,6 +252,7 @@ void Broker::grant(uint32_t b, uint32_t slot) {
     body.winner = slot;
     body.phase = Phase::Idle;
     body.target = kNone;
+    body.movement_due = !ai_role(l.role);
     publish_body(b, true);
 }
 
@@ -614,6 +616,15 @@ void Broker::step_body(uint32_t b, std::vector<Op>* ops) {
     }
     if (body.used && !body.gone) {
         if (body.mover_owner && body.leases.empty()) return reject_mover();
+        // The creature's AI may have left CanMove or CanRotate taken (a strike that was running when it was switched
+        // off). While an action runs the game reads the action's own mask (a stun keeps its hold), so wait for its end.
+        if (body.movement_due && body.winner != kNone && r.readable && !r.dead && !r.action_active) {
+            body.movement_due = false;
+            if (const uint32_t added = game_->give_movement(body.key.entity))
+                log(KILN_LOG_INFO, "body %u#%llu: may %s again (its AI was switched off and had taken that away)", body.key.entity,
+                    static_cast<unsigned long long>(body.key.body_generation),
+                    added == (kCanMove | kCanRotate) ? "move and turn" : added == kCanMove ? "move" : "turn");
+        }
         settle_releasing(b);
         maybe_free_body(b);
     }
