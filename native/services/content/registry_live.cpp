@@ -125,7 +125,8 @@ struct LiveState {
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
     std::set<std::string> refused_keys;
-    std::set<std::string> not_read_logged;         // "<registry>.<field>" already logged once for "read": "never"
+    // "<registry>" -> unlogged "read": "never" field paths (empty when the map has none or all were logged).
+    std::unordered_map<std::string, std::unordered_set<std::string>> not_read_pending;
     struct Pending {
         registry::FieldRef field;
         std::string guid;
@@ -6154,23 +6155,93 @@ void registry_live_install(RegistryLive in) {
     g.late_next = 0;
     g.late_rebuilds = 0;
     g.owner_names.clear();
-    g.not_read_logged = g.in->not_read_logged;
+    g.not_read_pending.clear();
+    if (g.in && g.in->regmap) {
+        for (const auto& [reg, rm] : g.in->regmap->registries) {
+            for (const auto& [field, row] : rm.rows) {
+                if (row.state != rmap::RowState::Mapped || row.read != rmap::Read::Never) continue;
+                if (reg == "fog" && fog_height_field(field)) continue;  // live fog applies height fog every frame
+                if (g.in->not_read_logged.count(reg + "." + field)) continue;
+                g.not_read_pending[reg].insert(field);
+            }
+        }
+    }
 }
 
 namespace {
-void log_not_read_fields() {
-    if (!g.in || !g.in->regmap) return;
-    for (const auto& [ref, fo] : g.in->result.fields) {
-        if (registry::is_raw_field(ref.field)) continue;
-        if (ref.registry == "fog" && fog_height_field(ref.field)) continue;  // live fog applies height fog every frame
+using PendingNotRead = std::unordered_map<std::string, std::unordered_set<std::string>>;
+
+std::string match_pending_not_read(const PendingNotRead& pending, const std::string& registry, const std::string& field) {
+    const auto it = pending.find(registry);
+    if (it == pending.end() || field.empty()) return {};
+    if (field.find('[') == std::string::npos) return it->second.count(field) ? field : std::string();
+    const std::string gf = registry::generic_path(field);
+    return it->second.count(gf) ? gf : std::string();
+}
+
+// Checks only the edits in this turn's batches. Zero string allocations and zero result.fields scan when no edit targets
+// a still-unlogged read-"never" field.
+std::vector<std::string> collect_not_read_hits(const PendingNotRead& pending, const std::vector<const registry::Batch*>& batches,
+                                               const registry::Result& result) {
+    if (pending.empty() || batches.empty()) return {};
+    PendingNotRead candidates;
+    for (const registry::Batch* b : batches) {
+        if (!b) continue;
+        for (const registry::Edit& e : b->edits) {
+            if (!e.raw.empty() || e.entry != registry::EntryOp::None) continue;
+            std::string m;
+            if (e.element.on) {
+                const std::string path = e.element.leaf.empty() ? e.element.list : e.element.list + "[]." + e.element.leaf;
+                m = match_pending_not_read(pending, e.registry, path);
+            } else {
+                m = match_pending_not_read(pending, e.registry, e.field);
+            }
+            if (!m.empty()) candidates[e.registry].insert(std::move(m));
+        }
+    }
+    if (candidates.empty()) return {};
+    std::vector<std::string> out;
+    for (const auto& [ref, fo] : result.fields) {
+        if (candidates.empty()) break;
+        const auto it = candidates.find(ref.registry);
+        if (it == candidates.end() || registry::is_raw_field(ref.field)) continue;
+        const std::string m = match_pending_not_read(candidates, ref.registry, ref.field);
+        if (m.empty()) continue;
         if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
             continue;
-        const std::string gf = registry::generic_path(ref.field);
-        if (!g.in->regmap->field_never_read(ref.registry, gf)) continue;
-        const std::string q = ref.registry + "." + gf;
-        if (g.not_read_logged.insert(q).second)
-            LOGW("registry: %s: edit accepted, but this game version does not read this field", q.c_str());
+        out.push_back(ref.registry + "." + m);
+        it->second.erase(m);
+        if (it->second.empty()) candidates.erase(it);
     }
+    return out;
+}
+
+void log_not_read_ready(const std::vector<std::string>& hits) {
+    if (hits.empty() || g.not_read_pending.empty()) return;
+    for (const std::string& q : hits) {
+        const auto dot = q.find('.');
+        if (dot == std::string::npos) continue;
+        const auto it = g.not_read_pending.find(q.substr(0, dot));
+        if (it == g.not_read_pending.end()) continue;
+        if (!it->second.erase(q.substr(dot + 1))) continue;
+        if (it->second.empty()) g.not_read_pending.erase(it);
+        LOGW("registry: %s: edit accepted, but this game version does not read this field", q.c_str());
+    }
+}
+
+void log_not_read_fields_all() {
+    if (g.not_read_pending.empty() || !g.in) return;
+    std::vector<std::string> hits;
+    for (const auto& [ref, fo] : g.in->result.fields) {
+        if (g.not_read_pending.empty()) break;
+        if (registry::is_raw_field(ref.field)) continue;
+        const std::string m = match_pending_not_read(g.not_read_pending, ref.registry, ref.field);
+        if (m.empty()) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            continue;
+        hits.push_back(ref.registry + "." + m);
+    }
+    log_not_read_ready(hits);
 }
 }  // namespace
 
@@ -6233,7 +6304,7 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
     pump_retiring();
     const ApplyOutcome applied = apply_changes(0, true, true);
     if (!applied.error.empty()) LOGW("registry (live): writing: %s", applied.error.c_str());
-    log_not_read_fields();
+    log_not_read_fields_all();
 }
 
 namespace {
@@ -7415,7 +7486,13 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
     }
     take_out(&applied);
     fog_written();
-    log_not_read_fields();
+    if (!g.not_read_pending.empty() && g.in) {
+        std::vector<const registry::Batch*> batches;
+        for (const Candidate& c : cs)
+            if (c.change && c.admit.reply && c.admit.reply->accepted)
+                for (const registry::Batch& b : c.change->batches) batches.push_back(&b);
+        log_not_read_ready(collect_not_read_hits(g.not_read_pending, batches, g.in->result));
+    }
     for (Candidate& c : cs) {
         RegistryLiveReply& reply = *c.admit.reply;
         const std::string& prefix = c.admit.prefix;
@@ -7533,6 +7610,7 @@ struct Plan {
     std::vector<uintptr_t> drop;         // slots the registry's layer leaves
     std::vector<uintptr_t> drop_band[2];  // slots the turn keeps one band of: their layer of the other band goes (the Gate)
     std::vector<PreparedLayer> layers;   // the layers it puts (put_all's), their evaluations kept, seq as put_all numbers them
+    std::vector<std::string> not_read_fields;  // "<registry>.<field>" read-"never" fields newly hit by this turn (computed off-tick)
     std::string classic;                 // not empty: why this turn lands the classic way
 };
 std::map<uint64_t, std::shared_ptr<Plan>> g_plans;  // store_mutex
@@ -7730,10 +7808,12 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         if (g.world && on_live_thread()) whole.lock();
     }
     auto p = std::make_shared<Plan>();
+    PendingNotRead pending_not_read;
     {
         std::lock_guard lock(store_mutex());
         if (!g.in || g.in->prepare || !g.world) return KILN_ERR_UNAVAILABLE;
         if (epoch && epoch != g.epoch) return *stale = 1, KILN_ERR_UNAVAILABLE;
+        if (!g.not_read_pending.empty()) pending_not_read = g.not_read_pending;
         std::set<uint64_t> seen;
         for (const auto& [owner, handle] : replaced) {
             LiveState::Change* change = nullptr;
@@ -7875,6 +7955,13 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
                 for (const LiveSlot& slot : field.slots) c.slots.push_back(slot.addr);
         std::sort(c.slots.begin(), c.slots.end());
         if (c.point != KILN_REGISTRY_LIVE_WORLD_LOAD) p->classic = "a call of another point than WorldLoad";  // its world-load note
+    }
+    if (!pending_not_read.empty()) {
+        std::vector<const registry::Batch*> batches;
+        for (const PlanCall& c : p->calls)
+            if (c.go && c.reply.accepted)
+                for (const registry::Batch& b : c.batches) batches.push_back(&b);
+        p->not_read_fields = collect_not_read_hits(pending_not_read, batches, p->result);
     }
     for (const auto& r : p->early) plan_keep_row(&p->out.refused, r);
     {
@@ -8046,7 +8133,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
         if (skipped) reply.skipped = skipped, reply.outcome = RegistryLiveOutcome::Skipped, reply.reason = "another writer's bytes were left unchanged during revert";
     }
     // registry.json: built off the world thread (registry_live_build_report), or by the tick's publish after kReportOwedMs
-    log_not_read_fields();
+    if (!p->not_read_fields.empty() && !g.not_read_pending.empty()) log_not_read_ready(p->not_read_fields);
     g.report_owed = true, g.report_owed_at = g_registry_now_ms();
     free_later(std::make_tuple(std::move(p), std::move(was), std::move(released)));
     return KILN_OK;

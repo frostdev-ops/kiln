@@ -5454,6 +5454,57 @@ void unread_field_logged_once_live() {
         if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
             ++notices;
     check(notices == 0, "handoff suppresses duplicate live log for already-logged field, got " + std::to_string(notices));
+    // Direct live turn() and prepared off-tick turn both log once when first touched and zero on subsequent turns.
+    g_stage_extra = [](RegistryLive& in) {
+        in.decoded.insert("items.fuel.burnTime");
+        for (auto& e : in.base.registries["items"]) e.fields["fuel.burnTime"] = registry::Value::number(30);
+    };
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_log_lines.clear();
+    uint64_t h1 = 0, h2 = 0;
+    RegistryLiveReply r1{}, r2{};
+    const std::string ir1 = R"({"ir":1,"mod":"fuelmod","stage":"alter","source":"code","edits":[{"registry":"items","select":{"id":"game:material_t1_wood_logs"},"field":"fuel.burnTime","op":240}]})";
+    const std::string ir2 = R"({"ir":1,"mod":"fuelmod","stage":"alter","source":"code","edits":[{"registry":"items","select":{"id":"game:material_stone"},"field":"fuel.burnTime","op":75}]})";
+    check(registry_live_begin(77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, &h1) == KILN_OK &&
+          registry_live_submit(77, h1, ir1, &r1, nullptr) == KILN_OK &&
+          registry_live_commit(77, h1, &r1) == KILN_OK && r1.outcome == RegistryLiveOutcome::Applied,
+          "direct live turn accepts read-never field");
+    check(registry_live_begin(77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, &h2) == KILN_OK &&
+          registry_live_submit(77, h2, ir2, &r2, nullptr) == KILN_OK &&
+          registry_live_commit(77, h2, &r2) == KILN_OK && r2.outcome == RegistryLiveOutcome::Applied,
+          "second direct live turn accepts read-never field");
+    notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "direct live turns log items.fuel.burnTime once across two commits, got " + std::to_string(notices));
+    // Prepared off-tick turn logs once on install_turn, and zero on a second prepared turn.
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_log_lines.clear();
+    uint64_t ticket = 0;
+    uint32_t stale = 0;
+    std::vector<RegistryLiveReply> preps;
+    std::vector<uint64_t> handles;
+    check(registry_live_prepare({{77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, ir1}}, {}, 0, &ticket, &stale) == KILN_OK &&
+          registry_live_install_turn(ticket, 0, &preps, &handles, &stale) == KILN_OK &&
+          preps.size() == 1 && preps[0].outcome == RegistryLiveOutcome::Applied,
+          "prepared turn accepts read-never field");
+    ticket = 0;
+    preps.clear();
+    handles.clear();
+    check(registry_live_prepare({{77, "fuelmod", KILN_REGISTRY_LIVE_WORLD_LOAD, ir2}}, {}, 0, &ticket, &stale) == KILN_OK &&
+          registry_live_install_turn(ticket, 0, &preps, &handles, &stale) == KILN_OK &&
+          preps.size() == 1 && preps[0].outcome == RegistryLiveOutcome::Applied,
+          "second prepared turn accepts read-never field");
+    notices = 0;
+    for (const auto& line : g_log_lines)
+        if (line.find("items.fuel.burnTime") != std::string::npos && line.find("does not read this field") != std::string::npos)
+            ++notices;
+    check(notices == 1, "prepared turns log items.fuel.burnTime once across two installs, got " + std::to_string(notices));
     g_regmap = saved_rm;
 }
 
