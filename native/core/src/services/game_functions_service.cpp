@@ -25,6 +25,7 @@
 #include "game_functions_dynamic_host.h"
 #include "game_functions_host.h"
 #include "game_functions_link.h"
+#include "game_functions_use_log.h"
 #include "library_observations.h"
 #include "hooks_chain.h"
 #include "hooks_code.h"
@@ -400,8 +401,15 @@ void env_report_fault(void*, const GameFunctionFault& f) {
            static_cast<int>(f.func_id.size()), f.func_id.data(), hooks::seh::last_gf_fault_code(), also.c_str());
 }
 
-void env_report_non_advanced_use(void*, KilnOwner, std::string_view owner_name, std::string_view func_id,
+// Process lifetime: map_extension can run on a timer thread during DLL teardown.
+NonAdvancedUseLog& non_adv_log() {
+    static auto& log = *new NonAdvancedUseLog();
+    return log;
+}
+
+void env_report_non_advanced_use(void*, KilnOwner owner, std::string_view owner_name, std::string_view func_id,
                                  uint32_t stability) {
+    if (!non_adv_log().note(owner, owner_name)) return;
     const char* tier = stability == KILN_GF_STABILITY_INTERNAL ? "internal" : "service";
     KLOG_I("game_functions: %.*s uses %.*s, which is %s: it may change in any Kiln release.",
            static_cast<int>(owner_name.size()), owner_name.data(), static_cast<int>(func_id.size()), func_id.data(),
@@ -413,6 +421,7 @@ void KILN_CALL on_retiring(KilnOwner retiring, void*) {
     static std::atomic<bool> once{false};
     (void)guarded("on_retiring", once, uint32_t{0}, [retiring] {
         const uint32_t removed = g_core->revoke_owner(retiring);
+        non_adv_log().retire(retiring);
         if (removed > 0) {
             KLOG_I("game_functions: revoked %u subscription(s) of retiring owner %llu", removed,
                    static_cast<unsigned long long>(retiring));
@@ -455,9 +464,15 @@ void map_extension(void* json_ptr, const char* phase) {
                 if (!label.empty()) row["gameFunction"] = label;
             }
         }
+        // Drain before report_json_string() so every counted use is already in nonAdvancedUses, and log after.
+        const auto summaries =
+            phase_writes_hooks_map(phase) ? non_adv_log().drain_summaries() : std::vector<NonAdvancedUseSummary>{};
         const std::string text = g_core->report_json_string();
         auto parsed = nlohmann::ordered_json::parse(text, nullptr, false);
         if (parsed.is_object()) doc["gameFunctions"] = std::move(parsed);
+        for (const auto& s : summaries) {
+            KLOG_I("%s", format_non_advanced_summary(s.owner_name, s.count).c_str());
+        }
     } catch (const std::exception& e) {
         static std::atomic<bool> once{false};
         if (!once.exchange(true)) KLOG_W("game_functions: hooks.json section skipped: %s", e.what());
