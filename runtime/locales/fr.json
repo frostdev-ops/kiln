@@ -766,7 +766,7 @@
       "menu_line": "{owner} · Par défaut : {default}. Avec une manette, le menu Kiln s'ouvre depuis le menu pause.",
       "emf_line": "{owner} · Par défaut : {default}. Une touche du clavier, gardée dans les réglages du mod.",
       "shared": "Affectations partagées",
-      "shared_text": "Les actions qui partagent une touche se déclenchent ensemble. Choisissez-en une pour la modifier.",
+      "shared_text": "Les actions qui partagent une touche se déclenchent ensemble. Les touches se changent dans la liste.",
       "conflict": "Conflit"
     },
     "no_clash": "Aucun conflit",
