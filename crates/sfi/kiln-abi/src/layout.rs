@@ -5258,7 +5258,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsConfigState, count) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsConfigState, revision) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsConfigState, entries) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_items::KilnLootRule>() == 48);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnLootRule>() == 64);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnLootRule>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, sources) == 4);
@@ -5268,8 +5268,11 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, take_up_to) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, item_count) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, node_count) == 28);
-    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, items) == 32);
-    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, nodes) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, except_count) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, below_level) == 36);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, items) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, nodes) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootRule, except) == 56);
     assert!(core::mem::size_of::<crate::services::kiln_items::KilnLootPlayer>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnLootPlayer>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnLootPlayer, size) == 0);
@@ -5361,7 +5364,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_filter_end) == 456);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_player_set) == 464);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_left) == 472);
-    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_mark_container) == 480);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_judge_container) == 480);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_knowledge_ask) == 488);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, loot_knowledge_take) == 496);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, salvage_status) == 504);

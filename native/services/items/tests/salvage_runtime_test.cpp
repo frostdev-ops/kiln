@@ -4,9 +4,12 @@
 // counted before and after.
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -35,17 +38,36 @@ constexpr uint32_t kSword = 700, kRunes = 900, kBread = 300;
 constexpr KilnOwner kMod = 7;
 constexpr uint8_t kConsume = 1, kTrash = 2;
 constexpr int64_t kSlotAt = 0x1e4, kVersionOff = 0x1f4, kTypeOff = 0x1f8, kConsumedAt = 0x80;
+constexpr int64_t kMoveAt = 0x8, kMoveDone = 0x20, kSortAt = 0x70, kSortDone = 0x24;
 
-int g_job = 0;
-struct Program {
-    void* job;
-} g_program{&g_job};
+// One piece of the system's run: the players it is for, 16 bytes apart, as the game's job lists them.
+struct Job {
+    uint64_t other = 0, count = 0;
+    const uint32_t* ids = nullptr;
+};
+struct Piece {
+    std::vector<uint32_t> rows;
+    Job job;
+    struct {
+        void* job;
+    } program;
+    explicit Piece(const std::vector<uint32_t>& players) : rows(players.size() * 4) {
+        for (size_t i = 0; i < players.size(); ++i) rows[i * 4] = players[i];
+        job.count = players.size();
+        job.ids = rows.data();
+        program.job = &job;
+    }
+};
 uintptr_t g_running_in = kServer;  // whose world the system's run is for
 
 std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> g_components;  // (type hash, entity)
 std::map<uint32_t, std::vector<uint32_t>> g_pages;                           // player -> inventory entities
 std::vector<std::pair<uint32_t, uint8_t>> g_ran;                             // (player, action type) the game ran
+std::vector<uint32_t> g_worn;                                                // pieces the player wears
+std::function<void()> g_move;                                                // what a player's pending move does
 bool g_room = true;
+uint32_t g_equipment_page = 0;  // an inventory entity whose slots are worn gear
+constexpr uint8_t kEquipment = 7;
 
 std::vector<uint8_t>& comp(uint32_t hash, uint32_t entity) { return g_components[{hash, entity}]; }
 uint32_t get(const std::vector<uint8_t>& b, size_t at) {
@@ -82,11 +104,29 @@ void own_action(uint32_t player, uint8_t type) {
     set(in, kVersionOff, get(in, kVersionOff) + 1);
 }
 
-// What inventory_actions does with every player's item action.
-void game() {
-    for (auto& [player, pages] : g_pages) {
+// The player moves or sorts something in their bags.
+void own_move(uint32_t player, std::function<void()> does, int64_t at = kMoveAt) {
+    auto& in = comp(sv::kHashInput, player);
+    set(in, at, get(in, at) + 1);
+    g_move = std::move(does);
+}
+
+std::vector<uint32_t> everyone() {
+    std::vector<uint32_t> all;
+    for (const auto& [player, pages] : g_pages) all.push_back(player);
+    return all;
+}
+
+// What inventory_actions does with the moves, sorts and item actions of a piece's players.
+void game(const std::vector<uint32_t>& players) {
+    for (const uint32_t player : players) {
         auto& in = comp(sv::kHashInput, player);
         auto& done = comp(sv::kHashConsumed, player);
+        for (const auto& [at, consumed] : {std::pair{kMoveAt, kMoveDone}, std::pair{kSortAt, kSortDone}}) {
+            if (get(in, at) == get(done, consumed)) continue;
+            set(done, consumed, get(in, at));
+            if (g_move) g_move(), g_move = nullptr;
+        }
         const uint32_t version = get(in, kVersionOff);
         if (version == get(done, kConsumedAt)) continue;
         const uint8_t type = in[kTypeOff];
@@ -105,10 +145,11 @@ std::function<void()> g_between;  // what arrives between Kiln's hook and the ga
 KilnSystemHookFn g_before = nullptr, g_after = nullptr;
 int g_hooked = 0;
 void step() {
-    if (g_before) g_before(&g_program, nullptr);
+    Piece all(everyone());
+    if (g_before) g_before(&all.program, nullptr);
     if (g_between) g_between(), g_between = nullptr;
-    game();
-    if (g_after) g_after(&g_program, nullptr);
+    game(everyone());
+    if (g_after) g_after(&all.program, nullptr);
 }
 
 fake_types::Catalog g_catalog;
@@ -118,12 +159,14 @@ std::vector<fns::ScopedFake> g_fakes;
 
 void setup() {
     g_catalog.add("keen::ItemActionType", 1, KILN_TYPE_ENUM, 1);
+    g_catalog.add("keen::InventoryCategory", 1, KILN_TYPE_ENUM, 1);
     g_types = fake_types::api(&g_catalog);
     g_types.type_count = []() -> uint32_t { return 1; };
-    g_types.type_enum = [](const KilnType*, uint32_t index, KilnStr* name, int64_t* value) -> KilnResult {
+    g_types.type_enum = [](const KilnType* type, uint32_t index, KilnStr* name, int64_t* value) -> KilnResult {
         if (index) return KILN_ERR_NOT_FOUND;
-        *name = KilnStr{"Trash", 5};
-        *value = kTrash;
+        const bool page = fake_types::of(type)->name == "InventoryCategory";
+        *name = page ? KilnStr{"Equipment", 9} : KilnStr{"Trash", 5};
+        *value = page ? kEquipment : kTrash;
         return KILN_OK;
     };
     g_types.system_find = [](KilnStr name) -> int32_t {
@@ -149,6 +192,12 @@ void setup() {
         else if (n == "gameplay/pi.item.version") *out = kVersionOff;
         else if (n == "gameplay/pi.item.type") *out = kTypeOff;
         else if (n == "gameplay/scpi.item") *out = kConsumedAt;
+        else if (n == "gameplay/pi.transfer.version") *out = kMoveAt;
+        else if (n == "gameplay/scpi.transfer") *out = kMoveDone;
+        else if (n == "gameplay/pi.sort.version") *out = kSortAt;
+        else if (n == "gameplay/scpi.sort") *out = kSortDone;
+        else if (n == "world/job.entity_list") *out = offsetof(Job, ids);
+        else if (n == "world/job.entity_count") *out = offsetof(Job, count);
         else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
     };
@@ -186,8 +235,11 @@ bool read_inventory(uintptr_t world, void*, KilnEntity entity, ReadOut* out, uns
         const auto& b = comp(sv::kHashInventory, page);
         for (int i = 0; i < 8; ++i) {
             KilnItemsSlot s{};
+            s.slot = KILN_SLOT_ID(page, i);
             s.item = get(b, i * 12);
             s.count = get(b, i * 12 + 4);
+            if (std::find(g_worn.begin(), g_worn.end(), get(b, i * 12 + 8)) != g_worn.end()) s.flags = KILN_ITEMS_SLOT_EQUIPPED;
+            if (page == g_equipment_page) s.category = kEquipment;
             out->slots[out->written++] = s;
         }
     }
@@ -265,6 +317,15 @@ int main() {
     step();
     r = take(ticket);
     CHECK(r.state == KILN_SALVAGE_REFUSED && r.got_count == 0 && total(50, kSword) == 1 && total(50, kRunes) == 9);
+    // the run settled it: a piece the player moves before the answer is taken was not salvaged
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
+    step();
+    put(50, 5, kSword, 1, get(comp(sv::kHashInventory, 50), 8));
+    put(50, 0, 0, 0, 0);
+    r = take(ticket);
+    CHECK(r.state == KILN_SALVAGE_REFUSED && r.got_count == 0 && total(50, kSword) == 1 && total(50, kRunes) == 9);
+    put(50, 0, kSword, 1, get(comp(sv::kHashInventory, 50), 5 * 12 + 8));
+    put(50, 5, 0, 0, 0);
     g_room = true;
 
     // ---- the piece is gone by the time the game runs: nothing is asked of it ----
@@ -278,9 +339,10 @@ int main() {
     CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
     g_running_in = kClient;
     const auto before_client = g_components;
-    if (g_before) g_before(&g_program, nullptr);
+    Piece predicted(everyone());
+    if (g_before) g_before(&predicted.program, nullptr);
     CHECK(g_components == before_client);
-    if (g_after) g_after(&g_program, nullptr);
+    if (g_after) g_after(&predicted.program, nullptr);
     g_running_in = kServer;
 
     // ---- the mod unloads before the game ran it ----
@@ -306,6 +368,71 @@ int main() {
     step();
     CHECK(take(ticket).state == KILN_SALVAGE_DONE && take(other).state == KILN_SALVAGE_DONE);
     CHECK(total(50, kRunes) == 15 && total(60, kRunes) == 3 && total(50, kSword) + total(60, kSword) == 0);
+
+    // ---- the run in two pieces on two workers: a request touches no player of another piece ----
+    put(50, 0, kSword, 1, 1010);
+    put(60, 0, kSword, 1, 1011);
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
+    CHECK(sv::t_salvage(kMod, 6, slot(60, 0), &other) == KILN_OK);
+    {
+        Piece first({5}), second({6});
+        const auto sixth = comp(sv::kHashInput, 6);
+        g_ran.clear();
+        g_before(&first.program, nullptr);
+        CHECK(comp(sv::kHashInput, 6) == sixth);  // the other worker may be reading it now
+        std::thread worker([&] {
+            const auto fifth = comp(sv::kHashInput, 5);
+            g_before(&second.program, nullptr);
+            CHECK(comp(sv::kHashInput, 5) == fifth);
+            game({6});
+            g_after(&second.program, nullptr);
+        });
+        worker.join();
+        CHECK(comp(sv::kHashInput, 6) == sixth);
+        game({5});
+        g_after(&first.program, nullptr);
+        CHECK(g_ran.size() == 2 && g_ran[0].first == 6 && g_ran[1].first == 5);
+    }
+    CHECK(take(ticket).state == KILN_SALVAGE_DONE && take(other).state == KILN_SALVAGE_DONE);
+    CHECK(total(50, kSword) + total(60, kSword) == 0);
+
+    // ---- the player moves another piece into that slot in the same step: theirs first, and the other piece stays ----
+    put(50, 0, kSword, 1, 1012);
+    put(50, 3, kSword, 1, 1013);
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
+    own_move(5, [] { put(50, 0, kSword, 1, 1013), put(50, 3, kSword, 1, 1012); });
+    step();
+    CHECK(total(50, kSword) == 2);
+    step();
+    CHECK(take(ticket).state == KILN_SALVAGE_GONE && total(50, kSword) == 2);
+    // ---- they sort the bags: the piece is elsewhere, not salvaged ----
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 0), &ticket) == KILN_OK);
+    own_move(5, [] { put(50, 5, kSword, 1, 1013), put(50, 0, 0, 0, 0); }, kSortAt);
+    step();
+    r = take(ticket);
+    CHECK(r.state == KILN_SALVAGE_GONE && r.got_count == 0 && total(50, kSword) == 2);
+    put(50, 5, 0, 0, 0);
+
+    // ---- a worn piece, and a slot that is not this player's ----
+    put(50, 3, kSword, 1, 1014);
+    g_worn = {1014};
+    g_ran.clear();
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 3), &ticket) == KILN_OK);
+    step();
+    CHECK(take(ticket).state == KILN_SALVAGE_WORN && g_ran.empty() && total(50, kSword) == 1);
+    g_worn.clear();
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 3), &ticket) == KILN_OK);
+    g_worn = {1014};  // put on after the request
+    step();
+    CHECK(take(ticket).state == KILN_SALVAGE_WORN && g_ran.empty() && total(50, kSword) == 1);
+    g_worn.clear();
+    CHECK(sv::t_salvage(kMod, 6, slot(50, 3), &ticket) == KILN_ERR_NOT_FOUND);
+    g_equipment_page = 50;
+    CHECK(sv::t_salvage(kMod, 5, slot(50, 3), &ticket) == KILN_OK);
+    step();
+    CHECK(take(ticket).state == KILN_SALVAGE_WORN && g_ran.empty() && total(50, kSword) == 1);
+    g_equipment_page = 0;
+    put(50, 3, 0, 0, 0);
 
     // ---- their own actions keep coming: given up, nothing done ----
     put(50, 0, kSword, 1, 1006);

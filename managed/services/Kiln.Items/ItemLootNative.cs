@@ -13,9 +13,10 @@ internal static unsafe class ItemLootNative
     [StructLayout(LayoutKind.Sequential)]
     internal struct Rule
     {
-        internal uint Size, Sources, Categories, Rarities, Counted, TakeUpTo, ItemCount, NodeCount;
+        internal uint Size, Sources, Categories, Rarities, Counted, TakeUpTo, ItemCount, NodeCount, ExceptCount, BelowLevel;
         internal uint* Items;
         internal uint* Nodes;
+        internal uint* Except;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -49,7 +50,7 @@ internal static unsafe class ItemLootNative
         internal delegate* unmanaged[Cdecl]<ulong, ulong, int> FilterEnd;
         internal delegate* unmanaged[Cdecl]<ulong, uint, Player*, int> PlayerSet;
         internal delegate* unmanaged[Cdecl]<uint, Left*, uint, uint> LeftOf;
-        internal delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, int> MarkContainer;
+        internal delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, uint, uint*, uint, uint*, uint*, int> JudgeContainer;
         internal delegate* unmanaged[Cdecl]<ulong, uint, uint, ulong*, int> KnowledgeAsk;
         internal delegate* unmanaged[Cdecl]<ulong, Knowledge*, uint, uint*, int> KnowledgeTake;
     }

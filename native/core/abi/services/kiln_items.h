@@ -1597,7 +1597,7 @@ typedef struct KilnItemsConfigState {
 #define KILN_LOOT_CAN_KNOWLEDGE 16u
 #define KILN_LOOT_PENDING 0xffffffffu
 #define KILN_LOOT_MAX_FILTERS 64u
-#define KILN_LOOT_MAX_ITEMS 8192u /* item and loot node ids of one filter's rules together */
+#define KILN_LOOT_MAX_ITEMS 8192u /* the ids listed in one filter's rules together */
 
 /* What a rule matches (all of what it names; a mask or list left 0 matches all, one entry of a list is enough) and what
  * happens: take_up_to 0 leaves it, else it is taken while the player carries fewer. size = sizeof. */
@@ -1610,8 +1610,11 @@ typedef struct KilnLootRule {
     uint32_t take_up_to;
     uint32_t item_count;
     uint32_t node_count;
+    uint32_t except_count;
+    uint32_t below_level;  /* above 0: only gear whose own level is lower; what has no level is not matched */
     const KilnItemId* items;
     const uint32_t* nodes; /* loot node ids (keen::ecs::SceneLootNodeId of the thing) */
+    const KilnItemId* except; /* never these items: a rule with only this leaves everything else */
 } KilnLootRule;
 
 typedef struct KilnLootPlayer {
@@ -1641,7 +1644,8 @@ typedef struct KilnLootKnowledge {
 #define KILN_SALVAGE_DONE 1u    /* salvaged; got[] is what came into the player's bags */
 #define KILN_SALVAGE_REFUSED 2u /* the game kept the piece: no room for what comes out, or it can't be salvaged */
 #define KILN_SALVAGE_GONE 3u    /* the piece is no longer in that slot, or the player left */
-#define KILN_SALVAGE_NOT_RUN 4u /* the player's own item actions kept it from running in time */
+#define KILN_SALVAGE_NOT_RUN 4u /* the player's own inventory actions kept it from running in time */
+#define KILN_SALVAGE_WORN 5u    /* the piece is worn or held: nothing was asked of the game */
 #define KILN_SALVAGE_GOT 16u
 
 typedef struct KilnSalvageGot {
@@ -1967,9 +1971,12 @@ typedef struct KilnItemsApi {
      * loot_player_set: one player's reach (metres; 0: the game's) and instant pickup; NULL or all zero clears. The last
      *   call wins (Kiln.Rules combines the rules of several mods before it calls).
      * loot_left: what filters left of this player's loot, newest last (at most 32); returns the rows written.
-     * loot_mark_container: the next loot of `container` (a KILN_LOOT_CORPSE, _CHEST or _PLANT) by `player`, within
-     *   500 ms, takes only what the filters let through; the rest stays in it. NOT_FOUND when no filter holds for the
-     *   player (nothing to mark).
+     * loot_judge_container: how many stacks of `container` (a KILN_LOOT_CORPSE, _CHEST or _PLANT) the filters let
+     *   `player` have (*wanted) and how many they leave (*left); both 0 while it holds nothing. With `take` 1 the next loot
+     *   of it by that player, within 500 ms, takes only the wanted ones; the rest stays in it. A container with *wanted 0
+     *   is not to be looted at all. Where a build cannot take a part of a container, one with something left says *wanted
+     *   0. A plant holds no stacks and the game hands out all it gives or nothing: name the items it gives (yield), and
+     *   *wanted 0 says the filters leave every one of them. Tick thread (Pre / Post). NOT_FOUND: no such container.
      * loot_knowledge_ask: what taking `entity` would teach `player` (quest steps, collections, map pieces); answered by
      *   the player's next loot pass. loot_knowledge_take: *count = KILN_LOOT_PENDING until then, NOT_FOUND for an unknown
      *   ticket or one older than 5 s; an answered ticket is taken once. */
@@ -1979,14 +1986,17 @@ typedef struct KilnItemsApi {
     KilnResult(KILN_CALL* loot_filter_end)(KilnOwner owner, uint64_t handle);
     KilnResult(KILN_CALL* loot_player_set)(KilnOwner owner, KilnEntity player, const KilnLootPlayer* settings);
     uint32_t(KILN_CALL* loot_left)(KilnEntity player, KilnLootLeft* rows, uint32_t capacity);
-    KilnResult(KILN_CALL* loot_mark_container)(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source);
+    KilnResult(KILN_CALL* loot_judge_container)(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source,
+                                                uint32_t take, const KilnItemId* yield, uint32_t yield_count,
+                                                uint32_t* wanted, uint32_t* left);
     KilnResult(KILN_CALL* loot_knowledge_ask)(KilnOwner owner, KilnEntity player, KilnEntity entity, uint64_t* ticket);
     KilnResult(KILN_CALL* loot_knowledge_take)(uint64_t ticket, KilnLootKnowledge* rows, uint32_t capacity, uint32_t* count);
     /* Since 1.0, after the loot members: salvage (check header.size first). */
     /* 1 when this build can salvage. Any thread. */
     uint32_t(KILN_CALL* salvage_status)(void);
     /* Queues the salvage of the gear in `slot` (inventory entity in the low 32 bits, index 0-7 from bit 32) of `player`.
-     * KILN_ERR_NOT_FOUND: no such player or an empty slot; KILN_ERR_INVALID_ARGUMENT: a plain stack;
+     * KILN_ERR_NOT_FOUND: no such player, a slot of no inventory of theirs, or an empty one; KILN_ERR_INVALID_ARGUMENT: a
+     * plain stack;
      * KILN_ERR_UNAVAILABLE: off here, that piece already waits, or too many wait. Tick thread. */
     KilnResult(KILN_CALL* salvage)(KilnOwner owner, KilnEntity player, uint64_t slot, uint64_t* out_ticket);
     /* The answer of one request (state KILN_SALVAGE_PENDING while it waits); taking a final state forgets the ticket.

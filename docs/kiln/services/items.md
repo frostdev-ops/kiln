@@ -2039,20 +2039,41 @@ needs no Kiln. Ported from Greeneye0's Auto Loot (MIT).
 pass reaches for one player and `InstantPickup` makes a drop land in the bags at once instead of flying. Corpses, chests
 and wild plants the game never collects by itself, so a number for them makes Kiln do it: about four times a second it
 takes the nearest ones in reach, accepts the game's own offer, waits half a second and sends the game's own loot
-request with its interaction and lock checks on.
+request with its interaction and lock checks on. Other mods' protected zones and objects, and their `InteractEvent` and
+`LootEvent` handlers, see these requests like a player's (`Injected`).
 
-Kiln's collecting leaves alone: anything a quest, a collection or the map counts; player storage and lost backpacks;
-locked chests; planted crops. A second player waits while the first one's request is on its way.
+What the filters leave is judged first. A corpse or chest with nothing in it for the player is not opened; it is tried
+again when its contents, the player's bags or the filters change. The same goes for what full bags left behind.
+
+Kiln's collecting leaves alone:
+
+- anything a quest, a collection or the map counts. The game notes that when the player takes the thing themselves;
+  Kiln's request cannot carry the note, so taking it for them would cost them the progress. It is asked again after a
+  minute, since a quest moves on;
+- player storage, lost backpacks and locked chests;
+- planted crops (`Crops` in [queries.md](queries.md) says which are ripe);
+- for a minute, a chest another player opened by hand.
+
+A second player waits while the first one's request is on its way.
 
 **A chest's loot arrives late.** A chest with random loot is filled when the game accepts its opening, and a quest's item
 may not be in it for up to 500 ms. A mod that empties chests itself waits that long after the accept.
 
-**Filters.** `Loot.SetFilter(rules, player)` says what automatic collecting leaves: by item, category, rarity, loot
-node, source (ground, corpses, chests, plants) and whether a quest or a collection counts the thing; a rule leaves it or
-takes it only up to an amount. Filters of all mods stack: leave wins, the smallest amount wins. Nothing is removed from
-the world: what is left stays on the ground or in the container, and the player can take it by hand. For corpses, chests
-and plants a filter acts on what Kiln collects; opening one and taking by hand is never filtered. `Loot.Filters()` lists
-the filters in force and `Loot.LeftOf(player)` what was left lately, by which rule.
+**Filters.** `Loot.SetFilter(rules, player)` says what automatic collecting leaves: by item, category, rarity, gear
+level, loot node, source (ground, corpses, chests, plants) and whether a quest or a collection counts the thing; a rule
+leaves it or takes it only up to an amount. `LootRule.LeaveAllBut(items)` takes only the items named, and
+`new LootRule { BelowLevel = 20 }` leaves weaker gear. An amount counts what the player carries; to count a base's
+chests too, read them (`Items.FindInventories`, `Items.Read`) and set or dispose a filter as they fill. Filters of all
+mods stack: leave wins, the smallest amount wins. For corpses, chests and plants a filter acts on what Kiln collects;
+opening one and taking by hand is never filtered. `Loot.Filters()` lists the filters in force and `Loot.LeftOf(player)`
+what was left lately, by which rule.
+
+**Nothing is deleted.** What a filter leaves stays on the ground or in the container, and the player can take it by hand.
+The game counts a corpse or chest as emptied, and lets it vanish, only when its own slots are all empty. So a corpse with
+something left in it stays as long as one whose loot did not fit into full bags, and goes when the game clears away
+corpses that were never emptied. A plant has no slots: the game hands out all it gives or nothing. It is left only when
+the filters leave every item it gives, and a player's own key press that meets Kiln's request for the plant is declined, so
+it gives its yield once.
 
 **What taking teaches.** `Loot.KnowledgeOf(entity, player)` asks the game what it would note (quest steps, collections,
 map pieces). The game answers on the player's own loot pass, a step or two later.
@@ -2082,12 +2103,15 @@ if (result.Outcome == SalvageOutcome.Salvaged)
 |---|---|
 | `Salvaged` | the piece is gone; `Got` is what came into the player's bags |
 | `Refused` | the game kept the piece: no room for what would come out, or it cannot be salvaged |
-| `Gone` | the piece was no longer in that slot, or the player had left |
+| `Gone` | the piece was no longer in that slot, or the player had left; nothing was done |
+| `Worn` | the player wears the piece or holds it; nothing was done |
 | `NotRun` | the player's own item actions were in the way for two seconds, or the world closed |
 
 How: around one run of the game's `inventory_actions` system Kiln puts the game's Trash request into the player's input
-and takes it out again. It does that only while the player has no item action of their own waiting, and puts their last
-one back, so theirs is never lost. Nothing is hooked until something is salvaged. One piece waits once; at most 32
+and takes it out again. It does that only while the player has no item action, move or sort of their own waiting, and
+puts their last action back, so theirs is never lost and what came out is not mixed up with what they moved. The game
+swaps the piece for what comes out in one transaction inside that run, or leaves it; `Got` is the player's bags after the
+run less what was in them right before. Nothing is hooked until something is salvaged. One piece waits once; at most 32
 salvages wait. A player without Kiln sees the inventory change like any other server change.
 
 Offline test: `native/services/items/tests/salvage_runtime_test.cpp`.

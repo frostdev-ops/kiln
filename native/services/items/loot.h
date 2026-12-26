@@ -16,7 +16,8 @@ KilnResult KILN_CALL t_filter_add(KilnOwner owner, KilnEntity player, const Kiln
 KilnResult KILN_CALL t_filter_end(KilnOwner owner, uint64_t handle);
 KilnResult KILN_CALL t_player_set(KilnOwner owner, KilnEntity player, const KilnLootPlayer* settings);
 uint32_t KILN_CALL t_left(KilnEntity player, KilnLootLeft* rows, uint32_t capacity);
-KilnResult KILN_CALL t_mark_container(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source);
+KilnResult KILN_CALL t_judge_container(KilnOwner owner, KilnEntity container, KilnEntity player, uint32_t source, uint32_t take,
+                                       const KilnItemId* yield, uint32_t yield_count, uint32_t* wanted, uint32_t* left);
 KilnResult KILN_CALL t_knowledge_ask(KilnOwner owner, KilnEntity player, KilnEntity entity, uint64_t* ticket);
 KilnResult KILN_CALL t_knowledge_take(uint64_t ticket, KilnLootKnowledge* rows, uint32_t capacity, uint32_t* count);
 

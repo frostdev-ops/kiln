@@ -3,8 +3,12 @@
 // kiln.items salvage (1.0; docs/kiln/services/items.md "Salvage"): one piece of gear salvaged as the game does it. The
 // game's own Trash request is put into the player's input around one run of inventory_actions and taken out again, so the
 // game works out what comes out and swaps the piece for it in its own transaction (no room: nothing happens). It goes in
-// only while the player has no item action of their own waiting, and the player's last one is put back, so theirs is
-// never lost. Greeneye0's Auto Loot's method (MIT, Copyright (c) 2026 Greeneye0).
+// only while the player has no inventory action of their own waiting (an item action, a move, a sort), and the player's last
+// one is put back, so theirs is never lost, and a piece that is gone after the run went by this request. Greeneye0's Auto
+// Loot's method (MIT, Copyright (c) 2026 Greeneye0).
+//
+// The game runs inventory_actions in pieces, on several workers at once when players are in the world, each piece for its
+// own players. A request goes in only in the piece that runs its player: another piece may be reading that player's input.
 //
 // Nothing is hooked until something is salvaged; with nothing waiting the hook costs one atomic load.
 #include "salvage.h"
@@ -53,10 +57,13 @@ constexpr size_t kMaxRequests = 32, kPerRun = 8;
 
 struct Layout {
     int64_t version = 0, type = 0, slot = 0, consumed = 0;
+    int64_t transfer = 0, transfer_done = 0, sort = 0, sort_done = 0;  // the versions of the player's move and sort
+    int64_t entities = 0, entity_count = 0;                            // in the job: the players of this piece of the run
     uint8_t trash = 0;
+    int64_t equipment = 0;  // InventoryCategory.Equipment: what lies on such a page is worn
 };
 
-enum class State { Waiting, Running, Ran, Done };
+enum class State { Waiting, Running, Done };
 
 struct Request {
     uint64_t ticket = 0;
@@ -121,30 +128,52 @@ uintptr_t world_of(void* program) {
                : 0;
 }
 
+// Whether this piece of the run is for the player. The game never has two pieces with one player at a time.
+bool runs_for(void* program, uint32_t player) {
+    const uint8_t* job = *static_cast<const uint8_t**>(program);
+    uint64_t count = 0;
+    const uint8_t* ids = nullptr;
+    std::memcpy(&count, job + g_l.entity_count, sizeof count);
+    std::memcpy(&ids, job + g_l.entities, sizeof ids);
+    // kiln-game-value: kept: the job lists its entities 16 bytes apart, as kiln.world's slices read them (wraps.cpp)
+    for (uint64_t i = 0; ids && i < count; ++i)
+        if (u32_at(ids, static_cast<int64_t>(i) * 16) == player) return true;
+    return false;
+}
+
 // Whether the slot still holds that very piece.
 bool holds(uintptr_t world, const Request& q) {
     const uint8_t* inv = component(world, kHashInventory, q.inventory, kStacks * 12);
     return inv && u32_at(inv, q.index * 12) == q.item && u32_at(inv, q.index * 12 + 4) && u32_at(inv, q.index * 12 + 8) == q.piece;
 }
 
-// How many of each item the player carries, over every inventory page.
-std::vector<std::pair<uint32_t, uint64_t>> carried(uintptr_t world, uint32_t player) {
+// The player's inventory pages: what they carry of each item, and the asked slot among them.
+struct Bags {
+    std::vector<std::pair<uint32_t, uint64_t>> have;
+    bool theirs = false;  // the slot is one of this player's
+    bool worn = false;    // what lies in it is worn or held
+};
+Bags bags_of(uintptr_t world, uint32_t player, uint32_t inventory, uint32_t index) {
     static thread_local std::vector<KilnItemsSlot> slots(KILN_ITEMS_MAX_INVENTORIES * kStacks);
     ReadOut out{};
     out.slots = slots.data();
     out.capacity = static_cast<uint32_t>(slots.size());
     out.no_stamp = true;
     unsigned long code = 0;
-    std::vector<std::pair<uint32_t, uint64_t>> have;
-    if (!world || !read_inventory(world, nullptr, player, &out, &code)) return have;
+    Bags b;
+    if (!world || !read_inventory(world, nullptr, player, &out, &code)) return b;
     for (uint32_t i = 0; i < out.written; ++i) {
-        const uint32_t item = slots[i].item;
-        if (!item || !slots[i].count) continue;
-        const auto it = std::find_if(have.begin(), have.end(), [item](const auto& h) { return h.first == item; });
-        if (it == have.end()) have.emplace_back(item, slots[i].count);
-        else it->second += slots[i].count;
+        const KilnItemsSlot& s = slots[i];
+        if (s.slot == KILN_SLOT_ID(inventory, index)) {
+            b.theirs = true;
+            b.worn = (s.flags & KILN_ITEMS_SLOT_EQUIPPED) != 0 || s.category == g_l.equipment;
+        }
+        if (!s.item || !s.count) continue;
+        const auto it = std::find_if(b.have.begin(), b.have.end(), [&](const auto& h) { return h.first == s.item; });
+        if (it == b.have.end()) b.have.emplace_back(s.item, s.count);
+        else it->second += s.count;
     }
-    return have;
+    return b;
 }
 
 void finish(Request& q, uint32_t state) {
@@ -154,7 +183,7 @@ void finish(Request& q, uint32_t state) {
 
 void finish_salvaged(Request& q, uintptr_t world) {
     finish(q, KILN_SALVAGE_DONE);
-    for (const auto& [item, count] : carried(world, q.player)) {
+    for (const auto& [item, count] : bags_of(world, q.player, q.inventory, q.index).have) {
         const auto was = std::find_if(q.before.begin(), q.before.end(), [item = item](const auto& h) { return h.first == item; });
         const uint64_t had = was == q.before.end() ? 0 : was->second;
         if (count > had && q.result.got_count < KILN_SALVAGE_GOT)
@@ -162,15 +191,22 @@ void finish_salvaged(Request& q, uintptr_t world) {
     }
 }
 
-// 1: the request is in the player's input; 0: not now (their own action waits); -1: the piece is no longer there.
-int put_in(uintptr_t world, Request& q, Injected& out) {
-    const int64_t end = std::max(g_l.slot + kActionSize, std::max(g_l.version + 4, g_l.type + 1));
+// True when the request is in the player's input. Else: they have an action of their own waiting (it waits too), or it is
+// over (the piece is no longer there, or worn by now).
+bool put_in(uintptr_t world, Request& q, Injected& out) {
+    const int64_t end = std::max({g_l.slot + kActionSize, g_l.version + 4, g_l.type + 1, g_l.transfer + 4, g_l.sort + 4});
+    const int64_t done = std::max({g_l.consumed, g_l.transfer_done, g_l.sort_done}) + 4;
     uint8_t* input = component(world, kHashInput, q.player, static_cast<uint64_t>(end));
-    uint8_t* consumed = component(world, kHashConsumed, q.player, static_cast<uint64_t>(g_l.consumed) + 4);
-    if (!input || !consumed || !holds(world, q)) return -1;
+    const uint8_t* consumed = component(world, kHashConsumed, q.player, static_cast<uint64_t>(done));
+    if (!input || !consumed || !holds(world, q)) return finish(q, KILN_SALVAGE_GONE), false;
     const uint32_t version = u32_at(input, g_l.version);
-    if (version != u32_at(consumed, g_l.consumed)) return 0;
-    q.before = carried(world, q.player);
+    if (version != u32_at(consumed, g_l.consumed) || u32_at(input, g_l.transfer) != u32_at(consumed, g_l.transfer_done) ||
+        u32_at(input, g_l.sort) != u32_at(consumed, g_l.sort_done))
+        return false;
+    Bags bags = bags_of(world, q.player, q.inventory, q.index);
+    if (!bags.theirs) return finish(q, KILN_SALVAGE_GONE), false;
+    if (bags.worn) return finish(q, KILN_SALVAGE_WORN), false;
+    q.before = std::move(bags.have);
     out.ticket = q.ticket;
     out.player = q.player;
     out.consumed = version;
@@ -182,7 +218,7 @@ int put_in(uintptr_t world, Request& q, Injected& out) {
     action[4] = static_cast<uint8_t>(q.index);
     input[g_l.type] = g_l.trash;
     set_u32(input, g_l.version, out.version);
-    return 1;
+    return true;
 }
 
 // True when the game ran it. The player's own last action and its consumed version stand again.
@@ -208,11 +244,10 @@ void run_before(void* program) {
             continue;
         }
         // one request per player in a run: the input holds one item action
-        if (t_count >= kPerRun || std::any_of(t_in, t_in + t_count, [&](const Injected& i) { return i.player == q.player; }))
+        if (t_count >= kPerRun || !runs_for(program, q.player) ||
+            std::any_of(t_in, t_in + t_count, [&](const Injected& i) { return i.player == q.player; }))
             continue;
-        const int put = put_in(world, q, t_in[t_count]);
-        if (put < 0) finish(q, KILN_SALVAGE_GONE);
-        if (put == 1) q.state = State::Running, ++t_count;
+        if (put_in(world, q, t_in[t_count])) q.state = State::Running, ++t_count;
     }
     count_locked();
 }
@@ -226,8 +261,10 @@ void run_after(void* program) {
         const auto q = std::find_if(g_requests.begin(), g_requests.end(), [&](const Request& r) { return r.ticket == t_in[i].ticket; });
         if (q == g_requests.end() || q->state != State::Running) continue;  // its mod went meanwhile
         if (!ran[i]) q->state = State::Waiting;                             // another run has the player: again
-        else if (!holds(world, *q)) finish_salvaged(*q, world);
-        else q->state = State::Ran;  // the piece is still there: looked at again when the answer is taken
+        // the game swaps the piece for what comes out, or leaves it, in one transaction inside the run (inventory_actions,
+        // its Trash), so this is the answer; later the player may have moved the piece
+        else if (holds(world, *q)) finish(*q, KILN_SALVAGE_REFUSED);
+        else finish_salvaged(*q, world);
     }
     count_locked();
 }
@@ -263,10 +300,14 @@ bool can() {
     if (!t || !t->type_count || !t->type_count()) return false;
     g_ready = true;
     const int64_t trash = kiln::game_enum::value(t, "ItemActionType", "Trash");
+    g_l.equipment = kiln::game_enum::value(t, "keen::InventoryCategory", "Equipment");
     g_can = t->header.size >= offsetof(KilnTypesApi, system_hook) + sizeof(t->system_hook) && t->system_find && t->system_hook &&
             gf::world::getComponent::is_resolved() && gf::items::jobStorage::is_resolved() && E.world_storage && trash > 0 &&
-            trash < 256 && constant("gameplay/pi.item.version", &g_l.version) && constant("gameplay/pi.item.type", &g_l.type) &&
+            trash < 256 && g_l.equipment > 0 && constant("gameplay/pi.item.version", &g_l.version) && constant("gameplay/pi.item.type", &g_l.type) &&
             constant("gameplay/pi.item.slot", &g_l.slot) && constant("gameplay/scpi.item", &g_l.consumed) &&
+            constant("gameplay/pi.transfer.version", &g_l.transfer) && constant("gameplay/scpi.transfer", &g_l.transfer_done) &&
+            constant("gameplay/pi.sort.version", &g_l.sort) && constant("gameplay/scpi.sort", &g_l.sort_done) &&
+            constant("world/job.entity_list", &g_l.entities) && constant("world/job.entity_count", &g_l.entity_count) &&
             g_l.version - g_l.slot == kVersionAt && g_l.type - g_l.slot == kTypeAt;
     g_l.trash = static_cast<uint8_t>(trash);
     return g_can;
@@ -310,6 +351,8 @@ KilnResult KILN_CALL t_salvage(KilnOwner owner, KilnEntity player, uint64_t slot
     q.piece = u32_at(inv, index * 12 + 8);
     if (!q.item || !u32_at(inv, index * 12 + 4)) return KILN_ERR_NOT_FOUND;
     if (!q.piece || q.piece == 0xffffffffu) return KILN_ERR_INVALID_ARGUMENT;  // a plain stack is no piece of gear
+    const Bags bags = bags_of(world, player, inventory, index);
+    if (!bags.theirs) return KILN_ERR_NOT_FOUND;  // another player's, or a chest's
     if (!install()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard<std::mutex> lock(g_lock);
     const ULONGLONG now = GetTickCount64();
@@ -321,6 +364,7 @@ KilnResult KILN_CALL t_salvage(KilnOwner owner, KilnEntity player, uint64_t slot
     q.made = now;
     q.result.size = sizeof q.result;
     q.result.item = q.item;
+    if (bags.worn) finish(q, KILN_SALVAGE_WORN);
     *ticket = q.ticket;
     g_requests.push_back(std::move(q));
     count_locked();
@@ -333,11 +377,12 @@ KilnResult KILN_CALL t_salvage_take(uint64_t ticket, KilnSalvageResult* out) {
     std::lock_guard<std::mutex> lock(g_lock);
     const auto q = std::find_if(g_requests.begin(), g_requests.end(), [ticket](const Request& r) { return r.ticket == ticket; });
     if (q == g_requests.end()) return KILN_ERR_NOT_FOUND;
-    if (q->state == State::Waiting && GetTickCount64() - q->made > kTryMs) finish(*q, KILN_SALVAGE_NOT_RUN);
-    if (q->state == State::Ran) {
+    if (q->state == State::Waiting) {
+        // no piece of the run is for a player who left, so that is seen here
         const uintptr_t world = g_api->world(KILN_WORLD_SERVER);
-        if (holds(world, *q)) finish(*q, KILN_SALVAGE_REFUSED);
-        else finish_salvaged(*q, world);
+        if (!component(world, kHashInput, q->player, static_cast<uint64_t>(g_l.version) + 4) || !holds(world, *q))
+            finish(*q, KILN_SALVAGE_GONE);
+        else if (GetTickCount64() - q->made > kTryMs) finish(*q, KILN_SALVAGE_NOT_RUN);
     }
     if (q->state != State::Done) {
         *out = {};

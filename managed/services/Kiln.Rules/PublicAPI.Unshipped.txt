@@ -1,5 +1,4 @@
 #nullable enable
-const Kiln.LootReachRule.MaxMetres = 200 -> double
 Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
 Kiln.EffectiveRules.InstantPickup.get -> bool
 Kiln.EffectiveRules.InstantPickup.init -> void

@@ -202,6 +202,7 @@ pub const KILN_SALVAGE_GOT: u32 = 16;
 pub const KILN_SALVAGE_NOT_RUN: u32 = 4;
 pub const KILN_SALVAGE_PENDING: u32 = 0;
 pub const KILN_SALVAGE_REFUSED: u32 = 2;
+pub const KILN_SALVAGE_WORN: u32 = 5;
 pub const KILN_SET_CANCELED: u32 = 3;
 pub const KILN_SET_COMMIT_ROLLED_BACK: u32 = 6;
 pub const KILN_SET_DONE: u32 = 0;
@@ -1058,8 +1059,11 @@ pub struct KilnLootRule {
     pub take_up_to: u32,
     pub item_count: u32,
     pub node_count: u32,
+    pub except_count: u32,
+    pub below_level: u32,
     pub items: *const KilnItemId,
     pub nodes: *const u32,
+    pub except: *const KilnItemId,
 }
 
 #[repr(C)]
@@ -1169,7 +1173,7 @@ pub struct KilnItemsApi {
     pub loot_filter_end: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub loot_player_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnLootPlayer) -> KilnResult>,
     pub loot_left: Option<unsafe extern "C" fn(KilnEntity, *mut KilnLootLeft, u32) -> u32>,
-    pub loot_mark_container: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, u32) -> KilnResult>,
+    pub loot_judge_container: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, u32, u32, *const KilnItemId, u32, *mut u32, *mut u32) -> KilnResult>,
     pub loot_knowledge_ask: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, *mut u64) -> KilnResult>,
     pub loot_knowledge_take: Option<unsafe extern "C" fn(u64, *mut KilnLootKnowledge, u32, *mut u32) -> KilnResult>,
     pub salvage_status: Option<unsafe extern "C" fn() -> u32>,

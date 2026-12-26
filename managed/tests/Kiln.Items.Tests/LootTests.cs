@@ -54,7 +54,16 @@ public sealed class LootTests : IDisposable
             return (uint)Left.Count;
         }
 
-        public int MarkContainer(ulong owner, uint container, uint player, uint source) => ItemsNative.Ok;
+        public (int Rc, uint Wanted, uint Left) Judged = (ItemsNative.Ok, 0, 0);
+        public readonly List<bool> Takes = [];
+        public uint[] Yield = [];
+        public int JudgeContainer(ulong owner, uint container, uint player, uint source, bool take, ReadOnlySpan<uint> yield, out uint wanted, out uint left)
+        {
+            Takes.Add(take);
+            Yield = yield.ToArray();
+            (wanted, left) = (Judged.Wanted, Judged.Left);
+            return Judged.Rc;
+        }
 
         public int KnowledgeAsk(ulong owner, uint player, uint entity, out ulong ticket)
         {
@@ -117,11 +126,40 @@ public sealed class LootTests : IDisposable
     [Fact]
     public unsafe void The_records_are_the_headers()
     {
-        Assert.Equal(48, sizeof(ItemLootNative.Rule));
+        Assert.Equal(64, sizeof(ItemLootNative.Rule));
         Assert.Equal(24, sizeof(ItemLootNative.Player));
         Assert.Equal(32, sizeof(ItemLootNative.Left));
         Assert.Equal(12, sizeof(ItemLootNative.Knowledge));
         Assert.Equal(504, sizeof(ItemLootNative.Table));
+    }
+
+    [Fact]
+    public void A_container_is_wanted_unless_the_filters_leave_all_of_it()
+    {
+        bool Ask(int rc, uint wanted, uint left)
+        {
+            _table.Judged = (rc, wanted, left);
+            return Loot.Wants(new EntityId(100), new EntityId(7), LootSources.Chests, take: true);
+        }
+        Assert.True(Ask(ItemsNative.Ok, 1, 7));
+        Assert.False(Ask(ItemsNative.Ok, 0, 3));
+        Assert.True(Ask(ItemsNative.Ok, 0, 0));        // not filled yet
+        Assert.True(Ask(ItemsNative.NotFound, 0, 0));  // holds nothing that can be read
+        Assert.All(_table.Takes, Assert.True);
+        Assert.Empty(_table.Yield);
+        _table.Judged = (ItemsNative.Ok, 0, 2);
+        Assert.False(Loot.Wants(new EntityId(100), new EntityId(7), LootSources.Plants, take: false, [5, 6]));
+        Assert.Equal([5u, 6u], _table.Yield);
+    }
+
+    [Fact]
+    public void Setting_and_ending_a_filter_says_that_the_filters_changed()
+    {
+        var before = Loot.FilterChanges;
+        var set = Loot.SetFilter([LootRule.Leave(new ItemId(5))]);
+        var with = Loot.FilterChanges;
+        set.Dispose();
+        Assert.True(before < with && with < Loot.FilterChanges);
     }
 
     [Fact]
@@ -146,6 +184,17 @@ public sealed class LootTests : IDisposable
         Assert.Empty(_table.Filters);
         Assert.Empty(Loot.Filters());
         Assert.False(Loot.HasFilters);
+    }
+
+    [Fact]
+    public void Everything_but_some_items_and_gear_below_a_level_read_back()
+    {
+        Loot.SetFilter([LootRule.LeaveAllBut(new ItemId(5), new ItemId(6)), new LootRule { BelowLevel = 20 }]);
+        var rules = Assert.Single(Loot.Filters()).Rules;
+        Assert.Equal([new ItemId(5), new ItemId(6)], rules[0].ExceptItems);
+        Assert.Empty(rules[0].Items);
+        Assert.Equal(20, rules[1].BelowLevel);
+        Assert.Same(rules, Assert.Single(_table.Filters).Rules);
     }
 
     [Fact]
@@ -183,6 +232,8 @@ public sealed class LootTests : IDisposable
         Assert.Throws<ArgumentException>(() => Loot.SetFilter([new LootRule { Sources = (LootSources)32 }]));
         Assert.Throws<ArgumentException>(() => Loot.SetFilter([new LootRule { Counted = (LootCounted)9 }]));
         Assert.Throws<ArgumentException>(() => Loot.SetFilter([LootRule.Leave(ItemId.None)]));
+        Assert.Throws<ArgumentException>(() => Loot.SetFilter([LootRule.LeaveAllBut(ItemId.None)]));
+        Assert.Throws<ArgumentException>(() => Loot.SetFilter([new LootRule { BelowLevel = -1 }]));
         Assert.Throws<ArgumentException>(() => Loot.SetFilter([new LootRule { Categories = [(ItemCategory)200] }]));
         Assert.Throws<ArgumentException>(() => Loot.SetFilter([new LootRule { Rarities = [(ItemRarity)200] }]));
         Assert.Empty(_table.Filters);

@@ -2173,7 +2173,7 @@ const KilnItemsApi kTable = {
     &perk_slots_read, &perk_slots_write,
     &item_configs_read, &item_configs_write,
     &loot_game::t_status, &loot_game::t_filter_add, &loot_game::t_filter_end, &loot_game::t_player_set, &loot_game::t_left,
-    &loot_game::t_mark_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
+    &loot_game::t_judge_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
     &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
 };
 

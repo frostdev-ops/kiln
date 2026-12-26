@@ -96,7 +96,7 @@ Every member is optional (null: no opinion).
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
 | `UpdraftsPerFlight` | whole number | how many updrafts the glider gives in one flight; 1 = the game's own, 0 = none. Only for a player whose game confirmed the hook (see "Updrafts per flight"). Since 1.0 | server + client |
 | `NoLandingRoll` | switch | the character does not roll on its own when a glide ends on the ground; the landing is the game's. Only for a player whose game confirmed the hook (see "No landing roll"). Since 1.0 | server + client |
-| `LootReach` | `LootReachRule` | how far this player collects, in metres (above 0, at most 200), each left out = the game's: `Loose` (the game's own pickup), `Corpses`, `Chests`, `Plants` (Kiln collects those by itself; see "Loot reach and instant pickup"). Works for a player without Kiln. Since 1.0 | server |
+| `LootReach` | `LootReachRule` | how far this player collects, in metres (any distance above 0; above 50 a line in the log), each left out = the game's: `Loose` (the game's own pickup), `Corpses`, `Chests`, `Plants` (Kiln collects those by itself; see "Loot reach and instant pickup"). Works for a player without Kiln. Since 1.0 | server |
 | `InstantPickup` | switch | a drop within pickup distance is in the bags at once instead of flying to the player. Works for a player without Kiln. Since 1.0 | server |
 | `AirJumpSpeed` | m/s | the least upward speed a jump in the air leaves a falling character with (null or 0: the game's). Since 1.0 | server + client |
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
@@ -1255,15 +1255,19 @@ two hooks are in only while some rule set carries the rule. Not yet seen in a ru
 
 ## Loot reach and instant pickup
 Since 1.0 (`managed/services/Kiln.Rules/LootCollector.cs`, `native/services/items/loot.cpp`). `PlayerRules` members
-`LootReach` and `InstantPickup`, also the `kiln:playerRules` fields `lootReach` and `instantPickup`. Server side; a
-player's game needs no Kiln.
+`LootReach` and `InstantPickup`, in a preset `"lootReach": { "loose": 10, "corpses": 20 }` and `"instantPickup": true`.
+The registry `kiln:playerRules` has the switch (`instantPickup`); the reach, four numbers in one, is set by a mod or a
+preset. Server side; a player's game needs no Kiln.
 
 `LootReach.Loose` and `InstantPickup` change the game's own loot pass for that one player: each player's pass runs on
 its own, so two players in one step each get their own numbers. `Corpses`, `Chests` and `Plants` make Kiln collect by
 itself, which the game never does: the nearest ones in reach, with the game's own offer and loot request and its
 interaction and lock checks. It leaves what a quest, a collection or the map counts, player storage, lost backpacks,
-locked chests and planted crops. What `Loot.SetFilter` leaves stays behind ([items.md](items.md), "Loot"). Collecting
-goes on only for a player who may edit the world.
+locked chests, planted crops and a chest another player has just opened by hand. What `Loot.SetFilter` leaves stays
+behind ([items.md](items.md), "Loot"). Collecting goes on only for a living player who may edit the world.
+
+Any distance is taken as asked. Auto Loot, where the method comes from, goes up to 50 m; a farther one gets a line in the
+log, because every step searches that much of the world.
 
 A server build without the places denies the rule (`EffectiveRules.Denied`: `lootReachUnavailable`,
 `lootCollectUnavailable`, `instantPickupUnavailable`). Not yet seen in a running game.

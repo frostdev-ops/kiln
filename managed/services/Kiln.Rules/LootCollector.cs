@@ -3,8 +3,10 @@
 // corpses, the world's chests and the wild plants within the player's reach are collected by Kiln, on the tick thread. Ported
 // from Greeneye0's Auto Loot (MIT, Copyright (c) 2026 Greeneye0): the offer is accepted first (the scene's things appear
 // only then), half a second to fill, then the game's own loot request with its interaction and lock checks on, so the
-// game's locks and permissions stand and nothing is duplicated. Kiln takes nothing a quest, a collection or the map notes,
-// nothing from player-built storage or a lost backpack, opens no locked chest and pulls up no planted crop.
+// game's locks and permissions stand and nothing is duplicated. What the filters leave is judged before anything is
+// touched: a container with nothing in it for the player is not even opened. Kiln takes nothing a quest, a collection or the
+// map notes (its request carries no note, so the game would count nothing), nothing from player-built storage or a lost
+// backpack, opens no locked chest and pulls up no planted crop.
 namespace Kiln;
 
 /// <summary>What the collector reads of one entity's interaction offer.</summary>
@@ -17,7 +19,7 @@ internal interface ILootCollectWorld
     string? Unavailable();
     /// <summary>A new pass: what was read for the last one is stale.</summary>
     void NewPass();
-    /// <summary>Whether the player may collect now: in the game, may edit the world.</summary>
+    /// <summary>Whether the player may collect now: in the game, alive, may edit the world.</summary>
     bool MayCollect(EntityId player);
     /// <summary>The player runs an action (a swing, a grappling hook) that accepting an offer would interrupt.</summary>
     bool Busy(EntityId player);
@@ -32,7 +34,18 @@ internal interface ILootCollectWorld
     Task<IReadOnlyList<LootKnowledge>?> Knowledge(EntityId entity, EntityId player);
     void Accept(EntityId player, EntityId entity, uint offerId);
     void Loot(EntityId player, EntityId entity, uint offerId);
-    void Mark(EntityId entity, EntityId player, LootSources source);
+    /// <summary>Whether the filters leave this player anything in the entity (true when it is not known what it holds). With
+    /// <paramref name="take"/> the player's next loot of it, sent now, takes only that.</summary>
+    bool Wants(EntityId player, EntityId entity, LootSources source, bool take);
+    /// <summary>The game has given its loot out already and it is about to go.</summary>
+    bool Taken(EntityId entity);
+    /// <summary>Asks <see cref="LootCollector.Refuse"/> about every loot request before the game sees it, the players' own
+    /// included, until disposed. Null: this build cannot.</summary>
+    IDisposable? AskAboutLoot();
+    /// <summary>What the player carries as a number that changes when it changes.</summary>
+    ulong Carries(EntityId player);
+    /// <summary>A number that changes when a filter is set or taken away.</summary>
+    ulong Filters { get; }
     IDisposable? AddTick(Action<ulong> step);
     long Millis { get; }
 }
@@ -41,9 +54,15 @@ internal static class LootCollector
 {
     internal const ulong PassSteps = 6;  // about a quarter of a second
     internal const long KnowledgeMs = 6000, AcceptMs = 2000, SettleMs = 500, SentMs = 2000, PlantAgainMs = 120_000;
+    internal const long CountedAgainMs = 60_000;  // a quest moves on: what it counts is asked again
+    internal const long TurnMs = 5000;            // a player who walked off in the middle keeps nobody else waiting longer
+    internal const long TheirsMs = 60_000;        // a chest another player opened by hand is theirs this long
+    internal const long BagsAgainMs = 5000;       // what stayed behind is tried again when the bags changed, not more often
+    internal const long NoPlantMs = 2000;         // what a player can use and is no ripe wild plant is looked at again then
     internal const int MaxTries = 4;
+    internal const int MaxAsking = 32;            // knowledge reads waiting at once; kiln.items holds 64 for every mod together
 
-    internal enum Phase { Asking, Ready, Accepting, Settling, Sent, Done, Never }
+    internal enum Phase { Asking, Ready, Accepting, Settling, Sent, Done, Counted }
 
     internal sealed class Attempt
     {
@@ -52,7 +71,8 @@ internal static class LootCollector
         public Task<IReadOnlyList<LootKnowledge>?>? Knowledge;
         public long Since;
         public uint OfferId;
-        public ulong Contents;
+        public ulong Contents, Bags, Filters;  // when it was last left: another try waits for one of them to change
+        public long Theirs;  // since when another player has it open by hand; 0: nobody
         public int Tries;
         public long Seen;
     }
@@ -61,6 +81,13 @@ internal static class LootCollector
     internal static readonly Dictionary<(EntityId Player, EntityId Entity), Attempt> Attempts = new();
     private static IDisposable? _tick;
     private static ulong _next;
+    private static readonly HashSet<EntityId> NoPlants = [];              // doors, stations, crops: most of what has an offer
+    private static long _noPlantsUntil;
+    private static int _asking;                                           // this pass: knowledge reads waiting
+    private static readonly Dictionary<EntityId, EntityId> Turns = new();  // this pass: whose request is under way, by entity
+    // The plants Kiln asked for, and the last request the game was let see for each (By None: not yet one).
+    internal static readonly Dictionary<EntityId, (long At, ulong Step, EntityId By)> Given = new();
+    private static IDisposable? _loots;
     internal static ILootCollectWorld World = new KilnLootCollectWorld();
 
     /// <summary>Why <c>lootCollectUnavailable</c>: null when Kiln can collect here.</summary>
@@ -82,6 +109,25 @@ internal static class LootCollector
             _tick = null;
             Attempts.Clear();
         }
+        if (Reaches.Values.Any(static r => r.Plants is not null)) _loots ??= World.AskAboutLoot();
+        else
+        {
+            _loots?.Dispose();
+            _loots = null;
+            Given.Clear();
+        }
+    }
+
+    // The game moves a container's stacks, but it makes a plant's yield anew for every request that reaches it before it is
+    // gone, and a player's own key press can meet Kiln's request (their screen still shows the plant). Of the requests for a
+    // plant Kiln asked for, one goes through.
+    internal static bool Refuse(EntityId entity, EntityId player, ulong step)
+    {
+        if (!Given.TryGetValue(entity, out var last)) return false;
+        var now = World.Millis;
+        if (World.Taken(entity) || last.By != EntityId.None && (last.Step == step || last.By == player && now - last.At < SentMs)) return true;
+        Given[entity] = (now, step, player);
+        return false;
     }
 
     internal static bool Ticking => _tick is not null;
@@ -91,8 +137,13 @@ internal static class LootCollector
     {
         Reaches.Clear();
         Attempts.Clear();
+        NoPlants.Clear();
+        _noPlantsUntil = 0;
+        Given.Clear();
         _tick?.Dispose();
         _tick = null;
+        _loots?.Dispose();
+        _loots = null;
         _next = 0;
     }
 
@@ -102,17 +153,31 @@ internal static class LootCollector
         _next = step + PassSteps;
         var now = World.Millis;
         World.NewPass();
+        Turns.Clear();
+        if (now >= _noPlantsUntil)
+        {
+            NoPlants.Clear();
+            _noPlantsUntil = now + NoPlantMs;
+        }
+        _asking = 0;
+        foreach (var (key, a) in Attempts)
+        {
+            if (a.Phase == Phase.Asking && a.Knowledge is { IsCompleted: false }) _asking++;
+            if (a.Phase is Phase.Accepting or Phase.Settling or Phase.Sent && now - a.Since < TurnMs) Turns[key.Entity] = key.Player;
+        }
         foreach (var (player, reach) in Reaches.ToArray())
         {
             if (!World.MayCollect(player)) continue;
             var busy = World.Busy(player);
             if (reach.Corpses is { } c) Around(player, LootSources.Corpses, c, busy, now);
             if (reach.Chests is { } h) Around(player, LootSources.Chests, h, busy, now);
-            if (reach.Plants is { } p) Around(player, LootSources.Plants, p, busy, now);
+            if (reach.Plants is { } p && _loots is not null) Around(player, LootSources.Plants, p, busy, now);
         }
         // what a player walked away from, or what is gone, is forgotten after a while
         foreach (var (key, a) in Attempts.ToArray())
             if (now - a.Seen > (a.Source == LootSources.Plants ? PlantAgainMs : PlantAgainMs * 5)) Attempts.Remove(key);
+        foreach (var (plant, last) in Given.ToArray())
+            if (now - last.At > PlantAgainMs) Given.Remove(plant);
     }
 
     private static void Around(EntityId player, LootSources source, double radius, bool busy, long now)
@@ -122,7 +187,14 @@ internal static class LootCollector
             var key = (player, entity);
             if (!Attempts.TryGetValue(key, out var a))
             {
-                if (!World.Takeable(entity, source)) continue;
+                if (_asking >= MaxAsking) continue;  // the nearest first, the rest next time
+                if (source == LootSources.Plants && NoPlants.Contains(entity)) continue;
+                if (!World.Takeable(entity, source))
+                {
+                    if (source == LootSources.Plants) NoPlants.Add(entity);
+                    continue;
+                }
+                _asking++;
                 Attempts[key] = new Attempt { Source = source, Phase = Phase.Asking, Knowledge = World.Knowledge(entity, player), Since = now, Seen = now };
                 continue;
             }
@@ -150,32 +222,48 @@ internal static class LootCollector
                 var known = a.Knowledge.IsCompletedSuccessfully ? a.Knowledge.Result : null;
                 a.Knowledge = null;
                 if (known is null) Attempts.Remove((player, entity));  // asked again on a later pass
-                else if (known.Count > 0) a.Phase = Phase.Never;       // left for the player: taking it would not note it
-                else a.Phase = Phase.Ready;
+                // left for the player: the game notes it when they take it themselves, a request of Kiln's carries no note
+                else (a.Phase, a.Since) = (known.Count > 0 ? Phase.Counted : Phase.Ready, now);
+                return;
+
+            case Phase.Counted:
+                if (now - a.Since > CountedAgainMs) Attempts.Remove((player, entity));
                 return;
 
             case Phase.Ready:
                 if (busy || OthersTurn(player, entity) || !World.Takeable(entity, a.Source)) return;
-                if (World.Offer(entity) is not { Active: true } offer) return;
+                if (!World.Wants(player, entity, a.Source, take: false))
+                {
+                    Leave(player, entity, a, now);  // nothing in it for this player: not even opened
+                    return;
+                }
+                if (World.Offer(entity) is not { Active: true } offer || TheirsByHand(player, entity, a, offer, now)) return;
                 World.Accept(player, entity, offer.Id);
+                Turns[entity] = player;
                 (a.Phase, a.OfferId, a.Since) = (Phase.Accepting, offer.Id, now);
                 return;
 
             case Phase.Accepting:
-                if (World.Offer(entity) is { } o && o.AcceptedId == a.OfferId && o.AcceptedBy == player.Value)
-                    (a.Phase, a.Since) = (Phase.Settling, now);
-                else if (now - a.Since > AcceptMs) Again(entity, a, now);
+                if (Ours(player, entity, a)) (a.Phase, a.Since) = (Phase.Settling, now);
+                else if (now - a.Since > AcceptMs) Again(player, entity, a, now);
                 return;
 
             case Phase.Settling:
                 if (now - a.Since < SettleMs) return;  // a chest's loot, a quest's item: put in only once accepted
-                if (!World.Takeable(entity, a.Source))
+                // empty for now, or nothing in it for this player: no request, so the game never takes it for looted
+                if (!World.Takeable(entity, a.Source) || (a.Source != LootSources.Plants && World.Contents(entity) == 0) ||
+                    !World.Wants(player, entity, a.Source, take: true))
                 {
-                    a.Phase = Phase.Done;
+                    Leave(player, entity, a, now);
+                    return;
+                }
+                if (!Ours(player, entity, a))  // somebody opened it since: it is theirs now
+                {
+                    Again(player, entity, a, now);
                     return;
                 }
                 a.Contents = World.Contents(entity);
-                World.Mark(entity, player, a.Source);
+                if (a.Source == LootSources.Plants && !Given.ContainsKey(entity)) Given[entity] = (now, 0, EntityId.None);
                 World.Loot(player, entity, a.OfferId);
                 (a.Phase, a.Since) = (Phase.Sent, now);
                 return;
@@ -183,32 +271,56 @@ internal static class LootCollector
             case Phase.Sent:
                 if (now - a.Since < SentMs) return;
                 var left = World.Contents(entity);
-                // nothing moved (full bags, everything filtered): wait for a change; something moved: it may take the rest
-                if (left == 0 || left == a.Contents) (a.Phase, a.Contents, a.Since) = (Phase.Done, left, now);
-                else Again(entity, a, now);
+                // nothing moved (full bags): wait for a change; something moved: it may take the rest
+                if (left == 0 || left == a.Contents) Leave(player, entity, a, now);
+                else Again(player, entity, a, now);
                 return;
 
             case Phase.Done:
-                if (a.Source != LootSources.Plants && World.Contents(entity) is var holds && holds != a.Contents)
-                {
-                    a.Contents = holds;
-                    if (holds != 0) (a.Phase, a.Tries) = (Phase.Ready, 0);
-                }
+                if (a.Source == LootSources.Plants) return;
+                var holds = World.Contents(entity);
+                if (holds == 0) a.Contents = 0;
+                else if (holds != a.Contents || World.Filters != a.Filters ||
+                         (now - a.Since > BagsAgainMs && World.Carries(player) != a.Bags))
+                    (a.Phase, a.Tries) = (Phase.Ready, 0);
                 return;
         }
     }
 
-    private static void Again(EntityId entity, Attempt a, long now)
+    // What is still in it stays until it, the player's bags or the filters change.
+    private static void Leave(EntityId player, EntityId entity, Attempt a, long now)
     {
-        a.Since = now;
-        a.Phase = ++a.Tries >= MaxTries ? Phase.Done : Phase.Ready;
-        if (a.Phase == Phase.Done) a.Contents = World.Contents(entity);  // given up until what it holds changes
+        (a.Phase, a.Since, a.Contents, a.Filters) = (Phase.Done, now, World.Contents(entity), World.Filters);
+        a.Bags = a.Contents == 0 ? 0 : World.Carries(player);
+    }
+
+    private static void Again(EntityId player, EntityId entity, Attempt a, long now)
+    {
+        if (++a.Tries >= MaxTries) Leave(player, entity, a, now);
+        else (a.Phase, a.Since) = (Phase.Ready, now);
+    }
+
+    // The offer this attempt accepted is still the one the game let in last, and for this player.
+    private static bool Ours(EntityId player, EntityId entity, Attempt a) =>
+        World.Offer(entity) is { } o && o.AcceptedId == a.OfferId && o.AcceptedBy == player.Value;
+
+    // A chest another player opened with their own hands is not emptied in front of them.
+    private static bool TheirsByHand(EntityId player, EntityId entity, Attempt a, LootOffer offer, long now)
+    {
+        var by = new EntityId(offer.AcceptedBy);
+        if (a.Source != LootSources.Chests || by == EntityId.None || by == player ||
+            (Attempts.TryGetValue((by, entity), out var other) && other.OfferId == offer.AcceptedId))
+        {
+            a.Theirs = 0;
+            return false;
+        }
+        if (a.Theirs == 0) a.Theirs = now;
+        return now - a.Theirs < TheirsMs;
     }
 
     // Another player is at it: the game gives a container to whoever accepted it last, so nobody else accepts until the
     // first one's loot request has been answered (their filters apply to that request).
-    private static bool OthersTurn(EntityId player, EntityId entity) => Attempts.Any(kv =>
-        kv.Key.Entity == entity && kv.Key.Player != player && kv.Value.Phase is Phase.Accepting or Phase.Settling or Phase.Sent);
+    private static bool OthersTurn(EntityId player, EntityId entity) => Turns.TryGetValue(entity, out var who) && who != player;
 }
 
 /// <summary>What the collector reads and asks of the running game.</summary>
@@ -226,9 +338,16 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
     private static readonly ReflectedShape TakenShape = new("keen::ecs::DestroyOnLoot", ("shouldDestroy", 1));
     private static readonly ReflectedShape NodeShape = new("keen::ecs::SceneLootNodeId", ("id.value", 4));
 
-    private readonly Dictionary<LootSources, IReadOnlyList<EntityId>> _found = new();
+    private readonly Dictionary<LootSources, List<(EntityId Id, WorldPosition At)>> _found = new();
 
-    public void NewPass() => _found.Clear();
+    private readonly Dictionary<EntityId, ulong> _bags = new();
+
+    public void NewPass()
+    {
+        _found.Clear();
+        _bags.Clear();
+        _yields.Clear();
+    }
 
     public long Millis => Environment.TickCount64;
 
@@ -248,7 +367,8 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
     public bool MayCollect(EntityId player)
     {
         var p = Players.Find(player);
-        return p is not null && (!p.PermissionsKnown || (p.Permissions & PlayerPermissions.EditWorld) != 0);
+        return p is not null && (!p.PermissionsKnown || (p.Permissions & PlayerPermissions.EditWorld) != 0) &&
+            !PlayerStates.Is(player, PlayerStateId.Dead);
     }
 
     public bool Busy(EntityId player)
@@ -266,9 +386,19 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
             LootSources.Chests => "RandomLoot",
             _ => "InteractionOfferRuntime",
         };
-        // one pass over the entity map for each source, shared by every player of this pass
-        if (!_found.TryGetValue(source, out var all)) _found[source] = all = Kiln.World.Find(component);
-        return Nearby.Within(all, player, radius);
+        // one pass over the entity map and one read of each position for each source, shared by every player of this pass
+        if (!_found.TryGetValue(source, out var all))
+        {
+            _found[source] = all = [];
+            foreach (var e in Kiln.World.Find(component))
+                if (Kiln.World.TryGetPosition(e, out var at)) all.Add((e, at));
+        }
+        if (!Kiln.World.TryGetPosition(player, out var me)) return [];
+        var near = new List<(EntityId Id, double Metres)>();
+        foreach (var (id, at) in all)
+            if (id != player && at.DistanceTo(me) is var metres && metres <= radius) near.Add((id, metres));
+        near.Sort(static (a, b) => a.Metres.CompareTo(b.Metres));
+        return near.ConvertAll(static n => n.Id);
     }
 
     public bool Takeable(EntityId e, LootSources source)
@@ -331,9 +461,55 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
     public void Loot(EntityId player, EntityId entity, uint offerId) =>
         Gameplay.Inject.Loot(player, entity, offerId, lootAll: true, bypassInteraction: false);
 
-    public void Mark(EntityId entity, EntityId player, LootSources source)
+    public bool Wants(EntityId player, EntityId entity, LootSources source, bool take)
     {
-        if (Kiln.Loot.HasFilters) Kiln.Loot.MarkContainer(entity, player, source);
+        if (!Kiln.Loot.HasFilters) return true;
+        if (source != LootSources.Plants) return Kiln.Loot.Wants(entity, player, source, take);
+        return Yield(entity) is not { Length: > 0 } items || Kiln.Loot.Wants(entity, player, source, take, items);
+    }
+
+    private readonly Dictionary<Guid, uint[]?> _yields = new();
+
+    // What gathering a plant gives: the stacks of its template's drop table, which the game hands out whole. Null when it
+    // cannot be read (a plant that breaks into loose items has none): such a plant is taken, and the filters judge the items.
+    private uint[]? Yield(EntityId plant)
+    {
+        if (GameTypes.Find("keen::ecs::DefaultInventory")?.Field("defaultInventory") is not { Type.Size: 16 } table ||
+            Kiln.World.ReadTemplateBytes(plant, "DefaultInventory") is not { } b || b.Length < table.Offset + 16)
+            return null;
+        var id = new Guid(b.AsSpan(table.Offset, 16));
+        return _yields.TryGetValue(id, out var known) ? known : _yields[id] = Stacks(id);
+
+        static uint[]? Stacks(Guid table)
+        {
+            if (GameTypes.Find("keen::ecs::DefaultInventoryResource") is not { } type || type.Field("rootGroup") is not { } root ||
+                GameTypes.Find("keen::ecs::DefaultInventoryGroupResource")?.Field("stacks") is not { } stacks ||
+                GameTypes.Find("keen::ecs::ItemStackInfoResource") is not { } stack || stack.Field("item") is not { Type.Size: 4 } item ||
+                stack.Field("countMax") is not { Type.Size: 4 } most || ReflectedResources.Get(table, type) is not { } resource)
+                return null;
+            var d = resource.Bytes;
+            if (!GameTextData.BlobArray(d, root.Offset + stacks.Offset, stack.Size, out var start, out var count)) return null;
+            var items = new List<uint>();
+            for (var i = 0; i < count; i++)
+            {
+                var at = start + i * stack.Size;
+                var id = BitConverter.ToUInt32(d, at + item.Offset);
+                if (id != 0 && BitConverter.ToUInt32(d, at + most.Offset) != 0) items.Add(id);
+            }
+            return items.ToArray();
+        }
+    }
+
+    public ulong Filters => Kiln.Loot.FilterChanges;
+
+    public ulong Carries(EntityId player)
+    {
+        if (_bags.TryGetValue(player, out var known)) return known;
+        ulong hash = 0;
+        if (Items.Read(player) is { } bags)
+            foreach (var slot in bags.Slots)
+                hash = unchecked((hash ^ ((ulong)slot.Item.Value << 32 | (uint)slot.Count)) * 0x100000001b3UL) + 1;
+        return _bags[player] = hash;
     }
 
     private static uint? Read(EntityId e, string component, ReflectedShape shape, int field)
@@ -347,7 +523,28 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
     }
 
     // taken already and waiting to despawn: asking again would hand its loot out a second time
-    private static bool Taken(EntityId e) => Read(e, "DestroyOnLoot", TakenShape, 0) is > 0;
+    public bool Taken(EntityId e) => Read(e, "DestroyOnLoot", TakenShape, 0) is > 0;
+
+    public IDisposable? AskAboutLoot()
+    {
+        IDisposable? on = null;
+        RuleZoneRuntime.Neutral(() =>
+        {
+            try
+            {
+                // Lowest: what another mod refused is no request the game sees
+                on = Events.On<LootEvent>(static e =>
+                {
+                    if (LootCollector.Refuse(e.Host, e.Guest, e.Step)) e.Cancel();
+                }, EventPriority.Lowest);
+            }
+            catch (KilnUnavailableException x)
+            {
+                RulesRuntime.Log(LogLevel.Warn, $"loot reach: the loot events are off here ({x.Message}): wild plants are left to the players");
+            }
+        });
+        return on;
+    }
 
     // Locked: needs an item (Kiln never spends one), water, a switch, a buff or a time of day. A chest once opened is filled.
     private static bool Locked(EntityId e)
