@@ -5959,7 +5959,7 @@
         "server"
       ],
       "producer": "kiln.items",
-      "class": 4,
+      "class": 1,
       "inputs": {
         "symbols": [
           "items/AreaLootInput",
