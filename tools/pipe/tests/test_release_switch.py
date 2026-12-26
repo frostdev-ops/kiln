@@ -637,10 +637,10 @@ class TheSwitch(MadeUp):
         self.assertEqual("PASS  lab a (accepted: gate-lab-a: looked at by hand, somebody)", self.go_on(before, "checks gate")[0][2])
 
     def test_no_answer_of_the_labs_beside_the_build_is_asked_for_again(self):
-        """The build may have been what made the server slow: the labs alone are played again, not the checks."""
+        """The build may have been what made the server slow, both times: the labs alone are played again, not the checks."""
         slow = f"""[[ -e {self.home}/work/early/lists/folder.json ]] || echo '{{"verdict": "UNSURE", "message": "slow"}}' >$PIPE_REPORT; true"""
         lines, log = self.go(self.gate(slow), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
-        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "late"]),
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "early", "late"]),
                          (self.short(lines), self.count(), self.gate_count()), log)
         with open(f"{self.home}/work/checks/gate/early/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
             self.assertEqual("a server\n", f.read())
