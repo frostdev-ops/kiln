@@ -242,6 +242,7 @@ public:
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override;
     KilnResult ai_layer(KilnEntity e, bool off) override;
     int ai_enabled(KilnEntity e) override;
+    uint32_t give_movement(KilnEntity) override { return 0; }
     bool destroy(KilnEntity e) override;
     bool entity_counter(uint32_t* out) override {
         *out = 10000;

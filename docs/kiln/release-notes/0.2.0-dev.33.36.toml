@@ -1,0 +1,19 @@
+schema   = 1
+version  = "0.2.0-dev.33.36"
+api      = "0.2.79"
+channels = ["dev", "beta"]
+headline = "Bug fixes: a character's look from a mod should no longer get lost."
+summary  = "Bug fixes for Kiln, the framework for Enshrouded mods."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.36 is a patch with bug fixes."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all fixes for this patch are in, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]

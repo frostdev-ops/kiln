@@ -717,12 +717,13 @@ internal static class AppearanceRuntime
     }
 
     // Saves the layer a change leaves, before Seen.Overlay takes it. While another layer is saved than the one that shows
-    // (Seen.Kept), only what the change changes goes into the saved one.
-    private static void SaveLocked(Seen s, CharacterKey key, LookOverlayValue? now)
+    // (Seen.Kept), only what the change changes goes into the saved one: in the layer, and in the look that shows (was and
+    // has: a game value the player or a mod picked is in the game's bytes, and the saved one must not cover it later).
+    private static void SaveLocked(Seen s, CharacterKey key, LookOverlayValue? now, CharacterLook? was = null, CharacterLook? has = null)
     {
         if (s.Kept is { } kept)
         {
-            now = SavedLooks.WithEdits(kept, s.Overlay, now);
+            now = SavedLooks.WithEdits(kept, s.Overlay, now, was, has);
             s.Kept = now ?? new();
         }
         _host.SaveOverlay(key, now);
@@ -983,7 +984,8 @@ internal static class AppearanceRuntime
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s))
             {
-                if (!key.IsNone) SaveLocked(s, key, stored);
+                // not under a key that only a handler sees yet: its saved look isn't read (ReadSaved joins the two)
+                if (!key.IsNone && key == s.Key) SaveLocked(s, key, stored);
                 s.Overlay = stored;
                 DrawLocked(entity, s);
                 return true;
@@ -1237,15 +1239,16 @@ internal static class AppearanceRuntime
             if (ev.Canceled) return false;
             look = ev.Look;
         }
-        if (!Write(entity, key, bytes!, game, look, out var effective)) return false;
+        if (!Write(entity, key, bytes!, game, look, old, out var effective)) return false;
         Changed(entity, source, old, effective);
         return true;
     }
 
     /// <summary>Splits and writes <paramref name="look"/>: the component, the overlay (carried for a player, the session's
-    /// for another character) and the Kiln-drawn hair and beard. <paramref name="effective"/>: the look as it now is.</summary>
+    /// for another character) and the Kiln-drawn hair and beard. <paramref name="was"/>: the look that showed before the
+    /// change (null: none did); <paramref name="effective"/>: the look as it now is.</summary>
     private static bool Write(EntityId entity, CharacterKey key, byte[] bytes, CharacterLook game, CharacterLook look,
-        out CharacterLook effective)
+        CharacterLook? was, out CharacterLook effective)
     {
         var (newGame, overlay) = Split(look, game);
         overlay.Regions = OverlayOf(entity, key)?.Regions is { Count: > 0 } hidden ? [.. hidden] : null;   // not in a look
@@ -1262,10 +1265,10 @@ internal static class AppearanceRuntime
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s))
             {
-                var changed = !overlay.SameAs(s.Overlay);
+                var changed = !overlay.SameAs(s.Overlay) || (s.Kept is not null && was != effective);
                 s.Bytes = newBytes;
                 s.Game = newGame;
-                if (changed && !key.IsNone) SaveLocked(s, key, stored);
+                if (changed && !key.IsNone && key == s.Key) SaveLocked(s, key, stored, was, effective);
                 s.Overlay = stored;
                 DrawLocked(entity, s);
                 return true;
@@ -1481,7 +1484,7 @@ internal static class AppearanceRuntime
                 write = true;
             }
         }
-        if (write && Write(p, key, bytes, game, wanted, out var edited)) look = edited;
+        if (write && Write(p, key, bytes, game, wanted, null, out var edited)) look = edited;
         Changed(p, LookChangeSource.Join, null, look);
     }
 
@@ -1535,7 +1538,7 @@ internal static class AppearanceRuntime
             if (ev.Look != look)
             {
                 lock (Gate) (s.Kept, s.Overlay) = (null, stored);   // the carried copy as it is now: the write saves what differs from it
-                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited))
+                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, old, out var edited))
                 {
                     Changed(p, LookChangeSource.Join, old, edited);
                     return;
@@ -1617,7 +1620,7 @@ internal static class AppearanceRuntime
                 s.Bytes = bytes;
                 s.Game = game;
             }
-            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited))
+            if (Write(p, s.Key, bytes, splitOver, wanted, old, out var edited))
             {
                 Changed(p, LookChangeSource.Barber, old, edited);
                 return;
@@ -1629,7 +1632,7 @@ internal static class AppearanceRuntime
             // a handler can hide or show a region meanwhile, which is no edit of the look
             overlay = WithRegionEdits(overlay, overlay?.Regions, s.Overlay?.Regions);
             var changed = overlay is null ? s.Overlay is not null : !overlay.SameAs(s.Overlay);
-            if (changed && !s.Key.IsNone) SaveLocked(s, s.Key, overlay);
+            if ((changed || s.Kept is not null) && !s.Key.IsNone) SaveLocked(s, s.Key, overlay, old, look);
             s.Bytes = bytes;
             s.Game = game;
             s.Overlay = overlay;
