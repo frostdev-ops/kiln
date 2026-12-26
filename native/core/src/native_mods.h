@@ -36,6 +36,9 @@ void arm_world(bool hooks);
 // reported as such ([late] had no effect). Reported in state/native.json "chain.late" and boot.json chain[] (the final
 // status, "late": true). Once; a no-op without late entries. Its name is in kiln.log and progress.json before a DLL starts.
 void run_late();
+// `fn(user)` once at run_late()'s end (kiln.internal.boot after_late, boot_internal.h). False, and never called, when no late
+// entry waits for run_late().
+bool after_late(void (*fn)(void*), void* user);
 
 struct LateRow {
     size_t chain_index = 0;       // position in the proxy's chain list (kiln::boot_info().chain)
