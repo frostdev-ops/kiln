@@ -107,11 +107,10 @@
     "difficultyUi.durability": "no game code is known to read this list on this build, so an edit of it would change nothing",
     "difficultyUi.worldRefreshTime": "no game code is known to read this list on this build, so an edit of it would change nothing",
     "fog.height.density": "the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing",
-    "fog.height.extinction": "the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing",
-    "items.fuel.burnTime": "no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing"
+    "fog.height.extinction": "the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "43971cf5c85f76ef027c1fd61e59b55df6f9c0ad5937fd81eabcebfb56ff724b",
+  "regmapDigest": "5c71532933e31146dc8da0fba8d32f20b55ad86ea2b545c47ee4cd594fe0aeab",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -497,7 +496,7 @@
     "items.drawTime": "ok",
     "items.equipSlot": "ok",
     "items.fireTime": "ok",
-    "items.fuel.burnTime": "unproven",
+    "items.fuel.burnTime": "ok",
     "items.gem.damage": "ok",
     "items.gem.debuffDamageMod": "ok",
     "items.gem.debuffDuration": "ok",

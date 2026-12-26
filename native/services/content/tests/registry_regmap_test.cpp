@@ -204,14 +204,24 @@ int main(int argc, char** argv) {
         for (const std::string& e : derrs) CHECK(e.rfind("notread.json", 0) != 0);
         CHECK(rm.not_read.count("items.fuel.burnTime") && rm.not_read.count("movement.slide.maxUphillSpeed"));
         for (const auto& [q, row] : rm.not_read) CHECK(q.find('*') == std::string::npos && q.rfind("perks.damage", 0) != 0 && !row.evidence.empty());
-        // the committed records keep both rows unproven, so the list applies on the server it names (its record is
-        // verified on this common) and not on a server it does not name
+        // 0.2.0-dev.33.36: items.fuel.burnTime and movement.slide.* are now mapped with read "never" (edits taken, logged once),
+        // so not_read_here returns false on the committed record; a synthetic unproven row still triggers not_read_here.
         std::string ev;
-        if (rm.verified()) CHECK(rm.not_read_here("items", "fuel.burnTime", &ev) && ev.find("content.md") != std::string::npos);
+        if (rm.verified()) {
+            CHECK(!rm.not_read_here("items", "fuel.burnTime", &ev) && rm.field_never_read("items", "fuel.burnTime"));
+            map::RegMap rm_unproven = rm;
+            rm_unproven.registries.at("items").rows.at("fuel.burnTime").state = map::RowState::Unproven;
+            rm_unproven.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
+            CHECK(rm_unproven.not_read_here("items", "fuel.burnTime", &ev) && ev.find("content.md") != std::string::npos);
+        }
         CHECK(!rm.not_read_here("items", "maxStack", &ev));
         map::RegMap other;
         derrs.clear();
         CHECK(map::load_dir(argv[1], "server", "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956", &other, &derrs));
+        if (other.verified()) {
+            other.registries.at("items").rows.at("fuel.burnTime").state = map::RowState::Unproven;
+            other.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
+        }
         CHECK(!other.not_read_here("items", "fuel.burnTime", &ev));
         // Revision 1321983. Both records must qualify against the installed common map.
         for (const std::string side : {"client", "server"}) {
@@ -220,6 +230,10 @@ int main(int argc, char** argv) {
                                      : "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6";
             derrs.clear();
             CHECK(map::load_dir(argv[1], side, sha, &rm, &derrs) && rm.verified());
+            CHECK(!rm.not_read_here("items", "fuel.burnTime", &ev) && rm.field_never_read("items", "fuel.burnTime"));
+            CHECK(rm.mapping("items", "fuel.burnTime", &ev) == map::Mapping::Mapped);
+            rm.registries.at("items").rows.at("fuel.burnTime").state = map::RowState::Unproven;
+            rm.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
             CHECK(rm.not_read_here("items", "fuel.burnTime", &ev) == server);
             CHECK(!rm.not_read_here("movement", "slide.downhillFactor", &ev));
             CHECK(!rm.not_read_here("perks", "damage.fire", &ev));
@@ -764,7 +778,7 @@ int main(int argc, char** argv) {
                 if (!ok) std::printf("  %s: %s.%s: %s\n", side, reg, field, why.c_str());
                 CHECK(ok);
             }
-            CHECK(one.mapping("items", "fuel.burnTime", &why) == Mapping::Unproven && why.find("no game code reads") != std::string::npos);
+            CHECK(one.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && one.field_never_read("items", "fuel.burnTime"));
             // dev.32 (lane registry-r2a, lab-proven on f0d824be, mirrored on the client): every creatures and arsenals row, a perk's
             // value (both kinds) and armour; the perk damage bonus stays off with its reason (its read time is not traced)
             for (const auto& [reg, field] : {std::pair{"creatures", "kind"}, {"creatures", "level"}, {"creatures", "faction"}, {"creatures", "scale"},
@@ -827,8 +841,7 @@ int main(int argc, char** argv) {
                                    "slide.uphillAcceleration", "slide.maxUphillSpeed"}) {
                 CHECK(one.mapping("movement", sf, &why) == Mapping::Mapped && one.field_never_read("movement", sf));
             }
-            // unproven: items.fuel.burnTime (next commit); review-loot: storage has no
-            // loot.disabled row (dropped: the fill an opened container runs never reads the flag)
+            // review-loot: storage has no loot.disabled row (dropped: the fill an opened container runs never reads the flag)
             CHECK(one.mapping("storage", "loot.disabled", &why) == Mapping::Unmapped);
             // 0.2.0-dev.32.2 (client-looks): on the client, also the unproven rows of the registries a player's own game owns (no
             // game code reads them: difficultyUi's durability and worldRefreshTime, ...)
@@ -859,8 +872,8 @@ int main(int argc, char** argv) {
             bool spells_ok = true;
             const int spells_unproven = spells_rows_unproven(one, side, &spells_ok);
             CHECK(spells_ok);
-            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - 1 - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
-                  unproven == 1 + kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
+            CHECK(mapped == static_cast<int>(std::size(gen::kFields)) - kCostsUnprovenByData - local_unproven - attr_gear_unproven - spells_unproven - unavailable &&
+                  unproven == kCostsUnprovenByData + local_unproven + attr_gear_unproven + spells_unproven);
             if (std::string(side) == "client") {
                 // review3 N4: row for row only where the client's layout of the registry's root type is the server's (a
                 // later client layout may differ legitimately: those rows are unproven); never ok where the server is not
@@ -1062,6 +1075,7 @@ int main(int argc, char** argv) {
                 for (const char* df : {"damage.wood", "damage.stone", "damage.metal", "damage.explosion"}) {
                     CHECK(cur.mapping("perks", df, &why) == Mapping::Mapped && cur.field_never_read("perks", df));
                 }
+                CHECK(cur.mapping("items", "fuel.burnTime", &why) == Mapping::Mapped && cur.field_never_read("items", "fuel.burnTime"));
             }
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);

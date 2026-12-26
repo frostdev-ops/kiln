@@ -134,7 +134,7 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.items.maxStack", KILN_CAP_REASON_NONE, "applies: worldLoad");
     expect(server, "registry.balance.levelCap", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.inputs.count", KILN_CAP_REASON_NONE, "applies: now");
-    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_NONE, "not read by this game build");
     expect(server, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NONE, "not read by this game build");
     expect(server, "registry.recipes.unlock", KILN_CAP_REASON_WRONG_SIDE, "client");
@@ -376,6 +376,7 @@ TreeView world() {
     TreeView v;
     auto item = [&](int n, const std::string& name, int stack) {
         v.add("keen::ItemInfo", g(n), {{"itemId", 1000 + n}, {"objectId", g(n)}, {"debugName", name}, {"maxStackSize", stack}, {"rarity", "Common"},
+                                       {"fuelSetup", {{"burnTime", 15.0}, {"isSet", true}}},
                                        {"damageSetup", {{"dmgMod", 0.0}, {"speedMod", 1.0}, {"isSet", false}}}, {"itemLevelRange", {{"minLevel", 1}, {"maxLevel", 1}}}});
     };
     item(1, "Material_T1_Wood_Logs", 10);
@@ -1398,7 +1399,16 @@ void boot_sync(const std::string& dir) {
 void one_start(const std::string& dir) {
     TreeView view = world();
     Files files;
-    stage::Runner r(env_of(&view, &files, dir, &sections));
+    auto env = env_of(&view, &files, dir, &sections);
+    auto base_rm = env.regmap;
+    env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r(std::move(env));
     std::function<void(const Result&, bool)> live_report;
     const Result* live_result = nullptr;
     r.set_live([&](const stage::LiveHandoff& h) { live_report = h.report, live_result = h.result; });
@@ -2584,10 +2594,21 @@ bool g_guard_available = true;
 int g_guard_calls = 0;
 int g_level_calls = 0;
 bool g_level_available = true;
+bool g_unproven_fuel = false;
 PlanStart plan_start(const std::string& dir, Files* files, TreeView* view, const std::string& order = R"([{"mod":"bigmod","version":"2.0.0"}])",
                      bool world_refusal = false, bool with_callback = false) {
     PlanStart out;
     stage::Env env = env_of(view, files, dir, &stacks);
+    if (g_unproven_fuel) {
+        auto base_rm = env.regmap;
+        env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+            if (!base_rm(rm, errs)) return false;
+            auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+            row.state = map::RowState::Unproven;
+            row.reason = "synthetic unproven";
+            return true;
+        };
+    }
     env.stack_guard = [](std::string* why) {
         ++g_guard_calls;
         if (!g_guard_available) *why = "not on this build";
@@ -2672,10 +2693,12 @@ void plans_link_the_last_good_plan(const std::string& dir) {
     json idx2 = json::parse(files.data["plans/index.json"]);
     check(c.report["plan"]["previous"] == hb && idx2["good"]["plan"] == hb && idx2["world"]["plan"] == plan_hash(c),
           "a world with a refusal is not a good plan (the last good one stays): " + idx2.dump());
-    // a refused edit at the stage also keeps the plan from being good (fuel.burnTime: no game code reads it on this build, so it stays unproven)
+    // a refused edit at the stage also keeps the plan from being good (synthetically unproven field)
     g_stacks = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "fuel.burnTime", "op": 0.5}]}})";
+    g_unproven_fuel = true;
     TreeView v6 = world();
     plan_start(dir, &files, &v6);
+    g_unproven_fuel = false;
     check(json::parse(files.data["plans/index.json"]).value("good", json::object()).value("plan", "") == hb, "a start with a refused edit is not a good plan");
 }
 
@@ -5384,21 +5407,10 @@ void review_declared_after_the_stage(const std::string& dir) {
 
 void unread_field_logged_once(const std::string& dir) {
     TreeView view = world();
-    // Give both items a fuelSetup.burnTime (seconds in TreeView JSON) so the model decodes them cleanly.
     view.values[g(1)]["fuelSetup"] = {{"burnTime", 30.0}, {"isSet", true}};
     view.values[g(2)]["fuelSetup"] = {{"burnTime", 15.0}, {"isSet", true}};
     Files files;
     auto e = env_of(&view, &files, dir, nullptr);
-    e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
-        const bool ok = map::load_dir(dir, "server", kExe, rm, errors);
-        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
-        row.state = map::RowState::Mapped;
-        row.read = map::Read::Never;
-        row.reason.clear();
-        rm->build.rows["items.fuel.burnTime"] = map::BuildRow::Ok;
-        rm->build.reasons.erase("items.fuel.burnTime");
-        return ok;
-    };
     e.data = [](const Schema& schema) {
         return stage::read_sections("fuelmod", "1", {{"content/fuel.json", R"({"registry":{"alter":[
             {"registry":"items","select":"game:material_t1_wood_logs","field":"fuel.burnTime","op":60},
