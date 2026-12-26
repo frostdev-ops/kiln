@@ -43,7 +43,8 @@ Pets, mounts and vehicles share the broker's AI and steering transitions.
   the body may do (`Actor.currentAbilityMask`) every step, and a strike takes turning away while it lasts. Switching
   the AI off in the middle of a fight left that value standing: the creature took input and did not turn until the AI
   had it again. Once an input lease is Active and no action runs, Kiln gives back `CanMove` and `CanRotate`, each only
-  for a creature whose features (`Move`, `Rotate`) allow it; a body with no enemy AI and no enemy template gets both.
+  for a creature whose features (`Move`, `Rotate`) allow it. The game's wildlife has another brain, which takes turning
+  away while the animal stands: it gets `CanRotate`. A body the broker took no brain from keeps its mask as it is.
   While an action runs (a stun too) the game goes by the action's own mask, and that is left alone.
 
 ## Bodies and keys

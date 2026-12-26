@@ -1716,7 +1716,7 @@ void test_movement_abilities_rule() {
     CHECK(movement_abilities(true, move, turn, turn) == both);              // switched on wins over switched off
     CHECK(movement_abilities(true, 0, 0, 0) == 0);                          // the AI would give neither
     CHECK(movement_abilities(false, move, 0, 0) == kCanMove);               // the behaviour removed (a Vehicle's)
-    CHECK(movement_abilities(false, 0, 0, 0) == both);                      // no enemy AI: nothing says it may not
+    CHECK(movement_abilities(false, 0, 0, 0) == kCanRotate);                // wildlife's brain takes turning only
 }
 
 void test_takeover_gives_turn_back() {
@@ -1801,6 +1801,34 @@ void test_fight_called_off_gives_turn_back() {
     CHECK(get(w, r.lease).lease_state == KILN_CONTROL_ACTIVE && body.abilities == 0x1fffffff);
 }
 
+// Wildlife has no enemy AI: its own brain runs only with a SteeringAgent and takes CanRotate while the animal stands.
+void test_wildlife_turns_after_takeover() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.enemy_ai = false;
+    body.abilities = kStrike;
+    body.allowed = kCanRotate;
+    const KilnControlState p = w.acquire(w.bind(2000));
+    w.step(3);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(body.abilities == 0x1fffffff && body.movement_writes == 1);
+}
+
+// A body the broker took no brain from (no enemy AI, no SteeringAgent) keeps its mask: nobody would put it back afterwards.
+void test_body_without_a_brain_keeps_its_mask() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.enemy_ai = false;
+    body.steering = false;
+    body.abilities = 0x200;
+    KilnControlBodyKey k{};
+    CHECK(w.broker.bind(kOwner, 2000, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI, 1, &k) == KILN_OK);
+    const KilnControlState p = w.acquire(k);
+    w.step(5);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(body.abilities == 0x200 && body.movement_writes == 0);
+}
+
 void test_failed_takeover_writes_nothing() {
     World w;
     FakeBody& body = w.add(2000);
@@ -1861,6 +1889,8 @@ int main() {
     test_stunned_at_takeover();
     test_takeover_keeps_what_the_creature_may_not();
     test_fight_called_off_gives_turn_back();
+    test_wildlife_turns_after_takeover();
+    test_body_without_a_brain_keeps_its_mask();
     test_failed_takeover_writes_nothing();
     test_quarantine();
     test_tombstone_ceiling();

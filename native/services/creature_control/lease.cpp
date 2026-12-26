@@ -252,7 +252,7 @@ void Broker::grant(uint32_t b, uint32_t slot) {
     body.winner = slot;
     body.phase = Phase::Idle;
     body.target = kNone;
-    body.movement_due = !ai_role(l.role);
+    body.movement_due = !ai_role(l.role) && (body.ai_layer || body.base_steering);
     publish_body(b, true);
 }
 

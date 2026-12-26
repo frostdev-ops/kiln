@@ -248,7 +248,7 @@ private:
         bool have_base = false, base_steering = false;
         std::vector<uint8_t> steering;
         bool ai_layer = false;         // the broker's AI-off layer is held
-        bool movement_due = false;     // an input lease was granted: CanMove / CanRotate back once no action runs
+        bool movement_due = false;     // an input lease took the body from its brain: CanMove / CanRotate back once no action runs
         bool steering_out = false;     // the baseline's SteeringAgent is absent now (as of the last read)
         uint64_t seq = 0;              // transition_sequence counter
         uint32_t winner = kNone;       // lease slot that is Active (verified)

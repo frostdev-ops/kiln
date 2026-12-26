@@ -37,10 +37,10 @@ constexpr uint32_t kFeatureMove = 1u << 3, kFeatureRotate = 1u << 5;
 
 // The movement abilities the game's creature AI would give a body. It starts every step from all abilities and takes
 // CanMove / CanRotate from a creature without the feature Move / Rotate (switched on for this creature wins, else
-// switched off, else its template's); a strike takes CanRotate for its steps only. A body with neither enemy AI state nor
-// enemy template has no such rule.
+// switched off, else its template's); a strike takes CanRotate for its steps only. Wildlife (neither enemy AI state nor
+// enemy template) has another brain, which takes CanRotate while the animal stands and never touches CanMove.
 inline uint32_t movement_abilities(bool enemy_ai, uint32_t of_template, uint32_t switched_on, uint32_t switched_off) {
-    if (!enemy_ai && !of_template) return kCanMove | kCanRotate;
+    if (!enemy_ai && !of_template) return kCanRotate;
     const uint32_t features = switched_on | (of_template & ~switched_off);
     return ((features & kFeatureMove) ? kCanMove : 0u) | ((features & kFeatureRotate) ? kCanRotate : 0u);
 }
