@@ -395,6 +395,7 @@ int main(int argc, char** argv) {
         map::json bare = good;
         bare.erase("reasons");
         bare["rows"].erase("items.maxStack");
+        bare["rows"]["items.fuel.burnTime"] = "unproven";  // exercise both missing and blank reasons even when the real row is mapped
         fs::remove_all(dir / "pack");
         fs::create_directories(dir / "server");
         for (const bool blank : {false, true}) {
