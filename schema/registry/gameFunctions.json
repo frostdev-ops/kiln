@@ -27296,7 +27296,7 @@
       "displayName": "Bind Render Instances",
       "side": "client",
       "thread": "any",
-      "symbol": "render/InstanceBind",
+      "symbol": "body/InstanceBindPose",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -29822,7 +29822,7 @@
       "displayName": "Skeleton Group Pose",
       "side": "client",
       "thread": "render",
-      "symbol": "render/GroupPose",
+      "symbol": "anim/PoseSubmit",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -29913,7 +29913,7 @@
       "displayName": "Skeleton Pose Submit",
       "side": "client",
       "thread": "render",
-      "symbol": "render/SkeletonSubmit",
+      "symbol": "ownpose/Submit",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -31351,7 +31351,7 @@
       "displayName": "Scene Instance Transform",
       "side": "client",
       "thread": "any",
-      "symbol": "render/SceneInstanceTransform",
+      "symbol": "body/InstanceSetTransformsThunk",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [],
