@@ -132,14 +132,12 @@ state is merged:
 lower-body walk. The player's upper-body ore swing for a moving player (`SM_UpperBodyOverride/MineOre_Overlay`, a root
 machine of his graph) is not merged.
 
-**On a villager** (lab 12-14, server 27235125, `mods/tests/villager-harvest-probe`, reading his `ServerAnimationGraphInput`
-every step): `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
-graph enters both; when the sequence ends (1.8 s) his state input is `Idle` again and `Main`'s own Idle entry takes him out
-(`SM_Mine_FullBody` has no transition of its own: it is left only on another entry id). `Mine_Chop_Tree_Interaction1`, the
-axe's `HarvestSequenceOf` answer, requires the actor state `Grounded`, which the game did not set on him (standing, idle or
-on Hold): it does not start (`PlaySequence` returns `true`); with `Grounded` written on him it runs and reaches the same two
-states. The pickaxe swing runs (0.9 s) and his state input stays `Idle`, also with `Mining` written on him: the game does not
-write `MineOre` for a villager, so the merged `MineOre` is never reached.
+**On a villager**: `Mine_Chop_Tree_Interaction3` takes his state input to `Mine_Wood_Loop`, then `Mine_Wood_End`, and the served
+graph enters both; when the sequence ends his state input returns to `Idle`. Since 1.0, `PlaySequence` / `TryPlaySequence`
+also handles the tool swings returned directly by `Abilities.HarvestSequenceOf`: for `Mine_Chop_Tree_Interaction1` (and
+`Interaction2`), Kiln temporarily grants `Grounded` to the villager. For
+`Mine_Terraforming_Ore_Interaction_StoneMining`, Kiln holds animation state `MineOre` (`0x6390DE69`, with retrigger) via
+`kiln.creatures` for the duration of the swing and releases it when the swing finishes, drops, or is replaced.
 
 Only `Mine`: the machine's other states (`Sleep`, `Sit` and the rest) are entered on ids the villager's own states already
 compare, which the merge refuses. Not merged either: `Mine_Chop_Tree_Interaction2` (a `SM_Main` state of its own) and the
