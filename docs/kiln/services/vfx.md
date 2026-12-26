@@ -439,6 +439,27 @@ if (Vfx.Usage is { } now)
 Nobody has read these numbers in a running game yet: where they are was read from the game's code, on every client build
 Kiln knows.
 
+## Draw distance on this client (since 1.0)
+
+A draw range applies to every instance of one effect, including a copy with its own id.
+This example shortens the range of the cloud around a Shroud Root. The effect keeps running.
+
+```csharp
+var cloud = VfxId.Of("569d4687-8ca9-4d06-ace8-5b1ee4a52134");
+if (Vfx.DrawDistance(cloud) is { } range && range.Game.Max > 1)
+{
+    bool queued = Vfx.SetDrawDistance(cloud, 0.01f, 0.02f);
+    // When the view ends, use Vfx.ClearDrawDistance(cloud).
+}
+```
+
+Distances are metres. The first is where fading starts and the second is where drawing ends.
+A successful set queues the change, even while the resource loads. A read returns null until
+the game has loaded it. `Game` is the unmodified pair, `Shown` the current pair, `Wanted`
+the most recent request and `OwnHold` your mod's request. The renderer applies the latest
+request. Clearing it or unloading that mod reveals the preceding one. Leaving the world
+ends all holds. These calls have no effect on the server or other players.
+
 ## In the asset registry (0.2.0-dev.32 round 3)
 
 Every VFX resource kiln.vfx serves (a mod's built block, its materials and textures) is a layer of kiln.assets' asset registry
