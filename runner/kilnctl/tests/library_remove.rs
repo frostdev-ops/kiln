@@ -177,3 +177,22 @@ fn library_remove_asks_which_of_two_builds_of_one_version() {
     assert_eq!(code, 0, "{said}");
     assert_eq!(builds(), two[..1], "the build named went, the other stayed");
 }
+
+/// `--force` says who still lists the version before it goes.
+#[test]
+fn library_remove_force_names_what_it_goes_past() {
+    let t = scratch("remove-force");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "pathlight", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "pathlight"]).0, 0);
+    for name in ["Trail", "Marsh"] {
+        assert_eq!(run(&["profile", "create", name]).0, 0);
+        assert_eq!(run(&["profile", "add", &name.to_lowercase(), "native:pathlight"]).0, 0);
+    }
+    let (code, said) = run(&["library", "remove", "native:pathlight", "--force"]);
+    assert_eq!(code, 0, "{said}");
+    let warned = said.find("marsh, trail").unwrap_or_else(|| panic!("both profiles are named: {said}"));
+    assert!(warned < said.find("removed  native pathlight").unwrap(), "{said}");
+}

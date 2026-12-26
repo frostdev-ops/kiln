@@ -472,7 +472,8 @@ enum LibraryCmd {
         /// Every version of each entry, the ones kept for a roll back included (no @version then)
         #[arg(long)]
         all_versions: bool,
-        /// Past every profile and game that names it; the profiles keep an entry whose files are gone
+        /// Past every profile and game that names it, each named in the output; the profiles keep an entry whose files
+        /// are gone
         #[arg(long)]
         force: bool,
         /// The mod's settings too, once its last version in the library goes (a copy stays in the backups folder)

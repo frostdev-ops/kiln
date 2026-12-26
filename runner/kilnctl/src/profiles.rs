@@ -244,6 +244,14 @@ pub fn remove(entries: &[String], all_versions: bool, force: bool, settings: boo
         }
     }
     let said = |r: &kiln_manage::library::LibraryRef| format!("{} {} {}", r.kind.as_str(), r.id, r.version);
+    if force {
+        for r in &refs {
+            let users = kiln_manage::library::users(&dirs, r);
+            if !users.is_empty() {
+                println!("forced   {}: still listed by {}, which will show it as missing (kilnctl profile remove drops it there)", said(r), users.join(", "));
+            }
+        }
+    }
     let mut stayed = 0;
     if settings {
         // one at a time: the settings of a mod go once its last version in the Library has gone

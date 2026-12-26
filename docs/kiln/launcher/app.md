@@ -242,7 +242,7 @@ text is about Kiln's own kind it says "Kiln mods".
   (off unless turned on) adds the typed name. Uninstalling Kiln, deleting a profile, a server or saves keep their own
   typed confirmations. Refused while the game runs. The same from the command line, as its two steps:
   `kilnctl profile remove P kind:id`, then `kilnctl library remove kind:id` (`--force` goes past every user at
-  once, where the dialog names them; `--settings` is the checkbox below; [../kilnctl.md](../kilnctl.md)).
+  once and names them, where the dialog asks first; `--settings` is the checkbox below; [../kilnctl.md](../kilnctl.md)).
   **"Remove its settings too"** (0.2.0-dev.30): a
   checkbox in the dialog, unchecked each time it opens, with a warning that some mods store progress in their settings
   files. Kiln backs up the files before removing them. Unchecked, the settings stay where Kiln keeps them, and adding the
