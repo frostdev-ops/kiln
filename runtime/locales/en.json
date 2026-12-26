@@ -1175,7 +1175,7 @@
       "menu_line": "{owner} · Default: {default}. On a controller the Kiln menu opens from the pause menu.",
       "emf_line": "{owner} · Default: {default}. One keyboard key, kept in the mod's settings.",
       "shared": "Shared bindings",
-      "shared_text": "Actions that share a key fire together. Pick one to change it.",
+      "shared_text": "Actions that share a key fire together. To change one, select it in the list and change its key there.",
       "conflict": "Conflict"
     },
     "no_clash": "No clashes",

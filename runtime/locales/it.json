@@ -1143,7 +1143,7 @@
       "menu_line": "{owner} · Predefinito: {default}. Con un controller il menu di Kiln si apre dal menu di pausa.",
       "emf_line": "{owner} · Predefinito: {default}. Un tasto della tastiera, salvato nelle impostazioni della mod.",
       "shared": "Assegnazioni condivise",
-      "shared_text": "Le azioni che condividono un tasto scattano insieme. Scegline una per cambiarla.",
+      "shared_text": "Le azioni che condividono un tasto scattano insieme. Per cambiarne una, selezionala nell'elenco e cambia lì il suo tasto.",
       "conflict": "Conflitto"
     },
     "no_clash": "Nessun conflitto",
