@@ -11513,14 +11513,14 @@
       "title": "内存占用",
       "headline": "Kiln 和你的模组会在游戏本身之外额外占用约 {amount} 内存。",
       "headlineNoMods": "Kiln 会在游戏本身之外额外占用约 {amount} 内存。",
-      "effectsAdded": "特效纹理会向游戏的显存池额外增加约 {amount}。"
+      "effectsAdded": "视觉特效会额外占用约 {amount} 显存。"
     },
     "breakdown": {
       "aria": "各模组内存占用",
-      "kilnBase": "Kiln 运行时",
-      "beforeCook": "首次烘焙前",
+      "kilnBase": "Kiln",
+      "beforeCook": "首次使用前",
       "videoTag": "显存 {amount}",
-      "diskContainerNote": "在 Windows 11 上，已烘焙的模组文件会直接从磁盘读取，而不是常驻内存。"
+      "diskContainerNote": "在 Windows 11 上，Kiln 可在需要时从磁盘读取大文件。"
     },
     "note": {
       "aria": "游玩前内存提示",
@@ -11529,14 +11529,24 @@
       "ram": "电脑当前有 {free} 可用内存。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。",
       "proton": "电脑当前有 {free} 可用内存与交换空间。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。",
       "deck": "Steam Deck 当前有 {free} 可用共享内存。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。",
-      "commit": "Windows 最多只能再分配 {free} 内存。如果耗尽，游戏可能会崩溃。请让 Windows 自动管理页面文件大小，或关闭其他程序。",
-      "videoHeld": "其他程序正占用 {held} 显存。启动 Enshrouded 前请先关闭它们，否则整次游玩都可能卡顿。",
-      "videoFree": "显卡当前有 {free} 可用显存。加上你的模组，Enshrouded 可能需要约 {need}，因此可能会卡顿。关闭其他程序会有帮助。"
+      "commit": "Windows 还可提供 {free} 内存。关闭其他程序或让 Windows 管理{pageFile}可能会有帮助。",
+      "videoFree": "当前约有 {free} 显存可用。加上你的模组，Enshrouded 可能需要 {need}。关闭其他程序可能会有帮助。"
     },
     "dialog": {
       "commitTitle": "Windows 内存上限偏低",
-      "commitBody": "Windows 最多只能再分配 {free} 内存，而加上你的模组，Enshrouded 可能需要约 {need}。如果耗尽，游戏可能会崩溃。请让 Windows 自动管理页面文件大小，或关闭其他程序。",
+      "commitBody": "Windows 还可提供 {free} 内存。加上你的模组，Enshrouded 可能需要约 {need}。关闭其他程序或让 Windows 管理{pageFile}可能会有帮助。",
       "startAnyway": "仍然启动"
+    },
+    "more": "查看更多",
+    "pageFile": {
+      "link": "分页文件",
+      "title": "什么是分页文件？",
+      "explain": "当内存用满时，Windows 会把一部分磁盘空间当作额外的内存。如果分页文件太小或不存在，即使内存看起来还有空余，游戏也可能意外退出。",
+      "windows": "Windows 10 和 11",
+      "open": "按 Windows + R，输入 {command}，然后按回车键。",
+      "performance": "在“高级”选项卡的“性能”下选择“设置”。",
+      "change": "再次打开“高级”选项卡，在“虚拟内存”下选择“更改”。",
+      "automatic": "勾选“自动管理所有驱动器的分页文件大小”，选择“确定”，然后重启电脑。"
     }
   }
 }

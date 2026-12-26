@@ -11511,14 +11511,14 @@
       "title": "メモリ使用量",
       "headline": "Kiln とモッドはゲーム本体に加えて約 {amount} のメモリを使います。",
       "headlineNoMods": "Kiln はゲーム本体に加えて約 {amount} のメモリを使います。",
-      "effectsAdded": "エフェクトのテクスチャはゲームのグラフィックメモリ領域に約 {amount} 追加します。"
+      "effectsAdded": "視覚効果に約 {amount} のグラフィックメモリを追加で使います。"
     },
     "breakdown": {
       "aria": "モッドごとのメモリ使用量",
-      "kilnBase": "Kiln ランタイム",
-      "beforeCook": "初回クック前",
+      "kilnBase": "Kiln",
+      "beforeCook": "初回使用前",
       "videoTag": "グラフィック {amount}",
-      "diskContainerNote": "Windows 11 では、クック済みモッドファイルは RAM に置かずディスクから読み込みます。"
+      "diskContainerNote": "Windows 11 では、Kiln は必要なときに大きなファイルをドライブから読み込めます。"
     },
     "note": {
       "aria": "プレイ前のメモリお知らせ",
@@ -11527,14 +11527,24 @@
       "ram": "PC の空きメモリは {free} です。Enshrouded とモッドは約 {need} 使うことがあるため、動作が重くなる場合があります。ほかのプログラムを閉じると改善します。",
       "proton": "PC の空きメモリとスワップは合計 {free} です。Enshrouded とモッドは約 {need} 使うことがあるため、動作が重くなる場合があります。ほかのプログラムを閉じると改善します。",
       "deck": "Steam Deck の共有メモリの空きは {free} です。Enshrouded とモッドは約 {need} 使うことがあるため、動作が重くなる場合があります。ほかのプログラムを閉じると改善します。",
-      "commit": "Windows が新しく割り当てられるメモリは残り {free} です。足りなくなるとゲームが強制終了することがあります。ページング ファイルのサイズを Windows に任せるか、ほかのプログラムを閉じてください。",
-      "videoHeld": "ほかのプログラムがグラフィックメモリを {held} 使っています。Enshrouded を起動する前に閉じてください。そのまま始めるとプレイ中ずっと重くなることがあります。",
-      "videoFree": "グラフィックカードの空きメモリは {free} です。Enshrouded とモッドは約 {need} 使うことがあるため、動作が重くなる場合があります。ほかのプログラムを閉じると改善します。"
+      "commit": "Windows で使えるメモリはあと {free} です。ほかのプログラムを閉じるか、{pageFile}の管理を Windows に任せると改善することがあります。",
+      "videoFree": "使えるグラフィックメモリは約 {free} です。モッドを含む Enshrouded には {need} 必要な場合があります。ほかのプログラムを閉じると改善することがあります。"
     },
     "dialog": {
       "commitTitle": "Windows のメモリ上限が少なくなっています",
-      "commitBody": "Windows が新しく割り当てられるメモリは残り {free} で、Enshrouded とモッドは約 {need} 使うことがあります。足りなくなるとゲームが強制終了することがあります。ページング ファイルのサイズを Windows に任せるか、ほかのプログラムを閉じてください。",
+      "commitBody": "Windows で使えるメモリはあと {free} です。モッドを含む Enshrouded には約 {need} 必要な場合があります。ほかのプログラムを閉じるか、{pageFile}の管理を Windows に任せると改善することがあります。",
       "startAnyway": "このまま起動"
+    },
+    "more": "続きを見る",
+    "pageFile": {
+      "link": "ページング ファイル",
+      "title": "ページング ファイルとは？",
+      "explain": "RAM がいっぱいになると、Windows はドライブの空き領域を追加のメモリとして使います。このファイルが小さすぎたり存在しなかったりすると、RAM に空きがあるように見えてもゲームが突然終了することがあります。",
+      "windows": "Windows 10 と 11",
+      "open": "Windows キーと R を押し、{command} と入力して Enter を押します。",
+      "performance": "「詳細設定」タブの「パフォーマンス」で「設定」を選びます。",
+      "change": "もう一度「詳細設定」を開き、「仮想メモリ」で「変更」を選びます。",
+      "automatic": "「すべてのドライブのページング ファイルのサイズを自動的に管理する」にチェックを入れ、「OK」を押して PC を再起動します。"
     }
   }
 }

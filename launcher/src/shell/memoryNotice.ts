@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { GameId, MemoryNotice, ProfileId } from "../api/commands";
 import { qk, usePoll } from "../api/hooks";
-import type { TFunction } from "../i18n";
+import { rich, type TFunction } from "../i18n";
+import type { ReactElement, ReactNode } from "react";
 
 const GIB = 1024 * 1024 * 1024;
 const MIB = 1024 * 1024;
@@ -23,17 +24,18 @@ export function fmtMemory(bytes: number): string {
 export interface MemoryWarningLine {
   kind: "commit" | "ram" | "video";
   severity: "warn" | "info";
-  text: string;
+  text: ReactNode;
 }
 
 /** Builds the player-facing short-memory lines for a notice. Returns an empty array when nothing is >= 1 GB short. */
-export function memoryNoticeLines(n: MemoryNotice, t: TFunction): MemoryWarningLine[] {
+export function memoryNoticeLines(n: MemoryNotice, t: TFunction, pageFile?: ReactElement): MemoryWarningLine[] {
   const out: MemoryWarningLine[] = [];
   if (n.commit?.isShort) {
     out.push({
       kind: "commit",
       severity: "warn",
-      text: t("memoryNotice.note.commit", {
+      text: rich("memoryNotice.note.commit", {
+        pageFile: pageFile ?? t("memoryNotice.pageFile.link"),
         free: fmtMemory(n.commit.freeBytes),
       }),
     });
@@ -54,16 +56,13 @@ export function memoryNoticeLines(n: MemoryNotice, t: TFunction): MemoryWarningL
     });
   }
   if (n.video?.isShort) {
-    const held = n.video.heldByOthersBytes ?? 0;
     out.push({
       kind: "video",
       severity: "info",
-      text: held >= GIB
-        ? t("memoryNotice.note.videoHeld", { held: fmtMemory(held) })
-        : t("memoryNotice.note.videoFree", {
-            free: fmtMemory(n.video.freeBytes),
-            need: fmtMemory(n.video.needBytes),
-          }),
+      text: t("memoryNotice.note.videoFree", {
+        free: fmtMemory(n.video.freeBytes),
+        need: fmtMemory(n.video.needBytes),
+      }),
     });
   }
   return out;

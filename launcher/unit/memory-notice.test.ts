@@ -110,14 +110,12 @@ describe("memoryNoticeLines", () => {
     expect(lines[0].text).toContain("page file");
   });
 
-  test("uses videoHeld wording when other programs hold >= 1 GB of graphics memory, else videoFree", () => {
-    const held = memoryNoticeLines(baseNotice({ video: makePool(5.2 * GIB, 7.8 * GIB, 3.2 * GIB) }), t);
-    expect(held[0].kind).toBe("video");
-    expect(held[0].text).toContain("Other programs hold 3.2 GB");
-
-    const plain = memoryNoticeLines(baseNotice({ video: makePool(5.2 * GIB, 7.8 * GIB, 256 * MIB) }), t);
-    expect(plain[0].kind).toBe("video");
-    expect(plain[0].text).toContain("5.2 GB of graphics memory free");
+  test("a graphics budget does not measure what other programs hold", () => {
+    const lines = memoryNoticeLines(baseNotice({ video: makePool(5.2 * GIB, 7.8 * GIB, 3.2 * GIB) }), t);
+    expect(lines[0].kind).toBe("video");
+    expect(lines[0].text).toContain("5.2 GB");
+    expect(lines[0].text).toContain("7.8 GB");
+    expect(lines[0].text).not.toContain("3.2 GB");
   });
 });
 
@@ -185,6 +183,12 @@ describe("launchWithPreflight memory check integration", () => {
     expect(await pending).toBe(true);
   });
 
+  test("a probe that never answers cannot keep Play waiting", async () => {
+    const { io, calls } = makeIo(() => new Promise(() => {}));
+    await launchWithPreflight("a", REQ, async () => true, io);
+    expect(calls).toEqual(["play a profile"]);
+  });
+
   test("vanilla and no-mods launches skip the mod memory check", async () => {
     let checked = false;
     const { io, calls } = makeIo(async () => { checked = true; return baseNotice({ confirmCommit: true }); });
@@ -232,6 +236,11 @@ describe("wording invariant across all 11 languages", () => {
     for (const tag of LOCALES) {
       const json = JSON.parse(readFileSync(join(I18N_DIR, `${tag}.json`), "utf8")) as Record<string, unknown>;
       const memEntries = collectStrings(json.memoryNotice, "memoryNotice");
+      const strings = Object.fromEntries(memEntries);
+      for (const key of ["note.commit", "dialog.commitBody"]) {
+        expect(strings["memoryNotice." + key].match(/\{pageFile\}/g)).toHaveLength(1);
+      }
+      expect(strings["memoryNotice.pageFile.link"].length).toBeGreaterThan(1);
       expect(memEntries.map(([k]) => k).sort()).toEqual(enKeys);
 
       const settings = json.settings as { launcher?: Record<string, string>; rows?: Record<string, string> };

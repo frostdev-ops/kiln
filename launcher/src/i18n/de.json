@@ -11777,14 +11777,14 @@
       "title": "Speicherbedarf",
       "headline": "Kiln und deine Mods brauchen etwa {amount} Speicher zusätzlich zum Spiel.",
       "headlineNoMods": "Kiln braucht etwa {amount} Speicher zusätzlich zum Spiel.",
-      "effectsAdded": "Effekttexturen fügen dem Grafikspeicher-Pool des Spiels etwa {amount} hinzu."
+      "effectsAdded": "Grafikeffekte brauchen etwa {amount} zusätzlichen Grafikspeicher."
     },
     "breakdown": {
       "aria": "Speicherbedarf nach Mod",
-      "kilnBase": "Kiln-Laufzeit",
-      "beforeCook": "vor dem ersten Aufbereiten",
+      "kilnBase": "Kiln",
+      "beforeCook": "vor dem ersten Einsatz",
       "videoTag": "{amount} Grafik",
-      "diskContainerNote": "Unter Windows 11 werden aufbereitete Mod-Dateien von der Festplatte gelesen, statt im Arbeitsspeicher zu bleiben."
+      "diskContainerNote": "Unter Windows 11 kann Kiln große Dateien bei Bedarf vom Laufwerk lesen."
     },
     "note": {
       "aria": "Speicherhinweis vor dem Spielen",
@@ -11793,14 +11793,24 @@
       "ram": "Auf deinem PC sind {free} Speicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft.",
       "proton": "Auf deinem PC sind {free} Arbeitsspeicher und Auslagerungsspeicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft.",
       "deck": "Auf deinem Steam Deck sind {free} gemeinsamer Speicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft.",
-      "commit": "Windows kann nur noch {free} weiteren Speicher vergeben. Reicht er nicht aus, kann das Spiel abstürzen. Lass Windows die Größe der Auslagerungsdatei verwalten oder schließe andere Programme.",
-      "videoHeld": "Andere Programme belegen {held} deines Grafikspeichers. Schließe sie, bevor du Enshrouded startest: sonst kann es während der gesamten Sitzung ruckeln.",
-      "videoFree": "Auf deiner Grafikkarte sind {free} Grafikspeicher frei. Enshrouded mit deinen Mods kann etwa {need} brauchen, daher kann es ruckeln. Andere Programme zu schließen hilft."
+      "commit": "Windows kann noch {free} bereitstellen. Es kann helfen, andere Programme zu schließen oder Windows die {pageFile} verwalten zu lassen.",
+      "videoFree": "Etwa {free} Grafikspeicher sind verfügbar. Enshrouded könnte mit deinen Mods {need} brauchen. Es kann helfen, andere Programme zu schließen."
     },
     "dialog": {
       "commitTitle": "Windows-Speicherlimit ist knapp",
-      "commitBody": "Windows kann nur noch {free} weiteren Speicher vergeben, und Enshrouded mit deinen Mods kann etwa {need} brauchen. Reicht er nicht aus, kann das Spiel abstürzen. Lass Windows die Größe der Auslagerungsdatei verwalten oder schließe andere Programme.",
+      "commitBody": "Windows kann noch {free} bereitstellen. Enshrouded könnte mit deinen Mods etwa {need} brauchen. Es kann helfen, andere Programme zu schließen oder Windows die {pageFile} verwalten zu lassen.",
       "startAnyway": "Trotzdem starten"
+    },
+    "more": "Weitere Einträge",
+    "pageFile": {
+      "link": "Auslagerungsdatei",
+      "title": "Was ist die Auslagerungsdatei?",
+      "explain": "Wenn der Arbeitsspeicher voll ist, nutzt Windows Platz auf deinem Laufwerk als zusätzlichen Speicher. Ist die Auslagerungsdatei zu klein oder fehlt sie, können Spiele abstürzen, auch wenn noch Arbeitsspeicher frei zu sein scheint.",
+      "windows": "Windows 10 und 11",
+      "open": "Drücke Windows + R, gib {command} ein und drücke die Eingabetaste.",
+      "performance": "Wähle unter „Erweitert“ im Bereich „Leistung“ die „Einstellungen“.",
+      "change": "Öffne erneut „Erweitert“ und wähle unter „Virtueller Arbeitsspeicher“ die Option „Ändern“.",
+      "automatic": "Setze den Haken bei „Auslagerungsdateigröße für alle Laufwerke automatisch verwalten“. Bestätige mit „OK“ und starte den PC neu."
     }
   }
 }

@@ -55,9 +55,9 @@ test("Profiles page always shows Kiln + mod memory and expands What uses it", as
   await card.getByTestId("profile-memory-toggle").click();
   const list = card.getByTestId("memory-breakdown-list");
   await expect(list).toBeVisible();
-  await expect(list.getByTestId("memory-row-kiln")).toContainText("Kiln runtime");
+  await expect(list.getByTestId("memory-row-kiln")).toContainText("Kiln");
   await expect(list.getByTestId("memory-row-mod").first()).toContainText("Highland Mounts");
-  await expect(list).toContainText("before first cook");
+  await expect(list).toContainText("before first use");
 
   await card.getByTestId("profile-memory-toggle").click();
   await expect(card.getByTestId("memory-breakdown-list")).toHaveCount(0);
@@ -87,7 +87,7 @@ test("Play page passive note can be dismissed with Got it or muted via Don't sho
   await open(page, "/?look=new&memoryNotice=video#/");
   const note = page.getByTestId("play-memory-note");
   await expect(note).toBeVisible();
-  await expect(note.getByTestId("memory-note-video")).toContainText("Other programs hold 3.2 GB of your graphics memory");
+  await expect(note.getByTestId("memory-note-video")).toContainText("5.2 GB of graphics memory");
 
   // Dismiss with "Got it" hides the note for this mod set and gap
   await note.getByTestId("memory-note-dismiss").click();
@@ -120,7 +120,7 @@ test("Windows commit limit shortage warns inline and asks to confirm before Play
   await page.locator(".k-d6-play").click();
   const dlg = page.getByTestId("memory-commit-dialog");
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByTestId("memory-commit-text")).toContainText("9.1 GB more memory");
+  await expect(dlg.getByTestId("memory-commit-text")).toContainText("9.1 GB");
   await dlg.getByTestId("memory-commit-details").click();
   await expect(dlg.getByTestId("memory-breakdown-list")).toBeVisible();
   await page.getByTestId("memory-commit-cancel").click();
@@ -148,6 +148,68 @@ test("Classic Play look and Steam Deck Home show their memory notice cleanly", a
   await expect(deckNote).toContainText("shared memory");
 });
 
+test("page file help keeps the note and confirmation in place on Escape", async ({ page }) => {
+  const help = page.getByTestId("memory-page-help");
+  for (const look of ["classic", "new"]) {
+    await open(page, "/?look=" + look + "&memoryNotice=commit#/");
+    const note = page.getByTestId("play-memory-note");
+    await note.getByTestId("memory-note-details").click();
+    const link = note.getByRole("button", { name: "page file", exact: true });
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(help).toContainText("Automatically manage paging file size for all drives");
+    await expect(help).toContainText("Windows 10");
+    await expect(help).toContainText("11");
+    await page.keyboard.press("Escape");
+    await expect(help).toHaveCount(0);
+    await expect(link).toBeFocused();
+    await expect(note.getByTestId("memory-breakdown-list")).toBeVisible();
+  }
+  await page.locator(".k-d6-play").click();
+  const dlg = page.getByTestId("memory-commit-dialog");
+  await dlg.getByTestId("memory-commit-details").click();
+  const link = dlg.getByRole("button", { name: "page file", exact: true });
+  await link.click();
+  await expect(help).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(help).toHaveCount(0);
+  await expect(link).toBeFocused();
+  await expect(dlg.getByTestId("memory-breakdown-list")).toBeVisible();
+  expect(await running(page)).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+});
+
+test("page file help on a Windows handheld uses the gamepad's own dialog layer", async ({ page }) => {
+  await open(page, "/?deck=steamdeck&look=new&memoryNotice=commit#/");
+  const link = page.getByTestId("deck-memory-note").getByRole("button", { name: "page file", exact: true });
+  const pad = async (button: string) => {
+    for (const pressed of [true, false]) {
+      await mock(page, "emit", "kiln://gamepad", { kind: "button", button, pressed, repeat: false, device: "event9" });
+    }
+  };
+  await expect(link).toBeVisible();
+  for (let i = 0; i < 12 && !await link.evaluate(el => el === document.activeElement); i++) await pad("down");
+  await expect(link).toBeFocused();
+  await pad("a");
+  await expect(page.getByTestId("memory-page-help")).toBeVisible();
+  await pad("b");
+  await expect(link).toBeFocused();
+});
+
+test("open list signals more rows until the last row is in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, "/?look=new&memoryNotice=ram#/");
+  const note = page.getByTestId("play-memory-note");
+  await note.getByTestId("memory-note-details").click();
+  const more = note.getByTestId("memory-scroll-more");
+  await expect(more).toBeVisible();
+  await expect(note.getByTestId("memory-page-link")).toHaveCount(0);
+  await more.click();
+  await expect(more).toBeHidden();
+  await expect(note.getByTestId("memory-row-mod").last()).toBeInViewport({ ratio: 0.95 });
+});
+
 // ---------------------------------------------------------------- visual review captures
 
 const SHOTS_DIR = process.env.KILN_MEMORY_SHOTS_DIR;
@@ -165,6 +227,24 @@ test.describe("visual review screenshots", () => {
   async function openFresh(page: Page, url: string) {
     await page.goto("about:blank");
     await open(page, url);
+  }
+
+  for (const scheme of ["dark", "light"] as const) {
+    for (const lang of ["en", "de"] as const) {
+      test(`page file panel and scroll cue · ${scheme} · ${lang}`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.emulateMedia({ colorScheme: scheme });
+        await openFresh(page, "/?look=new&memoryNotice=commit#/");
+        await setLang(page, lang);
+        const note = page.getByTestId("play-memory-note");
+        await note.getByTestId("memory-note-details").click();
+        await expect(note.getByTestId("memory-scroll-more")).toBeVisible();
+        await snap(page, `list-${scheme}-${lang}.png`);
+        await note.getByTestId("memory-page-link").click();
+        await expect(page.getByTestId("memory-page-help")).toBeVisible();
+        await snap(page, `page-file-${scheme}-${lang}.png`);
+      });
+    }
   }
 
   test("capture profile page, before-Play note, and commit dialog in dark, light, and longest languages", async ({ page }) => {

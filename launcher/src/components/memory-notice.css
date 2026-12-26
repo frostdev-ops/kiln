@@ -75,6 +75,13 @@
 }
 
 .k-mem-note-body {
+  min-height: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.k-mem-content {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -210,7 +217,6 @@
 
 .k-d6-command .k-mem-note-body {
   flex: 1 1 auto;
-  overflow-y: auto;
   padding-right: 2px;
 }
 
@@ -219,10 +225,50 @@
   line-height: 1.38;
 }
 
-.k-d6-command .k-mem-list {
+.k-mem-note .k-mem-list {
   max-height: none;
   overflow-y: visible;
 }
+
+.k-mem-note .k-stack, .k-mem-note .k-mem-list, .k-mem-note-lines {
+  flex-shrink: 0;
+}
+
+.k-mem-more {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--k-line);
+  padding: 3px 0 0;
+  color: var(--k-ember-400);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.k-mem-link.k-link {
+  display: inline;
+  font: inherit;
+  white-space: normal;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.k-mem-help {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.k-mem-help p { margin: 0 0 14px; }
+.k-mem-help ol { margin: 8px 0 0; padding-inline-start: 1.5em; }
+.k-mem-help li + li { margin-top: 7px; }
+.k-mem-help li::marker { color: var(--k-ember-400); }
+.k-mem-help code { font-family: var(--k-font-mono); }
 
 .k-mem-classic-line {
   margin-top: 4px;

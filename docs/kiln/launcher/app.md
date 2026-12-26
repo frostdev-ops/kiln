@@ -52,7 +52,10 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
   A note stays quiet after it is shown or after a normal session with the same mods, speaking again only when the mod list
   changes or the shortfall grows by at least 1 GiB.
 - **Confirm before Play**: only a short Windows commit limit asks to confirm (`Start anyway` / `Cancel`); nothing ever
-  refuses a start, and no notice suggests turning off or removing a mod.
+  refuses a start. The page file link opens Windows 10 and 11 instructions in place. Escape or the controller's Back
+  button closes the help and returns to the same text. Kiln never changes Windows settings.
+- Missing readings skip the affected comparison. A Windows graphics estimate uses the budget available to the
+  launcher. This cannot identify how much memory other programs hold.
 - **Setting**: Settings > Game & Kiln > Games ("Warn before Play when memory is short", `memoryNotice`, default on)
   controls the pre-Play note and Windows commit confirm, and can also be turned off via "Don't show again" on the note;
   the profile breakdown stays visible either way.

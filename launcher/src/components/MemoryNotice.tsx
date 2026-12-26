@@ -6,15 +6,80 @@
 // Nothing here ever refuses a start or suggests turning off or removing a mod.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronUp, Cpu, Info } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import type { GameId, MemoryNotice, ProfileMemoryEstimate } from "../api/commands";
 import { useGame, useSettings } from "../api/hooks";
 import { saveSettings } from "../deck/mode";
-import { useT } from "../i18n";
+import { DeckButton, Dialog } from "../deck/ui";
+import { rich, useT } from "../i18n";
 import { fmtMemory, memoryNoticeLines, useMemoryNotice } from "../shell/memoryNotice";
 import { Button, Card, Modal } from "../ui";
 import "./memory-notice.css";
+
+/** A Windows comparison is the only source of this link. The launcher never
+ * opens or changes the system settings. The Deck UI has its own gamepad layer. */
+function PageFileLink({ deck }: { deck?: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const title = t("memoryNotice.pageFile.title");
+  const body = open && (
+    <div className="k-mem-help" data-testid="memory-page-help">
+      <p>{t("memoryNotice.pageFile.explain")}</p>
+      <strong>{t("memoryNotice.pageFile.windows")}</strong>
+      <ol>
+        <li>{rich("memoryNotice.pageFile.open", { command: <code>sysdm.cpl</code> })}</li>
+        <li>{t("memoryNotice.pageFile.performance")}</li>
+        <li>{t("memoryNotice.pageFile.change")}</li>
+        <li>{t("memoryNotice.pageFile.automatic")}</li>
+      </ol>
+    </div>
+  );
+  return <>
+    <button type="button" className="k-link k-mem-link" aria-haspopup="dialog" data-testid="memory-page-link"
+      data-deck-id="memory-page-file" data-deck-a={t("common.open")} onClick={() => setOpen(true)}>
+      {t("memoryNotice.pageFile.link")}
+    </button>
+    {open && (deck
+      ? <Dialog name="page-file" title={title} onClose={close} backLabel={t("common.close")}
+          buttons={<DeckButton primary onClick={close}>{t("common.close")}</DeckButton>}>{body}</Dialog>
+      : <Modal open title={title} width={500} onClose={close}
+          footer={<Button onClick={close}>{t("common.close")}</Button>}>{body}</Modal>
+    )}
+  </>;
+}
+
+/** The command card can shrink as other notes arrive. Keep the cue out of the
+ * scrolling area so it is visible even on systems with hidden scrollbars. */
+function NoteBody({ children }: { children: ReactNode }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const box = viewport.current!;
+    const update = () => setMore(box.scrollHeight > box.clientHeight + box.scrollTop + 1);
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    observer.observe(content.current!);
+    box.addEventListener("scroll", update);
+    update();
+    return () => {
+      observer.disconnect();
+      box.removeEventListener("scroll", update);
+    };
+  }, []);
+  const t = useT();
+  return <>
+    <div className="k-mem-note-body" ref={viewport} tabIndex={0}>
+      <div className="k-mem-content" ref={content}>{children}</div>
+    </div>
+    {more && <button type="button" data-testid="memory-scroll-more" className="k-mem-more"
+      onClick={() => { const box = viewport.current!; box.scrollBy(0, Math.max(32, box.clientHeight - 20)); }}>
+      <ChevronDown size={14} aria-hidden /> {t("memoryNotice.more")}
+    </button>}
+  </>;
+}
 
 /** Expandable list of Kiln's base memory plus each enabled mod, largest first. */
 export function MemoryBreakdownList({ profile, hasRecord, testId = "memory-breakdown-list" }: {
@@ -140,14 +205,13 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
   });
 
   const data = q.data;
-  if (disabled || !data || !data.showNote) return null;
+  if (disabled || !data || !data.showNote || s.data?.memoryNotice === false) return null;
   const key = `${data.profile.modSetHash}:${data.maxShortBytes}`;
   if (dismissedHash === key) return null;
-  const lines = memoryNoticeLines(data, t);
+  const lines = memoryNoticeLines(data, t, <PageFileLink />);
   if (!lines.length) return null;
 
   const isWarn = lines.some((l) => l.severity === "warn");
-  const muted = s.data?.memoryNotice === false;
 
   return (
     <aside
@@ -163,7 +227,7 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
           : <Info size={16} className="k-mem-note-icon" aria-hidden />}
         <span>{isWarn ? t("memoryNotice.note.commitTitle") : t("memoryNotice.note.title")}</span>
       </div>
-      <div className="k-mem-note-body">
+      <NoteBody>
         <div className="k-mem-note-lines">
           {lines.map((l) => (
             <p key={l.kind} className={`k-mem-note-line ${l.severity === "warn" ? "is-warn" : ""}`} data-testid={`memory-note-${l.kind}`}>
@@ -172,7 +236,7 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
           ))}
         </div>
         {expanded && <MemoryBreakdownList profile={data.profile} />}
-      </div>
+      </NoteBody>
       <div className="k-mem-actions">
         <div className="k-mem-actions-left">
           <Button
@@ -198,7 +262,6 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
           <label className="k-mem-mute" data-testid="memory-note-dont-show">
             <input
               type="checkbox"
-              checked={muted}
               onChange={(e) => {
                 const off = e.target.checked;
                 void saveSettings(qc, () => ({ memoryNotice: !off })).then(() => {
@@ -284,7 +347,8 @@ export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
 }
 
 /** Dialog body for the Windows commit-limit confirm warning before Play (only shown when commit limit is >= 1 GB short). */
-export function MemoryCommitBody({ notice, dontShow, onDontShow }: {
+export function MemoryCommitBody({ notice, dontShow, onDontShow, deck }: {
+  deck?: boolean;
   notice: MemoryNotice;
   dontShow: boolean;
   onDontShow: (off: boolean) => void;
@@ -296,7 +360,8 @@ export function MemoryCommitBody({ notice, dontShow, onDontShow }: {
     <div className="k-stack" style={{ gap: 12 }} data-testid="memory-commit-dialog">
       {commit && (
         <p style={{ margin: 0, lineHeight: 1.48 }} data-testid="memory-commit-text">
-          {t("memoryNotice.dialog.commitBody", {
+          {rich("memoryNotice.dialog.commitBody", {
+            pageFile: <PageFileLink deck={deck} />,
             free: fmtMemory(commit.freeBytes),
             need: fmtMemory(commit.needBytes),
           })}
@@ -328,7 +393,7 @@ export function DeckMemoryNote({ gameId, profileId }: { gameId: GameId; profileI
   const q = useMemoryNotice(gameId, profileId, !!gameId);
   const data = q.data;
   if (!data || !data.showNote) return null;
-  const lines = memoryNoticeLines(data, t);
+  const lines = memoryNoticeLines(data, t, <PageFileLink deck />);
   if (!lines.length) return null;
   return (
     <div className="k-mem-deck-note" role="status" data-testid="deck-memory-note">

@@ -403,7 +403,7 @@ function MemoryCommitDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "mem
           <DeckButton autoFocus onClick={cancel}>{t("common.cancel")}</DeckButton>
           <DeckButton primary onClick={proceed}>{t("memoryNotice.dialog.startAnyway")}</DeckButton>
         </>}>
-        <MemoryCommitBody notice={ask.notice} dontShow={dontShow} onDontShow={setDontShow} />
+        <MemoryCommitBody deck notice={ask.notice} dontShow={dontShow} onDontShow={setDontShow} />
       </Dialog>
     );
   }

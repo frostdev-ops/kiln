@@ -11777,14 +11777,14 @@
       "title": "Uso de memoria",
       "headline": "Kiln y tus mods usan alrededor de {amount} de memoria además del juego.",
       "headlineNoMods": "Kiln usa alrededor de {amount} de memoria además del juego.",
-      "effectsAdded": "Las texturas de efectos añaden unos {amount} a la reserva de memoria gráfica del juego."
+      "effectsAdded": "Los efectos visuales usan unos {amount} más de memoria gráfica."
     },
     "breakdown": {
       "aria": "Uso de memoria por mod",
-      "kilnBase": "Entorno de Kiln",
-      "beforeCook": "antes del primer procesado",
+      "kilnBase": "Kiln",
+      "beforeCook": "antes del primer uso",
       "videoTag": "{amount} gráficos",
-      "diskContainerNote": "En Windows 11, los archivos de mods procesados se leen desde el disco en lugar de quedar en la RAM."
+      "diskContainerNote": "En Windows 11, Kiln puede leer del disco los archivos grandes cuando los necesita."
     },
     "note": {
       "aria": "Aviso de memoria antes de jugar",
@@ -11793,14 +11793,24 @@
       "ram": "Tu PC tiene {free} de memoria libre. Enshrouded con tus mods puede usar unos {need}, por lo que podría dar tirones. Cerrar otros programas ayuda.",
       "proton": "Tu PC tiene {free} de memoria e intercambio libres. Enshrouded con tus mods puede usar unos {need}, por lo que podría dar tirones. Cerrar otros programas ayuda.",
       "deck": "Tu Steam Deck tiene {free} de memoria compartida libre. Enshrouded con tus mods puede usar unos {need}, por lo que podría dar tirones. Cerrar otros programas ayuda.",
-      "commit": "Windows solo puede asignar {free} más de memoria. Si se agota, el juego puede cerrarse de golpe. Deja que Windows gestione el tamaño del archivo de paginación o cierra otros programas.",
-      "videoHeld": "Otros programas ocupan {held} de tu memoria gráfica. Ciérralos antes de iniciar Enshrouded o podría dar tirones toda la sesión.",
-      "videoFree": "Tu tarjeta gráfica tiene {free} de memoria gráfica libre. Enshrouded con tus mods puede usar unos {need}, por lo que podría dar tirones. Cerrar otros programas ayuda."
+      "commit": "Windows dispone de {free} más. Puede ayudar cerrar otros programas o dejar que Windows gestione el {pageFile}.",
+      "videoFree": "Hay unos {free} de memoria gráfica disponibles. Enshrouded con tus mods puede necesitar {need}. Cerrar otros programas puede ayudar."
     },
     "dialog": {
       "commitTitle": "Límite de memoria de Windows bajo",
-      "commitBody": "Windows solo puede asignar {free} más de memoria, y Enshrouded con tus mods puede usar unos {need}. Si se agota, el juego puede cerrarse de golpe. Deja que Windows gestione el tamaño del archivo de paginación o cierra otros programas.",
+      "commitBody": "Windows dispone de {free} más. Enshrouded con tus mods puede necesitar unos {need}. Puede ayudar cerrar otros programas o dejar que Windows gestione el {pageFile}.",
       "startAnyway": "Iniciar de todos modos"
+    },
+    "more": "Ver más",
+    "pageFile": {
+      "link": "archivo de paginación",
+      "title": "¿Qué es el archivo de paginación?",
+      "explain": "Cuando se llena la RAM, Windows usa espacio en el disco como memoria adicional. Si el archivo es demasiado pequeño o falta, los juegos pueden cerrarse aunque parezca que queda RAM libre.",
+      "windows": "Windows 10 y 11",
+      "open": "Pulsa Windows + R, escribe {command} y pulsa Entrar.",
+      "performance": "En Opciones avanzadas, busca Rendimiento y elige Configuración.",
+      "change": "Vuelve a Opciones avanzadas y elige Cambiar en Memoria virtual.",
+      "automatic": "Marca «Administrar automáticamente el tamaño del archivo de paginación para todas las unidades». Pulsa Aceptar y reinicia el equipo."
     }
   }
 }

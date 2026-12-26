@@ -11690,14 +11690,14 @@
       "title": "Memory use",
       "headline": "Kiln and your mods use about {amount} of memory on top of the game.",
       "headlineNoMods": "Kiln uses about {amount} of memory on top of the game.",
-      "effectsAdded": "Effect textures add about {amount} to the game's graphics memory pool."
+      "effectsAdded": "Visual effects use about {amount} more graphics memory."
     },
     "breakdown": {
       "aria": "Memory use by mod",
-      "kilnBase": "Kiln runtime",
-      "beforeCook": "before first cook",
+      "kilnBase": "Kiln",
+      "beforeCook": "before first use",
       "videoTag": "{amount} graphics",
-      "diskContainerNote": "On Windows 11, cooked mod files are read from disk instead of staying in RAM."
+      "diskContainerNote": "On Windows 11, Kiln can read large files from your drive as needed."
     },
     "note": {
       "aria": "Memory notice before Play",
@@ -11706,14 +11706,24 @@
       "ram": "Your PC has {free} of memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
       "proton": "Your PC has {free} of memory and swap free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
       "deck": "Your Steam Deck has {free} of shared memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps.",
-      "commit": "Windows can only give out {free} more memory. If it runs out, the game can crash. Let Windows manage the page file size, or close other programs.",
-      "videoHeld": "Other programs hold {held} of your graphics memory. Close them before you start Enshrouded: it may stutter the whole session otherwise.",
-      "videoFree": "Your graphics card has {free} of graphics memory free. Enshrouded with your mods can use about {need}, so it may stutter. Closing other programs helps."
+      "commit": "Windows has {free} more memory available. Closing other programs or letting Windows manage the {pageFile} can help.",
+      "videoFree": "About {free} of graphics memory is available. Enshrouded with your mods may need {need}. Closing other programs can help."
     },
     "dialog": {
       "commitTitle": "Windows memory limit is low",
-      "commitBody": "Windows can only give out {free} more memory, and Enshrouded with your mods can use about {need}. If it runs out, the game can crash. Let Windows manage the page file size, or close other programs.",
+      "commitBody": "Windows has {free} more memory available. Enshrouded with your mods may need about {need}. Closing other programs or letting Windows manage the {pageFile} can help.",
       "startAnyway": "Start anyway"
+    },
+    "more": "More below",
+    "pageFile": {
+      "link": "page file",
+      "title": "What is a page file?",
+      "explain": "When RAM fills up, Windows uses space on your drive as extra memory. If the page file is too small or missing, games can crash even when some RAM looks free.",
+      "windows": "Windows 10 and 11",
+      "open": "Press Windows + R, type {command} and press Enter.",
+      "performance": "On the Advanced tab, under Performance, choose Settings.",
+      "change": "Open Advanced again. Under Virtual memory, choose Change.",
+      "automatic": "Check “Automatically manage paging file size for all drives”. Choose OK and restart your PC."
     }
   }
 }

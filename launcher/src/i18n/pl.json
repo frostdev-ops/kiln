@@ -12371,14 +12371,14 @@
       "title": "Zużycie pamięci",
       "headline": "Kiln i twoje mody zajmują dodatkowo ok. {amount} pamięci ponad samą grę.",
       "headlineNoMods": "Kiln zajmuje dodatkowo ok. {amount} pamięci ponad samą grę.",
-      "effectsAdded": "Tekstury efektów dodają ok. {amount} do puli pamięci graficznej gry."
+      "effectsAdded": "Efekty graficzne zajmują dodatkowo ok. {amount} pamięci graficznej."
     },
     "breakdown": {
       "aria": "Zużycie pamięci przez mody",
-      "kilnBase": "Środowisko Kiln",
-      "beforeCook": "przed pierwszym przygotowaniem",
+      "kilnBase": "Kiln",
+      "beforeCook": "przed pierwszym użyciem",
       "videoTag": "{amount} grafiki",
-      "diskContainerNote": "W systemie Windows 11 przygotowane pliki modów są czytane z dysku zamiast pozostawać w pamięci RAM."
+      "diskContainerNote": "W systemie Windows 11 Kiln może w razie potrzeby czytać duże pliki z dysku."
     },
     "note": {
       "aria": "Komunikat o pamięci przed Grą",
@@ -12387,14 +12387,24 @@
       "ram": "Komputer ma {free} wolnej pamięci. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga.",
       "proton": "Komputer ma {free} wolnej pamięci i przestrzeni wymiany. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga.",
       "deck": "Steam Deck ma {free} wolnej pamięci współdzielonej. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga.",
-      "commit": "System Windows może przydzielić już tylko {free} pamięci. Jeśli zabraknie jej podczas gry, gra może się zamknąć. Pozwól systemowi Windows zarządzać rozmiarem pliku stronicowania lub zamknij inne programy.",
-      "videoHeld": "Inne programy zajmują {held} pamięci graficznej. Zamknij je przed uruchomieniem Enshrouded, inaczej gra może przycinać się przez całą sesję.",
-      "videoFree": "Karta graficzna ma {free} wolnej pamięci graficznej. Enshrouded z twoimi modami może zająć ok. {need}, więc gra może się przycinać. Zamknięcie innych programów pomaga."
+      "commit": "Windows ma jeszcze {free} pamięci. Może pomóc zamknięcie innych programów lub powierzenie systemowi Windows zarządzania rozmiarem {pageFile}.",
+      "videoFree": "Dostępne jest ok. {free} pamięci graficznej. Enshrouded z twoimi modami może potrzebować {need}. Zamknięcie innych programów może pomóc."
     },
     "dialog": {
       "commitTitle": "Niski limit pamięci systemu Windows",
-      "commitBody": "System Windows może przydzielić już tylko {free} pamięci, a Enshrouded z twoimi modami może zająć ok. {need}. Jeśli zabraknie jej podczas gry, gra może się zamknąć. Pozwól systemowi Windows zarządzać rozmiarem pliku stronicowania lub zamknij inne programy.",
+      "commitBody": "Windows ma jeszcze {free} pamięci. Enshrouded z twoimi modami może potrzebować ok. {need}. Może pomóc zamknięcie innych programów lub powierzenie systemowi Windows zarządzania rozmiarem {pageFile}.",
       "startAnyway": "Uruchom mimo to"
+    },
+    "more": "Pokaż więcej",
+    "pageFile": {
+      "link": "pliku stronicowania",
+      "title": "Czym jest plik stronicowania?",
+      "explain": "Gdy pamięć RAM się zapełni, Windows używa miejsca na dysku jako dodatkowej pamięci. Jeśli plik jest za mały lub go brakuje, gry mogą się nagle zamykać, nawet gdy widać jeszcze wolną pamięć RAM.",
+      "windows": "Windows 10 i 11",
+      "open": "Naciśnij Windows + R, wpisz {command} i naciśnij Enter.",
+      "performance": "Na karcie Zaawansowane w sekcji Wydajność wybierz Ustawienia.",
+      "change": "Ponownie otwórz kartę Zaawansowane. W sekcji Pamięć wirtualna wybierz Zmień.",
+      "automatic": "Zaznacz „Automatycznie zarządzaj rozmiarem pliku stronicowania dla wszystkich dysków”. Wybierz OK i uruchom komputer ponownie."
     }
   }
 }

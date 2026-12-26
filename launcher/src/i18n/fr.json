@@ -11778,14 +11778,14 @@
       "title": "Utilisation mémoire",
       "headline": "Kiln et vos mods utilisent environ {amount} de mémoire en plus du jeu.",
       "headlineNoMods": "Kiln utilise environ {amount} de mémoire en plus du jeu.",
-      "effectsAdded": "Les textures d'effets ajoutent environ {amount} à la réserve de mémoire graphique du jeu."
+      "effectsAdded": "Les effets visuels utilisent environ {amount} de mémoire graphique en plus."
     },
     "breakdown": {
       "aria": "Utilisation mémoire par mod",
-      "kilnBase": "Moteur Kiln",
-      "beforeCook": "avant la première préparation",
+      "kilnBase": "Kiln",
+      "beforeCook": "avant la première utilisation",
       "videoTag": "{amount} graphique",
-      "diskContainerNote": "Sous Windows 11, les fichiers de mods préparés sont lus depuis le disque au lieu de rester en RAM."
+      "diskContainerNote": "Sous Windows 11, Kiln peut lire les gros fichiers sur le disque au besoin."
     },
     "note": {
       "aria": "Note de mémoire avant de jouer",
@@ -11794,14 +11794,24 @@
       "ram": "Votre PC dispose de {free} de mémoire libre. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide.",
       "proton": "Votre PC dispose de {free} de mémoire et d'échange libres. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide.",
       "deck": "Votre Steam Deck dispose de {free} de mémoire partagée libre. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide.",
-      "commit": "Windows ne peut allouer que {free} de mémoire supplémentaire. Si elle vient à manquer, le jeu peut planter. Laissez Windows gérer la taille du fichier d'échange ou fermez d'autres programmes.",
-      "videoHeld": "D'autres programmes occupent {held} de votre mémoire graphique. Fermez-les avant de lancer Enshrouded, sinon le jeu risque de saccader pendant toute la session.",
-      "videoFree": "Votre carte graphique dispose de {free} de mémoire graphique libre. Enshrouded avec vos mods peut utiliser environ {need}, ce qui peut provoquer des saccades. Fermer d'autres programmes aide."
+      "commit": "Windows dispose encore de {free}. Fermer d’autres programmes ou laisser Windows gérer le {pageFile} peut aider.",
+      "videoFree": "Environ {free} de mémoire graphique sont disponibles. Avec vos mods, Enshrouded peut avoir besoin de {need}. Fermer d’autres programmes peut aider."
     },
     "dialog": {
       "commitTitle": "Limite mémoire Windows faible",
-      "commitBody": "Windows ne peut allouer que {free} de mémoire supplémentaire, et Enshrouded avec vos mods peut utiliser environ {need}. Si elle vient à manquer, le jeu peut planter. Laissez Windows gérer la taille du fichier d'échange ou fermez d'autres programmes.",
+      "commitBody": "Windows dispose encore de {free}. Avec vos mods, Enshrouded peut avoir besoin d’environ {need}. Fermer d’autres programmes ou laisser Windows gérer le {pageFile} peut aider.",
       "startAnyway": "Lancer quand même"
+    },
+    "more": "Voir la suite",
+    "pageFile": {
+      "link": "fichier d’échange",
+      "title": "Qu’est-ce que le fichier d’échange ?",
+      "explain": "Lorsque la mémoire vive est pleine, Windows utilise de l’espace sur le disque comme mémoire supplémentaire. Si ce fichier est trop petit ou absent, les jeux peuvent planter même si la mémoire vive semble encore disponible.",
+      "windows": "Windows 10 et 11",
+      "open": "Appuyez sur Windows + R, tapez {command} et appuyez sur Entrée.",
+      "performance": "Dans l’onglet Paramètres système avancés, sous Performances, choisissez Paramètres.",
+      "change": "Dans l’onglet Avancé, sous Mémoire virtuelle, choisissez Modifier.",
+      "automatic": "Cochez « Gestion automatique du fichier d’échange pour les lecteurs ». Cliquez sur OK et redémarrez le PC."
     }
   }
 }
