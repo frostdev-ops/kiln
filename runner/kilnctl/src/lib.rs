@@ -477,7 +477,8 @@ enum LibraryCmd {
         /// are gone
         #[arg(long)]
         force: bool,
-        /// The mod's settings too, once its last version in the library goes (a copy stays in the backups folder)
+        /// The mod's settings too, once its last version in the library goes; some mods store saved progress in them (a
+        /// copy stays in the backups folder)
         #[arg(long)]
         settings: bool,
     },

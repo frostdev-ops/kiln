@@ -196,3 +196,39 @@ fn library_remove_force_names_what_it_goes_past() {
     let warned = said.find("marsh, trail").unwrap_or_else(|| panic!("both profiles are named: {said}"));
     assert!(warned < said.find("removed  native pathlight").unwrap(), "{said}");
 }
+
+/// `--settings`: the settings stay while another version does (and it says so), go with the last one after a copy into
+/// the backups, and another mod's are never touched. Without it they stay.
+#[test]
+fn library_remove_settings_go_with_the_last_version_only() {
+    let t = scratch("remove-settings");
+    let root = &t.0;
+    let dirs = DataDirs::at(root.join("data"));
+    let run = runner(root, &dirs);
+    native_mod(root, "one", "pathlight", "1.0.0");
+    native_mod(root, "two", "pathlight", "2.0.0");
+    native_mod(root, "other", "emberwick", "1.0.0");
+    assert_eq!(run(&["library", "import", "one", "two", "other"]).0, 0);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    let config = dirs.profile("trail").join("config");
+    let (mine, others) = (config.join("pathlight.json"), config.join("emberwick.json"));
+    std::fs::write(&mine, r#"{"glow":3}"#).unwrap();
+    std::fs::write(&others, r#"{"wick":1}"#).unwrap();
+
+    let (code, said) = run(&["library", "remove", "native:pathlight", "--settings"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("removed  native pathlight 2.0.0"), "{said}");
+    assert!(said.contains("its settings stay") && said.contains("1.0.0 is still in the library"), "{said}");
+    assert!(mine.is_file());
+
+    let (code, said) = run(&["library", "remove", "native:pathlight", "--settings"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(!mine.exists(), "{said}");
+    let backups: Vec<_> = std::fs::read_dir(dirs.backups().join("mod-settings")).unwrap().flatten().collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read_to_string(backups[0].path().join("profiles/trail/config/pathlight.json")).unwrap(), r#"{"glow":3}"#);
+    assert!(said.contains(&backups[0].path().display().to_string()), "it says where the copy is: {said}");
+
+    assert_eq!(run(&["library", "remove", "native:emberwick"]).0, 0);
+    assert!(others.is_file(), "without --settings they stay");
+}

@@ -279,6 +279,14 @@ pub fn remove(entries: &[String], all_versions: bool, force: bool, settings: boo
                 }
             }
         }
+        let mods: std::collections::BTreeSet<_> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
+        for (kind, id) in mods {
+            let left: Vec<String> = kiln_manage::library::list(&dirs, Some(kind)).km()?.into_iter().filter(|e| e.id == id)
+                .flat_map(|e| e.versions).map(|v| v.version).collect();
+            if !left.is_empty() {
+                println!("  {} {id}: its settings stay, {} {} still in the library", kind.as_str(), left.join(", "), if left.len() == 1 { "is" } else { "are" });
+            }
+        }
     } else {
         let report = kiln_manage::library::remove_many(&dirs, &refs, force).km()?;
         for r in &report.removed {
