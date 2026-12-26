@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
+extern alias rulesapi;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using RulesApi = rulesapi::Kiln.Rules;
 using Xunit;
 
 namespace Kiln.Rules.Tests;
@@ -25,6 +28,36 @@ public class GlideTurnDiveTests
 
     private static (float Turn, uint Options, float Back) Values(RulesNative.Player p) =>
         (p.GlideTurn, p.GlideOptions, p.GlideTurnBack);
+
+    private static uint _hooks2;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int Status(RulesNative.Status* s)
+    {
+        s->Hooks2 = _hooks2;
+        return 0;
+    }
+
+    [Theory]
+    [InlineData(0u, false, false)]
+    [InlineData(RulesNative.Hook2GlideTurn, true, false)]
+    [InlineData(RulesNative.Hook2GlideDive, false, true)]
+    [InlineData(RulesNative.Hook2GlideTurn | RulesNative.Hook2GlideDive, true, true)]
+    public unsafe void StatusNamesTurnAndDiveIndependently(uint hooks, bool turn, bool dive)
+    {
+        var field = typeof(RulesNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = field.GetValue(null);
+        var table = new RulesNative.Table { GetStatus = &Status };
+        _hooks2 = hooks;
+        field.SetValue(null, Pointer.Box(&table, field.FieldType));
+        try
+        {
+            var status = RulesApi.Status()!;
+            Assert.Equal((turn, dive), (status.GlideTurn, status.GlideDive));
+            Assert.Contains(turn ? "glider turn available" : "glider turn unavailable", status.Detail);
+            Assert.Contains(dive ? "held dive available" : "held dive unavailable", status.Detail);
+        }
+        finally { field.SetValue(null, previous); }
+    }
 
     [Fact]
     public void GlideTurnIsItsOwnRuleBesideGlideSteer()
